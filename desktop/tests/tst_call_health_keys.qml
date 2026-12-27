@@ -41,7 +41,7 @@ Item {
         /// The microphone off (its card has a help button), the rest on.
         function health(rtt) { return { values: { "network-send-rtt-avg": { value: rtt, enabled: true }, "audio-send-bps": { value: "", enabled: false } } } }
         function init() {
-            failOnWarning(faults)
+            guard()
             made.active = false
             made.active = true
             v.health = health("20 ms")

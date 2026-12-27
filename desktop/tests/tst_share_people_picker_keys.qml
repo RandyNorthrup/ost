@@ -46,7 +46,7 @@ Item {
         readonly property string box: "Add another"
 
         function init() {
-            failOnWarning(faults)
+            guard()
             top.escapes = 0
             made.active = false
             made.active = true

@@ -33,7 +33,7 @@ Item {
         readonly property Ost.PeopleTagPicker v: made.item as Ost.PeopleTagPicker
 
         function init() {
-            failOnWarning(faults)
+            guard()
             top.escapes = 0
             chatBackend.peopleJson = JSON.stringify([{ id: "1", name: "Dee" }, { id: "2", name: "Dev" }, { id: "3", name: "Della" }])
             made.active = false

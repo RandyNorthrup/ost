@@ -54,7 +54,7 @@ Item {
 
         function chosen() { return chatBackend.mockCalls.filter(c => c[0] === "channelAction" && c[1] === "chat-notify").map(c => c[4]) }
         function init() {
-            failOnWarning(faults)
+            guard()
             customized = 0
             opener.forceActiveFocus()
             menu.open()
@@ -62,6 +62,7 @@ Item {
             chatBackend.mockCalls = []
         }
         function cleanup() {
+            guarded()
             menu.close()
             tryVerify(() => !menu.visible && !flyout.visible)
         }

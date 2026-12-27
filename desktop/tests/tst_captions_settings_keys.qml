@@ -44,7 +44,7 @@ Item {
         readonly property string position: "Position, At bottom"
 
         function init() {
-            failOnWarning(faults)
+            guard()
             asked = []
             menu.alwaysOn = false
             opener.forceActiveFocus()
@@ -52,6 +52,7 @@ Item {
             tryVerify(() => menu.opened)
         }
         function cleanup() {
+            guarded()
             menu.close()
             tryVerify(() => !menu.visible)
             // (The pointer off the menu's place, for the next one.)

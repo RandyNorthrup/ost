@@ -38,7 +38,7 @@ Item {
 
         function show() { callBackend.otherDeviceCallJson = calls.length ? JSON.stringify(calls[0]) : "" }
         function init() {
-            failOnWarning(faults)
+            guard()
             joined = []
             calls = [{ id: "c1", thread: "19:meeting_a@thread.v2", participants: [] }, { id: "c2", thread: "19:meeting_b@thread.v2", participants: [] }]
             callBackend.mockReturns = ({ dismissOtherDeviceCall: id => { t.calls = t.calls.filter(c => c.id !== id); t.show() } })

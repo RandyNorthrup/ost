@@ -36,7 +36,7 @@ Item {
         property var asked: []
 
         function init() {
-            failOnWarning(faults)
+            guard()
             asked = []
             before.forceActiveFocus()
         }

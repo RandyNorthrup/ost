@@ -42,7 +42,7 @@ Item {
             verify(focusName().indexOf("Planning") >= 0, focusName())
         }
         function init() {
-            failOnWarning(faults)
+            guard()
             before.forceActiveFocus()
             card.meeting = meeting(false)
             asked = []

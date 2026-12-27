@@ -57,11 +57,12 @@ Item {
             compare(rings[0].parent, focused(), "on " + name)
         }
         function init() {
-            failOnWarning(faults)
+            guard()
             ran = []
             page.forceActiveFocus()
         }
         function cleanup() {
+            guarded()
             surface.hide()
             tryVerify(() => !surface.visible)
         }
