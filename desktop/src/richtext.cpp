@@ -1271,15 +1271,12 @@ struct Importer
 // at the end of the document or of a cell, where it is the only place to
 // type. Only that block has no text at all and follows a table directly; an
 // empty line of the message holds a no-break space, as Teams sends it, and
-// one that was in the box already starts at b. One undo takes this back
-// with the import.
-void dropTableGaps(QTextDocument *doc, int a, int b)
+// one that was in the box already starts at b.
+void dropTableGaps(QTextCursor &c, QTextDocument *doc, int a, int b)
 {
     // Qt marks a table's end with U+FDD1, and with U+FDD0 where another
     // table or cell begins.
     const QChar tableEnd(0xfdd1);
-    QTextCursor c(doc);
-    c.joinPreviousEditBlock();
     for (QTextBlock blk = doc->findBlock(a); blk.isValid() && blk.position() < b; blk = blk.next()) {
         const int at = blk.position();
         const QTextBlock next = blk.next();
@@ -1294,6 +1291,41 @@ void dropTableGaps(QTextDocument *doc, int a, int b)
         --b;
         blk = c.block();
     }
+}
+
+// Qt's HTML import keeps a <blockquote> as each of its blocks' quote level
+// (QTextFormat::BlockQuoteLevel), but the box's quote is its own mark,
+// which its export and its quote look go by: an edited message went out
+// without its quotes (TASK-1255). Each block put in at a..b with a quote
+// level becomes the box's quote, as the Quote button makes one. True if
+// there was one.
+bool markImportedQuotes(QTextCursor &c, QTextDocument *doc, int a, int b)
+{
+    bool any = false;
+    for (QTextBlock blk = doc->findBlock(a); blk.isValid() && blk.position() < b; blk = blk.next()) {
+        QTextBlockFormat bf = blk.blockFormat();
+        if (bf.intProperty(QTextFormat::BlockQuoteLevel) <= 0)
+            continue;
+        bf.clearProperty(QTextFormat::BlockQuoteLevel);
+        bf.setProperty(QuoteBlock, true);
+        c.setPosition(blk.position());
+        c.setBlockFormat(bf);
+        any = true;
+    }
+    return any;
+}
+
+// HTML Qt's import just put in at a..b, as the box's own: its quotes the
+// box's (with the quote look's margins for Qt's 40 px; no position moves),
+// then the empty lines Qt adds after tables gone. One undo takes this back
+// with the import.
+void fixImported(QTextDocument *doc, int a, int b)
+{
+    QTextCursor c(doc);
+    c.joinPreviousEditBlock();
+    if (markImportedQuotes(c, doc, a, b))
+        normalize(doc);
+    dropTableGaps(c, doc, a, b);
     c.endEditBlock();
 }
 
@@ -1308,7 +1340,7 @@ void applyOp(QTextDocument *doc, int a, int b, const QString &op, const QString 
     b = qBound(0, b, last);
     if (op == u"imported") {
         // (Before the edit block and the block formats the commands set.)
-        dropTableGaps(doc, a, b);
+        fixImported(doc, a, b);
         return;
     }
     QTextCursor c = selection(doc, a, b);

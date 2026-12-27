@@ -585,13 +585,50 @@ mod tests {
                 undone = edit_html_undone(&undone);
                 drafted = draft_html(&drafted);
                 for (way, got) in [("sent", &sent), ("undone", &undone), ("draft", &drafted)] {
-                    // (An edit's quote comes back as plain paragraphs, a
-                    // draft's as a quote, and an edit's heading in bold:
+                    // (An edit's heading comes back in bold, and the
+                    // quotes are a_quote_stays_a_quote_however_often_it_is_edited's:
                     // only the lines and their kind count here.)
                     let got = ["<blockquote>", "</blockquote>", "<b>", "</b>"]
                         .iter()
                         .fold(got.clone(), |g, tag| g.replace(tag, ""));
                     if got != want {
+                        wrong.push(format!("{way}, round {round}: {shape}\n   -> {got}"));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
+    /// Messages with quote blocks as Teams sends them (TASK-1255): each
+    /// stays a quote, with what is in it, however often it is edited (the
+    /// edit's import, with one undo and a redo too), sent and drafted.
+    const QUOTES: &[&str] = &[
+        "<p>before</p><blockquote><p>quoted line</p></blockquote>",
+        "<blockquote><p><b>bold</b> and <i>it</i> and <a href=\"https://example.com/\">a link</a></p></blockquote><p>after</p>",
+        "<blockquote><p>q1</p><p>q2</p></blockquote><p>then text</p>",
+        "<p>a</p><blockquote><p>q</p></blockquote><p>b</p><blockquote><p>r</p></blockquote><p>c</p>",
+    ];
+
+    /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
+    fn a_quote_stays_a_quote_however_often_it_is_edited() {
+        let send = |h: &str| teams_cli::api::messages::teams_html_with_media(h, &[]).0;
+        let mut wrong = Vec::new();
+        for shape in QUOTES {
+            let mut sent = shape.to_string();
+            let (mut undone, mut drafted) = (sent.clone(), sent.clone());
+            for round in 1..=3 {
+                sent = send(&edit_html(&sent));
+                undone = edit_html_undone(&undone);
+                drafted = draft_html(&drafted);
+                // (What is sent has Teams' link attributes; the box's own
+                // export the bare link.)
+                for (way, got, want) in [
+                    ("sent", &sent, send(shape)),
+                    ("undone", &undone, shape.to_string()),
+                    ("draft", &drafted, shape.to_string()),
+                ] {
+                    if *got != want {
                         wrong.push(format!("{way}, round {round}: {shape}\n   -> {got}"));
                     }
                 }
@@ -825,6 +862,7 @@ mod tests {
         markdown_autoformat();
         a_table_gains_no_empty_line_however_often_it_is_edited();
         a_message_put_in_front_leaves_the_typed_text_alone();
+        a_quote_stays_a_quote_however_often_it_is_edited();
         nested_lists_keep_their_structure_every_way_out();
         // A code block right before a table: the table follows the code
         // (its first cell isn't also sent as a paragraph).
