@@ -485,6 +485,7 @@ fn area_means(src: &[u8], (w, h): (usize, usize), (nw, nh): (usize, usize)) -> V
 /// 170 and 114.
 #[test]
 fn a_shrink_of_two_to_four_times_is_the_mean_of_each_area() {
+    type Pixel = fn(usize, usize) -> u8;
     for (w, h, nw, nh) in [
         (1920, 1080, 640, 360),
         (1280, 720, 400, 226),
@@ -496,7 +497,7 @@ fn a_shrink_of_two_to_four_times_is_the_mean_of_each_area() {
         (7, 5, 3, 2),
         (3, 3, 1, 1),
     ] {
-        let pictures: [(&str, fn(usize, usize) -> u8); 4] = [
+        let pictures: [(&str, Pixel); 4] = [
             (
                 "checkerboard",
                 |x, y| if (x + y) % 2 == 0 { 0 } else { 255 },
