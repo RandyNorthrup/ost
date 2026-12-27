@@ -104,6 +104,18 @@ pub(super) fn scope() -> String {
     String::new()
 }
 
+/// Which state the end of a sign-in reaches: all of it in OST; in tests this
+/// thread's test server's, None with no server (it would be every other
+/// test's).
+pub(super) fn ended_scope() -> Option<String> {
+    let scope = scope();
+    #[cfg(any(test, feature = "test-support"))]
+    if scope.is_empty() && crate::config::test_config::isolated() {
+        return None;
+    }
+    Some(scope)
+}
+
 /// `name`'s change count's key in `scope`.
 fn key_in(scope: &str, name: &str) -> String {
     if scope.is_empty() {
@@ -124,11 +136,11 @@ fn count(s: &State, scope: &str, name: &str) -> u64 {
     unscoped + s.changes.get(&key_in(scope, name)).copied().unwrap_or(0)
 }
 
-/// The kept 404 `key`'s name ("{account}{scope} {name}"), if it's in
+/// The kept `key`'s name ("{account}{scope} {name}"), if it's in
 /// `scope`: its account part ends with the scope whole (a route number ends
 /// at the space, so route 1 isn't route 11). With no scope (OST), every
 /// key's.
-fn name_in<'k>(key: &'k str, scope: &str) -> Option<&'k str> {
+pub(super) fn name_in<'k>(key: &'k str, scope: &str) -> Option<&'k str> {
     let (account, name) = key.split_once(' ')?;
     account.ends_with(scope).then_some(name)
 }
@@ -190,6 +202,18 @@ pub(super) fn drafts_written_within(within: std::time::Duration) -> bool {
             .get(&scope)
             .is_some_and(|at| at.elapsed() < within)
     })
+}
+
+/// A test's draft last written here `ago`.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub(super) fn drafts_written_for_tests(ago: std::time::Duration) {
+    let at = std::time::Instant::now().checked_sub(ago);
+    let scope = scope();
+    with(|s| {
+        s.drafts_written
+            .insert(scope, at.expect("a clock older than that"))
+    });
 }
 
 fn changed_in(s: &mut State, scope: &str, what: What<'_>) {

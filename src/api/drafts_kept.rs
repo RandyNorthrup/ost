@@ -12,7 +12,8 @@
 //! ([`missing::forget_all`]), a scheduled message in it coming due, an hour
 //! passing. It counts as read when it was read, not when it is taken again
 //! ([`When`]): what is judged by a list "read after a cancel" isn't by one
-//! from before it.
+//! from before it. It goes from memory with the sign-in
+//! ([`forget_account`]).
 
 use super::client::TeamsClient;
 use super::missing::{self, What};
@@ -42,7 +43,7 @@ struct Kept {
     page: Arc<Value>,
     when: When,
     asked: missing::Asked,
-    /// Read within [`LAG`] of a draft written here.
+    /// Asked for soon after a draft was written here ([`early`]).
     early: bool,
     /// How many reads for no open there had been ([`Account::elsewhere`]).
     elsewhere: u64,
@@ -93,6 +94,16 @@ fn first_due(page: &Value) -> Option<i64> {
         .min()
 }
 
+/// Whether a list asked for at `asked_ms`, its request going at `now_ms`,
+/// may be from before a draft written here, or be judged so: a cancelled
+/// message still in it stays hidden when the list was asked for within
+/// [`LAG`] of the cancel's answer, however long its request waited (a 429's
+/// hold, a new token), and that answer may be told later than the write.
+fn early(asked_ms: i64, now_ms: i64) -> bool {
+    let waited = u64::try_from(now_ms - asked_ms).unwrap_or_default();
+    missing::drafts_written_within(LAG * 2 + Duration::from_millis(waited))
+}
+
 tokio::task_local! {
     /// The open asking for the list, and when what it got was read.
     static OPEN: (When, Arc<Mutex<Option<When>>>);
@@ -132,7 +143,7 @@ where
     *kept = None;
     let at = missing::asked(What::Drafts);
     let elsewhere = slot.elsewhere.load(Ordering::SeqCst);
-    let early = missing::drafts_written_within(LAG);
+    let early = early(asked.ms, crate::clock::now_ms());
     let page = read().await?;
     *kept = Some(Kept {
         due_ms: first_due(&page),
@@ -143,6 +154,18 @@ where
         elsewhere,
     });
     Ok(page)
+}
+
+/// The sign-in has ended, or another was stored: no list it kept stays in
+/// memory, nor does one whose read is on its way. (In tests, this test's
+/// server's alone.)
+pub(crate) fn forget_account() {
+    let Some(scope) = missing::ended_scope() else {
+        return;
+    };
+    if let Some(m) = SLOTS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        m.retain(|account, _| !account.ends_with(&scope));
+    }
 }
 
 /// A new start, for tests: `client`'s list isn't kept.
@@ -292,6 +315,64 @@ mod tests {
         assert!(!kept(false, None).stands(t - 1));
         let page = json!({ "drafts": [scheduled("2", t + 9), scheduled("1", t + 7)] });
         assert_eq!(first_due(&page), Some(t + 7));
+    }
+
+    /// A list whose request waited (a 429's hold, a new token) is judged by
+    /// when it was asked for: a cancelled message still in it, asked for
+    /// within [`LAG`] of the cancel, stays hidden, so that list stands no
+    /// longer than one read at once.
+    #[tokio::test]
+    async fn a_list_that_waited_is_from_when_it_was_asked_for() {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        server.json("GET", DRAFTS, 200, json!({ "drafts": [] }));
+        let reads = || server.requests_to(DRAFTS).len();
+        // Asked for 70 s after the draft was written (its cancel's answer
+        // was told up to a minute after that), sent 61 s later.
+        missing::drafts_written_for_tests(Duration::from_secs(131));
+        let mut asked = when(1);
+        asked.ms -= 61_000;
+        open(&client, asked).await;
+        open(&client, when(2)).await;
+        assert_eq!(reads(), 2);
+        // Written long before: kept, however long the request waited.
+        missing::drafts_written_for_tests(LAG * 10);
+        missing::changed(What::Drafts);
+        let mut asked = when(3);
+        asked.ms -= 61_000;
+        open(&client, asked).await;
+        assert_eq!(open(&client, when(4)).await.1.mark, 3);
+        assert_eq!(reads(), 3);
+    }
+
+    /// A sign-in's end takes the list from memory, and one on its way isn't
+    /// kept after it: the same account signing in again has heard of no
+    /// change meanwhile.
+    #[tokio::test]
+    async fn a_list_doesnt_outlive_the_sign_in() {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let reads = || server.requests_to(DRAFTS).len();
+        let sign_out = crate::auth::oauth::forget_opened_chats;
+        server.json("GET", DRAFTS, 200, json!({ "drafts": [] }));
+        open(&client, when(1)).await;
+        assert_eq!(open(&client, when(2)).await.1.mark, 1);
+        sign_out();
+        assert_eq!(open(&client, when(3)).await.1.mark, 3);
+        sign_out();
+        server.on("GET", DRAFTS, |_| {
+            std::thread::sleep(Duration::from_millis(200));
+            crate::test_support::Reply::json(200, json!({ "drafts": [] }))
+        });
+        let meanwhile = async {
+            while reads() < 3 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            sign_out();
+        };
+        tokio::join!(open(&client, when(4)), meanwhile);
+        assert_eq!(open(&client, when(5)).await.1.mark, 5);
+        assert_eq!(reads(), 4);
     }
 
     /// Another account's opens never get this one's.

@@ -902,9 +902,9 @@ pub async fn chat_meeting(client: &TeamsClient, thread: &str) -> Result<Option<T
 }
 
 /// The call going on in a chat, from its thread's liveness entry
-/// (`GET /v1/threads/{id}`): Teams joins it by its id.
+/// (`GET /v1/threads/{id}`, never as kept): Teams joins it by its id.
 pub async fn thread_live_call(client: &TeamsClient, thread: &str) -> Result<Option<LiveCall>> {
-    let v = super::thread_read::thread_view(client, thread).await?;
+    let v = super::thread_read::thread_now(client, thread).await?;
     let properties: std::collections::HashMap<String, serde_json::Value> = v
         .get("properties")
         .and_then(|p| serde_json::from_value(p.clone()).ok())

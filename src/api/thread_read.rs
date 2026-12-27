@@ -21,7 +21,9 @@
 //! nothing said it changed since it was read (a push naming the chat, a
 //! write of ours, pushes lost); else the first one reads it and the open's
 //! other readers get that read, also once it has finished. Outside an open
-//! (a call to join, a tab to change) a read is a new one, as before.
+//! (a call to join, a tab to change) a read is a new one, as before; so is
+//! one for the call going on in it, always ([`thread_now`]). What is kept
+//! goes from memory with the sign-in ([`forget_account`]).
 
 use super::client::{HttpError, TeamsClient};
 use anyhow::{Context, Result};
@@ -178,7 +180,22 @@ pub async fn thread_view(client: &TeamsClient, thread: &str) -> Result<Arc<serde
             }));
         }
     }
-    shared(client, &url, Kind::Thread, thread).await
+    shared(client, &url, Kind::Thread, thread, false).await
+}
+
+/// The thread `thread` as the chat service has it now, never as kept, also
+/// while its chat is being opened: for what its kept copy can't tell, the
+/// call going on in it (nothing says that moves the thread's stamp, and the
+/// disk's copy is kept without it). A read on its way is shared.
+pub async fn thread_now(client: &TeamsClient, thread: &str) -> Result<Arc<serde_json::Value>> {
+    shared(
+        client,
+        &thread_url(client, thread),
+        Kind::Thread,
+        thread,
+        true,
+    )
+    .await
 }
 
 fn conversation_url(client: &TeamsClient, conversation: &str) -> String {
@@ -203,6 +220,7 @@ pub async fn conversation_view(
         &conversation_url(client, conversation),
         Kind::Conversation,
         conversation,
+        false,
     )
     .await
 }
@@ -254,6 +272,9 @@ struct Kept {
     /// How often something said each thread changed: a read on its way
     /// since before isn't kept.
     changes: HashMap<String, u64>,
+    /// How often a sign-in ended ([`forget_account`]; in tests, by test
+    /// server): a read on its way since before isn't kept.
+    ended: HashMap<String, u64>,
 }
 
 static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
@@ -350,17 +371,20 @@ struct Ask {
     seq: u64,
     changes: u64,
     losses: u64,
+    ended: u64,
     /// Its open's stamp; None outside an open.
     opening: Option<String>,
 }
 
 fn ask(thread: &str) -> Ask {
+    let scope = super::missing::scope();
     with_kept(|k| {
         k.seq += 1;
         Ask {
             seq: k.seq,
             changes: k.changes.get(thread).copied().unwrap_or(0),
             losses: k.losses,
+            ended: k.ended.get(&scope).copied().unwrap_or(0),
             opening: k.opening.get(thread).map(|o| o.stamp.clone()),
         }
     })
@@ -393,8 +417,11 @@ fn has_live_call(thread: &serde_json::Value) -> bool {
 fn keep(client: &TeamsClient, thread: &str, a: Ask, view: &Arc<serde_json::Value>) {
     let Some(stamp) = a.opening else { return };
     let key = key(client, &thread_url(client, thread));
+    let scope = super::missing::scope();
     with_kept(|k| {
-        if k.changes.get(thread).copied().unwrap_or(0) != a.changes {
+        if k.changes.get(thread).copied().unwrap_or(0) != a.changes
+            || k.ended.get(&scope).copied().unwrap_or(0) != a.ended
+        {
             return;
         }
         k.threads.insert(
@@ -460,6 +487,19 @@ pub fn for_next_run(client: &TeamsClient, thread: &str, stamp: &str) -> Option<s
     Some(serde_json::json!({ "members": members, "properties": properties }))
 }
 
+/// The sign-in has ended, or another was stored: no thread it kept stays in
+/// memory, nor does one whose read is on its way. (In tests, this test's
+/// server's alone.)
+pub(crate) fn forget_account() {
+    let Some(scope) = super::missing::ended_scope() else {
+        return;
+    };
+    with_kept(|k| {
+        k.threads.retain(|key, _| !key.ends_with(&scope));
+        *k.ended.entry(scope).or_default() += 1;
+    });
+}
+
 /// A new start, for tests: nothing of `thread` kept or being opened.
 #[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(ost_coverage, coverage(off))]
@@ -490,12 +530,13 @@ fn status_of(e: &anyhow::Error) -> Option<u16> {
 }
 
 /// `url`'s answer, read once for everyone asking while a read of it is on
-/// its way.
+/// its way. `now`: never a thread as kept.
 async fn shared(
     client: &TeamsClient,
     url: &str,
     kind: Kind,
     id: &str,
+    now: bool,
 ) -> Result<Arc<serde_json::Value>> {
     let hold = Hold::take(key(client, url));
     let slot = hold.slot();
@@ -518,7 +559,7 @@ async fn shared(
         _ => {
             // (Once this reader's turn has come: a thread read for its open
             // meanwhile, by one that let go of the slot, is this one's too.)
-            if let (Kind::Thread, Some(view)) = (kind, kept_for_open(client, id)) {
+            if !now && let (Kind::Thread, Some(view)) = (kind, kept_for_open(client, id)) {
                 return Ok(view);
             }
             let from = ask(id);
@@ -1024,5 +1065,66 @@ mod tests {
         assert_eq!(topic(&other, both).await, "theirs");
         assert!(for_next_run(&other, "19:kept-none@thread.v2", "5/7").is_none());
         opened(both);
+    }
+
+    /// The call going on is looked for in the thread as it is now, never in
+    /// the kept one, also while the chat is being opened: a call begun since
+    /// moves no stamp.
+    #[tokio::test]
+    async fn a_call_is_never_the_kept_threads() {
+        let _turn = OPENS.lock().await;
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let thread = "19:kept-call-net0935@thread.v2";
+        thread_says(&server, thread, "one");
+        begin_opening(thread, "5/7", true).ready();
+        topic(&client, thread).await;
+        let soon = crate::clock::now_ms() / 1000 + 3600;
+        let live = json!({ "status": "Active", "expiration": soon, "conversationId": "call-0935" });
+        server.json(
+            "GET",
+            &url_of(thread),
+            200,
+            json!({ "members": [], "properties": {
+                "topic": "two", "awareness_conversationLiveState:1": live.to_string() } }),
+        );
+        begin_opening(thread, "5/7", true).ready();
+        assert_eq!(topic(&client, thread).await, "one", "the open's own");
+        let call = crate::api::thread_live_call(&client, thread).await.unwrap();
+        assert_eq!(call.map(|c| c.call_id).as_deref(), Some("call-0935"));
+        opened(thread);
+    }
+
+    /// A sign-in's end takes the kept threads from memory, and one whose
+    /// read was on its way isn't kept after it: the same account signing in
+    /// again has heard of no change meanwhile.
+    #[tokio::test]
+    async fn a_kept_thread_doesnt_outlive_the_sign_in() {
+        let _turn = OPENS.lock().await;
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let thread = "19:kept-signed-out-net0935@thread.v2";
+        let reads = || server.requests_to(&url_of(thread)).len();
+        let sign_out = crate::auth::oauth::forget_opened_chats;
+        thread_says(&server, thread, "one");
+        begin_opening(thread, "5/7", true).ready();
+        topic(&client, thread).await;
+        assert!(for_next_run(&client, thread, "5/7").is_some());
+        sign_out();
+        assert!(for_next_run(&client, thread, "5/7").is_none());
+        topic(&client, thread).await;
+        assert_eq!(reads(), 2);
+        sign_out();
+        slow_thread(&server, thread, 200);
+        let meanwhile = async {
+            while reads() < 3 {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            sign_out();
+        };
+        let (read, ()) = tokio::join!(thread_view(&client, thread), meanwhile);
+        assert!(read.is_ok());
+        assert!(for_next_run(&client, thread, "5/7").is_none());
+        opened(thread);
     }
 }
