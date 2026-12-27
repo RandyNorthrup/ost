@@ -5510,7 +5510,7 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
     ),
     (
         "PersonalEventPage.qml",
-        &["fPeople", "peopleKnown", "optionsDialog.people"],
+        &["fPeople", "peopleKnown", "optionsDialog.people", "who"],
         NotMeeting("your own event's people"),
     ),
     (
