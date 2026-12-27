@@ -764,7 +764,9 @@ mod tests {
             .chain(QUOTES_JOINED.iter().copied());
         for (shape, want) in shapes {
             let mut sent = shape.to_string();
-            let (mut undone, mut drafted) = (sent.clone(), sent.clone());
+            // (A draft of this device holds what the box exports, with its
+            // one quote level: it starts from that.)
+            let (mut undone, mut drafted) = (sent.clone(), want.to_string());
             for round in 1..=3 {
                 sent = send(&edit_html(&sent));
                 undone = edit_html_undone(&undone);
