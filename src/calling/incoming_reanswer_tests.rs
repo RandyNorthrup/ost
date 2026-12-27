@@ -451,6 +451,51 @@ async fn a_new_offer_that_holds_us_or_is_encrypted_is_known_to_its_media() {
     assert!(!s.is_held_by_peer() && !s.is_e2ee());
 }
 
+/// A re-offer that isn't new leaves the call the media it has: its content
+/// type is noted for our own offers, and the step says whether the other
+/// side holds us.
+#[tokio::test]
+async fn a_re_offer_that_isnt_new_leaves_the_call_its_media() {
+    let (mut session, _theirs) = in_a_call(36, false).await;
+    let old = session.as_ref().unwrap().mute_flag();
+    assert_ne!(session.as_ref().unwrap().offer_content_type(), NEW_TYPE);
+    for held in [false, true] {
+        session.as_ref().unwrap().set_held_by_peer(held);
+        let sent: SentReanswer = (
+            "v=0".into(),
+            None,
+            "v=0 theirs".into(),
+            Some(NEW_TYPE.into()),
+        );
+        assert_eq!(done(apply_reanswer(&mut session, Ok(sent))).unwrap(), held);
+        assert!(same(&old, &session));
+        assert_eq!(session.as_ref().unwrap().offer_content_type(), NEW_TYPE);
+    }
+}
+
+/// The call's media ended while our answer to a new offer was on its way:
+/// the new session starts and is the call's, neither muted nor held.
+#[tokio::test]
+async fn a_new_offers_media_is_the_calls_when_its_own_ended_meanwhile() {
+    let _server = answering();
+    let peer = new_peer().await;
+    let mut r = reoffer(json!({}), false, "");
+    (r.offer, r.new_offer, r.reanswer) = (peer.offer_sdp(), true, None);
+    let http = crate::auth::token_hosts::http_client();
+    let sent = send_reanswer(&http, &Default::default(), "test-skype", r)
+        .await
+        .unwrap();
+    let sdp = sent.0.clone();
+    let mut session = None;
+    let Applied::Then(next) = apply_reanswer(&mut session, Ok(sent)) else {
+        panic!("a new session to start");
+    };
+    let (apply, _theirs) = connect(next, peer, &sdp).await;
+    assert!(!done(apply(&mut session)).unwrap());
+    let s = session.as_ref().expect("the call's media");
+    assert!(!s.is_muted() && !s.is_held() && !s.is_no_audio());
+}
+
 /// Media that isn't the offer's (another DTLS certificate than the one it
 /// names) doesn't take over: the step fails and the call keeps the media it
 /// had, as it was.
