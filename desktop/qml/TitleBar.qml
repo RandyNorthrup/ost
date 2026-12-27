@@ -8,6 +8,7 @@ import QtQuick.Controls.Basic
 import com.ost.desktop
 import "mention_query.mjs" as MentionQuery
 import "title_nav.mjs" as TitleNav
+import "mark_key.mjs" as MarkKey
 
 // Top bar, laid out as Teams desktop's (measured from its DOM at 1x):
 // sidebar toggle, back/forward, search, settings-and-more, profile, and the
@@ -2410,7 +2411,22 @@ Rectangle {
                                 // "Suggestions", 47.3 px person rows), left of the editor.
                                 Popup {
                                     id: notePicker
-                                    property int current: 0
+                                    /// The person Up and Down went to, by MRI ("": none, the
+                                    /// first is current): the answer for the same words can
+                                    /// come again, and Enter mentions the one marked, not
+                                    /// whoever took their row (TASK-1272).
+                                    property string marked: ""
+                                    readonly property int current: marked ? MarkKey.at(people, marked, p => p.mri) : 0
+                                    function move(step) { if (people.length) marked = people[Math.max(0, Math.min(current + step, people.length - 1))].mri }
+                                    /// Gone from a new answer, Enter only marks the first
+                                    /// (announced); a second Enter mentions them.
+                                    function pick() {
+                                        const e = MarkKey.enter(people, marked, p => p.mri)
+                                        if (!e) return
+                                        if (e.take !== undefined) { notePage.pickMention(people[e.take]); return }
+                                        marked = people[0].mri
+                                        noteText.Accessible.announce(people[0].name)
+                                    }
                                     /// The queries asked since the page opened (an answer to
                                     /// an earlier visit's query isn't shown).
                                     property var asked: ({})
@@ -2446,7 +2462,6 @@ Rectangle {
                                     // (Only while the note page is up, for the query being
                                     // typed.)
                                     onPeopleChanged: {
-                                        current = 0
                                         if (noteText.mentionAt >= 0 && people.length && menu.visible && notePage.visible) { if (!opened) open() }
                                         else if (opened) close()
                                     }
@@ -2518,6 +2533,7 @@ Rectangle {
                                         // out ("s OST Test 2" is 12, winpc 2026-12-02).
                                         readonly property int count: length - (getText(0, length).match(/\u2060/g) || []).length
                                         onTextChanged: {
+                                            notePicker.marked = ""
                                             if (count > 280) { const p = cursorPosition; remove(length - (count - 280), length); cursorPosition = Math.min(p, length) }
                                             const found = MentionQuery.find(getText(0, cursorPosition), notePicker.opened ? mentionAt : -1)
                                             if (found) {
@@ -2548,9 +2564,9 @@ Rectangle {
                                                 if (cut) { remove(cut.from, cut.to); e.accepted = true; return }
                                             }
                                             if (!notePicker.opened) return
-                                            if (e.key === Qt.Key_Down) { notePicker.current = Math.min(notePicker.current + 1, notePicker.people.length - 1); e.accepted = true }
-                                            else if (e.key === Qt.Key_Up) { notePicker.current = Math.max(notePicker.current - 1, 0); e.accepted = true }
-                                            else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Tab) && notePicker.people.length) { notePage.pickMention(notePicker.people[notePicker.current]); e.accepted = true }
+                                            if (e.key === Qt.Key_Down) { notePicker.move(1); e.accepted = true }
+                                            else if (e.key === Qt.Key_Up) { notePicker.move(-1); e.accepted = true }
+                                            else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Tab) && notePicker.people.length) { notePicker.pick(); e.accepted = true }
                                             else if (e.key === Qt.Key_Escape) { notePicker.close(); e.accepted = true }
                                         }
                                         Text { visible: noteText.length === 0; text: qsTr("Type @ to mention someone in your status"); font: parent.font; color: root.th.textSecondary }

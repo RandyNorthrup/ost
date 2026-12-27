@@ -10,9 +10,11 @@ import "../qml" as Ost
 // list changed by itself (TASK-1272, part B): New chat's To line, whose
 // interim list the service's answer replaces after the typing; the message
 // box's @mention picker, where the directory answers after the typing; the
-// meeting options' people picker, whose invitees the options reload. Gone
-// from the new list, the first Enter only marks the first; a second Enter
-// takes it.
+// meeting options' people picker, whose invitees the options reload; the
+// status note's @mention list, where the same words' answer comes again; a
+// channel's Meetings, whose organizer filter's search answers after the
+// typing. Gone from the new list, the first Enter only marks the first; a
+// second Enter takes it.
 // Real key events, offscreen (tools/ci/qml-tests.sh).
 Item {
     id: top
@@ -37,6 +39,10 @@ Item {
         Backends.core = backend; Backends.chat = chatBackend; Backends.call = callBackend
         Backends.settings = settingsBackend; Backends.files = filesBackend; Backends.appHost = appHostBackend
     }
+
+    Ost.QuickMessageSender { id: sender; chats: chatBackend; me: "8:orgid:me" }
+    Component { id: titleBar; Ost.TitleBar { width: top.width; quickSender: sender } }
+    Component { id: channelMeetings; Ost.ChannelMeetingsPane { anchors.fill: parent; teamId: "team"; channelId: "19:c@thread.tacv2" } }
 
     function person(id, name) { return { id: id, name: name, mail: name.replace(/ /g, "") + "@x" } }
 
@@ -178,6 +184,101 @@ Item {
             compare(p.current, 0)
             keyClick(Qt.Key_Return)
             compare(t.added, ["OST Test X"])
+        }
+
+        // Your status message with "@os" typed, and Teams' answer to it.
+        function statusNote() {
+            const bar = createTemporaryObject(titleBar, top)
+            verify(bar)
+            bar.profilePageForTest("note")
+            const parts = bar.profileParts()
+            parts.noteText.forceActiveFocus()
+            for (const ch of "@os") keyClick(ch)
+            noteAnswer(["A", "B"])
+            tryVerify(() => parts.notePicker.opened)
+            return { note: parts.noteText, picker: parts.notePicker, bar: bar }
+        }
+        function noteAnswer(names) {
+            backend.notePeopleJson = JSON.stringify({ query: "@os", people: names.map(n => ({ mri: "8:orgid:" + n, name: "OST Test " + n, mail: n + "@x" })) })
+        }
+        function noted(s) { return s.bar.noteTextForTest().text.replace(/\u00a0/g, " ").replace(/\u2060/g, "") }
+
+        // The same words' answer comes again and puts Z first: Enter
+        // mentions B, not whoever took their row.
+        function test_status_note_enter_mentions_the_one_marked() {
+            const s = statusNote()
+            keyClick(Qt.Key_Down)
+            compare(s.picker.people[s.picker.current].name, "OST Test B")
+            noteAnswer(["Z", "A", "B"])
+            compare(s.picker.current, 2, "the mark stays on B")
+            keyClick(Qt.Key_Return)
+            compare(noted(s), "OST Test B")
+        }
+
+        // B isn't in the answer: Enter mentions nobody, it marks the first;
+        // a second Enter mentions them.
+        function test_status_note_marked_one_gone_enter_marks_the_first() {
+            const s = statusNote()
+            keyClick(Qt.Key_Down)
+            noteAnswer(["Z", "A"])
+            compare(s.picker.current, -1)
+            keyClick(Qt.Key_Return)
+            compare(noted(s), "@os", "mentioned somebody else than B")
+            compare(s.picker.current, 0)
+            keyClick(Qt.Key_Return)
+            compare(noted(s), "OST Test Z")
+        }
+
+        // Another letter starts anew at the first person.
+        function test_status_note_typing_drops_the_mark() {
+            const s = statusNote()
+            keyClick(Qt.Key_Down)
+            compare(s.picker.current, 1)
+            keyClick("t")
+            compare(s.picker.marked, "")
+            compare(s.picker.current, 0)
+        }
+
+        // A channel's Meetings with "ost" typed in the organizer filter,
+        // and the search's answer to it.
+        function organizers() {
+            const p = createTemporaryObject(channelMeetings, top)
+            verify(p)
+            chatBackend.findPeopleJson = ""
+            p.forTest("organizer")
+            for (const ch of "ost") keyClick(ch)
+            found(["A", "B"])
+            compare(p.forTest("").people, ["OST Test A", "OST Test B"])
+            compare(p.forTest("").marked, "OST Test A")
+            keyClick(Qt.Key_Down)
+            compare(p.forTest("").marked, "OST Test B")
+            return p
+        }
+        function found(names) {
+            chatBackend.findPeopleJson = JSON.stringify({ keyword: "ost", people: names.map(n => ({ mri: "8:orgid:" + n, name: "OST Test " + n, mail: n + "@x" })) })
+        }
+
+        // The answer comes again and puts Z first: Return filters by B, not
+        // by whoever took their row.
+        function test_organizer_filter_enter_takes_the_one_marked() {
+            const p = organizers()
+            found(["Z", "A", "B"])
+            compare(p.forTest("").marked, "OST Test B", "the mark stays on B")
+            keyClick(Qt.Key_Return)
+            compare(p.forTest("").organizer, "OST Test B")
+        }
+
+        // B isn't in the answer: Return filters by nobody, it marks the
+        // first; a second Return takes them.
+        function test_organizer_filter_marked_one_gone_enter_marks_the_first() {
+            const p = organizers()
+            found(["Z", "A"])
+            compare(p.forTest("").marked, "")
+            keyClick(Qt.Key_Return)
+            compare(p.forTest("").organizer, "", "filtered by somebody else than B")
+            compare(p.forTest("").marked, "OST Test Z")
+            keyClick(Qt.Key_Return)
+            compare(p.forTest("").organizer, "OST Test Z")
         }
     }
 }
