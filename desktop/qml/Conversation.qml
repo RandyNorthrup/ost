@@ -1210,7 +1210,7 @@ Rectangle {
         if (firstClip.waitingIn === root.draftChat) root.sendAfterClip = true
     }
     // Its clip, held for its chat if you leave it first (TASK-0953).
-    FirstMessageClip { id: firstClip; chats: Backends.chat; renderer: Backends.core; onApartBack: chat => { if (chat === root.clipChat) root.takeApart() } }
+    FirstMessageClip { id: firstClip; chats: Backends.chat; renderer: Backends.core; onApartBack: chat => { if (chat === root.chatId) root.takeApart() } }
     /// The new chat form's message, once its chat is open here: what was
     /// written ({text, html, media, preview}), its delivery option, files
     /// from this device, cloud files and a recorded clip go into this chat
@@ -1297,7 +1297,9 @@ Rectangle {
     /// of its chat, if that is open and has no clip of its own.
     function takeApart() {
         if (root.popout || compose.videoClip) return
-        const m = firstClip.takeApart(root.clipChat)
+        // (chatId, not clipChat: as another chat opens, that binding still
+        // has the one you left, and its message would come into this box.)
+        const m = firstClip.takeApart(root.chatId)
         if (!m) return
         if (m.html || m.media.length) root.returnToBox({ text: m.text, html: m.html, media: m.media, importance: m.importance })
         compose.videoClip = m.clip

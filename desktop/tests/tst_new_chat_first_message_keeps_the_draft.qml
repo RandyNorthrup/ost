@@ -173,6 +173,33 @@ Item {
             compare(box.scheduleAt, top.later, "with the draft's time")
         }
 
+        // Its clip isn't stored while another chat is open: it's in its
+        // chat's box when you open that chat.
+        function test_one_that_failed_elsewhere_is_in_its_box_when_you_return() {
+            const box = open(top.kept)
+            conv.adoptAndSend(top.m("see this", { html: "<p>see this</p>", clip: { path: "/tmp/clip.mp4", thumb: "" } }))
+            conv.chatId = "19:other@unq.gbl.spaces"
+            chatBackend.videoClipUploaded("/tmp/clip.mp4", JSON.stringify({ error: "offline" }))
+            compare(box.videoClip, null, "in another chat's box")
+            conv.chatId = top.chat
+            verify(box.videoClip, "its clip is in its chat's box")
+            compare(box.videoClip.error, "offline")
+        }
+
+        // It failed while its chat's box had a clip of its own, so it still
+        // waits for that box: another chat's box never gets it.
+        function test_one_that_failed_never_comes_into_another_chats_box() {
+            const box = open(top.kept)
+            box.videoClip = { path: "/tmp/own.mp4", id: "own", url: "https://x/own", thumb: "", duration: 3 }
+            conv.adoptAndSend(top.m("see this", { html: "<p>see this</p>", clip: { path: "/tmp/clip.mp4", thumb: "" } }))
+            chatBackend.videoClipUploaded("/tmp/clip.mp4", JSON.stringify({ error: "offline" }))
+            compare(box.videoClip.path, "/tmp/own.mp4")
+            conv.chatId = "19:other@unq.gbl.spaces"
+            compare(box.videoClip ? box.videoClip.path : "", "", "the first chat's clip is in another chat's box")
+            wait(300)
+            compare(box.videoClip ? box.videoClip.path : "", "")
+        }
+
         // A chat with nothing kept: as before, its clip waits in the box.
         function test_with_nothing_kept_the_clip_waits_in_the_box() {
             const box = open(null)
