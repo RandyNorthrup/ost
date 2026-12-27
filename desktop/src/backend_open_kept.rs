@@ -71,3 +71,11 @@ pub(super) fn open_to_keep(client: &TeamsClient, chat: &str) -> Option<serde_jso
     })
     .ok()
 }
+
+/// Whether a drafts list read at `read` is looked at for the first time: a
+/// kept one taken again tells nothing new of the scheduled messages whose
+/// edits wait (`return_gone_scheduled_edits`).
+pub(super) fn first_look(read: api::drafts_kept::When) -> bool {
+    static LOOKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    LOOKED.fetch_max(read.mark, std::sync::atomic::Ordering::SeqCst) < read.mark
+}

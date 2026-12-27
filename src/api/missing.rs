@@ -59,6 +59,9 @@ struct State {
     /// [`scope`] ([`key_in`]); [`ALL_RC`] and [`ALL`] count the changes
     /// that reach every conversation's rcmetadata, and everything.
     changes: HashMap<String, u64>,
+    /// When a draft was last written here, by [`scope`]: a list read soon
+    /// after may still be from before it ([`drafts_written_within`]).
+    drafts_written: HashMap<String, std::time::Instant>,
 }
 
 /// Every conversation's rcmetadata may have changed (a push to Saved,
@@ -84,7 +87,7 @@ const KEPT_FOR: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
 /// Whose reads: the account and, in tests, the test server, so tests that
 /// run at once don't share what's missing.
-fn account_key(client: &TeamsClient) -> String {
+pub(super) fn account_key(client: &TeamsClient) -> String {
     format!("{}{}", client.self_mri().unwrap_or_default(), scope())
 }
 
@@ -179,6 +182,16 @@ pub fn changed(what: What<'_>) {
     with(|s| changed_in(s, &scope, what));
 }
 
+/// Whether a draft was written here in the last `within`.
+pub(super) fn drafts_written_within(within: std::time::Duration) -> bool {
+    let scope = scope();
+    with(|s| {
+        s.drafts_written
+            .get(&scope)
+            .is_some_and(|at| at.elapsed() < within)
+    })
+}
+
 fn changed_in(s: &mut State, scope: &str, what: What<'_>) {
     let name = what.name();
     *s.changes.entry(key_in(scope, &name)).or_insert(0) += 1;
@@ -225,6 +238,8 @@ pub fn wrote(_client: &TeamsClient, method: &reqwest::Method, url: &str) {
     let path = url.split('?').next().unwrap_or_default();
     if path.contains("/v1/users/ME/drafts") {
         changed(What::Drafts);
+        let scope = scope();
+        with(|s| s.drafts_written.insert(scope, std::time::Instant::now()));
     }
     if path.contains("/rcmetadata")
         && let Some(rest) = path.split("/conversations/").nth(1)

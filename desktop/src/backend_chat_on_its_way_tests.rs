@@ -320,7 +320,7 @@ fn a_schedule_holds_its_message_and_a_quit_asks_for_it() {
             "let started = crate::scheduled_cancels::tick();",
             again,
             "runtime().spawn(async move {",
-            "on_its_way::listed(started);",
+            "on_its_way::listed(read.mark);",
             "this.as_mut().show_chat_scheduled(id, &list);",
         ],
     );

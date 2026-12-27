@@ -10221,7 +10221,15 @@ impl qobject::ChatBackend {
         let name = core_user_name();
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let (client, page) = match chat_logic::scheduled_page().await {
+            // (The list as kept in this run while nothing changed it: it
+            // counts as read when it was, `read`; TASK-1099.)
+            let asked = api::drafts_kept::When {
+                mark: started,
+                ms: started_ms,
+            };
+            let (page, read) =
+                api::drafts_kept::for_open(asked, chat_logic::scheduled_page()).await;
+            let (client, page) = match page {
                 Ok(pair) => pair,
                 Err(e) => {
                     tracing::debug!("scheduled messages unavailable: {}", short_error(&e));
@@ -10255,13 +10263,15 @@ impl qobject::ChatBackend {
                 // and waits for the next list.)
                 if !drafts_sealed() {
                     this.as_mut().apply_roamed(&page);
-                    this.as_mut().return_gone_scheduled_edits(&page);
-                    crate::scheduled_cancels::forget_cancelled(&page, started, started_ms);
+                    if super::open_kept::first_look(read) {
+                        this.as_mut().return_gone_scheduled_edits(&page);
+                    }
+                    crate::scheduled_cancels::forget_cancelled(&page, read.mark, read.ms);
                     // (An answered list: cancels kept from an earlier run go
                     // now, once per sign-in session, TASK-1178.)
                     this.as_mut().resume_cancels(&page);
                 }
-                on_its_way::listed(started);
+                on_its_way::listed(read.mark);
                 let (windows, chat_current) = this.rust().scheduled_loads.current(revision);
                 let chat = chat
                     .filter(|id| chat_current && *id == this.rust().current_chat_id.to_string());
@@ -14398,6 +14408,11 @@ impl qobject::ChatBackend {
         // The window's account's drafts, read and taken in only while it
         // is the one signed in (TASK-1153).
         let reader = my_mri().unwrap_or_default();
+        // (Kept for the chats' opens, TASK-1099.)
+        let asked = api::drafts_kept::When {
+            mark: crate::scheduled_cancels::tick(),
+            ms: teams_cli::clock::now_ms(),
+        };
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -14406,7 +14421,8 @@ impl qobject::ChatBackend {
                     draft_roams_as(client.identity(), &reader, drafts_sealed()),
                     DRAFTS_LEFT_ALONE
                 );
-                api::drafts::page(&client).await
+                let page = api::drafts::page(&client);
+                api::drafts_kept::for_open(asked, page).await.0
             }
             .await;
             let _ = qt.queue(move |this| match result {
