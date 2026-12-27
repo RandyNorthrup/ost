@@ -5,6 +5,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import com.ost.desktop
+import "focus_scroll.mjs" as FocusScroll
+import "roving.mjs" as Roving
 
 // Teams' meeting recap card under a meeting's ended row (its recap
 // chiclet, meeting-recap-chiclet-app; measured on winpc 2026-11-20 in
@@ -32,6 +34,11 @@ import com.ost.desktop
 // 32) then Share; a line; the files chip (a paperclip and the count, 12 px
 // #616161); the recording across the card (147 high, radius 6) with its
 // duration pill; its expiry centred under it.
+//
+// By keyboard (TASK-0857) a card is one Tab stop, or a conversation with many
+// would be a long way through: Left and Right go along Share, the recap
+// button and its chevron, the transcript and the recording (as they stand,
+// from left to right), Enter or Space presses one, and the list scrolls to it.
 Item {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
@@ -63,9 +70,35 @@ Item {
         // Teams' dash_space_separated_format ("{{value1}} - {{value2}}").
         return qsTr("%1 - %2", "calendar:k6vk7q5v3").arg(first).arg(second)
     }
+    // Its stops, in order (roving.mjs; the hidden ones are left out).
+    activeFocusOnTab: true
+    property list<Item> items: narrow ? [primary, trigger, shareBtn, thumb] : [shareBtn, primary, trigger, chip, thumb]
+    property bool wrap: false
+    property Item current: null
+    property int lastIndex: -1
+    onActiveFocusChanged: if (activeFocus) Roving.entered(root)
+    // keyboard-group: the arrows go along the card's stops, Enter and Space press one
+    Keys.onPressed: e => {
+        e.accepted = Roving.keyPressed(root, e, root.Window.activeFocusItem, false, Application.layoutDirection === Qt.RightToLeft, it => it.Accessible.pressAction())
+    }
+    /// The list or page round the card scrolls to `it`.
+    function reveal(it) {
+        let at = root.parent
+        while (at && !(at instanceof Flickable)) at = at.parent
+        if (at) FocusScroll.reveal(at as Flickable, it)
+    }
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        onVisibleChanged: if (visible) root.reveal(parent)
+        color: "transparent"
+        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
     function durationText(s) { return Backends.core.durationText("call", s) }
     FluentSurface { anchors.fill: parent; depth: 4; radius: 8; color: root.th.surface }
     Text {
+        id: titleText
         x: 20.7; y: 14.7; width: root.narrow ? root.width - 41.4 : shareBtn.x - x - 8
         elide: Text.ElideRight
         textFormat: Text.PlainText
@@ -91,9 +124,12 @@ Item {
         FluentIcon { anchors.centerIn: parent; name: "share-20"; size: 20; color: root.th.onFill(shareBtn, root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
         HoverHandler { id: shareHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.share(shareBtn) }
+        FocusOutline {}
         ToolTip.visible: shareHover.hovered; ToolTip.text: qsTr("Share", "meetingRecap:k6u0o3ifj"); ToolTip.delay: 500
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Share", "meetingRecap:k6u0o3ifj")
+        Accessible.description: titleText.text
+        Accessible.onPressAction: root.share(shareBtn)
     }
     // The recap button (brand): "View recap", or Highlights with its chevron.
     Row {
@@ -115,11 +151,18 @@ Item {
                 }
             }
             HoverHandler { id: primaryHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.highlights ? root.openHighlights() : root.openRecap("") }
+            function press() { root.highlights ? root.openHighlights() : root.openRecap("") }
+            TapHandler { onTapped: primary.press() }
+            // (Clear of the button's own blue, over the chevron beside it.)
+            z: activeFocus ? 1 : 0
+            FocusOutline { anchors.margins: -3; radius: 7 }
+            Accessible.description: titleText.text
+            Accessible.onPressAction: primary.press()
             Accessible.role: Accessible.Button
             Accessible.name: root.highlights ? qsTr("Highlights", "meetingRecap:kc40v5p0g") : qsTr("View recap", "messaging:k1tc0zdrt")
         }
         Rectangle {
+            id: trigger
             visible: root.highlights
             width: 20; height: 32
             topRightRadius: 4; bottomRightRadius: 4
@@ -127,7 +170,11 @@ Item {
             Rectangle { width: root.th.tableBorder; height: parent.height; color: Qt.rgba(1, 1, 1, 0.4) }
             FluentIcon { anchors.centerIn: parent; name: "chevron-down-12"; size: 12; color: root.th.textOnBrand }
             HoverHandler { id: triggerHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: { const p = recapBtn.mapToItem(Overlay.overlay, 0, recapBtn.height + 4); recapMenu.x = p.x; recapMenu.y = p.y; recapMenu.open() } }
+            function openMenu() { const p = recapBtn.mapToItem(Overlay.overlay, 0, recapBtn.height + 4); recapMenu.x = p.x; recapMenu.y = p.y; recapMenu.open() }
+            TapHandler { onTapped: trigger.openMenu() }
+            FocusOutline { anchors.margins: -3; radius: 7 }
+            Accessible.description: titleText.text
+            Accessible.onPressAction: { trigger.openMenu(); recapMenu.currentIndex = 0 }
             Accessible.role: Accessible.ButtonMenu
             Accessible.name: qsTr("Highlights", "meetingRecap:kc40v5p0g")
         }
@@ -184,6 +231,9 @@ Item {
         }
         HoverHandler { id: chipHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.openRecap("transcript") }
+        FocusOutline {}
+        Accessible.description: titleText.text
+        Accessible.onPressAction: root.openRecap("transcript")
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Transcript", "artifactsPlatform:k1tttxcnb")
     }
@@ -218,6 +268,9 @@ Item {
         }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.openRecap("recording") }
+        FocusOutline { radius: thumb.radius }
+        Accessible.description: titleText.text
+        Accessible.onPressAction: root.openRecap("recording")
         Accessible.role: Accessible.Button
         Accessible.name: pill.text
     }

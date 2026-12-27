@@ -7,3 +7,6 @@
 - Keyboard: Share recap access works by keyboard: Up and Down go through the
   people found, Enter adds one, Enter or Space takes one out again, and Tab
   reaches the check box, Give access and Close (TASK-0857).
+- Keyboard: a meeting's recap card, in its chat and in a call's details,
+  works by keyboard. Tab goes from card to card, Left and Right move along
+  its buttons, and Enter or Space presses one (TASK-0857).
