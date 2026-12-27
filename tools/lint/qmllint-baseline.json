@@ -261,9 +261,6 @@
   "desktop/qml/ClipDrawer.qml": {
    "unqualified": 2
   },
-  "desktop/qml/ClipEditOverlay.qml": {
-   "unqualified": 12
-  },
   "desktop/qml/ClipEffectPanels.qml": {
    "unqualified": 1
   },
@@ -468,9 +465,6 @@
   },
   "desktop/qml/FunPicker.qml": {
    "unqualified": 1
-  },
-  "desktop/qml/GalleryGrid.qml": {
-   "unqualified": 17
   },
   "desktop/qml/GreetingDialog.qml": {
    "unqualified": 1

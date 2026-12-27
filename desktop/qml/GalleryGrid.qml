@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 
 // Teams' gallery: 16:9 tiles as large as the space allows for the best
