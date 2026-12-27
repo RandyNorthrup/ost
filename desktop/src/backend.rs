@@ -10039,6 +10039,30 @@ fn apply_pushed_to_open(
     Some((changed, newest_ids(timeline)))
 }
 
+/// No Seen on any of these messages while your messaging policy turns read
+/// receipts off (TASK-1177): a timeline kept, in memory or on disk, from
+/// before the policy was known still has them.
+fn hide_seen_as_policy(timeline: &mut [api::messages::MessageView]) {
+    if api::receipts_policy::hides_seen() {
+        for m in timeline.iter_mut() {
+            m.seen = false;
+        }
+    }
+}
+
+/// Your messaging policy (link previews, custom emoji), for whoever reads
+/// it. It also says whose choice read receipts are: when this read changed
+/// that, the open chat follows it at once (TASK-1177).
+pub(super) async fn messaging_policy(client: &TeamsClient) -> serde_json::Value {
+    let policy = api::custom_emoji::messaging_policy(client)
+        .await
+        .unwrap_or_default();
+    if api::receipts_policy::take_changed(client) {
+        CHAT.queue(|c| c.follow_receipts_policy());
+    }
+    policy
+}
+
 /// The open chat's kept timeline without Seen, when a roster push left no
 /// rule (its roster read refused): applying a rule of None changes nothing
 /// shown, so a Seen from before would stay (Codex on #980). Whether it
@@ -12466,6 +12490,7 @@ fn with_lies(
     chat_id: &str,
     mut timeline: Vec<api::messages::MessageView>,
 ) -> Vec<api::messages::MessageView> {
+    hide_seen_as_policy(&mut timeline);
     apply_translations(chat_id, &mut timeline);
     let lies = outbox().for_conversation(chat_id);
     let arrived = api::outbox::merge_lies(&mut timeline, &lies);
@@ -13800,6 +13825,7 @@ async fn load_messages(
             Ok(h) => api::messages::apply_seen(&mut timeline, h),
             Err(e) => tracing::debug!("read horizons unavailable: {}", short_error(&e)),
         }
+        hide_seen_as_policy(&mut timeline);
         timelines.insert(chat_id.clone(), timeline.clone());
         // (An open from this run's copy read no messages: its visit takes
         // the time they were last read, or a push still being made ready

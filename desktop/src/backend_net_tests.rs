@@ -4338,3 +4338,100 @@ fn a_message_that_couldnt_be_scheduled_comes_back_whole() {
     assert_eq!(draft.schedule_ms, at);
     assert_eq!(draft.quote, None);
 }
+
+/// TASK-1177: the messaging policy comes after the first chat is open.
+/// "None" takes its Seen away with no reload and no request, and a chat
+/// opened from its kept copy, or loaded again, shows none; "Everyone", with
+/// the own switch off, reads the horizons once and shows it.
+#[tokio::test]
+async fn the_open_chats_seen_follows_a_messaging_policy_that_comes_later() {
+    let _turn = KEPT_OPEN_TURN.lock().await;
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    let chat = "19:policy-open-net1177@thread.v2";
+    let seg = "19%3Apolicy-open-net1177%40thread.v2";
+    let thread = open_chat_mocks(&server, seg, chat);
+    server.json(
+        "GET",
+        &format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}/messages"),
+        200,
+        json!({ "messages": [{ "id": "100", "messagetype": "RichText/Html", "content": "<p>mine</p>",
+                "from": format!("https://x/v1/users/ME/contacts/8:orgid:{ME_OID}"),
+                "imdisplayname": "Test User", "originalarrivaltime": "2026-12-20T10:00:00.000Z",
+                "version": "100" }], "_metadata": {} }),
+    );
+    let asked = || {
+        server
+            .requests_to(&format!("{thread}/consumptionhorizons"))
+            .len()
+    };
+    let policy = |value: &str| {
+        server.json(
+            "POST",
+            &format!("{MT}/beta/users/effectivePolicies"),
+            200,
+            json!({ "teamsMessagingPolicy": { "value": { "readReceiptsEnabledType": value } } }),
+        );
+    };
+    let seen_in = |timeline: Vec<api::messages::MessageView>| {
+        with_lies(chat, timeline)
+            .iter()
+            .any(|m| m.id == "100" && m.seen)
+    };
+    let shown = || seen_in(server_timelines().lock().unwrap()[chat].clone());
+    let load = || async {
+        let (json, ..) = load_messages(chat.into(), false, false, RowNow::default())
+            .await
+            .unwrap();
+        json.contains("\"seen\":true")
+    };
+    assert!(load().await, "Seen before the policy is known");
+    assert_eq!(asked(), 1);
+    let before = server_timelines().lock().unwrap()[chat].clone();
+
+    policy("None");
+    api::custom_emoji::messaging_policy(&client).await.unwrap();
+    assert!(api::receipts_policy::take_changed(&client));
+    chat::seen_after_policy(&client, chat).await;
+    assert!(chat::apply_kept_seen(chat), "the open chat didn't change");
+    assert!(!shown(), "Seen still shown under None");
+    assert!(!seen_in(before), "a copy from before still shows Seen");
+    assert!(!load().await, "a load under None shows Seen");
+    assert_eq!(asked(), 1, "read horizons asked under None");
+
+    // Your own switch off, then a policy for everyone.
+    let props = format!("{CHAT_SVC}/v1/users/ME/properties");
+    server.json("PUT", &props, 200, json!({}));
+    api::messages::set_read_receipts_enabled(&client, false)
+        .await
+        .unwrap();
+    policy("Everyone");
+    api::custom_emoji::messaging_policy(&client).await.unwrap();
+    assert!(api::receipts_policy::take_changed(&client));
+    chat::seen_after_policy(&client, chat).await;
+    assert!(chat::apply_kept_seen(chat), "the open chat didn't change");
+    assert!(shown(), "no Seen under Everyone");
+    assert_eq!(asked(), 2);
+    server_timelines().lock().unwrap().remove(chat);
+}
+
+/// TASK-1177: every reader of the messaging policy goes through the one
+/// that lets the open chat follow it, which tells it only after a change.
+#[test]
+fn every_messaging_policy_read_lets_the_open_chat_follow_it() {
+    let direct = "api::custom_emoji::messaging_policy(";
+    let through = "super::messaging_policy(&client).await";
+    for (name, src) in [
+        ("backend_chat.rs", include_str!("backend_chat.rs")),
+        ("backend_settings.rs", include_str!("backend_settings.rs")),
+    ] {
+        assert!(!src.contains(direct), "{name} reads the policy itself");
+        assert_eq!(src.matches(through).count(), 1, "{name}");
+    }
+    let src = include_str!("backend.rs");
+    assert_eq!(src.matches(direct).count(), 1);
+    let at = src.find("async fn messaging_policy(").unwrap();
+    let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+    assert!(body.contains("take_changed(client)") && body.contains("follow_receipts_policy()"));
+}

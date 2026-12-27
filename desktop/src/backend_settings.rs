@@ -498,9 +498,7 @@ impl qobject::SettingsBackend {
             let Ok(client) = TeamsClient::new().await else {
                 return;
             };
-            let policy = api::custom_emoji::messaging_policy(&client)
-                .await
-                .unwrap_or_default();
+            let policy = super::messaging_policy(&client).await;
             let blocked = api::custom_emoji::find_bool(&policy, "allowUrlPreviews") == Some(false)
                 || !teams_cli::policy::current().connected_experiences_allowed();
             let _ = qt.queue(move |mut this| this.as_mut().set_url_previews_blocked(blocked));

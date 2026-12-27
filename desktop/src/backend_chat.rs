@@ -4012,23 +4012,41 @@ async fn seen_from_new_roster(qt: cxx_qt::CxxQtThread<qobject::ChatBackend>, cha
     if !roster_after_push(&chat_id).await {
         return;
     }
-    let _ = qt.queue(move |mut this| {
-        if this.rust().current_chat_id.to_string() != chat_id {
-            return;
+    let _ = qt.queue(move |this| this.show_kept_seen(&chat_id));
+}
+
+/// The chat's Seen as the messaging policy just read has it (TASK-1177):
+/// what was kept before is let go (a load on its way shows the kept
+/// timeline after its own), then its read horizons are read if receipts are
+/// on and the chat qualifies; nothing is asked otherwise.
+pub(super) async fn seen_after_policy(client: &TeamsClient, chat_id: &str) {
+    super::forget_seen(chat_id);
+    let read = retry_throttled(|| api::messages::peer_read_horizon(client, chat_id)).await;
+    if let Err(e) = read {
+        tracing::debug!("read horizons unavailable: {}", short_error(&e));
+    }
+}
+
+/// The kept timeline of the open chat with the Seen its kept horizons give
+/// now, and none (also none shown already) when none are kept. Whether that
+/// changed it.
+pub(super) fn apply_kept_seen(chat_id: &str) -> bool {
+    let rule = api::messages::kept_seen_rule(chat_id).unwrap_or(None);
+    if let Some(x) = open_extras().lock().unwrap().get_mut(chat_id) {
+        x.seen = rule;
+    }
+    let taken_back = rule.is_none() && super::take_back_seen(chat_id);
+    match apply_pushed_to_open(chat_id, &[], Some(rule), std::time::Instant::now()) {
+        Some((changed, _)) => changed || taken_back,
+        // (This visit's load is still on its way: the last visit's copy is
+        // shown, without its "Last read" line, as select_chat shows it.)
+        None => {
+            if let Some(t) = server_timelines().lock().unwrap().get_mut(chat_id) {
+                t.iter_mut().for_each(|m| m.first_unread = false);
+            }
+            taken_back
         }
-        // (None kept, the roster unread: no Seen, also none shown already.)
-        let rule = api::messages::kept_seen_rule(&chat_id).unwrap_or(None);
-        if let Some(x) = open_extras().lock().unwrap().get_mut(&chat_id) {
-            x.seen = rule;
-        }
-        let taken_back = rule.is_none() && super::take_back_seen(&chat_id);
-        if let Some((changed, _)) =
-            apply_pushed_to_open(&chat_id, &[], Some(rule), std::time::Instant::now())
-            && (changed || taken_back)
-        {
-            this.as_mut().publish_open_timeline();
-        }
-    });
+    }
 }
 
 impl qobject::ChatBackend {
@@ -7861,7 +7879,13 @@ impl qobject::ChatBackend {
     /// Read by (`json`, as fetched for chat `chat`) shown as that chat's
     /// meeting allows when it is shown, not when it was fetched (Codex;
     /// TASK-0642).
+    /// (None while the messaging policy turns read receipts off, TASK-1177.)
     pub(super) fn show_readers(mut self: Pin<&mut Self>, chat: &str, json: &str) {
+        let json = if api::receipts_policy::hides_seen() {
+            ""
+        } else {
+            json
+        };
         self.as_mut().rust_mut().readers_raw = (chat.to_string(), json.to_string());
         let shown = identity_mask::scrub_chat_json(chat, json);
         self.set_message_readers_json(QString::from(shown.as_str())); // identity_mask: the chokepoint
@@ -11388,7 +11412,7 @@ impl qobject::ChatBackend {
                 }
                 // What the policy allows (Teams: create on unless off,
                 // delete off unless on).
-                let policy = api::custom_emoji::messaging_policy(&client).await.unwrap_or_default();
+                let policy = super::messaging_policy(&client).await;
                 let can_add = api::custom_emoji::find_bool(&policy, "createCustomEmojis").unwrap_or(true);
                 let can_delete = api::custom_emoji::find_bool(&policy, "deleteCustomEmojis").unwrap_or(false);
                 anyhow::Ok((out, can_add, can_delete))
@@ -12505,6 +12529,34 @@ impl qobject::ChatBackend {
     pub(super) fn refresh_lies(mut self: Pin<&mut Self>) {
         self.as_mut().refresh_thread_windows();
         self.publish_open_timeline();
+    }
+
+    /// The chat's kept Seen shown, while it is still the open one.
+    pub(super) fn show_kept_seen(self: Pin<&mut Self>, chat_id: &str) {
+        if self.rust().current_chat_id.to_string() == chat_id && apply_kept_seen(chat_id) {
+            self.publish_open_timeline();
+        }
+    }
+
+    /// The messaging policy turned read receipts on or off (TASK-1177): the
+    /// open chat's Seen and the Read by list follow without a reload; every
+    /// other chat does when it's opened.
+    pub(super) fn follow_receipts_policy(mut self: Pin<&mut Self>) {
+        let (chat, readers) = self.rust().readers_raw.clone();
+        if !readers.is_empty() {
+            self.as_mut().show_readers(&chat, &readers);
+        }
+        let chat_id = self.rust().current_chat_id.to_string();
+        if chat_id.is_empty() {
+            return;
+        }
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            if let Ok(client) = TeamsClient::new().await {
+                seen_after_policy(&client, &chat_id).await;
+                let _ = qt.queue(move |this| this.show_kept_seen(&chat_id));
+            }
+        });
     }
 
     /// Draw the open chat's timeline as kept (`server_timelines`), with

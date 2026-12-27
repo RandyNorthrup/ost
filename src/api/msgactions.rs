@@ -627,18 +627,23 @@ pub async fn set_pinned(
 /// Who has read a message (298781 `l`): the chat's members other than me
 /// whose horizon has passed it and who could see it. Returns (readers'
 /// MRIs, total), total being the other members (with a horizon or not).
+/// Nobody of none, with no request, where the messaging policy turns read
+/// receipts off (TASK-1177).
 pub async fn readers(
     client: &TeamsClient,
     conv: &str,
     arrival_ms: u64,
 ) -> Result<(Vec<String>, usize)> {
+    let me = client.self_mri().unwrap_or_default();
+    if super::receipts_policy::of(&me) == super::receipts_policy::ReceiptsPolicy::Nobody {
+        return Ok((Vec::new(), 0));
+    }
     let url = format!(
         "{}/v1/threads/{}/consumptionhorizons",
         client.chat_service_url(),
         path_segment(conv)
     );
     let v: serde_json::Value = client.chat_get(&url).await?.json().await?;
-    let me = client.self_mri().unwrap_or_default();
     let members = super::messages::chat_member_ids(client, conv).await?;
     Ok(readers_from(&v, &me, &members, arrival_ms))
 }

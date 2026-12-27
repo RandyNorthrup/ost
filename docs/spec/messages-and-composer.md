@@ -238,7 +238,8 @@ Griffel CSS (Teams sets `1rem = 10px`), not from measuring the live window.
   - `enableReadReceipts` (live true);
   - `receiptsEnabledType ≠ "None"`;
   - **member count 2..20** (`maxRosterSizeInGroupChatChatServiceLimit`, live 20);
-  - user preference `readReceiptsEnabled ≠ "false"`.
+  - user preference `readReceiptsEnabled ≠ "false"`, unless `receiptsEnabledType` is "Everyone".
+- `receiptsEnabledType` is the messaging policy's `readReceiptsEnabledType` (default "UserPreference"), from the effective policies ([custom-emoji.md](custom-emoji.md) §2.5). OST takes it from the read it makes for the link previews and custom emoji (`src/api/receipts_policy.rs`, TASK-1177); until that read, or when it fails, the user preference decides.
 - Endpoint: `GET {chatsvc}/v1/threads/{id}/consumptionhorizons` →
   `consumptionhorizons[{id, consumptionhorizon:"arrivalMs;timestampMs;clientMsgId", messageVisibilityTime}]`.
   Live updates come as `ThreadActivity/MemberConsumptionHorizonUpdate`.

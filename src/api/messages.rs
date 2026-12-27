@@ -7,6 +7,7 @@
 use anyhow::{Context, Result};
 
 use super::client::TeamsClient;
+use super::receipts_policy::ReceiptsPolicy;
 
 /// One reaction pill on a message: the reactions sharing an emoji whatever
 /// their skin tone (Teams' `diverseEmotions` item).
@@ -6645,8 +6646,8 @@ pub async fn mark_read(
 
 /// Why Teams reads no read horizons for the chat whatever its members, as
 /// 26334's membersConsumptionHorizon resolver decides before it asks
-/// (TASK-0916): you've turned read receipts off (`receipts_on`; Teams takes
-/// an unset preference as on); your notes, a chat being made, a preview
+/// (TASK-0916): read receipts are off (`receipts_on`: your messaging policy,
+/// else your own switch, which Teams takes as on when unset); your notes, a chat being made, a preview
 /// thread; a channel (Teams shows no read receipts there). None:
 /// it depends on the members ([`not_read_for_members`]). Decided before any
 /// request, so none is made for it (Codex on #980).
@@ -6691,11 +6692,27 @@ pub fn reads_horizons(chat_id: &str, members: &[String], receipts_on: bool) -> b
         && not_read_for_members(members).is_none()
 }
 
-/// Whether your read receipts are on, as last read or saved here (no
-/// request: Teams reads the preference from its store; unknown or unset is
-/// on). Another property written since doesn't make it unknown (Codex on
+/// Whether read receipts are on for you, as Teams' resolver decides (no
+/// request): your messaging policy first, "None" off and "Everyone" on
+/// whatever your own switch says (TASK-1177); else, or while the policy
+/// isn't known, your own switch ([`own_receipts_on`]).
+pub(super) fn receipts_on_as_known(client: &TeamsClient) -> bool {
+    receipts_policy_of(client).on(own_receipts_on(client))
+}
+
+/// Your messaging policy's word on read receipts, as last read.
+fn receipts_policy_of(client: &TeamsClient) -> ReceiptsPolicy {
+    client
+        .self_mri()
+        .map(|me| super::receipts_policy::of(&me))
+        .unwrap_or_default()
+}
+
+/// Whether your own read receipts switch is on, as last read or saved here
+/// (no request: Teams reads the preference from its store; unknown or unset
+/// is on). Another property written since doesn't make it unknown (Codex on
 /// #980: Seen was asked for and shown with receipts off).
-fn receipts_on_as_known(client: &TeamsClient) -> bool {
+pub(super) fn own_receipts_on(client: &TeamsClient) -> bool {
     super::user_props::known(client, "readReceiptsEnabled")
         .is_none_or(|r| !r.trim().eq_ignore_ascii_case("false"))
 }
@@ -6807,6 +6824,11 @@ pub async fn peer_read_horizon_among(
     let Some(text) = horizons else {
         return Ok(not_read(chat_id));
     };
+    // (The messaging policy came while the horizons were on their way, and
+    // it is "None": no Seen of them, TASK-1177.)
+    if receipts_policy_of(client) == ReceiptsPolicy::Nobody {
+        return Ok(not_read(chat_id));
+    }
     let me = client.self_mri().unwrap_or_default();
     let rule = peer_horizon(&text, &me, &members);
     // The Seen was taken back since this read began (a roster read after a
@@ -6921,7 +6943,16 @@ pub fn keep_horizons_for_tests(
 pub fn kept_seen_rule(chat_id: &str) -> Option<Option<SeenRule>> {
     let kept = kept_horizons().lock().unwrap_or_else(|e| e.into_inner());
     let (v, me, members) = kept.get(chat_id)?;
-    Some(peer_horizon(&v.to_string(), me, members))
+    Some(kept_rule(v, me, members))
+}
+
+/// The Seen rule from kept horizons: none once the account's messaging
+/// policy is known to be "None", though they were read before (TASK-1177).
+fn kept_rule(v: &serde_json::Value, me: &str, members: &[String]) -> Option<SeenRule> {
+    if super::receipts_policy::of(me) == ReceiptsPolicy::Nobody {
+        return None;
+    }
+    peer_horizon(&v.to_string(), me, members)
 }
 
 /// The chat's kept horizons dropped, so it shows no Seen: its roster
@@ -6968,7 +6999,7 @@ pub fn seen_after_roster(chat_id: &str, members: Vec<String>) -> Option<Option<S
     let mut kept = kept_horizons().lock().unwrap_or_else(|e| e.into_inner());
     let (v, me, kept_members) = kept.get_mut(chat_id)?;
     *kept_members = members;
-    Some(peer_horizon(&v.to_string(), me, kept_members))
+    Some(kept_rule(v, me, kept_members))
 }
 
 /// The chat's Seen rule after a member's pushed read receipt (`user`'s
@@ -7022,7 +7053,7 @@ pub fn seen_after_receipt(
             None => list.push(entry),
         }
     }
-    Some(peer_horizon(&v.to_string(), me, members))
+    Some(kept_rule(v, me, members))
 }
 
 /// A chat's members' MRIs: a 1:1 chat's two from its id, else the ones read

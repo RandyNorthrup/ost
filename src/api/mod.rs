@@ -95,6 +95,7 @@ pub mod quick_views;
 pub mod quiet_chats;
 pub mod reader_text;
 pub mod recaps;
+pub mod receipts_policy;
 pub mod recent_files;
 pub mod recommended;
 pub mod regional;

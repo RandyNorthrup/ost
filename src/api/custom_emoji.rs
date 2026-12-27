@@ -300,7 +300,11 @@ pub async fn effective_policies(
         status.as_u16(),
         text.chars().take(300).collect::<String>()
     );
-    serde_json::from_str(&text).context("Effective policies reply")
+    let policies = serde_json::from_str(&text).context("Effective policies reply")?;
+    // (Whose choice read receipts are comes with the messaging policy: the
+    // one read is for both, TASK-1177.)
+    super::receipts_policy::note(client, &policies);
+    Ok(policies)
 }
 
 /// Your Teams messaging policy (effective_policies' teamsMessagingPolicy).
@@ -312,6 +316,17 @@ pub async fn messaging_policy(client: &TeamsClient) -> Result<serde_json::Value>
 /// `deleteCustomEmojis` (Teams' `enableCustomEmojiDeletion`); off unless set.
 pub async fn deletion_allowed(client: &TeamsClient) -> Result<bool> {
     Ok(find_bool(&messaging_policy(client).await?, "deleteCustomEmojis").unwrap_or(false))
+}
+
+/// The first value named `key` anywhere in `v`.
+pub(super) fn find<'v>(v: &'v serde_json::Value, key: &str) -> Option<&'v serde_json::Value> {
+    match v {
+        serde_json::Value::Object(m) => {
+            m.get(key).or_else(|| m.values().find_map(|c| find(c, key)))
+        }
+        serde_json::Value::Array(a) => a.iter().find_map(|c| find(c, key)),
+        _ => None,
+    }
 }
 
 /// The first boolean named `key` anywhere in `v`.
