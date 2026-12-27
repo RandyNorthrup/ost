@@ -4467,7 +4467,7 @@ Item {
                 visible: !root.virtualAppointment && root.meetingOptionsOffered
                 value: root.lobbyBypass
                 options: [[PaneOptions.ORG_DEFAULT, qsTr("Organization default")], ["Only organizers and co-organizers", qsTr("Only organizers and co-organizers")], ["People who were invited", qsTr("People who were invited")], ["People in my org", qsTr("People in my org")],
-                    ["People in my org and guests", qsTr("People in my org and guests")], ["Everyone", qsTr("Everyone")]]
+                    ["People in my org and guests", qsTr("People in my org and guests")], ["People in my org, trusted orgs, and guests", qsTr("People in my org, trusted orgs, and guests")], ["Everyone", qsTr("Everyone")]]
                 accessible: qsTr("Who can bypass the lobby?")
                 onChosen: v => { root.lobbyBypass = v; root.pickOption("AutoAdmittedUsers", PaneOptions.lobbyValue(v)) }
             }
@@ -4479,7 +4479,8 @@ Item {
                 objectName: "recordAutoDropdown"
                 visible: root.meetingOptionsOffered
                 value: root.recordAuto
-                options: [[PaneOptions.ORG_DEFAULT, qsTr("Organization default")], ["Off", qsTr("Off")], ["On", qsTr("On", "calling:kar4y63pl")]]
+                options: [[PaneOptions.ORG_DEFAULT, qsTr("Organization default")], ["Record and transcribe", qsTr("Record and transcribe")], ["Transcribe only", qsTr("Transcribe only", "reply:meetingsOptions")],
+                    ["Record only", qsTr("Record only", "reply:meetingsOptions")], ["Off", qsTr("Off")]]
                 accessible: qsTr("Record and transcribe automatically")
                 onChosen: v => { root.recordAuto = v; root.pickOption("AutoRecordAndTranscribeMode", PaneOptions.recordValue(v)) }
             }

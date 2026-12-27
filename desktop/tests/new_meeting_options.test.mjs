@@ -14,12 +14,15 @@ test("each lobby pick is the option's value", () => {
     assert.equal(O.lobbyValue("People who were invited"), "InvitedUsers");
     assert.equal(O.lobbyValue("People in my org"), "EveryoneInCompanyExcludingGuests");
     assert.equal(O.lobbyValue("People in my org and guests"), "EveryoneInCompany");
+    assert.equal(O.lobbyValue("People in my org, trusted orgs, and guests"), "EveryoneInSameAndFederatedCompany");
     assert.equal(O.lobbyValue("Everyone"), "Everyone");
     assert.equal(O.lobbyValue("nope"), "");
 });
 
-test("record on and off, and the organization's default sends nothing", () => {
-    assert.equal(O.recordValue("On"), "AutoRecordingAndTranscription");
+test("each recording pick is the option's value, and the organization's default sends nothing", () => {
+    assert.equal(O.recordValue("Record and transcribe"), "AutoRecordingAndTranscription");
+    assert.equal(O.recordValue("Transcribe only"), "AutoTranscriptionOnly");
+    assert.equal(O.recordValue("Record only"), "AutoRecordingOnly");
     assert.equal(O.recordValue("Off"), "Off");
     assert.equal(O.recordValue(O.ORG_DEFAULT), "");
     assert.equal(O.lobbyValue(O.ORG_DEFAULT), "");

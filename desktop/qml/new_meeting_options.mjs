@@ -19,7 +19,15 @@ const LOBBY = {
     "People who were invited": "InvitedUsers",
     "People in my org": "EveryoneInCompanyExcludingGuests",
     "People in my org and guests": "EveryoneInCompany",
+    "People in my org, trusted orgs, and guests": "EveryoneInSameAndFederatedCompany",
     "Everyone": "Everyone",
+};
+
+const RECORD = {
+    "Record and transcribe": "AutoRecordingAndTranscription",
+    "Transcribe only": "AutoTranscriptionOnly",
+    "Record only": "AutoRecordingOnly",
+    "Off": "Off",
 };
 
 /// "Who can bypass the lobby?"'s pick as AutoAdmittedUsers' value; ""
@@ -29,14 +37,10 @@ export function lobbyValue(label) {
 }
 
 /// "Record and transcribe automatically"'s pick as
-/// AutoRecordAndTranscribeMode's value (Teams' own Apply sends
-/// AutoRecordingAndTranscription for Record and transcribe, measured
-/// 2026-12-24); "" (nothing to send) for the organization's default. "Off"
-/// is a pick like any other and is sent.
+/// AutoRecordAndTranscribeMode's value; "" (nothing to send) for the
+/// organization's default. "Off" is a pick like any other and is sent.
 export function recordValue(label) {
-    if (label === "On") return "AutoRecordingAndTranscription";
-    if (label === "Off") return "Off";
-    return "";
+    return RECORD[label] || "";
 }
 
 /// The options' names as the pane shows them, `tr` the translator

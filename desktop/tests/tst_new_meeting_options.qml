@@ -62,6 +62,9 @@ Item {
     }
     readonly property Ost.PersonalEventPage personal: personalMade.item as Ost.PersonalEventPage
 
+    // (A made meeting's options: its words for the same values.)
+    Ost.MeetingOptionsDialog { id: optionsDialog }
+
     SignalSpy {
         id: actions
         target: view
@@ -101,7 +104,7 @@ Item {
         function test_the_picks_reach_the_schedule() {
             const form = newForm()
             drop("lobbyBypassDropdown").chosen("Only organizers and co-organizers")
-            drop("recordAutoDropdown").chosen("On")
+            drop("recordAutoDropdown").chosen("Record and transcribe")
             const a = scheduled(form)
             compare(a.options, { AutoAdmittedUsers: "OrganizerOnly", AutoRecordAndTranscribeMode: "AutoRecordingAndTranscription" })
             compare(a.form.subject, "Plan")
@@ -122,7 +125,7 @@ Item {
             drop("lobbyBypassDropdown").chosen("People in my org and guests")
             compare(scheduled(form).options, { AutoRecordAndTranscribeMode: "Off", AutoAdmittedUsers: "EveryoneInCompany" }, "Off chosen: sent")
             form = newForm()
-            drop("recordAutoDropdown").chosen("On")
+            drop("recordAutoDropdown").chosen("Record and transcribe")
             drop("recordAutoDropdown").chosen("Organization default")
             compare(drop("recordAutoDropdown").value, "Organization default")
             compare(scheduled(form).options, {}, "back to the default: nothing sent")
@@ -132,6 +135,32 @@ Item {
             form = newForm()
             compare(drop("lobbyBypassDropdown").value, "Organization default")
             compare(scheduled(form).options, {})
+        }
+
+        // Teams' six lobby values and four recording values, each sent as
+        // its own; and a made meeting's options dialog has the same words
+        // for them, so none shows as Teams' name for it.
+        function test_the_lists_offer_every_value_teams_has() {
+            const lists = { lobbyBypassDropdown: "AutoAdmittedUsers", recordAutoDropdown: "AutoRecordAndTranscribeMode" }
+            const teams = {
+                AutoAdmittedUsers: ["OrganizerOnly", "InvitedUsers", "EveryoneInCompanyExcludingGuests", "EveryoneInCompany", "EveryoneInSameAndFederatedCompany", "Everyone"],
+                AutoRecordAndTranscribeMode: ["AutoRecordingAndTranscription", "AutoTranscriptionOnly", "AutoRecordingOnly", "Off"]
+            }
+            for (const name in lists) {
+                const option = lists[name]
+                newForm()
+                const offered = drop(name).options.filter(o => o[0] !== "Organization default")
+                const sent = []
+                for (const [value, words] of offered) {
+                    const form = newForm()
+                    drop(name).chosen(value)
+                    const options = scheduled(form).options
+                    compare(Object.keys(options), [option], value)
+                    sent.push(options[option])
+                    compare(optionsDialog.valueName(option, options[option]), words, "the options dialog's words")
+                }
+                compare(sent, teams[option], option)
+            }
         }
 
         // A virtual appointment's recording starts at the default too.
