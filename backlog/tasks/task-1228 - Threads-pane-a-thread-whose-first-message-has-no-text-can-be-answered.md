@@ -1,11 +1,11 @@
 ---
 id: TASK-1228
 title: 'Threads pane: a thread whose first message has no text can be answered'
-status: Done
+status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-26T23:12:00Z'
-updated_date: '2026-12-27T00:28:00Z'
+updated_date: '2026-12-27T00:53:00Z'
 labels:
   - bug
   - desktop
@@ -25,6 +25,7 @@ In a Threads channel, opening a thread whose first message is only a file, a for
 - [x] #1 The reply box shows in every open thread, whatever its first message is
 - [x] #2 A thread without a text of its own has Teams' title in the pane, in its list and in Replied in thread
 - [x] #3 Tests for a first message that is only a file, a forward without a note, a deleted one and one that isn't loaded
+- [ ] #4 Seen live: a reply goes out under a first message that is only a file, a forward without a note and a deleted one, with the titles Teams shows
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -49,10 +50,7 @@ Not checked live in OST, and the titles not measured in Teams.
 Live look (with the compose slot):
 1. In a Threads channel: a message that is only a file, a forward without a note, and one with a reply that is then deleted. Reply in thread on each: the reply box is there and a reply goes out; the header says "Sent a file", "Forwarded a message", "Thread".
 2. The same three in Teams, for the titles.
+
+Built so far: A thread whose first message has no text (only a file, forwarded, deleted, or not loaded) can be answered: its reply box was missing. It is called what Teams calls it: "Sent a file", "Forwarded a message" or "Thread".
+Open: the live look.
 <!-- SECTION:NOTES:END -->
-
-## Final Summary
-
-<!-- SECTION:FINAL_SUMMARY:BEGIN -->
-A thread whose first message has no text (only a file, forwarded, deleted, or not loaded) can be answered: its reply box was missing. It is called what Teams calls it: "Sent a file", "Forwarded a message" or "Thread".
-<!-- SECTION:FINAL_SUMMARY:END -->
