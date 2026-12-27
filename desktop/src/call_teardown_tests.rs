@@ -424,6 +424,61 @@ async fn an_exit_withdraws_a_consult_and_a_transfer_being_placed() {
     }
 }
 
+/// The pre-join's call as it stands in the slot once it is placed.
+fn preheat(tag: &str, call: Option<OutgoingCall>) -> Preheat {
+    Preheat {
+        url: String::new(),
+        tag: tag.into(),
+        call,
+        cancel: None,
+        stop: Default::default(),
+        breakout: None,
+        joining: false,
+        early: Vec::new(),
+    }
+}
+
+/// The pre-join's minute over: its call is taken out of the slot
+/// (prejoin_call_logic's take_expired) and left by a task. It counts itself
+/// all the way, so an exit between those steps waits for the leave too.
+#[tokio::test]
+async fn an_exit_waits_for_a_preheated_call_whose_minute_is_over() {
+    const TAG: &str = "exit-test-expired";
+    let _turn = EXIT_WAITS.lock().await;
+    let _here = open_calls::count_here();
+    let server = MockServer::start();
+    let link = test_call::l("leave");
+    let answered = Arc::new(AtomicBool::new(false));
+    let done = answered.clone();
+    server.on("POST", &link, move |_| {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        done.store(true, Ordering::SeqCst);
+        Reply::json(200, serde_json::json!({}))
+    });
+    let mut slot = CallSlot {
+        preheat: Some(preheat(TAG, Some(test_call::call()))),
+        ..CallSlot::default()
+    };
+    let expired = prejoin_call_logic::take_expired(&mut slot, true, TAG);
+    // Out of the slot, not yet with the task that leaves it: the exit finds
+    // the slot empty.
+    assert!(take_every_call(&mut slot).is_empty());
+    let exit = within(leave_everything(Leaving::default()), LEAVES_WITHIN);
+    tokio::pin!(exit);
+    let mut asked = std::task::Context::from_waker(std::task::Waker::noop());
+    assert!(
+        exit.as_mut().poll(&mut asked).is_pending(),
+        "the exit went on while the call was in neither place"
+    );
+    dispose_preheat(&mut slot, expired.expect("the pre-join's own call"));
+    assert!(exit.await, "within the limit");
+    assert_eq!(server.requests_to(&link).len(), 1);
+    assert!(
+        answered.load(Ordering::SeqCst),
+        "the exit went on before the leave was answered"
+    );
+}
+
 /// The pre-join's call is one the exit waits for too (Codex on #1170):
 /// while it is being placed (until it is in the slot or its cancel is
 /// out), while it is left, and while Join now takes it over; and no moment
