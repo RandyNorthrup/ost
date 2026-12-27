@@ -1166,13 +1166,31 @@ fn operational_key(k: &str) -> bool {
         || id_key(&k)
 }
 
-/// A value that is an address rather than text.
+/// A value that is an address rather than text: a path, or a scheme with
+/// what an address has after it. The scheme is read without case, as a
+/// link's is (html_safe::link_ok: "HTTPS://..." opens too, Codex); text
+/// that only looks like one ("Data:Ann", "Https:Ann") is text.
 fn operational_value(s: &str) -> bool {
-    [
-        "http://", "https://", "file:", "data:", "msteams:", "mailto:", "/",
-    ]
-    .iter()
-    .any(|p| s.starts_with(p))
+    if s.starts_with('/') {
+        return true;
+    }
+    let Some((scheme, rest)) = s.split_once(':') else {
+        return false;
+    };
+    let is = |name: &str| scheme.eq_ignore_ascii_case(name);
+    if is("http") || is("https") {
+        rest.starts_with("//")
+    } else if is("file") {
+        rest.starts_with('/')
+    } else if is("msteams") {
+        rest.starts_with(['/', '?'])
+    } else if is("data") {
+        // Its media type, then a comma.
+        rest.split_once(',')
+            .is_some_and(|(kind, _)| kind.contains('/'))
+    } else {
+        is("mailto") && !rest.is_empty()
+    }
 }
 
 /// Tags drawn as a break between words: a line break, a rule, and every

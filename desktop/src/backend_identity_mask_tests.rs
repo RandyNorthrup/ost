@@ -9266,6 +9266,70 @@ fn a_hidden_name_between_angle_brackets_goes() {
     assert_eq!(v[2]["text"], "x <Attendee> hi");
 }
 
+/// An address is known by its scheme in any case, as a link is opened in
+/// any (html_safe::link_ok): it stays as written, as a whole value and in a
+/// tag. Text that only looks like one loses the name.
+#[test]
+fn an_address_is_known_by_its_scheme_in_any_case() {
+    let m = mask_of(
+        true,
+        &[json!({ "id": ANN, "name": "Ann", "identity_masked": true })],
+        ME,
+        THREAD,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    let seen = |value: &str| {
+        let mut v = json!([
+            { "sender": "Pat", "sender_mri": PRESENTER, "text": value },
+            { "sender": "Pat", "sender_mri": PRESENTER,
+              "html": format!("<p><a href=\"{value}\">Ann</a></p>") },
+        ]);
+        m.scrub(&mut v, false);
+        let html = v[1]["html"].as_str().unwrap();
+        let href = html
+            .strip_prefix("<p><a href=\"")
+            .and_then(|h| h.strip_suffix("\">Attendee</a></p>"))
+            .unwrap_or_else(|| panic!("{value}: {html}"));
+        (v[0]["text"].as_str().unwrap().to_string(), href.to_string())
+    };
+    let links = [
+        "https://example.test/?who=Ann",
+        "HTTPS://example.test/?who=Ann",
+        "HtTp://example.test/?who=Ann",
+        "Mailto:pat@example.test?subject=Ann",
+        "MAILTO:pat@example.test?subject=Ann",
+    ];
+    for link in links {
+        assert!(teams_cli::html_safe::link_ok(link), "{link}");
+    }
+    let others = [
+        "File:///tmp/who=Ann",
+        "MSTeams:/l/chat/0/0?topicName=Ann",
+        "msteams:?who=Ann",
+        "DATA:text/plain,Ann",
+        "/l/chat?at=1:2&who=Ann",
+    ];
+    for address in links.into_iter().chain(others) {
+        let kept = (address.to_string(), address.to_string());
+        assert_eq!(seen(address), kept, "{address}");
+    }
+    for text in [
+        "Https:Ann",
+        "http:Ann",
+        "File:Ann",
+        "Data:Ann",
+        "data:Ann,Ann",
+        "Msteams:Ann",
+        "Mailto-Ann",
+        "Note:Ann",
+        "xhttps://example.test/?who=Ann",
+    ] {
+        let without = text.replace("Ann", "Attendee");
+        assert_eq!(seen(text), (without.clone(), without), "{text}");
+    }
+}
+
 /// A hidden name written right beside text in a script with no spaces
 /// between its words (Chinese, Japanese) goes, in plain text and across
 /// markup, and so does a name written in such a script.
