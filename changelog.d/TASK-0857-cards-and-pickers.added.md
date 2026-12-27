@@ -8,3 +8,6 @@
   (TASK-0857).
 - Keyboard: a quoted message in a chat, and Remove Reference on the one in
   the message box, can be pressed by Enter or Space (TASK-0857).
+- Keyboard: a meeting's card in a channel works by keyboard: Tab reaches the
+  meeting, More options and Join, and Enter or Space presses them
+  (TASK-0857).
