@@ -15,6 +15,8 @@ Item {
     width: 800
     height: 800
 
+    // The app's own font: the line's height is measured below.
+    FontLoader { id: appFont; source: "../assets/fonts/OSTSans-Regular.ttf" }
     Ost.Theme { id: theme }
     Backend { id: backend }
     FilesBackend { id: filesBackend }
@@ -104,6 +106,17 @@ Item {
             compare(line(), "", "nothing found")
         }
 
+        // The picked chat, found again, is in the box already: nothing is
+        // refused. Another chat found next to it is.
+        function test_the_picked_chat_itself_is_not_refused() {
+            pick(root.design)
+            search("de", [root.design])
+            compare(line(), "")
+            compare(offered(), [])
+            found([root.design, root.launch])
+            compare(line(), root.why)
+        }
+
         // The pick taken off: the line goes, and what was found is offered
         // for what is still typed; the note stays through all of it.
         function test_the_line_goes_with_the_pick_and_the_note_stays() {
@@ -150,6 +163,8 @@ Item {
             dialog.close(); tryCompare(dialog, "opened", false)
             init()
             compare(line(), "")
+            compare(input().text, "")
+            compare(offered(), [], "found for the last search")
         }
 
         // A screen reader finds it as an alert, and hears it when it comes.
@@ -173,6 +188,7 @@ Item {
             search("a", [root.ann])
             const text = named("leftOutLine")
             verify(text, "the line")
+            compare(appFont.status, FontLoader.Ready)
             compare(dialog.height, height)
             compare(text.width, 534.67)
             verify(!text.truncated)
