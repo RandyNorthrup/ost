@@ -11920,6 +11920,14 @@ mod edit_form_tests;
 mod sanitize_tests;
 
 #[cfg(test)]
+#[path = "messages_sanitize_branch_tests.rs"]
+mod sanitize_branch_tests;
+
+#[cfg(test)]
+#[path = "messages_compose_branch_tests.rs"]
+mod compose_branch_tests;
+
+#[cfg(test)]
 #[path = "messages_reactors_net_tests.rs"]
 mod reactors_net_tests;
 
