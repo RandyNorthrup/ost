@@ -1433,7 +1433,7 @@ Rectangle {
     Popup {
         id: recapLearn
         parent: Overlay.overlay
-        modal: true; padding: 24.67
+        modal: true; focus: true; padding: 24.67
         anchors.centerIn: Overlay.overlay
         width: 676
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
@@ -1512,7 +1512,7 @@ Rectangle {
         id: qrDialog
         property string rows: ""
         parent: Overlay.overlay
-        modal: true; padding: 24
+        modal: true; focus: true; padding: 24
         anchors.centerIn: Overlay.overlay
         width: Math.min(600, (parent ? parent.width : 600) - 48)
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
@@ -1601,7 +1601,7 @@ Rectangle {
         // meeting's masking tightens. TASK-0642.)
         property bool keepOnMasking: true
         parent: Overlay.overlay
-        modal: true; padding: 37
+        modal: true; focus: true; padding: 37
         x: 32; y: 17
         width: parent.width - 64; height: parent.height - 34
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }

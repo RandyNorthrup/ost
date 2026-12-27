@@ -59,7 +59,7 @@ Popup {
     function pickFile() { files.open() }
 
     anchors.centerIn: Overlay.overlay
-    modal: true; width: 918; padding: 0
+    modal: true; focus: true; width: 918; padding: 0
     height: hasPicture ? 560.7 : 504.7
     background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
 

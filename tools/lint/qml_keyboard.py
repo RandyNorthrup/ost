@@ -49,6 +49,13 @@ merges PRs whose CI ran against an older baseline, and a PR that removes a
 pointer-only button must not turn main's Lint red for the next one. The
 fix batches lower the baseline on purpose.
 
+A modal popup must take the keyboard (TASK-1271): `focus: true` on every
+Popup, Dialog, Drawer or Menu (or a component made from one) with `modal:`
+set. Without it Qt Quick leaves the focus where it was: typing goes into the
+page under the open dialog, Tab doesn't reach its buttons and Esc doesn't
+close it. One that puts the focus on a field of its own as it opens needs it
+too. There is no baseline and no exemption for this.
+
 Usage: tools/lint/qml_keyboard.py            check against the baseline
        tools/lint/qml_keyboard.py --report   every finding, and the count by file
        tools/lint/qml_keyboard.py --update   write the baseline from the tree
@@ -883,6 +890,34 @@ def scope(objs, o):
     return out
 
 
+POPUPS = {"Popup", "Dialog", "Drawer", "Menu"}
+
+
+def is_set(text, name):
+    """Whether the first `name:` in `text` is anything but a literal false."""
+    value = binding(text, name)
+    return value is not None and value.split(";")[0].strip() != "false"
+
+
+def modals_without_focus(tree):
+    """[(path, line, type)]: each modal popup that doesn't take the keyboard,
+    where its `modal:` is written (or where a use turns its component's focus
+    off). A component's is fine when every use of it says `focus: true`."""
+    out = []
+    for path, (src, objs) in sorted(tree.files.items()):
+        for o in objs:
+            base, text = tree.base(path, o)
+            if base.rsplit(".", 1)[-1] not in POPUPS or not is_set(text, "modal") or is_set(text, "focus"):
+                continue
+            if binding(o["text"], "modal") is None and binding(o["text"], "focus") is None:
+                continue  # (its component's finding)
+            uses = tree.instances(o) if o["parent"] is None or o["inline"] else []
+            if uses and all(is_set(tree.base(p, u)[1], "focus") for p, _objs, u in uses):
+                continue
+            out.append((path, line_of(src, o["start"]), o["type"]))
+    return out
+
+
 def load_tree(folder=QML):
     files = {}
     for dirpath, _dirs, names in os.walk(folder):
@@ -919,7 +954,8 @@ def main(argv=None):
     ap.add_argument("--report", action="store_true", help="list every finding and the count by file")
     ap.add_argument("--update", action="store_true", help="write the baseline from the tree")
     args = ap.parse_args(argv)
-    found = findings(load_tree())
+    tree = load_tree()
+    found = findings(tree)
     current = counts(found)
     if args.report:
         for path, line, _kind, detail in found:
@@ -934,6 +970,9 @@ def main(argv=None):
             f.write("\n")
         print(f"qml_keyboard: baseline written, {len(found)} in {len(current)} files")
         return 0
+    unfocused = modals_without_focus(tree)
+    for path, line, typ in unfocused:
+        print(f"{path}:{line}: a modal {typ} without `focus: true`: the keyboard stays in the page under it")
     with open(BASELINE, encoding="utf-8") as f:
         baseline = json.load(f)
     over, under = compare(current, baseline)
@@ -944,6 +983,7 @@ def main(argv=None):
         print(over)
         print("qml_keyboard: pointer-only buttons need focus, Enter/Space and an accessible role and name (TASK-0857);")
         print("  a focus ring bound to visualFocus or focusReason needs a Control (TASK-0870). --report lists each")
+    if over or unfocused:
         return 1
     print(f"qml_keyboard: {len(found)} pointer-only buttons, none above the baseline")
     return 0

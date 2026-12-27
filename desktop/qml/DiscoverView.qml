@@ -939,7 +939,7 @@ Rectangle {
         // post from" 20/28 semibold with Close at its end; the text 15
         // under it, 14/20.)
         anchors.centerIn: Overlay.overlay
-        modal: true; width: 600; padding: 32
+        modal: true; focus: true; width: 600; padding: 32
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         readonly property var channels: list.filter(e => e.kind === "CHANNEL")
         readonly property var people: list.filter(e => e.kind === "AUTHOR")

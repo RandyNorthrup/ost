@@ -139,7 +139,7 @@ Popup {
 
     parent: Overlay.overlay
     anchors.centerIn: Overlay.overlay
-    modal: true; width: 600; height: 600; padding: 24
+    modal: true; focus: true; width: 600; height: 600; padding: 24
     closePolicy: Popup.CloseOnEscape
     onAboutToHide: { discard.close(); namingMenu.close() }
     background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
@@ -571,7 +571,7 @@ Popup {
         id: discard
         parent: Overlay.overlay
         anchors.centerIn: Overlay.overlay
-        modal: true; width: 400; padding: 24
+        modal: true; focus: true; width: 400; padding: 24
         height: 154
         closePolicy: Popup.CloseOnEscape
         background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }

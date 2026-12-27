@@ -756,5 +756,43 @@ class Baseline(unittest.TestCase):
         self.assertEqual(qk.compare(qk.counts(qk.findings(qk.load_tree())), baseline)[0], "")
 
 
+class Modals(unittest.TestCase):
+    """A modal popup takes the keyboard (TASK-1271)."""
+
+    def modals(self, files):
+        tree = qk.Tree({f"desktop/qml/{name}.qml": src for name, src in files.items()})
+        return [(os.path.basename(p), line, typ) for p, line, typ in qk.modals_without_focus(tree)]
+
+    def test_a_modal_popup_without_focus(self):
+        src = "import QtQuick\nItem {\n    Popup {\n        modal: true\n        Item { focus: true }\n    }\n}\n"
+        for own in ("modal: true", "modal: root.big", "modal: true; width: 9", "modal: true; focus: false"):
+            self.assertEqual(self.modals({"A": src.replace("modal: true", own)}), [("A.qml", 3, "Popup")], own)
+
+    def test_focus_or_not_modal_is_fine(self):
+        for own in ("modal: true; focus: true", "modal: false; focus: false", "modal: false", "width: 9"):
+            self.assertEqual(self.modals({"A": "Item { Popup {\n" + own + "\n} }\n"}), [], own)
+
+    def test_other_controls_and_a_qualifier(self):
+        self.assertEqual([t for *_, t in self.modals({"A": "Item { QC.Dialog { modal: true } }\n"})], ["QC.Dialog"])
+        self.assertEqual(self.modals({"A": "Item { Card { modal: true } }\n"}), [])
+
+    def test_a_component_is_named_once_where_modal_stands(self):
+        dlg, use = "Popup {\n    modal: true\n}\n", "Item { Dlg { id: a } Dlg { id: b } }\n"
+        self.assertEqual(self.modals({"Dlg": dlg, "B": use}), [("Dlg.qml", 1, "Popup")])
+        # Every use says it itself: fine. One doesn't: not.
+        said = "Item { Dlg { focus: true } Dlg { focus: true } }\n"
+        self.assertEqual(self.modals({"Dlg": dlg, "B": said}), [])
+        self.assertEqual(self.modals({"Dlg": dlg, "B": said, "C": use}), [("Dlg.qml", 1, "Popup")])
+
+    def test_a_use_that_turns_it_off_or_makes_it_modal(self):
+        good = "Popup {\n    modal: true; focus: true\n}\n"
+        self.assertEqual(self.modals({"Dlg": good, "B": "Item { Dlg { focus: false } }\n"}), [("B.qml", 1, "Dlg")])
+        plain = "Popup {\n    width: 9\n}\n"
+        self.assertEqual(self.modals({"Dlg": plain, "B": "Item { Dlg { modal: true } }\n"}), [("B.qml", 1, "Dlg")])
+
+    def test_every_one_in_the_tree_takes_it(self):
+        self.assertEqual(qk.modals_without_focus(qk.load_tree()), [])
+
+
 if __name__ == "__main__":
     unittest.main()

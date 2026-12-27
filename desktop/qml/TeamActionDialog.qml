@@ -59,7 +59,7 @@ Popup {
     function start(k, name) { kind = k; teamName = name; checked = false; open() }
 
     anchors.centerIn: Overlay.overlay
-    modal: true; width: 600
+    modal: true; focus: true; width: 600
     height: buttonsBottom + 52
     // Where the buttons end, once what it shows is made.
     property real buttonsBottom: 0

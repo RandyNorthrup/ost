@@ -333,7 +333,7 @@ Rectangle {
         property int count: 2
         function start() { count = 2; countInput.text = "2"; open() }
         anchors.centerIn: Overlay.overlay
-        modal: true; width: 600; padding: 24
+        modal: true; focus: true; width: 600; padding: 24
         background: FluentSurface { depth: 64; radius: 8 }
         Overlay.modal: Rectangle { color: root.th.dialogScrim }
         contentItem: Column {

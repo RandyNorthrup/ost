@@ -157,7 +157,7 @@ Popup {
     }
 
     anchors.centerIn: Overlay.overlay
-    modal: true; width: 600; height: channelMode ? 449.3 : 483; padding: 24
+    modal: true; focus: true; width: 600; height: channelMode ? 449.3 : 483; padding: 24
     onClosed: if (channelMode) finished()
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }

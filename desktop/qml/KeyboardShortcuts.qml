@@ -26,7 +26,7 @@ Popup {
     property bool keepOnMasking: true
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
-    modal: true
+    modal: true; focus: true
     anchors.centerIn: parent
     width: Math.min(900, parent.width - 32)
     height: Math.min(583, parent.height - 32)

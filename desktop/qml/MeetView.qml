@@ -439,7 +439,7 @@ Item {
     Popup {
         id: joinPopup
         anchors.centerIn: Overlay.overlay
-        modal: true; padding: 24; width: 480
+        modal: true; focus: true; padding: 24; width: 480
         background: Rectangle { radius: 8; color: root.th.menu; border.color: root.th.hc("transparent", "#FFFFFF") }
         Overlay.modal: Rectangle { color: root.th.dialogScrim }
         readonly property bool ready: idInput.text.replace(/\s/g, "").length > 0

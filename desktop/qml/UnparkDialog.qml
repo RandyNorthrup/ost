@@ -27,7 +27,7 @@ Popup {
     function start() { field.text = ""; open(); Qt.callLater(() => field.forceActiveFocus()) }
 
     anchors.centerIn: Overlay.overlay
-    modal: true; width: 360; padding: 24
+    modal: true; focus: true; width: 360; padding: 24
     background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
 
     contentItem: Column {

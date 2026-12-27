@@ -7093,7 +7093,7 @@ Rectangle {
         property string title
         default property alias body: tdBody.data
         anchors.centerIn: Overlay.overlay
-        modal: true; padding: 24; width: 600
+        modal: true; focus: true; padding: 24; width: 600
         background: FluentSurface { depth: 64; radius: 8 }
         contentItem: Column {
             Item { width: 1; height: 19.4 }

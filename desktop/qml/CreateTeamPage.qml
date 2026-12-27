@@ -276,7 +276,7 @@ Rectangle {
         }
         parent: Overlay.overlay
         anchors.centerIn: Overlay.overlay
-        modal: true; width: 600; height: 600; padding: 24
+        modal: true; focus: true; width: 600; height: 600; padding: 24
         closePolicy: Popup.CloseOnEscape
         background: FluentSurface { depth: 64; radius: 8; color: page.th.surface }
         Overlay.modal: Rectangle { color: page.th.dialogScrim }

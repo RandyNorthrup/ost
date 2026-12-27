@@ -40,7 +40,7 @@ Popup {
     property date eventStart: new Date()
     signal saved(var list)
     parent: Overlay.overlay
-    modal: true; padding: 0
+    modal: true; focus: true; padding: 0
     x: (parent.width - width) / 2; y: Math.max(16, (parent.height - height) / 2)
     width: 660; height: 600
     closePolicy: Popup.CloseOnEscape

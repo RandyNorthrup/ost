@@ -127,7 +127,7 @@ Popup {
     }
 
     anchors.centerIn: Overlay.overlay
-    modal: true; width: 600; padding: 24
+    modal: true; focus: true; width: 600; padding: 24
     height: Overlay.overlay ? Overlay.overlay.height : 680
     background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
 

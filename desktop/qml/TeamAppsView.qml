@@ -250,7 +250,7 @@ Item {
         function start() { nameField.text = ""; urlField.text = ""; descField.text = ""; icon = ""; open(); nameField.forceActiveFocus() }
         readonly property bool valid: nameField.text.trim().length > 0 && /^https:\/\//i.test(urlField.text.trim()) && descField.text.trim().length > 0
         anchors.centerIn: Overlay.overlay
-        modal: true; width: 600; height: 561.8; padding: 24
+        modal: true; focus: true; width: 600; height: 561.8; padding: 24
         closePolicy: Popup.CloseOnEscape
         background: FluentSurface { depth: 64; radius: 8; color: view.ui.surface }
         Overlay.modal: Rectangle { color: view.ui.dialogScrim }

@@ -345,7 +345,7 @@ Rectangle {
         readonly property string unable: qsTr("Couldn't join this team with that code. Double-check the code or try another one.")
         parent: Overlay.overlay
         anchors.centerIn: Overlay.overlay
-        modal: true; width: 400; padding: 24
+        modal: true; focus: true; width: 400; padding: 24
         height: errText.height + 48 + 31.3 + 20
         closePolicy: Popup.CloseOnEscape
         background: FluentSurface { depth: 64; radius: 8; color: page.th.surface }

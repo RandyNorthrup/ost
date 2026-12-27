@@ -100,7 +100,7 @@ Popup {
     }
 
     anchors.centerIn: Overlay.overlay
-    modal: true; width: 600
+    modal: true; focus: true; width: 600
     height: mode === "delete" ? 164.7 : mode === "edit" ? 364.7 : 594.7
     topPadding: 27; leftPadding: 32; rightPadding: 32; bottomPadding: 32
     closePolicy: Popup.CloseOnEscape

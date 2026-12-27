@@ -976,7 +976,7 @@ Rectangle {
     Popup {
         id: unregisterDialog
         parent: Overlay.overlay
-        modal: true; padding: 24
+        modal: true; focus: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 600
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
@@ -1034,7 +1034,7 @@ Rectangle {
         // meeting's masking tightens. TASK-0642.)
         property bool keepOnMasking: true
         parent: Overlay.overlay
-        modal: true; padding: 24
+        modal: true; focus: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 600
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
@@ -1871,7 +1871,7 @@ Rectangle {
         // meeting's masking tightens. TASK-0642.)
         property bool keepOnMasking: true
         parent: Overlay.overlay
-        modal: true; padding: 24
+        modal: true; focus: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: Math.max(320, Math.min(600, parent.width * 0.9))
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
@@ -1937,7 +1937,7 @@ Rectangle {
         // meeting's masking tightens. TASK-0642.)
         property bool keepOnMasking: true
         parent: Overlay.overlay
-        modal: true; padding: 24
+        modal: true; focus: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 600
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
@@ -1984,7 +1984,7 @@ Rectangle {
     Popup {
         id: collRemove
         parent: Overlay.overlay
-        modal: true; padding: 24
+        modal: true; focus: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 480
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
@@ -2006,7 +2006,7 @@ Rectangle {
     Popup {
         id: collDelete
         parent: Overlay.overlay
-        modal: true; padding: 24
+        modal: true; focus: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 480
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
@@ -2989,7 +2989,7 @@ Rectangle {
     Popup {
         id: saveDialog
         parent: Overlay.overlay
-        modal: true; padding: 24
+        modal: true; focus: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 600
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
@@ -3878,7 +3878,7 @@ Rectangle {
         // meeting's masking tightens. TASK-0642.)
         property bool keepOnMasking: true
         parent: Overlay.overlay
-        modal: true; padding: 0
+        modal: true; focus: true; padding: 0
         x: (parent.width - width) / 2; y: Math.max(16, (parent.height - height) / 2)
         width: 600; height: Math.min(edCol.implicitHeight + 48, parent.height - 32)
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
@@ -4135,7 +4135,7 @@ Rectangle {
     Popup {
         id: emailTiming
         parent: Overlay.overlay
-        modal: true; padding: 24
+        modal: true; focus: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 480
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
@@ -4210,7 +4210,7 @@ Rectangle {
     Popup {
         id: branding
         parent: Overlay.overlay
-        modal: true; padding: 24; topPadding: 12
+        modal: true; focus: true; padding: 24; topPadding: 12
         x: (parent.width - width) / 2; y: Math.max(16, (parent.height - height) / 2)
         width: 722
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
@@ -4429,7 +4429,7 @@ Rectangle {
         // meeting's masking tightens. TASK-0642.)
         property bool keepOnMasking: true
         parent: Overlay.overlay
-        modal: true; padding: 24
+        modal: true; focus: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 722
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
@@ -4490,7 +4490,7 @@ Rectangle {
     Popup {
         id: roomOptions
         parent: Overlay.overlay
-        modal: true; padding: 24
+        modal: true; focus: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 600
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
@@ -4536,7 +4536,7 @@ Rectangle {
     Popup {
         id: connectApps
         parent: Overlay.overlay
-        modal: true; padding: 25
+        modal: true; focus: true; padding: 25
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 900
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
@@ -4600,7 +4600,7 @@ Rectangle {
     Popup {
         id: publishDialog
         parent: Overlay.overlay
-        modal: true; padding: 24
+        modal: true; focus: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 800
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
@@ -4666,7 +4666,7 @@ Rectangle {
     Popup {
         id: shareDialog
         parent: Overlay.overlay
-        modal: true; padding: 24
+        modal: true; focus: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 800
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
@@ -4784,7 +4784,7 @@ Rectangle {
     Popup {
         id: cancelDialog
         parent: Overlay.overlay
-        modal: true; padding: 24
+        modal: true; focus: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 480
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }

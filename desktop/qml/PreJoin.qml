@@ -986,7 +986,7 @@ Window {
     QC.Popup {
         id: accountsDialog
         parent: QC.Overlay.overlay
-        modal: true; dim: true
+        modal: true; focus: true; dim: true
         x: (win.contentItem.width - width) / 2; y: (win.contentItem.height - height) / 2
         width: 440; height: 540; padding: 0
         QC.Overlay.modal: Rectangle { color: theme.pick("#66000000", "#99000000", "#CC000000") }

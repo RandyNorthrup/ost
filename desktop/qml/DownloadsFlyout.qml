@@ -210,7 +210,7 @@ Popup {
     Popup {
         id: clearConfirm
         x: 1; y: 40; width: 358; height: 200; padding: 0
-        modal: true
+        modal: true; focus: true
         background: FluentSurface { depth: 28; radius: 8; color: root.th.surface }
         HubButton { x: 318; y: 6; icon: "dismiss-20"; label: qsTr("Close"); onClicked: clearConfirm.close() }
         Text {

@@ -5197,7 +5197,7 @@ Item {
     Popup {
         id: liveEventsRetiring
         anchors.centerIn: Overlay.overlay
-        modal: true; padding: 0
+        modal: true; focus: true; padding: 0
         width: 340; height: lerCol.implicitHeight + 23.3
         background: Rectangle { radius: 2; color: theme.menu; border.color: theme.hc("transparent", "#FFFFFF") }
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
@@ -5273,7 +5273,7 @@ Item {
     // only the calendar is dimmed (dialogDim, TASK-0749).
     component Dialog600: Popup {
         anchors.centerIn: parent
-        modal: true; dim: false; padding: 24
+        modal: true; focus: true; dim: false; padding: 24
         width: 600
         // (A FluentSurface's own colours: theme.menu, white edge in High contrast.)
         background: FluentSurface { depth: 64; radius: 8 }
@@ -5485,7 +5485,7 @@ Item {
             viewNameRef.forceActiveFocus()
         }
         anchors.centerIn: Overlay.overlay
-        modal: true; padding: 0
+        modal: true; focus: true; padding: 0
         width: 340; height: 208.67
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
         background: Rectangle { radius: 4; color: theme.menu; border.color: theme.hc("transparent", "#FFFFFF") }

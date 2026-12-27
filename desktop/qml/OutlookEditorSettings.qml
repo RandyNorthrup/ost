@@ -32,7 +32,7 @@ Popup {
     /// The event page (its calendarCall).
     property var form: null
     parent: Overlay.overlay
-    modal: true; padding: 0
+    modal: true; focus: true; padding: 0
     x: (parent.width - width) / 2; y: 0
     width: 600; height: Math.min(632, parent ? parent.height : 632)
     background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }

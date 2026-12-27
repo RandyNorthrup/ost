@@ -22,7 +22,7 @@ Popup {
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     parent: Overlay.overlay
-    modal: true
+    modal: true; focus: true
     width: Math.round(Overlay.overlay.width * 0.76)
     height: Math.round(Overlay.overlay.height * 0.82)
     x: (Overlay.overlay.width - width) / 2

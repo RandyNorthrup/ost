@@ -63,7 +63,7 @@ Popup {
     onOpened: if (kind === "rename") { field.forceActiveFocus(); field.cursorPosition = field.text.length }
 
     anchors.centerIn: Overlay.overlay
-    modal: true; padding: 24; width: 600
+    modal: true; focus: true; padding: 24; width: 600
     background: FluentSurface { depth: 64; radius: 8 }
     contentItem: Column {
         Item { width: 1; height: 19.4 }

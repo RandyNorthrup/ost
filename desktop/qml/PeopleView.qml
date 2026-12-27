@@ -643,7 +643,7 @@ Item {
         property bool keepOnMasking: true
         parent: Overlay.overlay
         anchors.centerIn: parent
-        width: 480; padding: 0; modal: true
+        width: 480; padding: 0; modal: true; focus: true
         property var picked: null
         property var results: []
         property var number: null
@@ -817,7 +817,7 @@ Item {
         id: formDialog
         parent: Overlay.overlay
         anchors.centerIn: parent
-        width: 320; padding: 0; modal: true
+        width: 320; padding: 0; modal: true; focus: true
         property bool editing: false
         property var person: null
         property var contact: null
@@ -876,7 +876,7 @@ Item {
         property var contact: null
         parent: Overlay.overlay
         anchors.centerIn: parent
-        width: 400; padding: 0; modal: true
+        width: 400; padding: 0; modal: true; focus: true
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         contentItem: Column {
             padding: 33; spacing: 20

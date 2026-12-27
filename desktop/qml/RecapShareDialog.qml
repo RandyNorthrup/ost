@@ -32,7 +32,7 @@ Popup {
     // The search box, once the dialog's inside is made.
     property var queryRef: null
     parent: Overlay.overlay
-    modal: true
+    modal: true; focus: true
     anchors.centerIn: parent
     width: 600; height: 280; padding: 0
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }

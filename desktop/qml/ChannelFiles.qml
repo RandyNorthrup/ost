@@ -311,7 +311,7 @@ Item {
         // meeting's masking tightens. TASK-0642.)
         property bool keepOnMasking: true
         anchors.centerIn: parent
-        width: 380; padding: 24; modal: true
+        width: 380; padding: 24; modal: true; focus: true
         onOpened: { folderName.text = ""; folderName.forceActiveFocus() }
         background: Rectangle { radius: 8; color: root.ui.menu; border.color: root.ui.dividerSoft }
         contentItem: Column {

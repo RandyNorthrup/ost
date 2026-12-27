@@ -27,7 +27,7 @@ Popup {
     property var existing: []
     signal created(string name, int color)
     parent: Overlay.overlay
-    modal: true; padding: 0
+    modal: true; focus: true; padding: 0
     x: (parent.width - width) / 2; y: (parent.height - height) / 2
     width: 600; height: 334.67
     background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }

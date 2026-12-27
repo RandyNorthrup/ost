@@ -368,7 +368,7 @@ Item {
 
     EditTeamDialog { id: editDialog; teamId: view.teamId; teamThread: view.teamThread }
     // (focus: Esc closes it, and the keyboard is back on Change picture.)
-    TeamPictureDialog { id: pictureDialog; focus: true; teamId: view.teamId; teamThread: view.teamThread; teamName: view.team.name || "" }
+    TeamPictureDialog { id: pictureDialog; teamId: view.teamId; teamThread: view.teamThread; teamName: view.team.name || "" }
     // The code, full screen.
     Popup {
         id: codeFull

@@ -60,7 +60,7 @@ Popup {
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     parent: Overlay.overlay
-    modal: true
+    modal: true; focus: true
     width: Math.round(Overlay.overlay.width * 0.76 * 10) / 10
     height: Math.round(Overlay.overlay.height * 0.82 * 10) / 10
     x: (Overlay.overlay.width - width) / 2
@@ -1194,7 +1194,7 @@ Popup {
     Popup {
         id: newFolderDialog
         parent: Overlay.overlay
-        modal: true
+        modal: true; focus: true
         anchors.centerIn: Overlay.overlay
         width: 390.7 + 2 * 24; padding: 24
         background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }

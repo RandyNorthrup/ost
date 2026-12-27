@@ -512,7 +512,7 @@ FluentSurface {
         // meeting's masking tightens. TASK-0642.)
         property bool keepOnMasking: true
         parent: Overlay.overlay
-        modal: true; padding: 24
+        modal: true; focus: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 480
         background: FluentSurface { depth: 64; radius: 8; color: pane.th.surface }
