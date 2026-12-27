@@ -105,7 +105,7 @@ FluentSurface {
     }
     HoverHandler { enabled: !root.dismissable; cursorShape: Qt.PointingHandCursor }
     TapHandler { enabled: !root.dismissable; onTapped: root.activated() }
-    activeFocusOnTab: root.inMessage
+    activeFocusOnTab: root.inMessage  // focus-stop: fixed per use (true in a message, false in the compose box and a dialog)
     Keys.onReturnPressed: e => { if (KeyPress.acts(e, root.inMessage)) root.activated() }
     Keys.onEnterPressed: e => { if (KeyPress.acts(e, root.inMessage)) root.activated() }
     Keys.onSpacePressed: e => { if (KeyPress.acts(e, root.inMessage)) root.activated() }
