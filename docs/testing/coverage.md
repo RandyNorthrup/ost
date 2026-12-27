@@ -291,7 +291,9 @@ integration flows in [`tools/coverage/flows`](../../tools/coverage/flows).
   spent building and running them.
 - **Files.** The app's downloads go to the flow's own folder
   (`XDG_DOWNLOAD_DIR`), and `{work}` in a step names that folder, so a
-  flow can check a downloaded file's bytes or upload one. Graph's JSON
+  flow can check a downloaded file's bytes or upload one; `files <secs>
+  <pattern> == <JSON>` waits until the files matching a pattern there have
+  those rights (`["0600"]`; `[]` once they're gone). Graph's JSON
   batching (`$batch`) is answered request by request from a `batch`
   route.
 - **One build.** The unit tests are built with the same features as the

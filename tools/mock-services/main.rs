@@ -17,7 +17,7 @@
 //!       obviously fake tokens, the unit tests' own.
 //!
 //! routes.json: `[{"method": "GET", "prefix": "https://…", "status": 200,
-//! "json": …}]`, or `"text"` for a text body, or `"file"` (relative to
+//! "json": …}]` (with `"location"`, that header too), or `"text"` for a text body, or `"file"` (relative to
 //! routes.json) for a JSON body kept in a file of its own, or `"batch"` for
 //! Graph's JSON batching (`$batch`): `[{"url": "<text in a request's url>",
 //! "status": 200, "json": …}]`, each request in the batch answered by the
@@ -181,7 +181,16 @@ fn answer(r: &Value, base: &Path) -> Result<Answer> {
         Box::new(move |_| Reply::text(status, &text))
     } else {
         let json = r["json"].clone();
-        Box::new(move |_| Reply::json(status, json.clone()))
+        // (Where what a POST made is: a delivered message's id is read
+        // from it.)
+        let location = r["location"].as_str().map(str::to_string);
+        Box::new(move |_| {
+            let reply = Reply::json(status, json.clone());
+            match &location {
+                Some(l) => reply.header("location", l),
+                None => reply,
+            }
+        })
     })
 }
 

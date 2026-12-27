@@ -11,13 +11,13 @@ use std::path::{Path, PathBuf};
 /// `$XDG_STATE_HOME/ost`, else `~/.local/state/ost`. None without either:
 /// OST never falls back to the shared temp folder for its state.
 pub fn state_dir() -> Option<PathBuf> {
-    state_dir_from(&|n| std::env::var_os(n))
+    state_dir_from(&env_os)
 }
 
 /// `$XDG_RUNTIME_DIR/ost` (per-user, cleared at logout), else
 /// `state_dir()/run`: never the shared temp folder.
 pub fn runtime_dir() -> Option<PathBuf> {
-    runtime_dir_from(&|n| std::env::var_os(n))
+    runtime_dir_from(&env_os)
 }
 
 /// The user's home folder from the password database (for a process
@@ -43,6 +43,85 @@ pub fn passwd_home() -> Option<std::ffi::OsString> {
         }
         let dir = std::ffi::CStr::from_ptr(pwd.pw_dir).to_bytes();
         (!dir.is_empty()).then(|| std::ffi::OsStr::from_bytes(dir).to_os_string())
+    }
+}
+
+/// An environment variable; a test's own folders first ([`test_home`]).
+fn env_os(name: &str) -> Option<std::ffi::OsString> {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(v) = test_home::var(name) {
+        return v;
+    }
+    std::env::var_os(name)
+}
+
+/// A home of a test's own (this thread's): what [`state_dir`],
+/// [`runtime_dir`], [`cache_base`] and the account folders answer there,
+/// and the profile, so a test runs the real paths without the user's files
+/// or the process's environment.
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub mod test_home {
+    use std::cell::RefCell;
+    use std::ffi::OsString;
+    use std::path::{Path, PathBuf};
+
+    thread_local! {
+        static HOME: RefCell<Option<(PathBuf, Option<String>)>> = const { RefCell::new(None) };
+    }
+
+    /// The home, removed when it's dropped.
+    pub struct TestHome(PathBuf);
+
+    impl TestHome {
+        /// A new, empty home for this thread, in the first profile.
+        pub fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir()
+                .join(format!("ost-home-{name}-{}", uuid::Uuid::new_v4().simple()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let home = Self(dir);
+            home.profile(None);
+            home
+        }
+
+        /// The same home as `profile` sees it from now on (another OST on
+        /// the same user account).
+        pub fn profile(&self, profile: Option<&str>) {
+            HOME.with(|h| *h.borrow_mut() = Some((self.0.clone(), profile.map(str::to_string))));
+        }
+
+        pub fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TestHome {
+        fn drop(&mut self) {
+            HOME.with(|h| *h.borrow_mut() = None);
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// `name` in the test's home; None outside one.
+    pub(super) fn var(name: &str) -> Option<Option<OsString>> {
+        HOME.with(|h| {
+            let h = h.borrow();
+            let (home, _) = h.as_ref()?;
+            let at = |sub: &str| Some(home.join(sub).into_os_string());
+            Some(match name {
+                "HOME" => Some(home.clone().into_os_string()),
+                "XDG_CACHE_HOME" => at("cache"),
+                "XDG_STATE_HOME" => at("state"),
+                "XDG_RUNTIME_DIR" => at("run"),
+                _ => None,
+            })
+        })
+    }
+
+    /// The test home's profile; None outside one.
+    pub(crate) fn profile() -> Option<Option<String>> {
+        HOME.with(|h| h.borrow().as_ref().map(|(_, p)| p.clone()))
     }
 }
 
@@ -280,7 +359,7 @@ impl FileLock {
 /// value would put account content in the working folder). Never the
 /// shared temp folder: None without any of them.
 pub fn cache_base() -> Option<PathBuf> {
-    cache_base_from(&|n| std::env::var_os(n))
+    cache_base_from(&env_os)
 }
 
 fn cache_base_from(env: Env) -> Option<PathBuf> {
