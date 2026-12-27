@@ -1,3 +1,7 @@
 - Keyboard: Communities works by keyboard: Tab reaches the banner's link and
   buttons, Create your own and the templates, Left and Right move along the
   templates, and Enter or Space presses (TASK-0857).
+- Keyboard: Your teams and channels works by keyboard. Left and Right move
+  along its tabs and filters, Up and Down along the teams, Right reaches a
+  team's More options, and Enter or Space presses; so do the invites to
+  shared channels (TASK-0857).

@@ -251,6 +251,5 @@
  "desktop/qml/WhoReacted.qml": 2,
  "desktop/qml/WorkPlanCard.qml": 4,
  "desktop/qml/WorkPlanSetup.qml": 1,
- "desktop/qml/WorkflowsDialog.qml": 1,
- "desktop/qml/YourTeams.qml": 8
+ "desktop/qml/WorkflowsDialog.qml": 1
 }
