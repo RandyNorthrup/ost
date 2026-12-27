@@ -7544,13 +7544,15 @@ Rectangle {
         // so the box it leaves next is empty and the chat keeps nothing.)
         onRemoved: chat => { if (root.draftChat && keptBoxes.belongs(String(root.draftChat), chat)) root.dropBox() }
     }
-    /// What the box holds besides its draft, gone: its files and an app's
-    /// card (TASK-0956).
+    /// What the box holds besides its draft, gone: its files, an app's card
+    /// (TASK-0956), and an empty box's quote, delivery option and schedule.
     function dropBox() {
         // (Their uploads stop too, as the box's Discard does, TASK-0618.)
         for (const p of root.pendingFiles) root.chats.cancelAttachUpload(root.filesChat || root.chatId, p)
         root.clearAttachments()
         BoxCard.leave(compose)
+        // (With no text they're all the box has, and would be kept beside.)
+        if (!root.plainText().trim()) { root.quoting = null; compose.importance = ""; compose.scheduleAt = 0 }
     }
     // An app's card in the box (a poll picked here) is its chat's too, kept
     // with its files (TASK-0956): 0.6.4 left it in the box, and the next
@@ -7568,7 +7570,11 @@ Rectangle {
         k.card = BoxCard.leave(compose)
         k.options = options || null
         k.optionsInDraft = !!inDraft
-        if (cloudAttach.leave(chat) || k.files.length || k.card) keptBoxes.keep(chat, k)
+        // Its options alone too, when no draft of the chat took them (a box
+        // without text keeps none) nor its held clip did: they were gone when
+        // you came back, without a word (TASK-0968).
+        const alone = !!options && !inDraft && !firstClip.heldFor(chat)
+        if (cloudAttach.leave(chat) || k.files.length || k.card || alone) keptBoxes.keep(chat, k)
         else keptBoxes.take(chat)
         root.pendingFiles = []
     }
