@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-calls'
 created_date: '2026-12-17T03:04:00Z'
-updated_date: '2026-12-26T23:56:00Z'
+updated_date: '2026-12-27T19:07:00Z'
 labels:
   - calls
 dependencies: []
@@ -23,7 +23,7 @@ Live 2026-12-17 (testpc2, Teams desktop 26304.1215): Teams desktop's 1:1 offer c
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Our answers and offers carry abs-send-time and goog-remb as Teams offers them, and we stamp abs-send-time on what we send
-- [ ] #2 A receive-side estimator on abs-send-time (inter-arrival delay gradient, trendline, AIMD) sends REMB for the camera stream; tests with synthetic arrivals cover ramp-up, overuse and loss
+- [x] #2 A receive-side estimator on abs-send-time (inter-arrival delay gradient, trendline, AIMD) sends REMB for the camera stream; tests with synthetic arrivals cover ramp-up, overuse and loss
 - [x] #3 Teams' REMB to us is parsed and bounds our send estimate; tests
 - [x] #4 Live, a 90 s 1:1 call with Teams desktop sending its camera to OST, before and after: received size and fps over time, and the REMB values sent; Teams goes above 640x360
 - [x] #5 Not applicable: Teams desktop follows our REMB (#4), so its fast_bandwidth_feedback#version_3 extension isn't needed. (Was: if Teams desktop ignores REMB, that extension's format is documented from captured RTP and supported with transport-cc feedback)
@@ -51,4 +51,6 @@ Open:
 - #6: not built: ADDED_SHARE_MID, REOFFER_TOKENS and added_share_line have no video gate. Needs the gates and a clippy run with --features audio on a build box.
 
 State check 2026-12-26 (main f7136c081): #5 is struck as not applicable: it was for the case that Teams desktop ignores REMB, and Teams follows it (live on 2026-12-22 at 17:25 UTC it went to 1280x720 within 10 s of OST's REMB rising from 759 to 1577 kbit/s). Open: #2 (a unit test of the estimate rising) and #6 (the video gates).
+
+2026-12-27, #2 (tests 85186d7c3, on main with #1159; CI run 52131463812 green at #1159's head ab984e8c4, merged 2026-12-27 19:02 UTC; each test was red with its part of the code broken, as #1159's text says), src/calling/recv_bwe.rs: ramp-up in the_estimate_ramps_up_when_more_arrives, after a cut in after_a_cut_the_estimate_rises_again_but_slower; overuse in a_growing_queue_cuts_the_rate_to_85_percent_of_what_arrives; loss in lost_packets_leave_the_rate_under_what_arrives. That the REMB goes out was seen live (#4). Open: #6.
 <!-- SECTION:NOTES:END -->
