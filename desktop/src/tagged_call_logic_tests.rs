@@ -87,6 +87,44 @@ fn main_meeting() -> Option<(OutgoingCall, QString, QString)> {
     ))
 }
 
+/// Whether a roster update and the end of the call with [`TAG`] are a left
+/// call's, as on_call_event asks: none of the handlers for the call shown
+/// sees them then.
+fn told_as_left(slot: &CallSlot) -> [bool; 2] {
+    [roster(json!({})), end()].map(|e| slot.is_left_call_event(event_call_tag(&e).as_deref()))
+}
+
+/// The preheat let go (Join now finds another meeting's): its events are a
+/// left call's from that moment, before anything else has run (TASK-1287).
+#[test]
+fn a_preheat_let_go_is_a_left_call_at_once() {
+    let mut slot = preheated(None);
+    assert_eq!(told_as_left(&slot), [false, false], "still the pre-join's");
+    let pick = pick_preheat(&mut slot, "https://example.com/another");
+    assert!(matches!(pick, PrejoinPick::Fresh) && slot.preheat.is_none());
+    assert_eq!(told_as_left(&slot), [true, true]);
+}
+
+/// Join now with the meeting's own preheat, waited for or taken: its
+/// events stay ours.
+#[test]
+fn a_preheat_joined_is_no_left_call() {
+    let _server = MockServer::start();
+    let mut slot = preheated(None);
+    let (cancel, mut cancelled) = tokio::sync::oneshot::channel();
+    slot.preheat.as_mut().unwrap().cancel = Some(cancel);
+    assert!(matches!(pick_preheat(&mut slot, ""), PrejoinPick::Placing));
+    assert!(slot.preheat.as_ref().unwrap().joining && cancelled.try_recv().is_err());
+    assert_eq!(told_as_left(&slot), [false, false], "being placed");
+
+    slot.preheat.as_mut().unwrap().call = Some(test_call::call());
+    let PrejoinPick::Preheated(call, _) = pick_preheat(&mut slot, "") else {
+        panic!("not taken");
+    };
+    slot.outgoing = Some(*call);
+    assert_eq!(told_as_left(&slot), [false, false], "the call shown");
+}
+
 /// The preheat's own tag only: another call's event, a tag nobody knows and
 /// one that comes after the pre-join closed (its preheat is out of the slot)
 /// are for the handlers after it.

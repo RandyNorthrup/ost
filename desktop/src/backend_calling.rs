@@ -8346,10 +8346,12 @@ impl qobject::CallBackend {
         let qt = self.qt_thread();
         let (j, t) = (join_url.clone(), title.clone());
         runtime().spawn(async move {
-            let preheat = call_slot().lock().await.preheat.take();
-            if let Some(p) = preheat {
-                p.stop.notify_one();
-                dispose_preheat(p);
+            {
+                let mut slot = call_slot().lock().await;
+                if let Some(p) = slot.preheat.take() {
+                    p.stop.notify_one();
+                    dispose_preheat(&mut slot, p);
+                }
             }
             let _ = qt.queue(move |mut this| {
                 this.as_mut().rust_mut().prejoin_picking = false;
@@ -8445,7 +8447,7 @@ impl qobject::CallBackend {
                     // Too slow: withdraw it and join afresh.
                     if let Some(p) = slot.preheat.take() {
                         p.stop.notify_one();
-                        dispose_preheat(p);
+                        dispose_preheat(&mut slot, p);
                     }
                     break;
                 }
@@ -8638,10 +8640,9 @@ impl qobject::CallBackend {
             let Some(p) = slot.preheat.take() else {
                 return;
             };
-            drop(slot);
             tracing::info!("pre-join closed: leaving its preheated call");
             p.stop.notify_one();
-            dispose_preheat(p);
+            dispose_preheat(&mut slot, p);
         });
     }
 
@@ -8654,9 +8655,8 @@ impl qobject::CallBackend {
             let Some(p) = slot.preheat.take() else {
                 return;
             };
-            drop(slot);
             p.stop.notify_one();
-            dispose_preheat(p);
+            dispose_preheat(&mut slot, p);
         });
         // A fresh join being placed (or one already in): hung up as usual,
         // but without the ended call's window (Teams' pre-join Cancel just

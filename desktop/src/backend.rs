@@ -5048,7 +5048,10 @@ enum PrejoinPick {
 /// roster.", seen 2026-11-19). Up (Teams leaves it after a minute) and for
 /// this meeting: taken to be promoted.
 async fn pick_prejoin_preheat(url: &str) -> PrejoinPick {
-    let mut slot = call_slot().lock().await;
+    pick_preheat(&mut *call_slot().lock().await, url)
+}
+
+fn pick_preheat(slot: &mut CallSlot, url: &str) -> PrejoinPick {
     if let Some(p) = slot.preheat.as_mut()
         && p.url == url
         && p.call.is_none()
@@ -5069,26 +5072,30 @@ async fn pick_prejoin_preheat(url: &str) -> PrejoinPick {
             // Not up yet, or another meeting's: withdraw it and join
             // afresh.
             p.stop.notify_one();
-            dispose_preheat(p);
+            dispose_preheat(slot, p);
             PrejoinPick::Fresh
         }
         None => PrejoinPick::Fresh,
     }
 }
 
-fn dispose_preheat(mut p: Preheat) {
+/// Leave the preheated call `p`, just taken out of `slot`, or withdraw it
+/// while it's being placed. Its events are a left call's from here on,
+/// under the lock it was taken with: any of them (its roster, its
+/// conversation ending as we leave) handled before it's left would else
+/// be taken for the shown call's (TASK-1287).
+fn dispose_preheat(slot: &mut CallSlot, mut p: Preheat) {
+    slot.left_tags.push(p.tag);
     if let Some(cancel) = p.cancel.take() {
         let _ = cancel.send(());
     }
-    let call = p.call.take();
+    let Some(call) = p.call.take() else {
+        return;
+    };
     runtime().spawn(async move {
-        // Its conversation ending as we leave is its own, not a call's.
-        call_slot().lock().await.left_tags.push(p.tag.clone());
-        if let Some(call) = call {
-            match call.leave().await {
-                Ok(()) => tracing::info!("left the preheated call"),
-                Err(e) => tracing::warn!("leaving the preheated call: {}", short_error(&e)),
-            }
+        match call.leave().await {
+            Ok(()) => tracing::info!("left the preheated call"),
+            Err(e) => tracing::warn!("leaving the preheated call: {}", short_error(&e)),
         }
     });
 }
@@ -5503,13 +5510,14 @@ async fn preheat_for_prejoin(
             }
             _ = tokio::time::sleep_until(expires.unwrap_or(opened)), if expires.is_some() => {
                 // Teams leaves its preheated call after a minute.
-                let p = {
+                {
                     let mut slot = call_slot().lock().await;
-                    prejoin_call_logic::take_expired(&mut slot, request.is_current(), &tag)
-                };
-                if let Some(p) = p {
-                    tracing::info!("pre-join: the preheated call timed out");
-                    dispose_preheat(p);
+                    if let Some(p) =
+                        prejoin_call_logic::take_expired(&mut slot, request.is_current(), &tag)
+                    {
+                        tracing::info!("pre-join: the preheated call timed out");
+                        dispose_preheat(&mut slot, p);
+                    }
                 }
                 expires = None;
                 if prejoin_call_logic::watch_over(placed, phone.decided(), expires) {

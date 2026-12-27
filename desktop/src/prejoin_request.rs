@@ -34,7 +34,7 @@ impl PrejoinRequest {
         }
         if let Some(old) = std::mem::replace(&mut slot.preheat, next) {
             old.stop.notify_one();
-            dispose_preheat(old);
+            dispose_preheat(slot, old);
         }
         true
     }
