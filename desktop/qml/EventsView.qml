@@ -2323,12 +2323,15 @@ Rectangle {
         /// before it closes with others.
         property string kept: ""
         function snapshot() { const p = payload(); delete p.sessionId; return JSON.stringify(p) }
+        /// The people fields. A name typed there and not picked yet is
+        /// something typed too.
+        function pickers() { return [teamPicker, presenterPicker, externalPicker, attendeePicker] }
         /// What a kept form holds, as it is; beside these its title, its
-        /// description and its times.
+        /// description, its times and the names not picked yet.
         readonly property var keptFields: ["access", "accessPicked", "registration", "greenRoom", "mic", "camera", "react", "chat", "qna", "capacity", "large", "attendeeView",
             "attendeeEmails", "socialShare", "zone", "team", "presenters", "attendees", "rooms", "optionChanges", "eventOptions", "promo", "discoverable", "sessionId", "sourceId", "kept"]
         function keep() {
-            const k = { title: nameField.text, description: payload().description, start: start.toISOString(), end: end.toISOString() }
+            const k = { title: nameField.text, description: payload().description, start: start.toISOString(), end: end.toISOString(), typed: pickers().map(p => p.text) }
             for (const f of keptFields) k[f] = form[f]
             return k
         }
@@ -2338,6 +2341,7 @@ Rectangle {
             if (k.description) rich.importHtml(k.description, root.th.brand)
             start = new Date(k.start); end = new Date(k.end)
             for (const f of keptFields) form[f] = k[f]
+            pickers().forEach((p, i) => { p.text = k.typed[i] })
             mode = sourceId ? "edit" : "new"
             settleAccess()
         }
@@ -2412,7 +2416,7 @@ Rectangle {
         /// Whether closing the classic form would lose something typed or
         /// picked (a name typed in a picker and not picked yet too).
         function changed() {
-            return snapshot() !== kept || [teamPicker, presenterPicker, externalPicker, attendeePicker].some(p => p.text.trim() !== "")
+            return snapshot() !== kept || pickers().some(p => p.text.trim() !== "")
         }
         // The classic form's Save: the draft made, then kept up to date in
         // the same form; `then` once it is saved. A save that fails leaves

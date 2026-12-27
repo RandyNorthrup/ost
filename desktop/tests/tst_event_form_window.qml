@@ -706,6 +706,26 @@ Item {
             wait(20); compare(Object.keys(opener.windows), [])
         }
 
+        // A name typed in a people field and not picked yet comes back in that
+        // field, and nobody is looked up until you type on.
+        function test_a_name_not_picked_yet_comes_back_data() {
+            return [{ tag: "co-organizer", key: "webinar", name: "Add people to help organize the event" },
+                    { tag: "presenter", key: "webinar", name: "Add people to speak at the event" },
+                    { tag: "external presenter", key: "webinar", name: "Add external presenters" },
+                    { tag: "attendee", key: "townhall", name: "Add people and groups who will receive email invites" }]
+        }
+        function test_a_name_not_picked_yet_comes_back(d) {
+            field(openForm(d.key), d.name).text = "Alex"
+            chatBackend.draftsDue(); chatBackend.accountGone()
+            backend.signedIn = false; backend.signedIn = true
+            tryVerify(() => Object.keys(opener.windows).length === 1, 1000, "back")
+            const b = opener.windows[d.key]
+            const fields = all(b.contentItem, it => it.typeForTest !== undefined && it.placeholder !== undefined)
+            compare(fields.filter(p => p.text !== "").map(p => [p.placeholder, p.text]), [[d.name, "Alex"]])
+            compare(request("searchPeople").length, 0)
+            verify(b.view.formChanged(), "still not saved")
+        }
+
         // A saved draft's unsaved changes come back on that draft.
         function test_a_drafts_changes_come_back_on_the_draft() {
             const w = openForm("webinar")

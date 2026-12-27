@@ -47,7 +47,8 @@ Item {
     property bool filled: true
     /// Inside another field (Location's Add a room): no box of its own.
     property bool bare: false
-    readonly property alias text: input.text
+    /// What is typed and not picked yet (setting it looks nobody up).
+    property alias text: input.text
     readonly property bool searching: pending !== ""
     property var results: []
     property bool searched: false
