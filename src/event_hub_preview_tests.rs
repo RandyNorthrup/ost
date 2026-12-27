@@ -105,6 +105,62 @@ fn a_blockquote_in_any_letter_case_goes_and_the_words_after_it_stay() {
     assert_eq!(text(&format!("{upper}<p>here it is</p>")), "here it is");
 }
 
+/// Only a real blockquote tag counts, as the HTML tokenizer strip_html
+/// reads with sees it (Codex on #1136): `<blockquote>` written in another
+/// tag's attribute value, in a comment or in a script is none, and an
+/// apostrophe in the words opens nothing. A tag whose quote never closes
+/// holds everything after it, so a browser shows none of that. (Blocks
+/// side by side with nothing between them run together, as in the DOM's
+/// text: the cases keep a space or a line break between them.)
+#[test]
+fn only_a_real_blockquote_tag_goes() {
+    let preview = crate::api::preview_text::preview_text;
+    assert_eq!(preview(r#"<p title="<blockquote>">Hello</p>"#), "Hello");
+    assert_eq!(
+        preview(
+            r#"<p>a</p>
+<blockquote><p title='</blockquote>'>b</p></blockquote>
+<p>c</p>"#
+        ),
+        "a c"
+    );
+    assert_eq!(preview("<!-- <blockquote> --><p>Hello</p>"), "Hello");
+    // (Text that isn't ASCII before and between the tags: a wrong byte
+    // offset would cut inside a character and panic.)
+    assert_eq!(
+        preview(
+            "<p>Zoë 🙂</p> <blockquote>ü 🙃</blockquote>\n<p>Grüße 👋</p> <BLOCKQUOTE>é</BLOCKQUOTE> ß"
+        ),
+        "Zoë 🙂 Grüße 👋 ß"
+    );
+    assert_eq!(
+        preview("<!-- <blockquote --><blockquote>q</blockquote><p>Hello</p>"),
+        "Hello"
+    );
+    assert_eq!(
+        preview("<script><blockquote></script><p>Hello</p>"),
+        "Hello"
+    );
+    assert_eq!(
+        preview("<p>it's</p>\n<blockquote title='x'>q</blockquote>\n<p>fine</p>"),
+        "it's fine"
+    );
+    assert_eq!(
+        preview(r#"<p>keep</p><p title="x>gone <blockquote>q</blockquote> too"#),
+        "keep"
+    );
+    // The quote card's end the same way: `</blockquote>` in an attribute
+    // inside the quote doesn't end it.
+    let tricky = quote(r#"<span title="</blockquote>">Send me the plan</span>"#);
+    let (card, rest) = crate::api::messages::split_quote(&format!("{tricky}<p>here it is</p>"));
+    assert_eq!(
+        card.map(|q| q.preview),
+        Some("Send me the plan".to_string())
+    );
+    assert_eq!(crate::api::strip_html(&rest).trim(), "here it is");
+    assert_eq!(text(&format!("{tricky}<p>here it is</p>")), "here it is");
+}
+
 /// Thousands of short blockquotes, and nested ones that never close: the
 /// one pass over the tags keeps what is outside them (the result only;
 /// the time it takes is in the PR, timed by printing it here).

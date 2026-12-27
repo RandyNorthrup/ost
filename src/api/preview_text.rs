@@ -32,7 +32,7 @@ pub fn preview_text(html: &str) -> String {
 /// this pass takes the reply quotes as well: split_quote, one quote after
 /// another, each a copy of the rest, isn't needed here.
 pub(crate) fn own_content(html: &str) -> String {
-    let tags = blockquote_tags(&html.to_ascii_lowercase());
+    let tags = blockquote_tags(html);
     let ends = blockquote_ends(&tags);
     let mut own = String::with_capacity(html.len());
     let (mut at, mut i) = (0, 0);

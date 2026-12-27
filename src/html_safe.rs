@@ -23,8 +23,9 @@
 //! which also rebuilds Teams' mentions, emoji, code blocks and pictures;
 //! it writes only its own tags in the same way.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
+use html5ever::TokenizerResult;
 use html5ever::tendril::StrTendril;
 use html5ever::tokenizer::states::RawKind;
 use html5ever::tokenizer::{
@@ -338,6 +339,66 @@ pub fn link_ok(href: &str) -> bool {
         "mailto" | "tel" => !rest.trim().is_empty(),
         _ => false,
     }
+}
+
+/// Where the tags of the `name` element end in `html`, in order: whether
+/// each opens one, and the byte offset just past its `>`. Read by the same
+/// tokenizer as [`text`] (the HTML standard's), so a `<name>` inside a
+/// comment, an attribute's value or a script is no tag, and a tag left
+/// open at the end of the text (an attribute's quote that never closes)
+/// is none either, as a browser reads them. `name` in lower case.
+pub fn tag_ends(html: &str, name: &str) -> Vec<(bool, usize)> {
+    struct Ends<'a> {
+        name: &'a str,
+        hit: Cell<Option<bool>>,
+        /// Set before the tokenizer's end, which may not stop for one.
+        ended: Cell<bool>,
+    }
+    impl TokenSink for Ends<'_> {
+        type Handle = ();
+        fn process_token(&self, token: Token, _line: u64) -> TokenSinkResult<()> {
+            let Token::TagToken(tag) = token else {
+                return TokenSinkResult::Continue;
+            };
+            if *tag.name == *self.name && !self.ended.get() {
+                // (The tokenizer stops right after its `>`: what is left of
+                // the input says where that is.)
+                self.hit.set(Some(tag.kind == TagKind::StartTag));
+                return TokenSinkResult::Script(());
+            }
+            match (tag.kind, raw_kind(&tag.name)) {
+                (TagKind::StartTag, Some(kind)) => TokenSinkResult::RawData(kind),
+                _ => TokenSinkResult::Continue,
+            }
+        }
+    }
+    let input = BufferQueue::default();
+    input.push_back(StrTendril::from_slice(html));
+    let tok = Tokenizer::new(
+        Ends {
+            name,
+            hit: Cell::new(None),
+            ended: Cell::new(false),
+        },
+        TokenizerOpts::default(),
+    );
+    let mut ends = Vec::new();
+    while let TokenizerResult::Script(()) = tok.feed(&input) {
+        let mut rest = Vec::new();
+        while let Some(b) = input.pop_front() {
+            rest.push(b);
+        }
+        let left: usize = rest.iter().map(|b| b.len()).sum();
+        for b in rest.into_iter().rev() {
+            input.push_front(b);
+        }
+        if let Some(opens) = tok.sink.hit.take() {
+            ends.push((opens, html.len() - left));
+        }
+    }
+    tok.sink.ended.set(true);
+    tok.end();
+    ends
 }
 
 fn tokenize<S: TokenSink<Handle = ()>>(sink: S, html: &str) -> S {

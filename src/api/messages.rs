@@ -459,42 +459,27 @@ pub fn split_forward(
     (Some(fwd), rest)
 }
 
-/// The `<blockquote ...>` and `</blockquote>` tags of `lower` (HTML already
-/// in ASCII lower case, so any letter case in the original is found at the
-/// same byte offsets), in order, in one pass: (where the tag starts, whether
-/// it opens one, where it ends, after its `>`, or the end of the text). A
-/// tag whose name only starts with the word (`<blockquotes>`) isn't one.
-/// The one reader of blockquotes for quote_end and the preview text
-/// (TASK-1141).
-pub(crate) fn blockquote_tags(lower: &str) -> Vec<(usize, bool, usize)> {
-    const NAME: &str = "blockquote";
-    let bytes = lower.as_bytes();
-    let mut tags = Vec::new();
+/// The `<blockquote ...>` and `</blockquote>` tags of `html`, in order, in
+/// one pass: (where the tag starts, whether it opens one, where it ends,
+/// after its `>`). The tags are the HTML tokenizer's that strip_html reads
+/// with ([`crate::html_safe::tag_ends`]): in any letter case, and never one
+/// written inside a comment or another tag's attribute value
+/// (`<p title="<blockquote>">`), or after a quote that never closes.
+/// Where one starts is its `<` + name, the last one between the tag before
+/// it and its end. The one reader of blockquotes for quote_end and the
+/// preview text (TASK-1141).
+pub(crate) fn blockquote_tags(html: &str) -> Vec<(usize, bool, usize)> {
+    let lower = html.to_ascii_lowercase();
     let mut from = 0;
-    while let Some(lt) = lower[from..].find('<').map(|i| from + i) {
-        let rest = &lower[lt + 1..];
-        let (open, name_end) = if rest.starts_with(NAME) {
-            (true, lt + 1 + NAME.len())
-        } else if rest.strip_prefix('/').is_some_and(|r| r.starts_with(NAME)) {
-            (false, lt + 2 + NAME.len())
-        } else {
-            from = lt + 1;
-            continue;
-        };
-        let whole_name = bytes
-            .get(name_end)
-            .is_none_or(|c| c.is_ascii_whitespace() || *c == b'>' || *c == b'/');
-        if !whole_name {
-            from = lt + 1;
-            continue;
-        }
-        let end = lower[name_end..]
-            .find('>')
-            .map_or(lower.len(), |i| name_end + i + 1);
-        tags.push((lt, open, end));
-        from = end;
-    }
-    tags
+    crate::html_safe::tag_ends(html, "blockquote")
+        .into_iter()
+        .map(|(opens, end)| {
+            let name = if opens { "<blockquote" } else { "</blockquote" };
+            let start = lower[from..end].rfind(name).map_or(from, |i| from + i);
+            from = end;
+            (start, opens, end)
+        })
+        .collect()
 }
 
 /// For each tag of [`blockquote_tags`] that opens a blockquote, the index
@@ -527,7 +512,7 @@ pub(crate) fn blockquote_ends(tags: &[(usize, bool, usize)]) -> Vec<Option<usize
 /// its `>`, as [`blockquote_ends`] finds it.
 pub(crate) fn quote_end(html: &str) -> Option<(usize, usize)> {
     let mut tags = vec![(0, true, 0)];
-    tags.extend(blockquote_tags(&html.to_ascii_lowercase()));
+    tags.extend(blockquote_tags(html));
     let end = blockquote_ends(&tags)[0]?;
     Some((tags[end].0, tags[end].2))
 }
