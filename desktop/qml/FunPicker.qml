@@ -53,6 +53,8 @@ Popup {
     signal customize()
     signal addCustomEmoji()
     property string tab: "all"
+    /// The app's language (Qt's default locale, set by install_app_language).
+    property string localeName: Qt.locale().name
     /// Settings ▸ Privacy ▸ Optional connected experiences (the user
     /// property controllerConnectedServicesEnabled, on unless "false"). Off,
     /// Teams drops GIPHY: no GIFs tab or section and no credit; All then
@@ -819,26 +821,38 @@ Popup {
             Keys.onEnterPressed: e => { if (KeyPress.acts(e)) termsPopup.openByKeys() }
             Keys.onSpacePressed: e => { if (KeyPress.acts(e)) termsPopup.openByKeys() }
             FocusOutline { over: null; anchors.margins: -2 }
-            Accessible.role: Accessible.Link
+            // (A button in Teams too: it opens the words above it.)
+            Accessible.role: Accessible.Button
             Accessible.name: text
             Accessible.onPressAction: termsPopup.openByKeys()
         }
         Popup {
             id: termsPopup
-            // Opened by keyboard it takes the focus (Esc closes it, not the
-            // picker), and Qt gives it back; by the mouse it takes none.
+            // Opened by keyboard its first link has the focus and Tab goes
+            // round its links, as in Teams (26334's 169558, a popover that
+            // traps the focus); Esc closes it, not the picker, and Qt gives
+            // the focus back. By the mouse it takes none.
             property bool byKeys: false
             focus: byKeys
             function openByKeys() { close(); byKeys = true; open() }
+            onOpened: if (byKeys) termsLinks.focusFirst(Qt.TabFocusReason)
             onClosed: byKeys = false
             x: 16; y: -height - 6; width: 284; padding: 12
             background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
+            // GIPHY's pages in the app's language, as Teams opens them. (Only
+            // a whole "de_DE" goes into the address, which is in styled text.)
+            readonly property string pages: "https://support.giphy.com/hc/" + (/^[a-z]{2,3}[_-][a-z0-9]{2,3}$/i.test(root.localeName) ? root.localeName.replace("_", "-").toLowerCase() : "en-us") + "/articles/"
             contentItem: Text {
+                id: termsText
                 wrapMode: Text.Wrap; textFormat: Text.StyledText
-                text: qsTr("When you search for images, your search terms are sent to GIPHY. To learn more, see GIPHY's <0>Privacy Policy</0> and <1>Terms of Service</1>.").replace("<0>", "<a href=\"https://support.giphy.com/hc/en-us/articles/360032872931-GIPHY-Privacy-Policy\">").replace("<1>", "<a href=\"https://support.giphy.com/hc/en-us/articles/360020027752-GIPHY-User-Terms-of-Service\">").replace(/<\/[01]>/g, "</a>")
+                text: qsTr("When you search for images, your search terms are sent to GIPHY. To learn more, see GIPHY's <0>Privacy Policy</0> and <1>Terms of Service</1>.").replace("<0>", "<a href=\"" + termsPopup.pages + "360032872931-GIPHY-Privacy-Policy\">").replace("<1>", "<a href=\"" + termsPopup.pages + "360020027752-GIPHY-User-Terms-of-Service\">").replace(/<\/[01]>/g, "</a>")
                 linkColor: root.th.link
                 font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text
                 onLinkActivated: link => Backends.core.openExternal(link)
+                HoverHandler { cursorShape: termsText.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                Accessible.role: Accessible.StaticText
+                Accessible.name: termsLinks.plain(text)
+                TextLinks { id: termsLinks; th: root.th }
             }
         }
     }

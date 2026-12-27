@@ -139,7 +139,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "ForwardDialog.qml", id: "82cfd82791", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bolded(opt.modelData.name)
   { file: "ForwardDialog.qml", id: "b575768d43", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bolded(opt.modelData.sub)
   // FunPicker.qml
-  { file: "FunPicker.qml", id: "4a5047c23a", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("When you search for images, your search terms are sent to GIPHY.
+  { file: "FunPicker.qml", id: "6747927d6c", why: "only OST's own strings: a translation and two fixed links with the app's language in them (termsPopup.pages: a whole xx_YY, else en-us)" }, // qsTr("When you search for images, your search terms are sent to GIPHY.
   // HelpView.qml
   { file: "HelpView.qml", id: "7b1563bc09", why: "help article titles shipped with OST" }, // "<a href=\"home\">" + qsTr("Help") + "</a> &nbsp;›&nbsp; <a href=\"cat
   { file: "HelpView.qml", id: "4288869e4d", why: "help article Markdown shipped with OST" }, // parent.art ? parent.art.body : ""

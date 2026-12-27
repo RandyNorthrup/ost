@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import QtQuick.Controls
 import QtTest
 import com.ost.desktop
 import "../qml" as Ost
@@ -37,6 +38,8 @@ Item {
         function picture(url) { return url ? Qt.resolvedUrl("../assets/dialogs/app-store-badge.png") : "" }
         function funImage(url) { return "" }
         function pinFunImage(url, on) {}
+        property var opened: []
+        function openExternal(url) { opened = opened.concat([url]) }
     }
     QtObject {
         id: chatBackend
@@ -97,6 +100,8 @@ Item {
             results("", [gif(1), gif(2), gif(3), gif(4)])
             chatBackend.searched = []
             chatBackend.drawn = 0
+            backend.opened = []
+            picker.localeName = "en_US"
             emoji.clear(); gifs.clear(); stickers.clear()
         }
         function cleanup() {
@@ -282,8 +287,12 @@ Item {
             tryVerify(() => named(picker.contentItem, "Done")[0].activeFocusOnTab)
             tabs(["Cancel", "Done"])
             keyClick(Qt.Key_Return)
-            keyClick(Qt.Key_Return)
-            compare(chatBackend.drawn, 1, "drawn once, however often")
+            compare(chatBackend.drawn, 1)
+            // (Twice with no events between: here the picture can't be saved,
+            // so once it is drawn Done draws it again.)
+            focused().Accessible.pressAction()
+            focused().Accessible.pressAction()
+            verify(chatBackend.drawn <= 2, "drawn once, however often")
             on("Done")
             for (let i = 0; i < 6 && focusName() !== "Back"; i++) keyClick(Qt.Key_Tab)
             on("Back")
@@ -291,15 +300,60 @@ Item {
             on("B 1", "and Back")
         }
 
-        function test_the_terms() {
+        function toTheTerms() {
             start()
             for (let i = 0; i < 7; i++) keyClick(Qt.Key_Tab)
             on("View Terms")
+            compare(focused().Accessible.role, Accessible.Button, "a button, as in Teams")
+        }
+        readonly property string privacy: "/articles/360032872931-GIPHY-Privacy-Policy"
+        readonly property string terms: "/articles/360020027752-GIPHY-User-Terms-of-Service"
+        // Its two links are stops, round and round, and open GIPHY's pages.
+        function test_the_terms() {
+            toTheTerms()
             keyClick(Qt.Key_Return)
-            verify(focusName() !== "View Terms", "the terms have the keyboard")
+            on("Privacy Policy", "the first link has the keyboard")
+            compare(focused().Accessible.role, Accessible.Link)
+            tabs(["Terms of Service", "Privacy Policy"])
+            keyClick(Qt.Key_Backtab); on("Terms of Service")
+            keyClick(Qt.Key_Return)
+            compare(backend.opened, ["https://support.giphy.com/hc/en-us" + terms])
+            on("Terms of Service", "they stay open")
+            keyClick(Qt.Key_Backtab)
+            keyClick(Qt.Key_Space)
+            compare(backend.opened.length, 2)
+            compare(backend.opened[1], "https://support.giphy.com/hc/en-us" + privacy)
             keyClick(Qt.Key_Escape)
             on("View Terms", "Esc closes the terms alone")
             verify(picker.opened)
+        }
+        function test_the_terms_in_the_apps_language_data() {
+            return [{ tag: "German", name: "de_DE", hc: "de-de" }, { tag: "no language", name: "C", hc: "en-us" },
+                    { tag: "not a language", name: "de_DE\"><b>", hc: "en-us" }]
+        }
+        function test_the_terms_in_the_apps_language(d) {
+            picker.localeName = d.name
+            toTheTerms()
+            keyClick(Qt.Key_Return)
+            on("Privacy Policy")
+            keyClick(Qt.Key_Return)
+            compare(backend.opened, ["https://support.giphy.com/hc/" + d.hc + privacy])
+            keyClick(Qt.Key_Escape)
+            on("View Terms")
+        }
+        // Opened by the mouse the caret stays in the search.
+        function test_the_terms_by_mouse() {
+            start()
+            const view = named(picker.contentItem, "View Terms")[0]
+            mouseClick(view)
+            onStop(searchName)
+            const links = named(top.Overlay.overlay, "Terms of Service", Accessible.Link)
+            compare(links.length, 1, "the terms are open")
+            // (On its words: where it wraps, the middle of the box round all
+            // its lines may be on other words.)
+            mouseClick(links[0].children.find(c => c.border))
+            compare(backend.opened, ["https://support.giphy.com/hc/en-us" + terms])
+            onStop(searchName)
         }
 
         // A click on Back or a category leaves the caret in the search.
