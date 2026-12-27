@@ -80,7 +80,7 @@ Item {
     function start() {
         if (started || !channelJs || (!componentUrl && !create)) return
         started = true
-        appHostBackend.loopHostRequest("config", hostId + ":cfg", JSON.stringify({ kind: root.kind, mode: root.create ? "create" : "load", channel: root.channel, title: root.title, code: root.createCode }))
+        Backends.appHost.loopHostRequest("config", hostId + ":cfg", JSON.stringify({ kind: root.kind, mode: root.create ? "create" : "load", channel: root.channel, title: root.title, code: root.createCode }))
     }
     function stateForTest() {
         // (What the cover waits for while the state isn't "ready": the
@@ -180,7 +180,7 @@ Item {
         function request(kind, id, json) {
             // Only what the Loop host may ask.
             if (["token", "people"].indexOf(kind) < 0) return
-            appHostBackend.loopHostRequest(kind, root.hostId + ":" + id, json)
+            Backends.appHost.loopHostRequest(kind, root.hostId + ":" + id, json)
         }
         function event(name, json) {
             root.events = root.events.concat([name])
@@ -189,7 +189,7 @@ Item {
             if (name === "error") console.warn("LOOPHOST", root.kind, "error", d.stage || "", (d.message || "").slice(0, 200))
             else if (name !== "commanding" && name !== "commandingDismiss") console.info("LOOPHOST", root.kind, name, name === "nested" || name === "code" || name === "codeInserted" || name === "commandingExecuted" ? json.slice(0, 200) : "")
             // Loop's formatting toolbar, drawn by OST over the page.
-            if (name === "commanding") { surface.show(d, d.x * web.zoomFactor, d.y * web.zoomFactor); return }
+            if (name === "commanding") { surface.show(d, d.x * root.web.zoomFactor, d.y * root.web.zoomFactor); return }
             if (name === "commandingDismiss") { surface.hide(); return }
             if (name === "title") { root.componentTitle = d.title || ""; return }
             if (name === "icon") { console.info("LOOPHOST", root.kind, "icon", d.url ? d.url.split("?")[0].slice(0, 200) : d.failed ? "failed" : "none"); if (d.url || root.iconUrl === "") { root.iconUrl = d.url || ""; root.iconState = d.failed ? "failed" : "known" } return }
@@ -203,7 +203,7 @@ Item {
     }
     WebChannel { id: channel; registeredObjects: [bridge] }
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         function onLoopHostReply(id, json) {
             if (id === root.hostId + ":cfg") {
                 let c = {}
@@ -216,7 +216,7 @@ Item {
                 c.iframeTitle = root.kind === "compose" || root.kind === "message" ? qsTr("Loop component") : ""
                 bridge.config = JSON.stringify(c)
                 root.hostLoading = true
-                web.loadHtml(appHostBackend.loopHostPage(), "https://teams.cloud.microsoft/")
+                root.web.loadHtml(Backends.appHost.loopHostPage(), "https://teams.cloud.microsoft/")
             } else if (id.indexOf(root.hostId + ":") === 0) {
                 bridge.reply(id.slice(root.hostId.length + 1), json)
             }
@@ -229,7 +229,7 @@ Item {
     Loader {
         id: webLoader
         anchors.fill: parent
-        Component.onCompleted: setSource("LoopPageWeb.qml", { page: root, channel: channel, webProfile: webAppsProfile, appHost: appHostBackend, backend: backend })
+        Component.onCompleted: setSource("LoopPageWeb.qml", { page: root, channel: channel, webProfile: webAppsProfile, appHost: Backends.appHost, backend: Backends.core })
     }
 
     // Loop's formatting toolbar ("commanding surface"), as Teams draws it
