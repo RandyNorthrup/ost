@@ -3513,11 +3513,12 @@ pub(super) fn uploaded_picture_files(media: &[api::messages::ComposeMedia]) -> V
 /// named from anywhere else is the person's own file, never ours to delete
 /// (0.6.5's live check, 2026-12-24: a picture file outside it went with its
 /// first message, and the next message's picture was lost).
-/// One a draft or a message in the outbox still names stays.
+/// One a draft, a held message or a message in the outbox still names
+/// stays.
 pub(super) fn remove_picture_files(media: &[api::messages::ComposeMedia]) {
     for f in uploaded_picture_files(media) {
         let f = std::path::Path::new(&f);
-        if !state_names(&[DRAFTS_STEM, OUTBOX_STEM], f) {
+        if !state_names(&[DRAFTS_STEM, OUTBOX_STEM, HELD_STEM], f) {
             let _ = teams_cli::private_fs::remove_account_file(f);
         }
     }
@@ -17534,11 +17535,13 @@ impl qobject::ChatBackend {
                 let e = match result {
                     Ok(()) => {
                         core_status(QString::default());
-                        Self::remove_uploaded_pictures(&pictures);
-                        this.as_mut().files_message_shown(&message, &sent_to);
+                        // (A held one is let go before its pictures' files
+                        // are: one its held file still names stays.)
                         if let Some(id) = held_id {
                             this.as_mut().held_files_sent(QString::from(id.as_str()));
                         }
+                        Self::remove_uploaded_pictures(&pictures);
+                        this.as_mut().files_message_shown(&message, &sent_to);
                         // Teams' toast after sending a cloud file.
                         if let Some(name) = shared.first() {
                             core_toast(&tr("You've shared %1").replace("%1", name), "success");

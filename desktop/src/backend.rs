@@ -10953,10 +10953,12 @@ fn outbox() -> &'static std::sync::Arc<api::outbox::Outbox> {
     OUTBOX.get_or_init(open_outbox)
 }
 
-/// This profile's outbox; a sent message's file that one of its drafts
-/// still names stays.
+/// This profile's outbox; a sent message's file that one of its drafts or
+/// held messages (TASK-1083) still names stays.
 fn open_outbox() -> std::sync::Arc<api::outbox::Outbox> {
-    api::outbox::Outbox::open_keeping(state_file(OUTBOX_STEM), |p| state_names(&[DRAFTS_STEM], p))
+    api::outbox::Outbox::open_keeping(state_file(OUTBOX_STEM), |p| {
+        state_names(&[DRAFTS_STEM, HELD_STEM], p)
+    })
 }
 
 /// Whether one of this profile's state files (`stems`) names the file `p`

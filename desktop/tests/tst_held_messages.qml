@@ -301,6 +301,35 @@ Item {
             compare(sends().length, 0)
         }
 
+        // OST quits while a held message's clip is in its box, or its chat
+        // was left with it there: its recording and picture stay, as the
+        // held file names them; a clip of this run's own box goes.
+        function test_quitting_keeps_a_held_messages_clip_data() {
+            return [{ tag: "in its box", leave: false }, { tag: "its chat left", leave: true }]
+        }
+        function test_quitting_keeps_a_held_messages_clip(d) {
+            const it = top.item("h1", "with a clip")
+            it.message.clip = { id: "o1", url: "https://x/o1", path: "/rec/held.mp4", thumb: "/rec/held.jpg" }
+            const held = restart([it], "")
+            const conv = conversation(null)
+            // (A clip recorded in this same box before, and sent.)
+            conv.clipRecorderForTest().finished({ path: "/rec/own.mp4", spec: null, thumb: "/rec/own.jpg" })
+            compare(conv.composeForTest().videoClip.path, "/rec/own.mp4")
+            conv.composeForTest().videoClip = null
+            conv.heldStore = held
+            tryCompare(conv, "boxHeldId", "h1")
+            compare(conv.composeForTest().videoClip.path, "/rec/held.mp4")
+            if (d.leave) {
+                conv.chatId = "19:elsewhere@thread.v2"
+                tryVerify(() => !conv.composeForTest().videoClip)
+                conv.clipRecorderForTest().finished({ path: "/rec/own2.mp4", spec: null, thumb: "/rec/own2.jpg" })
+            }
+            backend.mockCalls = []
+            conv.discardClips()
+            compare(backend.mockCalls.filter(c => c[0] === "removeRecorderFile").map(c => c[1]), d.leave ? ["/rec/own2.mp4", "/rec/own2.jpg"] : [])
+            verify(held.item("h1"), "still held")
+        }
+
         // Signed in again in the same run (the sign-in had expired) while a
         // message still waits: the file has it, but it isn't held too (it
         // would be there to send twice).

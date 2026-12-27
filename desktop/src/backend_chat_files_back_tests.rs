@@ -1271,5 +1271,12 @@ fn a_held_messages_files_say_where_it_went() {
         .find("held_files_back(QString::from(id.as_str()), QString::from(to.place()))")
         .expect("told where");
     assert!(back < told, "told before it's back");
-    assert!(body.contains("held_files_sent(QString::from(id.as_str()))"));
+    // Let go first: its pictures' files stay while its held file names them.
+    let went = body
+        .find("held_files_sent(QString::from(id.as_str()))")
+        .expect("told it went");
+    let removed = body
+        .find("Self::remove_uploaded_pictures(&pictures);")
+        .expect("its pictures' files go");
+    assert!(went < removed, "its pictures' files stay behind");
 }

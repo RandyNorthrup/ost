@@ -1215,11 +1215,11 @@ Rectangle {
     // A normal quit: the recordings no longer needed go (the boxes', a
     // recording under way, the held clips'). A clip you pressed Send on
     // while it was still being stored keeps its recording, for the next
-    // start (TASK-0973). Their text is already each chat's draft (saved as
-    // you type and as you leave a chat; a held message's draft stays until
-    // it's sent) and comes back at the next start. (Not saved again here: a
-    // sign-out quits after removing the account's drafts, and this would
-    // write the box's back.)
+    // start (TASK-0973), and so does a held message's (TASK-1083). Their
+    // text is already each chat's draft (saved as you type and as you leave
+    // a chat; a held message's draft stays until it's sent) and comes back
+    // at the next start. (Not saved again here: a sign-out quits after
+    // removing the account's drafts, and this would write the box's back.)
     Connections {
         target: Qt.application
         function onAboutToQuit() {
@@ -1227,9 +1227,12 @@ Rectangle {
             // schedule set just before the quit isn't lost (TASK-0997).
             // (After a sign-out nothing is written: the drafts are sealed.)
             if (draftSave.running) { draftSave.stop(); if (root.draftChat && !root.popout) root.saveDraft(root.draftChat) }
-            clips.discardAll(root.sendAfterClip ? compose : null)
-            firstClip.discardAll()
+            root.discardClips()
         }
+    }
+    function discardClips() {
+        clips.discardAll(root.sendAfterClip || root.boxIsHeld() ? compose : null)
+        firstClip.discardAll()
     }
     /// A clip taken out of a box (its recordings deleted).
     function dropClip(box) { clips.dropClip(box) }
@@ -1480,6 +1483,8 @@ Rectangle {
         root.heldShownKey = root.draftKey(compose.draftState())
         if (!i.inBox) root.heldStore.update(i.id, { inBox: true })
     }
+    /// The box has a message the held file still names (its clip too).
+    function boxIsHeld() { return !!root.boxHeldId && !!root.heldStore && !!root.heldStore.item(root.boxHeldId) }
     property bool heldFilled: false
     property string heldShownKey: ""
     /// The held message is in the box as it was put there (nothing typed).
@@ -2106,7 +2111,7 @@ Rectangle {
         // text with it), never sent from this chat's box (TASK-0953). Any
         // other clip in the box stays its chat's too, for its box there.
         if (draftChat) root.saveDraft(draftChat)
-        if (draftChat && firstClip.leaving(draftChat, compose, root.quoting, root.boxHeldId)) { clips.clipDone(compose); compose.videoClip = null; root.sendAfterClip = false }
+        if (draftChat && firstClip.leaving(draftChat, compose, root.quoting, root.boxHeldId, root.boxIsHeld())) { clips.clipDone(compose); compose.videoClip = null; root.sendAfterClip = false }
         // (A held message left in the box is its chat's draft now, marked as
         // in the box: back there when you return, TASK-1083.)
         root.boxHeldId = ""

@@ -42,7 +42,8 @@ QtObject {
     // media, quote, importance, scheduleAt, draft (its chat's draft as saved
     // when you left, draftJson's form), account (userMri), heldId (a first
     // message's id in the held file, which its message takes when it goes:
-    // TASK-1083)}.
+    // TASK-1083), inFile (held since OST closed: the held file names its
+    // clip still)}.
     property var held: ({})
 
     // A first message with a clip waits in `chat`'s box.
@@ -129,7 +130,7 @@ QtObject {
     // chat's box: one back there after its send was refused or its upload
     // failed, too. Only a first message waiting for its clip (`send`) goes
     // by itself once stored; any other is back in its box when you return.
-    function leaving(chat, box, quote, heldId) {
+    function leaving(chat, box, quote, heldId, inFile) {
         const clip = box.videoClip
         if (!chat || !clip) return false
         const send = root.waitingIn === chat
@@ -144,7 +145,7 @@ QtObject {
             clip: clip, html: box.formattedText(), richExport: true, media: box.mediaInUse(),
             quote: quote || null, importance: box.importance || "", scheduleAt: box.scheduleAt || 0,
             draft: root.chats.draftJson(chat) || "", account: String(root.renderer.userMri || ""),
-            heldId: send ? (heldId || "") : ""
+            heldId: send ? (heldId || "") : "", inFile: !!inFile
         })
         if (send) root.waitingIn = ""
         return true
@@ -190,10 +191,11 @@ QtObject {
     // OST quits (its box's text already saved as its draft): the held
     // clips' recordings go, except a first message's you pressed Send on
     // (its recording stays for the next start: TASK-0973; it's in the held
-    // file, TASK-1083); their text stays in their chats' drafts.
+    // file, TASK-1083) and one the held file names since the last start;
+    // their text stays in their chats' drafts.
     function discardAll() {
         for (const chat in root.held) if (root.held[chat].apart) root.intoDraft(chat)
-        for (const chat in root.held) if (!root.held[chat].send) root.removeRecordings(root.held[chat].clip)
+        for (const chat in root.held) if (!root.held[chat].send && !root.held[chat].inFile) root.removeRecordings(root.held[chat].clip)
         root.held = ({})
         root.waitingIn = ""
     }
