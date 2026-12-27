@@ -350,7 +350,7 @@ Window {
             }
             IconBtn { id: moreButton; menu: moreMenu; y: 1; width: 32; height: 30; icon: "more-horizontal-20"; tip: qsTr("More options"); onClicked: moreMenu.popup(this, width - moreMenu.width, height + 4) }
         }
-        Menu {
+        PlainMenu {
             id: shareMenu
             // (Closed first: the focus is back on Share before the dialog
             // takes it, which so gives it back there.)
@@ -360,7 +360,7 @@ Window {
                 onTriggered: shareDialog.copyLink(win.recap)
             }
         }
-        Menu {
+        PlainMenu {
             id: moreMenu
             MenuItem { text: qsTr("Go to chat"); onTriggered: { win.goToChat(); win.close() } }
         }
@@ -577,7 +577,7 @@ Window {
                     onClicked: overflow.popup(this, 0, height + 4)
                 }
             }
-            Menu {
+            PlainMenu {
                 id: overflow
                 Repeater {
                     model: right.hidden

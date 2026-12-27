@@ -1523,7 +1523,7 @@ Rectangle {
                             TapHandler { onTapped: langMenu.open() }
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("More options")
-                            Menu {
+                            PlainMenu {
                                 id: langMenu
                                 y: parent.height
                                 MenuItem { visible: langRow.index > 0; height: visible ? implicitHeight : 0; text: qsTr("Move up"); onTriggered: { const l = spellManage.st.languages.slice(); l.splice(langRow.index - 1, 0, l.splice(langRow.index, 1)[0]); spellManage.setLanguages(l) } }
@@ -4928,7 +4928,7 @@ Rectangle {
                             TapHandler { onTapped: ringMenu.open() }
                             ToolTip.visible: ringHover.hovered
                             ToolTip.text: qsTr("Pick the ring order for your call group members to receive your calls")
-                            Menu {
+                            PlainMenu {
                                 id: ringMenu
                                 y: parent.height
                                 MenuItem { text: qsTr("Everyone at once"); onTriggered: Backends.settings.changeSetting("mt", "callGroup", JSON.stringify({ op: "order", order: "simultaneous" })) }

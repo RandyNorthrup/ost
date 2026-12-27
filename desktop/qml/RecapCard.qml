@@ -179,7 +179,7 @@ Item {
             Accessible.name: qsTr("Highlights", "meetingRecap:kc40v5p0g")
         }
     }
-    Menu {
+    PlainMenu {
         id: recapMenu
         parent: Overlay.overlay
         MenuItem { text: qsTr("Highlights", "meetingRecap:kc40v5p0g"); onTriggered: root.openHighlights() }

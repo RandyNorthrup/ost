@@ -1518,7 +1518,7 @@ Item {
                                 TapHandler { onTapped: rateMenu.open() }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: qsTr("Playback speed %1x").arg(vmCard.rate)
-                                Menu {
+                                PlainMenu {
                                     id: rateMenu
                                     y: parent.height
                                     Repeater {
