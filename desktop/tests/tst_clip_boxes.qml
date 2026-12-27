@@ -78,14 +78,14 @@ Item {
             clips.clipBox = replyBox
             clips.recordingFinished(clips.chat, { path: "/rec/r.mp4", thumb: "/rec/r.jpg" })
             clips.discardAll(box)
-            compare(backend.removed, ["/rec/r.mp4"])
+            compare(backend.removed, ["/rec/r.mp4", "/rec/r.jpg"])
             compare(box.videoClip.path, "/rec/a.mp4")
             compare(replyBox.videoClip, null)
         }
         function test_closing_with_no_send_pressed_removes_every_recording() {
             clips.recordingFinished(clips.chat, { path: "/rec/a.mp4", thumb: "/rec/a.jpg" })
             clips.discardAll(null)
-            compare(backend.removed, ["/rec/a.mp4"])
+            compare(backend.removed, ["/rec/a.mp4", "/rec/a.jpg"])
             compare(box.videoClip, null)
         }
     }

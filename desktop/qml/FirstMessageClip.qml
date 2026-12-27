@@ -110,11 +110,13 @@ QtObject {
     // recorded.
     function boxWaits(m) { return !!m && !!m.clip && !m.clip.error && (!!m.clip.uploading || !!m.clip.rendering) }
 
-    // A clip's own recordings (its file, or an edited clip's parts).
+    // A clip's own files (its recording, or an edited clip's parts; its
+    // picture).
     function removeRecordings(c) {
         if (!c) return
         if (c.path) root.renderer.removeRecorderFile(c.path)
         if (c.spec && c.spec.segments) for (const sg of c.spec.segments) root.renderer.removeRecorderFile(sg.path)
+        if (c.thumb) root.renderer.removeRecorderFile(c.thumb)
     }
     // `chat`'s held message gone, with its recordings (its chat left,
     // another account's, OST quitting).

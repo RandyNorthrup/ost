@@ -18,6 +18,15 @@ rc js (c => { c.stopped.connect(backend.saveRecording); c.stop() })(Array.from(w
 expect 20 backend.statusText.indexOf("Saved") == 0
 files 5 {work}/cache/ost/accounts/p-flow/recordings/* == ["0600","0600"]
 files 1 {work}/cache/ost/accounts/p-flow/recordings == ["0700"]
+# An edited clip's one file, sent as a new chat's held first message is
+# (another chat open): owner-only, gone once it's sent (TASK-0973); the
+# next message's files stay.
+rc js backend.recorderFile("clip-1766400000002.mp4").length > 0
+files 1 {work}/cache/ost/accounts/p-flow/recordings/clip-*.mp4 == ["0600"]
+rc js chatBackend.sendWithClipTo("19:11111111-2222-3333-4444-555555555555_55555555-0000-4000-8000-000000000002@unq.gbl.spaces", JSON.stringify({ id: "0-wus-d10-0123456789abcdef0123456789abcdef", url: "https://us-api.asm.skype.com/v1/objects/0-wus-d10-0123456789abcdef0123456789abcdef/views/video", duration: 400, width: 1280, height: 720, path: "file://{work}/cache/ost/accounts/p-flow/recordings/clip-1766400000002.mp4", thumb: "" }), "<p>Flow check: a held clip</p>", "[]", JSON.stringify({ quote: null, importance: "", scheduleAt: 0 }))
+request POST https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3A11111111-2222-3333-4444-555555555555_55555555-0000-4000-8000-000000000002%40unq.gbl.spaces/messages Flow check: a held clip
+files 15 {work}/cache/ost/accounts/p-flow/recordings/clip-*.mp4 == []
+files 1 {work}/cache/ost/accounts/p-flow/recordings/* == ["0600","0600"]
 rc js chatBackend.sendWithClip(JSON.stringify({ id: "0-wus-d10-0123456789abcdef0123456789abcdef", url: "https://us-api.asm.skype.com/v1/objects/0-wus-d10-0123456789abcdef0123456789abcdef/views/video", duration: 1000, width: 1280, height: 720, path: "file://{work}/cache/ost/accounts/p-flow/recordings/recording-1766400000001.mp4", thumb: "file://{work}/cache/ost/accounts/p-flow/recordings/frame-1766400000001-0.jpg" }), "<p>Flow check: a clip</p>", "[]")
 expect 15 JSON.parse(chatBackend.messagesJson || "[]").slice(-1).map(m => m.send_state) == ["failed"]
 files 1 {work}/cache/ost/accounts/p-flow/recordings/* == ["0600","0600"]

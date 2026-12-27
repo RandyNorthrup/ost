@@ -680,6 +680,7 @@ Rectangle {
             if (compose.videoClip) {
                 if (compose.videoClip.path) Backends.core.removeRecorderFile(compose.videoClip.path)
                 if (compose.videoClip.spec) for (const sg of compose.videoClip.spec.segments) Backends.core.removeRecorderFile(sg.path)
+                if (compose.videoClip.thumb) Backends.core.removeRecorderFile(compose.videoClip.thumb)
             }
             compose.videoClip = null
         }

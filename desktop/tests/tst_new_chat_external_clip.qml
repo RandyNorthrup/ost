@@ -69,6 +69,16 @@ Item {
             compare(JSON.parse(chosenSpy.signalArguments[0][2]).clip, null)
         }
 
+        // Taken out of the box, its files go: its recording and its picture.
+        function test_a_clip_taken_out_goes_with_its_picture() {
+            const f = form([top.colleague])
+            const before = backend.mockCalls.length
+            f.composeForTest().clipRemoved()
+            compare(f.composeForTest().videoClip, null)
+            const gone = backend.mockCalls.slice(before).filter(c => c[0] === "removeRecorderFile").map(c => c[1])
+            compare(gone, [top.clip.path, top.clip.thumb])
+        }
+
         function test_a_clip_with_no_one_external_goes() {
             const f = form([top.colleague])
             const box = f.composeForTest()

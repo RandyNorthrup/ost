@@ -499,7 +499,7 @@ Item {
             compare(chats.sentTo, [])
             compare(conv.sentFromBox, [])
             compare(first.heldFor(root.t2), null)
-            compare(renderer.removed, ["/rec/clip1.mp4"])
+            compare(renderer.removed, ["/rec/clip1.mp4", "/rec/clip1.jpg"])
         }
         // Left while its first message waits in its own box: the wait ends.
         function test_a_chat_left_while_its_box_waits_sends_nothing() {
@@ -529,7 +529,7 @@ Item {
             first.discardAll()
             compare(first.held, ({}))
             compare(first.waitingIn, "")
-            compare(renderer.removed, ["/rec/clip3.mp4"])
+            compare(renderer.removed, ["/rec/clip3.mp4", "/rec/clip3.jpg"])
             compare(chats.drafts[root.t2].text, "hi test2")
             compare(chats.drafts[root.t1].text, "for test1")
             root.stored()
@@ -566,7 +566,7 @@ Item {
             conv.chat = root.t1; conv.text = "for test1"; conv.videoClip = Object.assign(root.clip(), { uploading: false, id: "clip-1" })
             conv.switchTo(root.t3)
             first.holdRecorded(root.t1, { path: "/rec/r.mp4", thumb: "/rec/r.jpg" })
-            compare(renderer.removed, ["/rec/clip1.mp4"])
+            compare(renderer.removed, ["/rec/clip1.mp4", "/rec/clip1.jpg"])
             compare(first.heldFor(root.t1).clip.path, "/rec/r.mp4")
             compare(first.heldFor(root.t1).html, "<p>for test1</p>")
             // (Read back by the importer: TASK-1020.)
