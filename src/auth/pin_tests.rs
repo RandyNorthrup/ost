@@ -21,7 +21,8 @@ fn only_surely_another_accounts_sign_in_is_refused() {
     let server = MockServer::start();
     let upper = ME_OID.to_ascii_uppercase();
     // (what, what loads began for, the account stored, taken)
-    let rows: [(&str, &[Option<&str>], Option<&str>, bool); 7] = [
+    type Row<'a> = (&'a str, &'a [Option<&'a str>], Option<&'a str>, bool);
+    let rows: [Row; 7] = [
         (
             "nothing loaded (the command line)",
             &[],
