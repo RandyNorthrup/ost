@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import "html_text.mjs" as HtmlText
 
 // A new chat's first message with a recorded clip (TASK-0953): it waits in
 // its chat's compose box until the clip is stored, then goes from that box.
@@ -103,7 +104,7 @@ QtObject {
         const kept = root.chats.draftJson(chat)
         const d = kept ? JSON.parse(kept) : {}
         // (A draft from another device has its text only, in this form.)
-        const own = d.html || (d.text ? "<p>" + d.text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n/g, "<br>") + "</p>" : "")
+        const own = d.html || (d.text ? "<p>" + HtmlText.escape(d.text).replace(/\n/g, "<br>") + "</p>" : "")
         root.chats.saveDraft(chat, [m.text, d.text].filter(t => !!t).join("\n"), m.html + own, JSON.stringify(m.media.concat(d.media || [])))
     }
     // The account now: true when it's `account`, signed in.

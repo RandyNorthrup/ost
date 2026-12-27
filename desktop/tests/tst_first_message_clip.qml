@@ -629,12 +629,12 @@ Item {
         // the next start; a draft from another device by its text.
         function test_apart_is_in_the_draft_when_ost_quits() {
             chats.setDraft(root.t2, "kept")
-            const d = Object.assign({}, chats.drafts); d[root.t3] = { text: "a < b", html: "", editHtml: "<p>a &lt; b</p>" }; chats.drafts = d
+            const d = Object.assign({}, chats.drafts); d[root.t3] = { text: "a < \"b\"\nc & d", html: "", editHtml: "<p>a &lt; b</p>" }; chats.drafts = d
             const m = n => ({ clip: { path: "/rec/f" + n + ".mp4", thumb: "" }, text: "first", html: "<p>first</p>", media: [{ src: "p" + n }], importance: "" })
             first.sendApart(root.t2, m(1)); first.sendApart(root.t3, m(2)); first.sendApart(root.t1, m(3))
             first.discardAll()
             compare([chats.drafts[root.t2].text, chats.drafts[root.t2].html, chats.drafts[root.t2].media.length], ["first\nkept", "<p>first</p><p>kept</p>", 1])
-            compare([chats.drafts[root.t3].text, chats.drafts[root.t3].html], ["first\na < b", "<p>first</p><p>a &lt; b</p>"])
+            compare([chats.drafts[root.t3].text, chats.drafts[root.t3].html], ["first\na < \"b\"\nc & d", "<p>first</p><p>a &lt; &quot;b&quot;<br>c &amp; d</p>"])
             compare([chats.drafts[root.t1].text, chats.drafts[root.t1].html], ["first", "<p>first</p>"])
             compare(first.held, ({}))
             compare(renderer.removed, [], "their recordings stay for the next start")
