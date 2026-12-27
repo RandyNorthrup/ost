@@ -77,4 +77,12 @@ Round a (2026-12-27): ten files of teams, channels, Help and personal accounts, 
 - Radios: in Teams all three groups here are radio groups where an arrow chooses. The notification dialog's do so too, as nothing is written before Save. The two for who may post (Moderation, the General channel) are written at once here, so arrows move and Enter or Space chooses.
 - Not read in Teams yet: the order of the stops on these pages, the tables of people and channels, where the focus goes after a row goes. One reading on a test PC is asked for; #7 stays open for it.
 - Still mouse only here: Dropdown.qml (the notification dialog's desktop preference) and DatePickerField.qml (an event's dates), both in the baseline, and links inside a Text (Help, the notification dialog, Delete channel), which the check doesn't see. For the next round.
+
+Round j (2026-12-27): six files, 57 findings, all out of the baseline: CreateTeamDialog, CreateChannelDialog, CreateTeamPage, GroupPictureDialog, EmojiPanel, FunPicker. Each has a test file tst_…_keys.qml. New shared part: RovingGrid.qml with grid_keys.mjs, a grid of choices as one Tab stop, kept on its item when the items are made anew (rounds before had rows and columns only).
+- Arrows choose where Save, Create or Done follows, and for Create team's three ways. A team type closes its page at once, so arrows move there and Enter chooses.
+- When a GIF, sticker or emoji goes with new results the focus is on the search, and a category or a pack opens on Back: a second Enter never sends one.
+- The emoji catalogue is compared as text before it is read again: each picture that landed made every emoji anew, and the keyboard lost its place.
+- Mended with it: Change group picture's Emoji page had only its first category; a renamed channel of a template lost the caret after each letter; Create a team "From scratch" on the page had neither Close nor the question before it is discarded; Create a channel's type list stayed open after its dialog.
+- Not read in Teams yet: every stop order and group here; whether the arrows go on from one emoji section to the next; the Menu key on an emoji; where the focus goes after a pack, category or tab opens, or an item goes; what Esc does in Create a team once something is typed (here it closes without a question, and from the type page too).
+- Still mouse only here: Create a team's Privacy list (Dropdown.qml) and the two links inside View Terms.
 <!-- SECTION:NOTES:END -->
