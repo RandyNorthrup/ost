@@ -302,6 +302,9 @@ Window {
     }
     /// A Teams meeting: Teams' meeting toolbar, the roster and its stage.
     property bool meeting: false
+    /// The call is one we placed or joined: only such a call has End
+    /// meeting (a meeting that called us in has none; Codex on #1131).
+    property bool placedCall: false
     /// The meeting's participants (from the roster): [{id, name, role}].
     property var roster: []
     /// The call's chat members (People added to the chat).
@@ -6448,8 +6451,9 @@ Window {
     // moderator) gets Leave and End meeting; anyone on more than one of
     // their devices gets "Leave on all my devices" (in a 1:1 call that is
     // all the menu holds); a town hall's stream gets none. Teams hides End
-    // meeting while the event's end curtain is up.
-    readonly property bool canEndMeeting: meeting && organizer && !streaming && !liveEvent.busy
+    // meeting while the event's end curtain is up. A meeting that called us
+    // in has none: End meeting reaches only a call we placed or joined.
+    readonly property bool canEndMeeting: meeting && placedCall && organizer && !streaming && !liveEvent.busy
     readonly property var leaveItems: heldMeeting ? [{ k: "room", t: qsTr("Leave room") }, { k: "meeting", t: qsTr("Leave meeting") }]
         : (canEndMeeting ? [{ k: "leave", t: qsTr("Leave") }] : [])
         .concat(myDevices > 1 && !streaming ? [{ k: "all", t: qsTr("Leave on all my devices") }] : [])

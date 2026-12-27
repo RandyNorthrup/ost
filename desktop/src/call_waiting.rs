@@ -677,8 +677,10 @@ pub(super) struct Ui {
     /// And can't be asked to unmute us (the Mic button shut): read from
     /// the call as it comes back, under the slot's lock (TASK-1149).
     cannot_unmute_self: bool,
-    /// Its invitation link (Copy meeting link).
-    invite_url: QString,
+    /// Its meeting's links and what they give (Copy meeting link, Meeting
+    /// options, Rejoin, its controls and notes): a meeting answered as the
+    /// second call shows its own, and this one's come back with it.
+    links: calling::MeetingLinks,
     /// The held meeting's Interpreter state (our language group, its
     /// sources) and what we listened to, as they were.
     interp: Option<(Interp, Option<Listening>)>,
@@ -1439,7 +1441,7 @@ fn shown_ui(r: &calling::CallRust) -> Ui {
         muted_by_meeting: calling::call_muted_by_meeting(),
         // (Read from the call itself as it comes back.)
         cannot_unmute_self: false,
-        invite_url: calling::call_invite_url().clone(),
+        links: calling::MeetingLinks::shown(r),
         interp: None,
         stream_json: calling::call_stream_json().clone(),
         capability: None,
@@ -1966,7 +1968,7 @@ impl calling::qobject::CallBackend {
         calling::set_call_muted_shown(ui.muted);
         calling::set_call_muted_by_meeting(ui.muted_by_meeting);
         calling::set_call_cannot_unmute_self(ui.cannot_unmute_self);
-        calling::set_call_invite_url(ui.invite_url);
+        ui.links.show(self.as_mut());
         calling::set_call_can_video(ui.can_video);
         calling::set_call_can_dtmf(ui.can_dtmf);
         calling::set_call_can_share(ui.can_share);

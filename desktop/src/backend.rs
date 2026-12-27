@@ -5875,6 +5875,36 @@ async fn leave_moved_from(call: OutgoingCall) {
     }
 }
 
+/// Hang up a call we answered, on the sign-in it was answered under
+/// (Leave, and End meeting on such a call).
+async fn hang_up_answered(call: ActiveCall) {
+    if let Err(e) = call.leave().await {
+        tracing::warn!("hang up failed: {}", short_error(&e));
+    }
+}
+
+/// What End meeting ends.
+enum EndMeeting {
+    /// The meeting we placed or joined: ended for everyone.
+    ForEveryone(OutgoingCall),
+    /// A call we answered: there is no End meeting for it, so it's hung up
+    /// rather than left going on behind a closed window (Codex on #1131).
+    HangUp(ActiveCall),
+    Nothing,
+}
+
+/// Take the call End meeting ends out of the slot, in Leave's order (the
+/// call we placed or joined first).
+fn end_meeting_takes(slot: &mut CallSlot) -> EndMeeting {
+    if let Some(call) = slot.outgoing.take() {
+        EndMeeting::ForEveryone(call)
+    } else if let Some(call) = slot.active.take() {
+        EndMeeting::HangUp(call)
+    } else {
+        EndMeeting::Nothing
+    }
+}
+
 /// Whether the call can have captions: OST runs them through the meeting's
 /// recorder for a meeting it joined (a room invited into a meeting has
 /// none), so a room remote offers Captions only then.
@@ -6897,7 +6927,11 @@ fn publish_call_ids(ids: CallIds) {
         }
         *last = ids.clone();
     }
-    CALL.queue(move |mut call| call.as_mut().rust_mut().call_ids = ids);
+    CALL.queue(move |mut call| {
+        // Only a call we placed or joined has End meeting (Codex on #1131).
+        call.as_mut().set_call_placed(ids.placed.is_some());
+        call.as_mut().rust_mut().call_ids = ids;
+    });
 }
 
 /// Publish a call that is joining (not in the slot yet) as the placed
@@ -24503,6 +24537,128 @@ mod call_slot_tests {
         // A group chat's call still joins the chat's call.
         let chat = "19:4f2a9c@thread.v2";
         assert_eq!(ids(chat), (Some(chat.to_string()), None));
+    }
+
+    /// End meeting on a call we answered (a meeting that called us in has
+    /// no End meeting of its own): the call leaves the slot and is hung up
+    /// on its leg, never left going on with its mic behind a closed window.
+    /// A call we placed or joined is the one ended for everyone, taken
+    /// first as Leave takes it (Codex on #1131).
+    #[tokio::test]
+    async fn end_meeting_on_an_answered_call_hangs_it_up() {
+        use teams_cli::test_support::MockServer;
+        let server = MockServer::start();
+        server.sign_in();
+        let leg = "https://cc-uswe-01.cc.skype.com/cc/v1/leg/answered-1";
+        server.json("DELETE", leg, 200, serde_json::json!({}));
+        let answered = || ActiveCall::answered_for_tests(serde_json::json!({}));
+        let mut slot = CallSlot {
+            active: Some(answered().with_leg_for_tests(leg)),
+            ..Default::default()
+        };
+        let EndMeeting::HangUp(call) = end_meeting_takes(&mut slot) else {
+            panic!("End meeting didn't hang up the answered call");
+        };
+        assert!(
+            slot.active.is_none(),
+            "the answered call stayed in the slot"
+        );
+        hang_up_answered(call).await;
+        let ends = server.requests_to(leg);
+        assert_eq!(ends.len(), 1, "no hang-up went out");
+        assert_eq!(ends[0].method, "DELETE");
+        assert!(matches!(end_meeting_takes(&mut slot), EndMeeting::Nothing));
+        // A call we placed or joined comes first, as Leave takes it.
+        let mut slot = CallSlot {
+            active: Some(answered()),
+            outgoing: Some(teams_cli::calling::outgoing::test_call::call()),
+            ..Default::default()
+        };
+        assert!(matches!(
+            end_meeting_takes(&mut slot),
+            EndMeeting::ForEveryone(_)
+        ));
+        assert!(slot.outgoing.is_none() && slot.active.is_some());
+        // Pressed on an answered call, End meeting leaves it as Leave does
+        // (a held call comes back, the rest of Leave's work is done); only
+        // a placed or joined call is offered End meeting.
+        let calling = include_str!("backend_calling.rs");
+        let end = &calling[calling.find("pub fn end_meeting(").unwrap()..];
+        let end = &end[..end.find("\n    }\n").unwrap()];
+        assert!(end.contains(concat!(
+            "if self.rust().call_ids.placed.is_none() {\n",
+            "            tracing::info!(\"End meeting on a call we answered: leaving it\");\n",
+            "            self.hang_up();\n",
+            "            return;"
+        )));
+        let hang_up = &calling[calling.find("pub fn hang_up(mut self").unwrap()..];
+        let hang_up = &hang_up[..hang_up.find("\n    }\n").unwrap()];
+        assert!(hang_up.contains("hang_up_answered(call).await;"));
+        let window = include_str!("../qml/CallWindow.qml");
+        assert!(window.contains("canEndMeeting: meeting && placedCall && organizer"));
+        assert!(include_str!("../qml/Main.qml").contains("placedCall: callBackend.callPlaced"));
+        assert!(include_str!("backend.rs").contains(concat!(
+            "call.as_mut().set_call_placed(",
+            "ids.placed.is_some());"
+        )));
+    }
+
+    /// Meeting A joined, then left, then a call into meeting B answered:
+    /// nothing B's window reads is A's, and nothing its option setters
+    /// change can reach A (they find the meeting by the join link, and B
+    /// came with none). A held meeting brings its own back (Codex on
+    /// #1131).
+    #[test]
+    fn a_meeting_that_called_us_in_shows_nothing_of_the_one_before() {
+        use super::calling::MeetingLinks;
+        use teams_cli::calling::outgoing::MeetingLink;
+        let a_url = "https://teams.microsoft.com/l/meetup-join/19%3ameeting_YTQy%40thread.v2/0?context=%7b%22Tid%22%3a%222716d134-5614-4856-a48d-2002edd9a570%22%2c%22Oid%22%3a%224287e791-1b98-4963-8b94-281c50472683%22%7d";
+        let a_link = MeetingLink::parse(a_url).expect("A's join link");
+        let a = MeetingLinks {
+            join: (a_url.into(), "Meeting A".into()),
+            options_url: a_link.options_url().expect("A's options"),
+            chat_url: a_link.chat_url(),
+            controls_json: r#"{"options":[{"name":"lobby"}]}"#.into(),
+            invite_url: a_url.into(),
+            meeting_info_json: r#"{"title":"Meeting A"}"#.into(),
+            phone_json: r#"{"available":true}"#.into(),
+            event_json: r#"{"townHall":true}"#.into(),
+            notes_url: "https://example.com/notes-a".into(),
+            lobby_thread: "19:lobby_a@thread.v2".into(),
+        };
+        // A left: its options, chat link and controls go; Rejoin keeps
+        // its link.
+        let left = a.clone().ended();
+        assert_eq!(left.join, a.join);
+        assert!(left.options_url.is_empty());
+        assert!(left.chat_url.is_empty());
+        assert!(left.controls_json.is_empty());
+        // Called into B: its own chat, its title, nothing else.
+        let b_thread = "19:meeting_Qg@thread.v2";
+        let b = MeetingLinks::answered(b_thread, "Meeting B");
+        assert_eq!(
+            b,
+            MeetingLinks {
+                join: (String::new(), "Meeting B".into()),
+                chat_url:
+                    "https://teams.microsoft.com/l/chat/19%3Ameeting_Qg%40thread.v2/conversations"
+                        .into(),
+                ..Default::default()
+            }
+        );
+        // No setter reaches A: they find the meeting by the join link.
+        assert!(MeetingLink::parse(&b.join.0).is_none());
+        // Every place shows them: the answer, the call's end, call waiting.
+        let calling_src = include_str!("backend_calling.rs");
+        let answer = &calling_src[calling_src.find("pub(super) fn answer_rung(").unwrap()..];
+        let answer = &answer[..answer.find("\n    }\n").unwrap()];
+        assert!(answer.contains("MeetingLinks::answered(&thread, &title).show(self.as_mut());"));
+        let end = &calling_src[calling_src.find("pub(super) fn end_call_ui(").unwrap()..];
+        let end = &end[..end.find("\n    }\n").unwrap()];
+        assert!(end.contains("MeetingLinks::shown(self.rust()).ended().show(self.as_mut());"));
+        let waiting = include_str!("call_waiting.rs");
+        assert!(waiting.contains("links: calling::MeetingLinks::shown(r),"));
+        assert!(waiting.contains("ui.links.show(self.as_mut());"));
     }
 
     #[test]

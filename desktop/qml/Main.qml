@@ -2061,6 +2061,7 @@ Window {
                 }
                 onClosing: if (callBackend.callState !== "ended") callBackend.hangUp()
                 meeting: callBackend.callMeeting
+                placedCall: callBackend.callPlaced
                 roster: callBackend.callRosterJson ? JSON.parse(callBackend.callRosterJson) : []
                 videoKeys: callBackend.callVideoJson ? JSON.parse(callBackend.callVideoJson) : ({})
                 onIncomingVideoOffChanged: callBackend.setIncomingVideo(!incomingVideoOff)

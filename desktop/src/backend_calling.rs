@@ -54,6 +54,10 @@ pub mod qobject {
         #[qproperty(bool, call_camera_busy)]
         /// The call is a Teams meeting (joined from its link).
         #[qproperty(bool, call_meeting)]
+        /// The call shown is one we placed or joined (the call slot's
+        /// outgoing call): only such a call has End meeting. A meeting
+        /// that called us in is an answered call (Codex on #1131).
+        #[qproperty(bool, call_placed)]
         /// The meeting's participants: [{id, name, role, active, server_muted, muted, …}].
         #[qproperty(QString, call_roster_json)]
         /// Whose camera shows where in a meeting: {mri: frame key}.
@@ -2911,6 +2915,118 @@ pub(crate) fn set_call_options_url(v: QString) {
 pub(crate) fn set_call_chat_url(v: QString) {
     CALL.with(|o| o.set_call_chat_url(v));
 }
+/// What a meeting's window takes from the meeting it was joined by: the
+/// join link and title (Rejoin, the option setters, the lobby switch), its
+/// Meeting options and the organizer's controls, its chat on the web
+/// (Notes), the link to share, Meeting info, phone audio, a town hall's
+/// state, its notes and its lobby chat. All of them are one meeting's: a
+/// meeting that called us in shows its own chat and nothing of a meeting
+/// joined before it, and a held call brings its own back (Codex on #1131).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct MeetingLinks {
+    pub join: (String, String),
+    pub options_url: String,
+    pub chat_url: String,
+    pub controls_json: String,
+    pub invite_url: String,
+    pub meeting_info_json: String,
+    pub phone_json: String,
+    pub event_json: String,
+    pub notes_url: String,
+    pub lobby_thread: String,
+}
+
+impl MeetingLinks {
+    /// A meeting that called us in (`thread`, titled `title`). It came with
+    /// no link: no join link, so the option setters and Meeting options
+    /// reach no meeting, and only its own chat. The rest comes as the
+    /// meeting tells it.
+    pub fn answered(thread: &str, title: &str) -> Self {
+        let chat = outgoing::MeetingLink {
+            thread_id: thread.to_string(),
+            message_id: "0".into(),
+            organizer_id: None,
+            tenant_id: None,
+            meeting_data: None,
+        };
+        Self {
+            join: (String::new(), title.to_string()),
+            chat_url: chat.chat_url(),
+            ..Default::default()
+        }
+    }
+
+    /// As a call ends: its options, chat link and controls go. Its join
+    /// link stays for the end screen's Rejoin and a join that asks its
+    /// checks again, until the next call sets its own.
+    pub fn ended(self) -> Self {
+        Self {
+            join: self.join,
+            invite_url: self.invite_url,
+            meeting_info_json: self.meeting_info_json,
+            phone_json: self.phone_json,
+            event_json: self.event_json,
+            notes_url: self.notes_url,
+            lobby_thread: self.lobby_thread,
+            ..Default::default()
+        }
+    }
+
+    /// What the window shows now.
+    pub fn shown(r: &CallRust) -> Self {
+        let s = |q: QString| q.to_string();
+        Self {
+            join: (r.last_join.0.to_string(), r.last_join.1.to_string()),
+            options_url: s(CALL
+                .with(|o| o.call_options_url().clone())
+                .unwrap_or_default()),
+            chat_url: s(CALL.with(|o| o.call_chat_url().clone()).unwrap_or_default()),
+            controls_json: s(CALL
+                .with(|o| o.call_controls_json().clone())
+                .unwrap_or_default()),
+            invite_url: s(call_invite_url()),
+            meeting_info_json: s(CALL
+                .with(|o| o.call_meeting_info_json().clone())
+                .unwrap_or_default()),
+            phone_json: s(call_phone_json()),
+            event_json: s(CALL
+                .with(|o| o.call_event_json().clone())
+                .unwrap_or_default()),
+            notes_url: s(CALL
+                .with(|o| o.call_notes_url().clone())
+                .unwrap_or_default()),
+            lobby_thread: s(call_lobby_thread()),
+        }
+    }
+
+    /// Show these, every one of them.
+    pub fn show(self, mut this: Pin<&mut qobject::CallBackend>) {
+        let Self {
+            join,
+            options_url,
+            chat_url,
+            controls_json,
+            invite_url,
+            meeting_info_json,
+            phone_json,
+            event_json,
+            notes_url,
+            lobby_thread,
+        } = self;
+        let q = |v: String| QString::from(v.as_str());
+        this.as_mut().rust_mut().last_join = (q(join.0), q(join.1));
+        set_call_options_url(q(options_url));
+        set_call_chat_url(q(chat_url));
+        set_call_controls_json(q(controls_json));
+        set_call_invite_url(q(invite_url));
+        set_call_meeting_info_json(q(meeting_info_json));
+        set_call_phone_json(q(phone_json));
+        set_call_event_json(q(event_json));
+        set_call_notes_url(q(notes_url));
+        set_call_lobby_thread(q(lobby_thread));
+    }
+}
+
 pub(crate) fn call_invite_url() -> QString {
     CALL.with(|o| o.call_invite_url().clone())
         .unwrap_or_default()
@@ -3022,6 +3138,7 @@ pub struct CallRust {
     call_peer_id: QString,
     call_video_offered: bool,
     call_meeting: bool,
+    call_placed: bool,
     call_can_video: bool,
     call_camera_pending: bool,
     call_camera_busy: bool,
@@ -4527,6 +4644,11 @@ impl qobject::CallBackend {
                 calling::set_call_peer(QString::from(name.as_str()));
             }
             self.as_mut().rust_mut().call_title_from_chat = false;
+            // Its own chat, and nothing of a meeting joined before it: no
+            // other meeting's options, controls, links or Rejoin (Codex on
+            // #1131).
+            let title = calling::call_peer().to_string();
+            MeetingLinks::answered(&thread, &title).show(self.as_mut());
             calling::set_call_thread_id(QString::from(thread.as_str()));
             calling::set_call_group(false);
             calling::set_call_meeting(true);
@@ -6806,9 +6928,7 @@ call.mute_flag().as_ref(),
             let Some(call) = active else {
                 return;
             };
-            if let Err(e) = call.leave().await {
-                tracing::warn!("hang up failed: {}", short_error(&e));
-            }
+            hang_up_answered(call).await;
         });
     }
 
@@ -8926,15 +9046,29 @@ call.mute_flag().as_ref(),
     }
 
     pub fn end_meeting(mut self: Pin<&mut Self>) {
+        // A call we answered (a meeting that called us in) has no End
+        // meeting: its window doesn't offer it. Asked anyway, the call is
+        // left as Leave leaves it, never hidden while it goes on with our
+        // mic (Codex on #1131).
+        if self.rust().call_ids.placed.is_none() {
+            tracing::info!("End meeting on a call we answered: leaving it");
+            self.hang_up();
+            return;
+        }
         self.as_mut().end_call_ui();
         runtime().spawn(async {
             let mut slot = call_slot().lock().await;
-            let Some(call) = slot.outgoing.take() else {
-                return;
-            };
+            let ending = end_meeting_takes(&mut slot);
             drop(slot);
-            if let Err(e) = call.end_for_everyone().await {
-                tracing::warn!("end meeting failed: {}", short_error(&e));
+            match ending {
+                EndMeeting::ForEveryone(call) => {
+                    if let Err(e) = call.end_for_everyone().await {
+                        tracing::warn!("end meeting failed: {}", short_error(&e));
+                    }
+                }
+                // (The placed call went while this waited for the slot.)
+                EndMeeting::HangUp(call) => hang_up_answered(call).await,
+                EndMeeting::Nothing => {}
             }
         });
     }
@@ -10633,6 +10767,9 @@ call.mute_flag().as_ref(),
         calling::set_call_remote_frame(QString::default());
         calling::set_call_group(false);
         self.as_mut().rust_mut().call_title_from_chat = false;
+        // Its meeting's options, chat link and controls end with it: the
+        // next call shows its own (Codex on #1131).
+        MeetingLinks::shown(self.rust()).ended().show(self.as_mut());
         // A room ended (or was left): the main meeting's kept conversation
         // waits a little for the way back, then is left.
         leave_kept_main_later();
