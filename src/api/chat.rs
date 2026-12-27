@@ -1919,35 +1919,56 @@ fn settle_names(
     out
 }
 
-/// Work users' display names from Graph (`GET /users/{oid}` in one
-/// `$batch` per 20, up to four batches at once), by the MRI they were
-/// asked for: Err(true) where the request failed (throttled, offline) and
-/// may work shortly, Err(false) where Graph has no such user.
+/// Work users' display names from Graph, as [`graph_people`] reads them.
 async fn graph_display_names(
     client: &TeamsClient,
     people: &[(String, String)],
 ) -> std::collections::HashMap<String, std::result::Result<String, bool>> {
+    graph_people(client, people, "displayName", graph_name).await
+}
+
+/// What `read` takes from Graph's `select` fields of these work users
+/// ((MRI, oid); `GET /users/{oid}` in one `$batch` per 20, up to four
+/// batches at once), by the MRI they were asked for: Err(true) where the
+/// request failed (throttled, offline) and may work shortly, Err(false)
+/// where Graph has no such user (or `read` finds nothing).
+async fn graph_people<T>(
+    client: &TeamsClient,
+    people: &[(String, String)],
+    select: &str,
+    read: impl Fn(&serde_json::Value) -> Option<T>,
+) -> std::collections::HashMap<String, std::result::Result<T, bool>> {
     let chunks: Vec<&[(String, String)]> = people.chunks(20).collect();
     let mut out = std::collections::HashMap::new();
     for group in chunks.chunks(4) {
-        let replies = futures::future::join_all(group.iter().map(|c| graph_batch(client, c))).await;
+        let replies =
+            futures::future::join_all(group.iter().map(|c| graph_batch(client, c, select))).await;
         for (chunk, reply) in group.iter().zip(replies) {
-            out.extend(batch_names(chunk, reply.as_ref()));
+            out.extend(batch_people(chunk, reply.as_ref(), &read));
         }
     }
     out
 }
 
-/// One Graph `$batch` of `GET /users/{oid}?$select=displayName` for these
+/// A Graph user's display name, when it has one.
+fn graph_name(user: &serde_json::Value) -> Option<String> {
+    user["displayName"]
+        .as_str()
+        .filter(|n| !n.trim().is_empty())
+        .map(str::to_string)
+}
+
+/// One Graph `$batch` of `GET /users/{oid}?$select={select}` for these
 /// people ((MRI, oid)), asked with the ids "0", "1", …; None if it failed.
 async fn graph_batch(
     client: &TeamsClient,
     chunk: &[(String, String)],
+    select: &str,
 ) -> Option<serde_json::Value> {
     let body = serde_json::json!({ "requests": chunk.iter().enumerate().map(|(i, (_, oid))| serde_json::json!({
         "id": i.to_string(),
         "method": "GET",
-        "url": format!("/users/{oid}?$select=displayName"),
+        "url": format!("/users/{oid}?$select={select}"),
     })).collect::<Vec<_>>() });
     match client.graph_post("/$batch", &body).await {
         Ok(r) => r.json().await.ok(),
@@ -1958,14 +1979,15 @@ async fn graph_batch(
     }
 }
 
-/// One Graph `$batch` reply's names for `chunk` ((MRI, oid), asked with
-/// the ids "0", "1", …): the name, Err(false) where Graph has no such user,
+/// What `read` takes from one Graph `$batch` reply for `chunk` ((MRI, oid),
+/// asked with the ids "0", "1", …), Err(false) where Graph has no such user,
 /// Err(true) where that request (or the whole batch, `reply` None) failed.
-fn batch_names(
+fn batch_people<T>(
     chunk: &[(String, String)],
     reply: Option<&serde_json::Value>,
-) -> Vec<(String, std::result::Result<String, bool>)> {
-    let mut out: Vec<(String, std::result::Result<String, bool>)> =
+    read: impl Fn(&serde_json::Value) -> Option<T>,
+) -> Vec<(String, std::result::Result<T, bool>)> {
+    let mut out: Vec<(String, std::result::Result<T, bool>)> =
         chunk.iter().map(|(m, _)| (m.clone(), Err(true))).collect();
     for r in reply
         .and_then(|v| v["responses"].as_array())
@@ -1979,11 +2001,7 @@ fn batch_names(
             continue;
         };
         slot.1 = match r["status"].as_u64() {
-            Some(200) => r["body"]["displayName"]
-                .as_str()
-                .filter(|n| !n.trim().is_empty())
-                .map(str::to_string)
-                .ok_or(false),
+            Some(200) => read(&r["body"]).ok_or(false),
             Some(400 | 403 | 404) => Err(false),
             _ => Err(true),
         };
@@ -2682,6 +2700,7 @@ pub fn roster_version_is(thread: &str, stamp: &str) -> bool {
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Member {
     pub mri: String,
+    /// Empty when no lookup gives it (a deleted account, a failed request).
     pub name: String,
     pub mail: String,
     /// Whether this is us.
@@ -2719,22 +2738,96 @@ pub fn is_external_record(r: &serde_json::Value) -> bool {
         })
 }
 
+/// These people's short profiles, none when they can't be read (or there is
+/// nobody to ask for).
+async fn profiles_or_none(client: &TeamsClient, mris: &[String]) -> Vec<serde_json::Value> {
+    if mris.is_empty() {
+        return Vec::new();
+    }
+    super::directory::short_profile_records(client, mris)
+        .await
+        .unwrap_or_else(|e| {
+            tracing::warn!("short profiles unavailable: {e:#}");
+            Vec::new()
+        })
+}
+
+/// Names and addresses for the people of a roster its profiles left out:
+/// the work users' from Graph (20 to a request, nobody again for a while
+/// when it doesn't know them or fails), else the name they are known by
+/// already (a message's, an earlier lookup's), with no address.
+async fn names_beside_profiles(
+    client: &TeamsClient,
+    unnamed: Vec<String>,
+) -> std::collections::HashMap<String, (String, String)> {
+    let now = std::time::Instant::now();
+    let ask: Vec<(String, String)> = {
+        let misses = NAME_MISSES.lock().unwrap_or_else(|e| e.into_inner());
+        unnamed
+            .iter()
+            .filter(|m| !misses.fresh(m, now))
+            .filter_map(|m| {
+                let oid = crate::identity::work_object_id(m)?;
+                uuid::Uuid::parse_str(oid).ok()?;
+                Some((m.clone(), oid.to_string()))
+            })
+            .collect()
+    };
+    let found = graph_people(client, &ask, "displayName,mail,userPrincipalName", |u| {
+        let mail = u["mail"]
+            .as_str()
+            .or_else(|| u["userPrincipalName"].as_str());
+        Some((graph_name(u)?, mail.unwrap_or_default().to_string()))
+    })
+    .await;
+    let names = found
+        .iter()
+        .map(|(m, r)| (m.clone(), r.as_ref().map(|p| p.0.clone()).map_err(|e| *e)))
+        .collect();
+    let asked = ask.into_iter().map(|(m, _)| m).collect();
+    settle_names(asked, &names, std::time::Instant::now());
+    let mut out = std::collections::HashMap::new();
+    for m in unnamed {
+        let known = match found.get(&m) {
+            Some(Ok(p)) => Some(p.clone()),
+            _ => cached_person_name(&m).map(|n| (n, String::new())),
+        };
+        if let Some(p) = known {
+            out.insert(m, p);
+        }
+    }
+    out
+}
+
 /// A chat's members with their names and e-mail addresses, us included and
 /// marked. Names come as Teams gets them: one `fetchShortProfile` request
-/// for the whole roster (guests too); anyone it leaves out is looked up in
-/// Graph (`8:orgid:` users). Members with no name are left out.
+/// for the whole roster (guests too), its Teams free people asked for
+/// apart; anyone left out is looked up in Graph (names_beside_profiles).
+/// Someone no lookup names is listed with an empty name, as Teams lists and
+/// counts them ("Unknown User"; TASK-1350): a list of the chat's people
+/// shows them, one to pick from by name leaves them out.
 pub async fn chat_members(client: &TeamsClient, thread: &str) -> Result<Vec<Member>> {
     let me = client
         .self_mri()
         .map(|m| m.to_ascii_lowercase())
         .unwrap_or_default();
-    let ids = thread_member_ids(client, thread).await?;
-    let records = super::directory::short_profile_records(client, &ids)
-        .await
-        .unwrap_or_else(|e| {
-            tracing::warn!("short profiles unavailable: {e:#}");
-            Vec::new()
-        });
+    // (Bots have no profile, and no name here: they are left out.)
+    let ids: Vec<String> = thread_member_ids(client, thread)
+        .await?
+        .into_iter()
+        .filter(|m| !m.starts_with("28:"))
+        .collect();
+    // (Apart: when one of the two services refuses, the other's people keep
+    // their names.)
+    let (consumers, others): (Vec<String>, Vec<String>) = ids
+        .iter()
+        .cloned()
+        .partition(|m| crate::identity::is_consumer_mri(m));
+    let (mut records, more) = tokio::join!(
+        profiles_or_none(client, &consumers),
+        profiles_or_none(client, &others)
+    );
+    records.extend(more);
     // Teams free people's addresses: Teams' work client asks for the one
     // who started a chat with the chat (`invitersToThreads`), which is how
     // a request shows "{name} ({email}) wants to chat with you".
@@ -2791,6 +2884,12 @@ pub async fn chat_members(client: &TeamsClient, thread: &str) -> Result<Vec<Memb
             Some((mri, (name, mail)))
         })
         .collect();
+    // (Known by it from now on, should a later look fail.)
+    for (mri, (name, _)) in &profiles {
+        super::messages::remember_name(mri, name);
+    }
+    let unnamed = ids.iter().filter(|m| !profiles.contains_key(*m));
+    let beside = names_beside_profiles(client, unnamed.cloned().collect()).await;
     let mut out = Vec::new();
     for mri in ids {
         let mut m = Member {
@@ -2807,26 +2906,12 @@ pub async fn chat_members(client: &TeamsClient, thread: &str) -> Result<Vec<Memb
                 .cloned()
                 .unwrap_or_else(|| mail.clone());
             m.mail_private = private.contains(&mri);
-        } else if let Some(oid) = crate::identity::work_object_id(&mri)
-            && uuid::Uuid::parse_str(oid).is_ok()
-            && let Ok(resp) = client
-                .graph_get(&format!(
-                    "/users/{oid}?$select=displayName,mail,userPrincipalName"
-                ))
-                .await
-            && let Ok(v) = resp.json::<serde_json::Value>().await
-        {
-            m.name = v["displayName"].as_str().unwrap_or_default().to_string();
-            m.mail = v["mail"]
-                .as_str()
-                .or_else(|| v["userPrincipalName"].as_str())
-                .unwrap_or_default()
-                .to_string();
+        } else if let Some((name, mail)) = beside.get(&mri) {
+            m.name = name.clone();
+            m.mail = mail.clone();
         }
         m.mri = mri;
-        if !m.name.is_empty() || m.me {
-            out.push(m);
-        }
+        out.push(m);
     }
     Ok(out)
 }
@@ -5980,7 +6065,7 @@ mod name_cache_tests {
             { "id": "1", "status": 429, "body": {} },
             { "id": "9", "status": 200, "body": { "displayName": "Nobody asked" } },
         ] });
-        let got = batch_names(&chunk, Some(&reply));
+        let got = batch_people(&chunk, Some(&reply), graph_name);
         assert_eq!(got[0], ("8:orgid:a".into(), Ok("Ann".into())));
         assert_eq!(got[1], ("8:orgid:b".into(), Err(true)));
         assert_eq!(got[2], ("8:orgid:c".into(), Err(false)));
@@ -5988,7 +6073,7 @@ mod name_cache_tests {
         assert_eq!(got[3], ("8:orgid:d".into(), Err(true)));
         // The whole batch failed: everyone may be asked again shortly.
         assert!(
-            batch_names(&chunk, None)
+            batch_people(&chunk, None, graph_name)
                 .iter()
                 .all(|(_, r)| *r == Err(true))
         );

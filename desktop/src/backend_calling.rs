@@ -5793,7 +5793,9 @@ impl qobject::CallBackend {
                             .unwrap_or_default();
                         json!({
                             "id": m.mri,
-                            "name": m.name,
+                            // (Someone no lookup named can be placed too,
+                            // as in Teams' list.)
+                            "name": member_names::or_unknown(&m.name),
                             "upn": m.mail,
                             "objectId": teams_cli::identity::mri_id(&m.mri),
                             "tenantId": main.tenant,
@@ -10661,6 +10663,7 @@ impl qobject::CallBackend {
 
     pub(super) fn load_call_chat_members(self: Pin<&mut Self>) {
         let thread = calling::call_thread_id().to_string();
+        let turn = member_names::CALL.take();
         calling::set_call_chat_members_json(QString::from("[]"));
         // Another meeting's People pane extras go; this meeting's stay (an
         // invite reloads the chat's members, not the invitees).
@@ -10678,34 +10681,49 @@ impl qobject::CallBackend {
         }
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let result = members_with_presence(&thread).await;
-            let _ = qt.queue(move |this| {
-                if calling::call_thread_id().to_string() != thread {
-                    return;
-                }
-                match result {
-                    Ok(text) => {
-                        // An escalated call: titled with the others in
-                        // its chat ("OST Test 2, OST Test 3").
-                        if this.rust().call_title_from_chat {
-                            let mut names: Vec<String> =
-                                serde_json::from_str::<Vec<serde_json::Value>>(&text)
-                                    .unwrap_or_default()
-                                    .iter()
-                                    .filter(|m| m["me"].as_bool() != Some(true))
-                                    .filter_map(|m| m["name"].as_str().map(str::to_string))
-                                    .filter(|n| !n.is_empty())
-                                    .collect();
-                            names.sort();
-                            if !names.is_empty() {
-                                calling::set_call_peer(QString::from(names.join(", ").as_str()));
-                            }
-                        }
-                        calling::set_call_chat_members_json(QString::from(text.as_str()))
+            let read = || members_with_presence(&thread);
+            let call_thread = thread.clone();
+            member_names::read_until_named(&member_names::CALL, turn, read, move |result| {
+                let thread = call_thread.clone();
+                let _ = qt.queue(move |this| {
+                    if matches!(calling::call_state().to_string().as_str(), "" | "ended") {
+                        // (Nothing is asked for again after the call.)
+                        member_names::CALL.take();
                     }
-                    Err(e) => tracing::info!("call chat members unavailable: {}", short_error(&e)),
-                }
-            });
+                    if calling::call_thread_id().to_string() != thread {
+                        return;
+                    }
+                    match result {
+                        Ok(text) => {
+                            // (Suggestions, who to report: picked by name.)
+                            let text = member_names::named_only(&text);
+                            // An escalated call: titled with the others in
+                            // its chat ("OST Test 2, OST Test 3").
+                            if this.rust().call_title_from_chat {
+                                let mut names: Vec<String> =
+                                    serde_json::from_str::<Vec<serde_json::Value>>(&text)
+                                        .unwrap_or_default()
+                                        .iter()
+                                        .filter(|m| m["me"].as_bool() != Some(true))
+                                        .filter_map(|m| m["name"].as_str().map(str::to_string))
+                                        .filter(|n| !n.is_empty())
+                                        .collect();
+                                names.sort();
+                                if !names.is_empty() {
+                                    calling::set_call_peer(QString::from(
+                                        names.join(", ").as_str(),
+                                    ));
+                                }
+                            }
+                            calling::set_call_chat_members_json(QString::from(text.as_str()))
+                        }
+                        Err(e) => {
+                            tracing::info!("call chat members unavailable: {}", short_error(&e))
+                        }
+                    }
+                });
+            })
+            .await;
         });
     }
 

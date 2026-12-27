@@ -670,11 +670,12 @@ async fn a_chats_members_get_their_names_and_addresses() {
             Reply::json(200, json!({"resolvedUsers": [{"skypeId": "live:.cid.531c0000c", "displayName": "Cee Consumer", "emailsInfo": []}]}))
         }
     });
-    server.json(
-        "GET",
-        &format!("https://graph.microsoft.com/v1.0/users/{b_oid}"),
-        200,
-        json!({"displayName": "Bee Beta", "userPrincipalName": "bee@example.test"}),
+    mock_graph_people(
+        &server,
+        vec![(
+            b_oid,
+            json!({"displayName": "Bee Beta", "userPrincipalName": "bee@example.test"}),
+        )],
     );
     let got = chat_members(&client, thread).await.unwrap();
     let rows: Vec<(String, String, String, bool, bool)> = got
@@ -720,6 +721,8 @@ async fn a_chats_members_get_their_names_and_addresses() {
                 false,
                 true
             ),
+            // (No lookup knows them: listed all the same, TASK-1350.)
+            (d.to_string(), String::new(), String::new(), false, false),
         ]
     );
     // One short profile request for the work members, with the middle
@@ -742,8 +745,9 @@ async fn a_chats_members_get_their_names_and_addresses() {
     let graph = server.requests_to("https://graph.microsoft.com/");
     assert_eq!(graph.len(), 1);
     assert_eq!(
-        graph[0].query("$select").as_deref(),
-        Some("displayName,mail,userPrincipalName")
+        graph[0].json()["requests"],
+        json!([{"id": "0", "method": "GET",
+            "url": format!("/users/{b_oid}?$select=displayName,mail,userPrincipalName")}])
     );
     assert_eq!(graph[0].header("authorization"), Some("Bearer test-graph"));
 
@@ -754,23 +758,208 @@ async fn a_chats_members_get_their_names_and_addresses() {
     assert!(format!("{e:#}").contains("HTTP 404"), "{e:#}");
 }
 
+/// Graph answering a `$batch` of `GET /users/{oid}` with these users ((oid,
+/// record)); it has no other.
+fn mock_graph_people(server: &MockServer, people: Vec<(&'static str, serde_json::Value)>) {
+    server.on("POST", GRAPH_BATCH, move |req| {
+        let body = req.json();
+        let answers: Vec<serde_json::Value> = body["requests"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|r| {
+                let url = r["url"].as_str().unwrap_or_default();
+                match people.iter().find(|(oid, _)| url.contains(oid)) {
+                    Some((_, user)) => json!({"id": r["id"], "status": 200, "body": user}),
+                    None => json!({"id": r["id"], "status": 404, "body": {"error": {}}}),
+                }
+            })
+            .collect();
+        Reply::json(200, json!({ "responses": answers }))
+    });
+}
+const GRAPH_BATCH: &str = "https://graph.microsoft.com/v1.0/$batch";
+
+/// The names of `thread`'s members, you left out: (MRI, name) in the roster's
+/// order.
+async fn names_of(client: &TeamsClient, thread: &str) -> Vec<(String, String)> {
+    let got = chat_members(client, thread).await.unwrap();
+    assert!(got.iter().any(|m| m.me), "you are always listed");
+    got.into_iter()
+        .filter(|m| !m.me)
+        .map(|m| (m.mri, m.name))
+        .collect()
+}
+
+/// The profile service refuses: everyone stays in the list (TASK-1350; they
+/// were left out, so a group chat showed only you). Those Graph names have
+/// their name, asked for together, and nobody is asked for again at once.
 #[tokio::test]
-async fn a_chats_members_still_list_when_profiles_fail() {
+async fn a_chats_members_all_list_when_profiles_are_refused() {
     let server = MockServer::start();
     let client = server.sign_in();
     mock_aad(&server, "test-mt");
-    let thread = "19:members-noprofile-net0531@thread.v2";
+    let thread = "19:members-refused1350@thread.v2";
+    let known = "13500000-0000-0000-0000-0000000000a1";
+    let others: Vec<String> = (0..24)
+        .map(|n| format!("8:orgid:13500000-0000-0000-0000-0000000001{n:02}"))
+        .collect();
+    let mut members = vec![
+        json!({"id": me_mri()}),
+        json!({"id": format!("8:orgid:{known}")}),
+    ];
+    members.extend(others.iter().map(|m| json!({"id": m})));
     server.json(
         "GET",
         &thread_url(thread),
         200,
-        json!({"members": [{"id": me_mri()}, {"id": "8:orgid:bogus"}]}),
+        json!({ "members": members }),
     );
     server.json("POST", SHORT_PROFILE, 503, json!({}));
+    mock_graph_people(&server, vec![(known, json!({"displayName": "Kay Known"}))]);
+
+    let got = names_of(&client, thread).await;
+    let mut want = vec![(format!("8:orgid:{known}"), "Kay Known".to_string())];
+    want.extend(others.iter().map(|m| (m.clone(), String::new())));
+    assert_eq!(got, want);
+    // 26 people, 20 to a request (one each before).
+    let graph = || server.requests_to("https://graph.microsoft.com/");
+    assert_eq!(graph().len(), 2);
+    // The chat opened again: its profiles are asked for again, and Graph for
+    // who it knew, not for the people it has no name for.
+    assert_eq!(names_of(&client, thread).await, want);
+    assert_eq!(server.requests_to(SHORT_PROFILE).len(), 2);
+    assert_eq!(graph().len(), 3);
+    let again = graph()[2].json()["requests"].to_string();
+    assert!(again.contains(known));
+    assert!(!again.contains("13500000-0000-0000-0000-0000000001"));
+}
+
+/// The answer names all but one: they are listed without a name, and with
+/// it once a later look finds them (TASK-1350).
+#[tokio::test]
+async fn a_member_missing_from_the_profiles_is_listed_and_named_later() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    mock_aad(&server, "test-mt");
+    let thread = "19:members-one-missing1350@thread.v2";
+    let ann = "8:orgid:13500000-0000-0000-0000-0000000000b1";
+    let lost = "8:orgid:13500000-0000-0000-0000-0000000000b2";
+    server.json(
+        "GET",
+        &thread_url(thread),
+        200,
+        json!({"members": [{"id": me_mri()}, {"id": lost}, {"id": ann}]}),
+    );
+    let person = |mri: &str, name: &str| json!({"mri": mri, "displayName": name});
+    mock_short_profiles(
+        &server,
+        SHORT_PROFILE,
+        vec![person(&me_mri(), "Test User"), person(ann, "Ann Alpha")],
+    );
+    mock_graph_people(&server, vec![]);
+    let row = |mri: &str, name: &str| (mri.to_string(), name.to_string());
+    assert_eq!(
+        names_of(&client, thread).await,
+        [row(lost, ""), row(ann, "Ann Alpha")]
+    );
+    // The profile service knows them now.
+    mock_short_profiles(
+        &server,
+        SHORT_PROFILE,
+        vec![
+            person(&me_mri(), "Test User"),
+            person(ann, "Ann Alpha"),
+            person(lost, "Lou Lost"),
+        ],
+    );
+    assert_eq!(
+        names_of(&client, thread).await,
+        [row(lost, "Lou Lost"), row(ann, "Ann Alpha")]
+    );
+    // And they keep it when the next look fails.
+    server.json("POST", SHORT_PROFILE, 503, json!({}));
+    assert_eq!(
+        names_of(&client, thread).await,
+        [row(lost, "Lou Lost"), row(ann, "Ann Alpha")]
+    );
+}
+
+/// Someone on Teams free: listed without a name when their service refuses,
+/// and named when only the work users' service does (TASK-1350).
+#[tokio::test]
+async fn a_teams_free_member_lists_whichever_service_refuses() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    mock_aad(&server, "test-mt");
+    let thread = "19:members-free1350@thread.v2";
+    let free = "8:live:.cid.1350c1";
+    let work = "8:orgid:13500000-0000-0000-0000-0000000000c2";
+    server.json(
+        "GET",
+        &thread_url(thread),
+        200,
+        json!({"members": [{"id": me_mri()}, {"id": free}, {"id": work}]}),
+    );
+    mock_graph_people(&server, vec![]);
+    let row = |mri: &str, name: &str| (mri.to_string(), name.to_string());
+    server.json("POST", TFL_PROFILES, 503, json!({}));
+    mock_short_profiles(
+        &server,
+        SHORT_PROFILE,
+        vec![json!({"mri": work, "displayName": "Wes Work"})],
+    );
+    assert_eq!(
+        names_of(&client, thread).await,
+        [row(free, ""), row(work, "Wes Work")]
+    );
     let got = chat_members(&client, thread).await.unwrap();
-    // You are listed even with no name; nameless others are not.
-    assert_eq!(got.len(), 1);
-    assert!(got[0].me && got[0].name.is_empty());
+    assert!(got[1].external, "still marked as from outside");
+
+    let thread = "19:members-free-only1350@thread.v2";
+    let lost = "8:orgid:13500000-0000-0000-0000-0000000000c3";
+    server.json(
+        "GET",
+        &thread_url(thread),
+        200,
+        json!({"members": [{"id": me_mri()}, {"id": free}, {"id": lost}]}),
+    );
+    server.json("POST", SHORT_PROFILE, 503, json!({}));
+    server.json(
+        "POST",
+        TFL_PROFILES,
+        200,
+        json!({"resolvedUsers": [{"mri": free, "displayName": "Fred Free",
+            "emailsInfo": [{"address": "fred@example.test"}]}]}),
+    );
+    assert_eq!(
+        names_of(&client, thread).await,
+        [row(free, "Fred Free"), row(lost, "")]
+    );
+}
+
+/// A name learnt elsewhere (a message of theirs) names a member no lookup
+/// does.
+#[tokio::test]
+async fn a_member_no_lookup_names_keeps_the_name_already_known() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    mock_aad(&server, "test-mt");
+    let thread = "19:members-known1350@thread.v2";
+    let left = "8:orgid:13500000-0000-0000-0000-0000000000d1";
+    super::super::messages::remember_name(left, "Lee Left");
+    server.json(
+        "GET",
+        &thread_url(thread),
+        200,
+        json!({"members": [{"id": me_mri()}, {"id": left}]}),
+    );
+    mock_short_profiles(&server, SHORT_PROFILE, vec![]);
+    mock_graph_people(&server, vec![]);
+    assert_eq!(
+        names_of(&client, thread).await,
+        [(left.to_string(), "Lee Left".to_string())]
+    );
 }
 
 #[tokio::test]

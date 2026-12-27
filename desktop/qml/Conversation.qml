@@ -497,6 +497,7 @@ Rectangle {
     // shows its people as a channel does.)
     function toggleDetails() { if (root.isChannel || root.popout || root.pane) participants.visible = !participants.visible; else root.detailsPaneOpen = !root.detailsPaneOpen }
     function openParticipants() { participants.visible = true }
+    function rosterCountForTest() { return rosterCount.count }
     /// The pane's people (you first), pinned messages (newest first, 10)
     /// and files (newest first).
     // (Your own row has your presence, as the participants list shows it.)
@@ -953,11 +954,29 @@ Rectangle {
     /// (load_chat_members loads none for a channel).
     property bool ownRoster: false
     property var windowMembers: []
+    /// What the People list writes for someone no lookup named (their name
+    /// is empty): Teams lists and counts them (TASK-1350). A list to pick
+    /// from by name leaves them out.
+    function memberTitle(m) { return m.name || qsTr("Unknown user", "messaging:kmddh5x4") }
+    /// Those names are asked for again, ever more rarely, while the chat
+    /// stays open: here for a window of its own, for the main window in
+    /// member_names.rs.
+    property var namesAgain: [60000, 240000, 960000, 3600000]
+    property int namesAsked: 0
+    function namesTimerForTest() { return { running: namesTimer.running, interval: namesTimer.interval } }
+    Timer {
+        id: namesTimer
+        interval: root.namesAgain[root.namesAsked] || 0
+        repeat: true
+        running: root.popout && root.namesAsked < root.namesAgain.length && root.windowMembers.some(m => !m.me && !m.name)
+        onTriggered: { root.namesAsked++; root.askWindowMembers() }
+    }
+    function askWindowMembers() { Backends.core.eventsRequest("chatMembers", "convmembers:" + chatId, JSON.stringify({ thread: chatId })) }
     function loadWindowChat() {
-        windowMeeting = null; windowMembers = []
+        windowMeeting = null; windowMembers = []; namesAsked = 0
         if (!popout) return
         if (isMeetingChat) Backends.core.eventsRequest("chatMeeting", "convmeeting:" + chatId, JSON.stringify({ thread: chatId }))
-        if (chatId.indexOf("19:") === 0 && !isChannel) Backends.core.eventsRequest("chatMembers", "convmembers:" + chatId, JSON.stringify({ thread: chatId }))
+        if (chatId.indexOf("19:") === 0 && !isChannel) askWindowMembers()
     }
     Connections {
         target: root.popout ? Backends.core : null
@@ -1603,8 +1622,8 @@ Rectangle {
         }
     }
     /// The Teams free person a 1:1 request or chat is with.
-    readonly property var externalPerson: root.consumerMembers.length > 0 ? root.consumerMembers[0]
-        : ({ mri: root.chatPhotoId, name: root.chatName, mail: "" })
+    readonly property var externalPerson: root.consumerMembers.find(m => !!m.name)
+        || ({ mri: root.chatPhotoId, name: root.chatName, mail: "" })
     property var dismissedExternalNotes: ({})
     /// The address Teams free shows under a work user's name in a 1:1.
     readonly property string titleMail: root.personal && root.externalOneOnOne && !root.narrowTitle && !root.chatRequest ? (root.externalPerson.mail || "") : ""
@@ -3188,7 +3207,7 @@ Rectangle {
                         id: ringOthersDialog
                         th: root.th
                         // (You are never listed: your row is left out here too.)
-                        members: root.chatMembers.filter(m => !m.me).map(m => ({ mri: m.mri, name: m.name, presence: m.presence || "" }))
+                        members: root.chatMembers.filter(m => !m.me).map(m => ({ mri: m.mri, name: root.memberTitle(m), presence: m.presence || "" }))
                         inCall: joinButton.callers
                         me: (root.chatMembers.find(m => m.me) || {}).mri || ""
                         // Only into this chat's call: if it ended or another
@@ -7417,7 +7436,7 @@ Rectangle {
             const roster = root.chatMembers
             if (roster.length > 0) {
                 const me = roster.filter(m => m.me).map(m => ({ name: m.name || root.myName, mri: m.mri, me: true }))
-                return me.concat(roster.filter(m => !m.me).map(m => ({ name: m.name, mri: m.mri, mail: m.mail, presence: m.presence || "" })))
+                return me.concat(roster.filter(m => !m.me).map(m => ({ name: root.memberTitle(m), mri: m.mri, mail: m.mail, presence: m.presence || "" })))
             }
             const seen = {}, out = []
             if (root.myName) { out.push({ name: root.myName, mri: "me", me: true }); seen.me = true }
@@ -8285,9 +8304,9 @@ Rectangle {
         groupRequest: root.personal && root.isGroup
         // (Teams free: whoever asked, a Teams free person or a work user;
         // a group's request is from whoever added you.)
-        person: root.personal ? (root.chatMembers.find(m => !m.me && root.chatEntry && root.chatEntry.inviter && m.mri === root.chatEntry.inviter)
+        person: root.personal ? (root.chatMembers.find(m => !m.me && !!m.name && root.chatEntry && root.chatEntry.inviter && m.mri === root.chatEntry.inviter)
                                  || (root.chatEntry && root.chatEntry.inviter ? { mri: root.chatEntry.inviter, name: root.chatEntry.inviterName || root.chatName, mail: "" } : null)
-                                 || root.chatMembers.find(m => !m.me) || root.externalPerson)
+                                 || root.chatMembers.find(m => !m.me && !!m.name) || root.externalPerson)
             : root.externalPerson
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: root.requestPreview ? previewHeight : parent.height - header.height
@@ -8538,7 +8557,7 @@ Rectangle {
         // (A channel's thread suggests the channel's people, mentionChannel: never
         // the members of whatever chat is selected.)
         blockedText: root.botQuiet && !!root.oneBot ? qsTr("You cannot send messages to this bot") : ""
-        mentionables: root.threadChannel ? [] : roster.filter(m => !m.me).map(m => ({ mri: m.mri, name: m.name, mail: m.mail, external: !!m.external }))
+        mentionables: root.threadChannel ? [] : roster.filter(m => !m.me && !!m.name).map(m => ({ mri: m.mri, name: m.name, mail: m.mail, external: !!m.external }))
         urgentAllowed: !root.isGroup || root.chatMembers.length <= 20
         onScheduleMeetingRequested: root.scheduleMeeting()
         onCancelled: { root.quoting = null; for (const p of root.pendingFiles) root.chats.cancelAttachUpload(root.filesChat || root.chatId, p); root.clearFiles(); compose.resetPost(); compose.importance = ""; compose.scheduleAt = 0; root.posting = false; root.postDraftText = ""; if (root.draftChat) root.chats.setDraft(root.draftChat, "") }

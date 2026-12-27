@@ -11070,22 +11070,28 @@ impl qobject::ChatBackend {
 
     pub(super) fn load_chat_members(mut self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
+        let turn = member_names::CHAT.take();
         self.as_mut().show_chat_members("[]");
         if !chat_logic::loads_chat_members(&chat_id, || teams_value(&self.rust().teams_json)) {
             return;
         }
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let result = retry_throttled(|| members_with_presence(&chat_id)).await;
-            let _ = qt.queue(move |mut this| {
-                if this.rust().current_chat_id.to_string() != chat_id {
-                    return;
-                }
-                match result {
-                    Ok(text) => this.as_mut().show_chat_members(&text),
-                    Err(e) => tracing::warn!("chat members unavailable: {}", short_error(&e)),
-                }
-            });
+            let read = || retry_throttled(|| members_with_presence(&chat_id));
+            let chat = chat_id.clone();
+            member_names::read_until_named(&member_names::CHAT, turn, read, move |result| {
+                let chat_id = chat.clone();
+                let _ = qt.queue(move |mut this| {
+                    if this.rust().current_chat_id.to_string() != chat_id {
+                        return;
+                    }
+                    match result {
+                        Ok(text) => this.as_mut().show_chat_members(&text),
+                        Err(e) => tracing::warn!("chat members unavailable: {}", short_error(&e)),
+                    }
+                });
+            })
+            .await;
         });
     }
 
@@ -15711,7 +15717,8 @@ impl qobject::ChatBackend {
                         }
                         let people: Vec<_> = members
                             .iter()
-                            .filter(|p| !p.me && !p.mri.starts_with("28:"))
+                            // (Picked by name: nobody without one.)
+                            .filter(|p| !p.me && !p.name.is_empty() && !p.mri.starts_with("28:"))
                             .map(|p| serde_json::json!({ "id": p.mri, "name": p.name }))
                             .collect();
                         Ok(serde_json::json!({ "title": m.subject, "start": m.start, "organizer": organizer, "ical": m.ical_uid, "people": people }))

@@ -1939,6 +1939,9 @@ fn is_new_call(json: &str) -> bool {
 mod links_moves;
 #[path = "links_update.rs"]
 mod links_update;
+/// Members no lookup named, asked for again (TASK-1350).
+#[path = "member_names.rs"]
+mod member_names;
 #[path = "messages_loads.rs"]
 mod messages_loads;
 use messages_loads::retry_throttled;
@@ -16474,7 +16477,9 @@ fn refreshed_presences<'a>(
     changed.then(|| serde_json::Value::Object(map).to_string())
 }
 
-/// A thread's members with their presence, as JSON for QML.
+/// A thread's members with their presence, as JSON for QML. (Someone no
+/// lookup named has an empty name: the People list writes "Unknown user",
+/// a list to pick from by name leaves them out.)
 async fn members_with_presence(thread: &str) -> anyhow::Result<String> {
     let client = TeamsClient::new().await?;
     let members = api::chat_members(&client, thread).await?;

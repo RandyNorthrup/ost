@@ -576,8 +576,10 @@ Rectangle {
                     return r.keyword && r.keyword.toLowerCase() === q ? r.people || [] : []
                 } catch (e) { return [] }
             }
-            return pane.members.filter(m => !q || (m.name || "").toLowerCase().split(/\s+/).some(w => w.startsWith(q))
-                                          || (m.name || "").toLowerCase().startsWith(q) || (m.mail || "").toLowerCase().startsWith(q))
+            // (Picked by name: nobody no lookup named, TASK-1350.)
+            const named = pane.members.filter(m => m.me || !!m.name)
+            return named.filter(m => !q || (m.name || "").toLowerCase().split(/\s+/).some(w => w.startsWith(q))
+                                    || (m.name || "").toLowerCase().startsWith(q) || (m.mail || "").toLowerCase().startsWith(q))
         }
         background: FluentSurface { depth: 16; radius: 4; color: pane.th.surface }
         Rectangle {
@@ -893,6 +895,7 @@ Rectangle {
     function pickDateForTest(k) { datePop.close(); dateKey = k; setActive("date", true); run() }
     function fromPopForTest() { const c = chips.children.find(c => c.name && c.name.startsWith("From")); if (c) { fromPop.anchorTo(c); fromPop.open() } }
     function closePopsForTest() { datePop.close(); fromPop.close() }
+    function fromPeopleForTest() { return fromPop.people }
     function toggleForTest(k) { if (k === "attachment") attachment = !attachment; else mentions = !mentions; setActive(k, k === "attachment" ? attachment : mentions); run() }
     function chipKeysForTest() { return chipKeys }
 }

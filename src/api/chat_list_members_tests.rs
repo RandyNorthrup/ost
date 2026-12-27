@@ -795,8 +795,8 @@ async fn a_chat_throttled_twice_is_left_for_a_later_read() {
 
 /// A work account's roster: Teams free people's addresses as they share
 /// them (one shared openly needs no second look-up, a private one is
-/// marked, one the service doesn't give stays empty), who is external, and
-/// members nobody can name left out.
+/// marked, one the service doesn't give stays empty), who is external,
+/// members nobody can name listed without one, and bots left out.
 #[tokio::test]
 async fn members_show_an_address_only_as_they_share_it() {
     let server = MockServer::start();
@@ -845,11 +845,9 @@ async fn members_show_an_address_only_as_they_share_it() {
         Reply::json(200, json!({ "resolvedUsers": users }))
     });
     // (A proxy's page instead of Graph's answer.)
-    server.on(
-        "GET",
-        &format!("https://graph.microsoft.com/v1.0/users/{lost_oid}"),
-        |_| Reply::text(200, "<html>Sign in to the network</html>"),
-    );
+    server.on("POST", "https://graph.microsoft.com/v1.0/$batch", |_| {
+        Reply::text(200, "<html>Sign in to the network</html>")
+    });
     let got = chat_members(&client, thread).await.unwrap();
     let rows: Vec<(&str, &str, &str, bool, bool)> = got
         .iter()
@@ -873,6 +871,7 @@ async fn members_show_an_address_only_as_they_share_it() {
             (silent, "Sil Silent", "", false, true),
             (stranger, "Stu Stranger", "", false, true),
             (fed, "Fay Federated", "fay@example.test", false, true),
+            (lost.as_str(), "", "", false, false),
         ]
     );
     // Asked for as the chat's inviter: only who gave no address.
@@ -886,7 +885,11 @@ async fn members_show_an_address_only_as_they_share_it() {
         [json!({ (silent): thread }), json!({ (stranger): thread })]
     );
     // Graph is asked about the work member without a profile, not the bot.
-    assert_eq!(server.requests_to("https://graph.microsoft.com/").len(), 1);
+    let graph = server.requests_to("https://graph.microsoft.com/");
+    assert_eq!(graph.len(), 1);
+    let asked = graph[0].json()["requests"].clone();
+    assert_eq!(asked.as_array().map(Vec::len), Some(1));
+    assert!(asked[0]["url"].as_str().unwrap().contains(lost_oid));
 }
 
 /// A personal account's roster comes from its own middle tier, the
@@ -1236,7 +1239,7 @@ fn a_batch_answer_to_no_request_names_nobody() {
         answer(json!(0), "Not text"),
     ]});
     assert_eq!(
-        batch_names(&asked, Some(&reply)),
+        batch_people(&asked, Some(&reply), graph_name),
         [
             ("8:orgid:a".to_string(), Err(true)),
             ("8:orgid:b".to_string(), Ok("Bea".to_string())),
