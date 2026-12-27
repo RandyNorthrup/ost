@@ -2,9 +2,10 @@
 id: TASK-1263
 title: Read by N of M isn't asked for while your own read receipts are off, as Teams
 status: Done
-assignee: []
+assignee:
+  - '@test-infra-agent'
 created_date: '2026-12-27T03:41:00Z'
-updated_date: '2026-12-27T16:14:00Z'
+updated_date: '2026-12-27T19:17:00Z'
 labels:
   - chat
 dependencies:
