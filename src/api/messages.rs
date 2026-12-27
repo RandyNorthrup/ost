@@ -459,22 +459,77 @@ pub fn split_forward(
     (Some(fwd), rest)
 }
 
-/// Where the blockquote whose content starts `html` ends (its
-/// `</blockquote>`): past the ones inside it, or, when those don't all
-/// close, at the first.
-pub(crate) fn quote_end(html: &str) -> Option<usize> {
-    let first = html.find("</blockquote>")?;
-    let mut depth = 1;
-    let mut at = 0;
-    while let Some(close) = html[at..].find("</blockquote>").map(|i| at + i) {
-        depth += html[at..close].matches("<blockquote").count();
-        depth -= 1;
-        if depth == 0 {
-            return Some(close);
+/// The `<blockquote ...>` and `</blockquote>` tags of `lower` (HTML already
+/// in ASCII lower case, so any letter case in the original is found at the
+/// same byte offsets), in order, in one pass: (where the tag starts, whether
+/// it opens one, where it ends, after its `>`, or the end of the text). A
+/// tag whose name only starts with the word (`<blockquotes>`) isn't one.
+/// The one reader of blockquotes for quote_end and the preview text
+/// (TASK-1141).
+pub(crate) fn blockquote_tags(lower: &str) -> Vec<(usize, bool, usize)> {
+    const NAME: &str = "blockquote";
+    let bytes = lower.as_bytes();
+    let mut tags = Vec::new();
+    let mut from = 0;
+    while let Some(lt) = lower[from..].find('<').map(|i| from + i) {
+        let rest = &lower[lt + 1..];
+        let (open, name_end) = if rest.starts_with(NAME) {
+            (true, lt + 1 + NAME.len())
+        } else if rest.strip_prefix('/').is_some_and(|r| r.starts_with(NAME)) {
+            (false, lt + 2 + NAME.len())
+        } else {
+            from = lt + 1;
+            continue;
+        };
+        let whole_name = bytes
+            .get(name_end)
+            .is_none_or(|c| c.is_ascii_whitespace() || *c == b'>' || *c == b'/');
+        if !whole_name {
+            from = lt + 1;
+            continue;
         }
-        at = close + "</blockquote>".len();
+        let end = lower[name_end..]
+            .find('>')
+            .map_or(lower.len(), |i| name_end + i + 1);
+        tags.push((lt, open, end));
+        from = end;
     }
-    Some(first)
+    tags
+}
+
+/// For each tag of [`blockquote_tags`] that opens a blockquote, the index
+/// of the tag that ends it: its own end tag, past the ones inside it, or,
+/// when those don't all close, the first end tag after it; none when no end
+/// tag follows. Linear in the number of tags.
+pub(crate) fn blockquote_ends(tags: &[(usize, bool, usize)]) -> Vec<Option<usize>> {
+    let mut ends = vec![None; tags.len()];
+    let mut open = Vec::new();
+    for (i, &(_, opens, _)) in tags.iter().enumerate() {
+        if opens {
+            open.push(i);
+        } else if let Some(o) = open.pop() {
+            ends[o] = Some(i);
+        }
+    }
+    let mut next_end = None;
+    for i in (0..tags.len()).rev() {
+        if !tags[i].1 {
+            next_end = Some(i);
+        } else if ends[i].is_none() {
+            ends[i] = next_end;
+        }
+    }
+    ends
+}
+
+/// Where the blockquote whose content starts `html` ends: its
+/// `</blockquote>` (any letter case), from where the tag starts to past
+/// its `>`, as [`blockquote_ends`] finds it.
+pub(crate) fn quote_end(html: &str) -> Option<(usize, usize)> {
+    let mut tags = vec![(0, true, 0)];
+    tags.extend(blockquote_tags(&html.to_ascii_lowercase()));
+    let end = blockquote_ends(&tags)[0]?;
+    Some((tags[end].0, tags[end].2))
 }
 
 /// Split a Teams quote card off the start of a message's HTML.
@@ -489,7 +544,9 @@ pub fn split_quote(content: &str) -> (Option<Quote>, String) {
     if !open.contains("schema.skype.com/Reply") {
         return (None, content.to_string());
     }
-    let Some(close) = quote_end(&content[open_end..]).map(|i| open_end + i) else {
+    let Some((close, close_end)) =
+        quote_end(&content[open_end..]).map(|(i, j)| (open_end + i, open_end + j))
+    else {
         return (None, content.to_string());
     };
     let inner = &content[open_end..close];
@@ -530,7 +587,7 @@ pub fn split_quote(content: &str) -> (Option<Quote>, String) {
     let rest = format!(
         "{}{}",
         &content[..start],
-        content[close + "</blockquote>".len()..].trim_start_matches('\n')
+        content[close_end..].trim_start_matches('\n')
     );
     (
         Some(Quote {

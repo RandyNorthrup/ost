@@ -92,6 +92,48 @@ fn the_senders_own_quotation_goes_too() {
     assert_eq!(text("<blockquotes>kept</blockquotes>"), "kept");
 }
 
+/// A blockquote is read in any letter case on both sides, and the words
+/// after it stay; so is a reply's quote card.
+#[test]
+fn a_blockquote_in_any_letter_case_goes_and_the_words_after_it_stay() {
+    assert_eq!(text("<BLOCKQUOTE>x</BLOCKQUOTE> hello"), "hello");
+    assert_eq!(
+        text("<p>a</p><BlockQuote>x<bLoCkQuOtE>y</BLOCKquote>z</blockQUOTE >\n<p>hello</p>"),
+        "a hello"
+    );
+    let upper = quote("Send me the plan").replace("blockquote", "BLOCKQUOTE");
+    assert_eq!(text(&format!("{upper}<p>here it is</p>")), "here it is");
+}
+
+/// Thousands of short blockquotes, and nested ones that never close: the
+/// one pass over the tags keeps what is outside them (the result only;
+/// the time it takes is in the PR, timed by printing it here).
+#[test]
+fn a_long_message_of_quotes_keeps_only_its_own_words() {
+    let pairs = "a <blockquote>b</blockquote> ".repeat(3600);
+    assert!(pairs.len() > 100_000);
+    let started = std::time::Instant::now();
+    let shown = crate::api::preview_text::preview_text(&pairs);
+    eprintln!(
+        "preview text of {} bytes in 3600 blockquotes: {:?}",
+        pairs.len(),
+        started.elapsed()
+    );
+    assert_eq!(shown, vec!["a"; 3600].join(" "));
+    let unclosed = format!(
+        "<p>keep</p>{}",
+        "<blockquote><blockquote>a</blockquote>".repeat(3000)
+    );
+    assert_eq!(crate::api::preview_text::preview_text(&unclosed), "keep");
+    let open = format!("<p>keep</p>{}x", "<blockquote>".repeat(5000));
+    assert_eq!(crate::api::preview_text::preview_text(&open), "keep");
+    // (An end tag with no start is dropped; the words around it stay.)
+    assert_eq!(
+        crate::api::preview_text::preview_text("one</blockquote> two"),
+        "one two"
+    );
+}
+
 /// A forward without a note of its own: its words are the original's,
 /// which Teams' preview text leaves out with the blockquote, so the banner
 /// says what Teams' toast falls back to, never nothing; a note is shown.

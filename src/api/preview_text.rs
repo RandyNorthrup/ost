@@ -10,7 +10,7 @@
 //! The result is plain text: `&lt;b&gt;` comes out as `<b>`. Show it only as
 //! plain text, or escape it ([`super::strip_html`]).
 
-use super::messages::{quote_end, split_quote};
+use super::messages::{blockquote_ends, blockquote_tags};
 
 /// Message HTML as its preview text.
 pub fn preview_text(html: &str) -> String {
@@ -21,41 +21,32 @@ pub fn preview_text(html: &str) -> String {
 }
 
 /// A message's HTML without the messages it quotes (a reply can quote
-/// several), and without any other blockquote: Teams' preview text removes
+/// several) and without any other blockquote: Teams' preview text removes
 /// every `BLOCKQUOTE` element (module 754913's `uponSanitizeElement` hook),
 /// a quotation the sender formatted themselves and a forwarded message
-/// too. Each is ended where the quote-aware reader ends a reply's quote
-/// ([`super::messages::quote_end`]); one that never closes runs to the end,
-/// as a browser reads it.
+/// too. One pass over the tags as the quote card reader reads them
+/// ([`blockquote_tags`], any letter case; each ended as [`blockquote_ends`]
+/// ends it, nested ones counted): what lies outside every blockquote is
+/// kept; one that no end tag follows runs to the end, as a browser reads
+/// it; a stray end tag is dropped. A reply's quote is a blockquote too, so
+/// this pass takes the reply quotes as well: split_quote, one quote after
+/// another, each a copy of the rest, isn't needed here.
 pub(crate) fn own_content(html: &str) -> String {
-    let mut own = html.to_string();
-    while let (Some(_), rest) = split_quote(&own) {
-        own = rest;
-    }
-    while let Some(start) = blockquote_at(&own) {
-        let Some(open_end) = own[start..].find('>').map(|i| start + i + 1) else {
-            own.truncate(start);
-            break;
-        };
-        match quote_end(&own[open_end..]) {
-            Some(close) => {
-                let end = open_end + close + "</blockquote>".len();
-                own.replace_range(start..end, "");
-            }
-            None => own.truncate(start),
+    let tags = blockquote_tags(&html.to_ascii_lowercase());
+    let ends = blockquote_ends(&tags);
+    let mut own = String::with_capacity(html.len());
+    let (mut at, mut i) = (0, 0);
+    while let Some(&(start, opens, end)) = tags.get(i) {
+        own.push_str(&html[at..start]);
+        if !opens {
+            (at, i) = (end, i + 1);
+            continue;
         }
+        let Some(e) = ends[i] else {
+            return own;
+        };
+        (at, i) = (tags[e].2, e + 1);
     }
+    own.push_str(&html[at..]);
     own
-}
-
-/// Where the first `<blockquote` tag starts (any letter case), if any.
-fn blockquote_at(html: &str) -> Option<usize> {
-    html.to_ascii_lowercase()
-        .match_indices("<blockquote")
-        .map(|(i, _)| i)
-        .find(|&i| {
-            html.as_bytes()
-                .get(i + "<blockquote".len())
-                .is_none_or(|c| c.is_ascii_whitespace() || *c == b'>' || *c == b'/')
-        })
 }
