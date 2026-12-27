@@ -6633,13 +6633,14 @@ pub fn picks_for_new(
     })
 }
 
-/// A personal account's new meeting, made as Teams for personal use makes
-/// it when its New meeting form's Meeting options open (captured
-/// 2026-11-29): `POST {mt}/beta/me/calendarEvents/privateMeeting/
+/// A new meeting before its event, made as Teams for personal use makes it
+/// when its New meeting form's Meeting options open (captured 2026-11-29)
+/// and a work account's form as it opens; OST's work form makes it at More
+/// options (TASK-1094): `POST {mt}/beta/me/calendarEvents/privateMeeting/
 /// schedulingService/create` with `{isStreamEnabled: false, meetingType:
 /// "Scheduled"}`. Answers its `value` (links.join, groupContext,
 /// meetingUrl…), which Save then books ([`MeetingForm::scheduling_event`]).
-pub async fn personal_meeting_create(client: &TeamsClient) -> Result<serde_json::Value> {
+pub async fn meeting_create(client: &TeamsClient) -> Result<serde_json::Value> {
     let (base, token) = crate::api::tabs::middle_tier(client).await?;
     let v: serde_json::Value = client
         .http()

@@ -113,3 +113,19 @@ test("nothing kept any more at a Try again: said as nothing left, nothing to try
     assert.equal(left[0].subject, "Plan", "the line's subject kept");
     assert.equal(O.retryArgs(left[0]), null);
 });
+
+// TASK-1094: the pane shows what the meeting made at More options has.
+test("a value's entry in the lists, and the default only for none", () => {
+    assert.equal(O.lobbyLabel("EveryoneInCompany"), "People in my org and guests");
+    assert.equal(O.recordLabel("Off"), "Off");
+    for (const value of ["OrganizerOnly", "InvitedUsers", "Everyone"])
+        assert.equal(O.lobbyValue(O.lobbyLabel(value)), value);
+    for (const value of ["AutoRecordingOnly", "AutoTranscriptionOnly"])
+        assert.equal(O.recordValue(O.recordLabel(value)), value);
+    for (const none of ["", undefined]) {
+        assert.equal(O.lobbyLabel(none), O.ORG_DEFAULT);
+        assert.equal(O.recordLabel(none), O.ORG_DEFAULT);
+    }
+    // One the lists don't have isn't said as the default.
+    assert.equal(O.lobbyLabel("SomeNewValue"), "SomeNewValue");
+});

@@ -72,7 +72,8 @@ pub(crate) async fn update_channel_meeting(
 /// A failed action's answer: the meeting it was for, as its success names
 /// it, so the page that asked tells its own failure from another
 /// meeting's (TASK-1091): a meeting's options by its join link, a personal
-/// meeting's by the form's draft and the meeting. Other actions: "".
+/// meeting's by the form's draft and the meeting, a new one's making by the
+/// form's draft. Other actions: "".
 pub(crate) fn failed_answer(op: &str, args: &Value) -> String {
     match op {
         "eventOptions" | "setEventOptions" | "eventFacilitator" => {
@@ -86,6 +87,7 @@ pub(crate) fn failed_answer(op: &str, args: &Value) -> String {
                 .unwrap_or(Value::Null);
             json!({ "draft": args["draft"], "meeting": meeting }).to_string()
         }
+        "makeMeeting" => json!({ "draft": args["draft"] }).to_string(),
         _ => String::new(),
     }
 }
@@ -1406,6 +1408,10 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(v, json!({ "draft": 4, "meeting": null }));
+        assert_eq!(
+            failed_answer("makeMeeting", &json!({ "draft": 5 })),
+            r#"{"draft":5}"#
+        );
         assert_eq!(failed_answer("schedule", &json!({ "joinUrl": link })), "");
     }
 

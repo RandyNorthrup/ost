@@ -213,9 +213,8 @@ Item {
         // shown in it, in a meeting's form and in a virtual appointment's,
         // changes what Save sends to the schedule with each value it offers;
         // one that wouldn't is hidden (a virtual appointment's Who can present
-        // and Meeting chat, which nothing sets yet; Teams' More options link,
-        // which would open options that don't exist before the meeting is
-        // made). The pane is walked, not listed, so a control added to it
+        // and Meeting chat, which nothing sets yet). More options makes the
+        // meeting and opens its options. The pane is walked, not listed, so a control added to it
         // later is checked too; one the test can't drive (no value list) fails
         // here until the test learns it.
         function paneControls(form) {
@@ -264,6 +263,14 @@ Item {
                 for (let i = 0; i < shown.length; i++) {
                     const c = shown[i]
                     const name = c.item.accessible || c.item.objectName || String(c.item)
+                    if (name === "moreOptionsLink") {
+                        // (tst_new_meeting_more_options.qml goes on from here.)
+                        openKind(kind)
+                        actions.clear()
+                        drop("moreOptionsLink").clicked()
+                        compare(actions.signalArguments.map(a => a[0]), ["makeMeeting"], kind)
+                        continue
+                    }
                     verify(c.drop, kind + ": a control the test can't drive, shown in the pane: " + name)
                     for (const [value] of c.item.options) {
                         if (value === c.item.value) continue
