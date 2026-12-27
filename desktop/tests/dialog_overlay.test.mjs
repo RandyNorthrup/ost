@@ -41,8 +41,11 @@ const OPEN = [
 ];
 
 // Files other changes are at work on (2026-12-26): not looked at until those
-// are in main. Take a file out of here then, and fix what this test finds.
-const IN_OTHER_HANDS = ["MeetingForm.qml", "CalendarView.qml", "MeetingOptionsDialog.qml", "Main.qml"];
+// are in main. The list only shrinks: whoever touches one of these files next
+// takes it out of here and fixes what this test finds. UnsavedChangesDialog.qml
+// is TASK-0831's new dialog, not in main yet.
+const IN_OTHER_HANDS = ["MeetingForm.qml", "CalendarView.qml", "MeetingOptionsDialog.qml", "Main.qml",
+    "UnsavedChangesDialog.qml"];
 
 /// QML without its comments (blanks in their place, so positions stay);
 /// what's in a string stays.
