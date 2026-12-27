@@ -1495,6 +1495,8 @@ pub async fn add_chat_members(
             &add_members_body(mris, history, now),
         )
         .await?;
+    // (Its members as kept are from before: its picture shows the new ones.)
+    super::chat::forget_members(chat_id);
     Ok(())
 }
 
@@ -1585,6 +1587,7 @@ pub async fn remove_chat_member(client: &TeamsClient, chat_id: &str, mri: &str) 
     client
         .chat_request(reqwest::Method::DELETE, &url, &serde_json::json!({}))
         .await?;
+    super::chat::forget_members(chat_id);
     Ok(())
 }
 

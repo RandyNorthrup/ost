@@ -97,6 +97,25 @@ async fn a_read_that_a_sign_out_overtakes_keeps_nothing() {
     assert_eq!(feed_read::held(), 0);
 }
 
+/// A reader that was waiting for something else while the account signed
+/// out asks only after it: it gets its page and leaves nothing behind.
+#[tokio::test]
+async fn a_read_begun_after_the_sign_out_keeps_nothing() {
+    super::super::user_props::keep_in_this_test();
+    let server = MockServer::start();
+    server.json("GET", FEED, 200, json!({"messages": []}));
+    let client = server.sign_in();
+    crate::auth::oauth::sign_out_on_this_thread();
+    crate::auth::oauth::forget_account_caches();
+    let page = feed_read::newest(&client, &url()).await.unwrap();
+    assert!(page.contains("messages"));
+    assert_eq!(feed_read::held(), 0, "the ended sign-in's page");
+    // The next sign-in's is kept.
+    let again = server.sign_in();
+    feed_read::newest(&again, &url()).await.unwrap();
+    assert_eq!(feed_read::held(), 1);
+}
+
 #[tokio::test]
 async fn no_feed_yet_is_kept_and_a_failure_isnt() {
     super::super::user_props::keep_in_this_test();

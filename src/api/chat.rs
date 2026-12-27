@@ -2318,10 +2318,10 @@ pub(crate) fn html_escape(text: &str) -> String {
 
 /// A thread's members' MRIs (lowercase), from the chat service.
 /// Group chats' own pictures as their threads last said (the stored
-/// image's address), by thread.
-static THREAD_PICTURES: std::sync::Mutex<
-    Option<std::collections::HashMap<String, Option<String>>>,
-> = std::sync::Mutex::new(None);
+/// image's address), by thread, and when that was.
+static THREAD_PICTURES: std::sync::Mutex<Option<std::collections::HashMap<String, PictureRead>>> =
+    std::sync::Mutex::new(None);
+type PictureRead = (std::time::Instant, Option<String>);
 
 /// Told when a group chat's thread is first read, and whenever its own
 /// picture changes (the app checks the chat's picture again).
@@ -2340,7 +2340,8 @@ fn remember_thread_picture(thread: &str, picture: Option<String>) {
         let m = m.get_or_insert_with(Default::default);
         // (The first time a thread is read counts as a change: the app
         // checks it against the picture it has on disk.)
-        m.insert(thread.to_string(), picture.clone()) != Some(picture)
+        let read = (std::time::Instant::now(), picture.clone());
+        m.insert(thread.to_string(), read).map(|(_, p)| p) != Some(picture)
     };
     if changed && let Some(hook) = THREAD_PICTURE_HOOK.get() {
         hook(thread);
@@ -2354,7 +2355,37 @@ pub fn thread_picture(thread: &str) -> Option<String> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
-        .and_then(|m| m.get(thread).cloned().flatten())
+        .and_then(|m| m.get(thread)?.1.clone())
+}
+
+/// How long a thread's read tells its picture too.
+const PICTURE_READ_FOR: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// A chat's members for its picture: as read moments ago, when its picture
+/// was read with them (a start reads an untitled chat's thread for its name
+/// first, TASK-1087), else read again. Someone else may have changed the
+/// picture since, and only the thread tells (Codex on #1192).
+pub(super) async fn picture_member_ids(client: &TeamsClient, thread: &str) -> Result<Vec<String>> {
+    let read = THREAD_PICTURES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| Some(m.get(thread)?.0));
+    if read.is_some_and(|at| at.elapsed() < PICTURE_READ_FOR)
+        && let Some(known) = known_member_ids(thread)
+    {
+        return Ok(known);
+    }
+    thread_member_ids(client, thread).await
+}
+
+/// `thread`'s picture was last read `ago`, for tests.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub(crate) fn picture_read_ago(thread: &str, ago: std::time::Duration) {
+    let mut m = THREAD_PICTURES.lock().unwrap_or_else(|e| e.into_inner());
+    let read = m.as_mut().and_then(|m| m.get_mut(thread));
+    read.expect("a read thread").0 = std::time::Instant::now().checked_sub(ago).unwrap();
 }
 
 pub async fn thread_member_ids(client: &TeamsClient, thread: &str) -> Result<Vec<String>> {

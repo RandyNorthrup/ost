@@ -213,6 +213,7 @@ pub async fn feed_page(
 /// answer too; another failure only answers the readers that waited for it.
 pub mod feed_read {
     use super::super::client::{HttpError, TeamsClient};
+    use super::super::user_props::{keeping, scope, slot_in, whose};
     use anyhow::{Context, Result};
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
@@ -243,14 +244,6 @@ pub mod feed_read {
     /// How often the feed changed (in tests, by test server: tests at once
     /// don't change each other's).
     static CHANGES: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
-
-    fn scope() -> String {
-        #[cfg(any(test, feature = "test-support"))]
-        if let Some((addr, id)) = crate::auth::token_hosts::test_route::id() {
-            return format!("{addr}#{id}");
-        }
-        String::new()
-    }
 
     fn changes() -> u64 {
         let changes = CHANGES.lock().unwrap_or_else(|e| e.into_inner());
@@ -287,7 +280,8 @@ pub mod feed_read {
 
     /// Every kept page goes, with the sign-in it was read in (a sign-out, a
     /// new sign-in stored): it holds the beginnings of messages. A read on
-    /// its way keeps nothing either: its slot isn't asked any more.
+    /// its way keeps nothing either: its slot isn't asked any more, and one
+    /// that begins later leaves none ([`slot_in`]).
     pub fn forget() {
         if let Some(slots) = SLOTS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             // (A key is whose page and its address, a space between them;
@@ -315,14 +309,7 @@ pub mod feed_read {
 
     /// The feed's newest page at `url`, shared and kept as above.
     pub async fn newest(client: &TeamsClient, url: &str) -> Result<Arc<String>> {
-        let key = format!("{} {url}", super::super::user_props::whose(client));
-        let slot = SLOTS
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get_or_insert_with(Default::default)
-            .entry(key)
-            .or_default()
-            .clone();
+        let slot = slot_in(&SLOTS, format!("{} {url}", whose(client)), client);
         let asked = Instant::now();
         let mut kept = slot.lock().await;
         let changes = changes();
@@ -332,7 +319,7 @@ pub mod feed_read {
             && k.at.elapsed() < KEPT_FOR
         {
             let lasts = matches!(k.answer, Answer::Page(_) | Answer::Refused(404, ..));
-            if k.at >= asked || (lasts && super::super::user_props::keeping()) {
+            if k.at >= asked || (lasts && keeping()) {
                 tracing::debug!("activity feed page shared");
                 return match k.answer.clone() {
                     Answer::Page(text) => Ok(text),

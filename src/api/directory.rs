@@ -495,9 +495,7 @@ pub async fn photo_versioned(
             "Not a chat id"
         );
         let me = client.self_mri().context("No signed-in user")?;
-        // (Its members as read for its name, when they were: the start read
-        // an untitled chat's thread once for each, TASK-1087.)
-        let ids = super::messages::chat_member_ids(client, id).await?;
+        let ids = super::chat::picture_member_ids(client, id).await?;
         let names: Vec<(String, String)> = short_profiles(client, &ids).await.unwrap_or_default();
         let members = group_picture_members(names, &me);
         anyhow::ensure!(!members.is_empty(), "No members to draw");

@@ -1700,13 +1700,18 @@ pub(crate) fn chat_name(id: &str) -> Option<String> {
 }
 
 /// How many "changed the group profile picture" rows each chat's timeline
-/// had when it last loaded; true when a chat seen before has another.
+/// had when it last loaded; true when a chat seen before has another. Its
+/// thread as read before then names the picture it had: it's read again.
 fn picture_updates_changed(chat: &str, count: usize) -> bool {
     static SEEN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, usize>>> =
         std::sync::OnceLock::new();
     let mut seen = SEEN.get_or_init(Default::default).lock().unwrap();
     let before = seen.insert(chat.to_string(), count);
-    before.is_some_and(|b| b != count)
+    let changed = before.is_some_and(|b| b != count);
+    if changed {
+        api::forget_members(chat);
+    }
+    changed
 }
 
 /// A compose box's attached file uploading (or uploaded) before sending.
@@ -18101,6 +18106,26 @@ mod picture_prefetch_tests {
             ]
         );
         assert!(message_senders("not json").is_empty());
+    }
+
+    // TASK-1087: the picture someone changed is asked for by the address its
+    // chat's thread names now, so the thread as read before goes.
+    #[tokio::test]
+    async fn a_changed_pictures_thread_is_read_again() {
+        let server = teams_cli::test_support::MockServer::start();
+        let client = server.sign_in();
+        let chat = "19:pictures1087@thread.v2";
+        server.json(
+            "GET",
+            "https://amer.ng.msg.teams.microsoft.com/v1/threads/",
+            200,
+            json!({"members": [{"id": "8:orgid:a"}]}),
+        );
+        let known = || api::known_member_ids(chat).is_some();
+        api::thread_member_ids(&client, chat).await.unwrap();
+        assert!(!picture_updates_changed(chat, 1), "seen for the first time");
+        assert!(!picture_updates_changed(chat, 1) && known());
+        assert!(picture_updates_changed(chat, 2) && !known());
     }
 }
 

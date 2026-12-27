@@ -90,12 +90,59 @@ fn key(client: &TeamsClient, url: &str) -> String {
 
 /// Whose reads are shared: the account (and, in tests, the test server).
 pub(super) fn whose(client: &TeamsClient) -> String {
-    let k = client.self_mri().unwrap_or_default();
+    client.self_mri().unwrap_or_default() + &scope()
+}
+
+/// In tests, this test's server: what others keep at the same time isn't
+/// its own.
+pub(super) fn scope() -> String {
     #[cfg(any(test, feature = "test-support"))]
     if let Some((addr, id)) = crate::auth::token_hosts::test_route::id() {
-        return format!("{k}@{addr}#{id}");
+        return format!("@{addr}#{id}");
     }
-    k
+    String::new()
+}
+
+/// What `client` keeps under `key` in `slots`. One that isn't there yet is
+/// added only while the client's sign-in lasts, under the session's lock,
+/// as the sign-out that empties `slots`: a reader that comes after it gets
+/// one of its own, which goes with it (Codex on #1192). (Locks: the
+/// session's, then `slots`'.)
+pub(super) fn slot_in<S: Default>(
+    slots: &Mutex<Option<HashMap<String, Arc<S>>>>,
+    key: String,
+    client: &TeamsClient,
+) -> Arc<S> {
+    let slots = || slots.lock().unwrap_or_else(|e| e.into_inner());
+    let there = slots().as_ref().and_then(|s| s.get(&key).cloned());
+    there.unwrap_or_else(|| {
+        let mut slot = Arc::default();
+        crate::auth::save_in_session(client.session(), || {
+            let mut slots = slots();
+            let slots = slots.get_or_insert_with(Default::default);
+            slot = slots.entry(key).or_default().clone();
+        });
+        slot
+    })
+}
+
+/// Every account's properties go (a sign-out, a new sign-in stored).
+pub fn forget() {
+    if let Some(slots) = SLOTS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        // (In tests, this test's server's alone.)
+        let mine = scope();
+        slots.retain(|key, _| !key.ends_with(&mine));
+    }
+}
+
+/// How many accounts' properties this test's server has given.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+fn held() -> usize {
+    let mine = scope();
+    let slots = SLOTS.lock().unwrap_or_else(|e| e.into_inner());
+    let slots = slots.iter().flat_map(HashMap::keys);
+    slots.filter(|key| key.ends_with(&mine)).count()
 }
 
 fn properties_url(client: &TeamsClient) -> String {
@@ -103,13 +150,7 @@ fn properties_url(client: &TeamsClient) -> String {
 }
 
 fn slot(client: &TeamsClient) -> Arc<Slot> {
-    SLOTS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get_or_insert_with(Default::default)
-        .entry(key(client, &properties_url(client)))
-        .or_default()
-        .clone()
+    slot_in(&SLOTS, key(client, &properties_url(client)), client)
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -461,6 +502,26 @@ mod tests {
             Some("compact"),
             "the value saved meanwhile was overwritten by the older read"
         );
+    }
+
+    /// A sign-out forgets them, and a reader of the ended sign-in that asks
+    /// only after it (it waited for something else meanwhile) keeps none.
+    #[tokio::test]
+    async fn a_sign_out_forgets_them_and_a_later_read_of_its_keeps_nothing() {
+        keep_in_this_test();
+        let server = MockServer::start();
+        server.json("GET", PROPS, 200, json!({"readReceiptsEnabled": "false"}));
+        let client = server.sign_in();
+        let receipts = || known(&client, "readReceiptsEnabled");
+        user_properties(&client).await.unwrap();
+        assert_eq!((held(), receipts().as_deref()), (1, Some("false")));
+        crate::auth::oauth::sign_out_on_this_thread();
+        crate::auth::oauth::forget_account_caches();
+        assert_eq!(held(), 0, "forgotten at the sign-out");
+        user_properties(&client).await.unwrap();
+        note_saved(&client, "readReceiptsEnabled", "false");
+        assert_eq!((held(), receipts()), (0, None), "read after it");
+        assert_eq!(reads(&server), 2);
     }
 
     #[tokio::test]
