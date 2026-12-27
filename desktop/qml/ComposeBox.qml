@@ -9,6 +9,7 @@ import com.ost.desktop
 import "mention_query.mjs" as MentionQuery
 import "bot_menu.mjs" as BotMenu
 import "draft_keys.mjs" as DraftKeys
+import "mark_key.mjs" as MarkKey
 
 // Teams' simplified compose (266342), measured on winpc. The same box is the
 // chat's compose and the in-place editor of a message (Teams edits in place
@@ -4396,7 +4397,7 @@ Item {
             if (q !== null && !/[\n\u2029]/.test(q) && root.botCommandRows(q).length) {
                 root.botQuery = q.replace(/\u00a0/g, " ")
                 if (!mentionPicker.opened) mentionPicker.open()
-                mentionPicker.current = 0
+                mentionPicker.marked = ""
                 return
             }
             root.botMenu = null
@@ -4414,7 +4415,7 @@ Item {
         if (q.trim().length >= 2 && root.mentionDirectory && q.trim() !== mentionAsked) mentionSearch.restart()
         if ((root.mentionRoster || root.mentionChat) && (changed || !rosterAsk.running)) rosterAsk.restart()
         showMentionRows()
-        mentionPicker.current = 0
+        mentionPicker.marked = ""
     }
     /// Whether add-people mode, or an empty list, closed the picker (it
     /// opens again when a search answer brings a match).
@@ -4620,7 +4621,13 @@ Item {
         height: Math.min(310.3, 43.2 + rowsCol.height + 8)
         closePolicy: Popup.CloseOnPressOutside
         focus: false
-        property int current: 0
+        /// The row Up and Down went to, by its kind and who or what it is
+        /// ("": none, the first is current): the chat's roster, the
+        /// directory and the bots answer after the typing, and Enter
+        /// inserts the one marked, not whoever took its row (TASK-1272).
+        property string marked: ""
+        function keyOf(p) { return p.everyone ? "everyone" : (p.kind || "person") + ":" + (p.mri || p.name || "") }
+        readonly property int current: marked ? MarkKey.at(people, marked, keyOf) : 0
         readonly property var people: {
             // A picked bot's commands (TASK-0427).
             if (root.botMenu) return root.botCommandRows(root.botQuery)
@@ -4681,8 +4688,19 @@ Item {
             if (root.canShareContact) rows.push({ kind: "share", name: qsTr("Share someone\u2019s contact info"), mail: "" })
             return rows
         }
-        function move(d) { if (people.length) current = (current + d + people.length) % people.length }
-        function pick() { if (people.length) { const p = people[Math.max(0, Math.min(current, people.length - 1))]; if (!p.disabled) root.insertMention(p) } else close() }
+        function move(d) {
+            if (!people.length) return
+            marked = keyOf(people[((current < 0 ? (d > 0 ? -1 : 0) : current) + d + people.length) % people.length])
+        }
+        /// Gone from a new answer, Enter only marks the first (announced);
+        /// a second Enter inserts it.
+        function pick() {
+            const e = MarkKey.enter(people, marked, keyOf)
+            if (!e) { close(); return }
+            if (e.take !== undefined) { const p = people[e.take]; if (!p.disabled) root.insertMention(p); return }
+            marked = keyOf(people[0])
+            input.Accessible.announce(people[0].name || "")
+        }
         readonly property rect caret: input.cursorRectangle
         // (A bot's commands open at the caret, as Teams' do.)
         readonly property int anchorAt: root.botMenu ? input.cursorPosition : Math.max(0, root.mentionAt)
@@ -4886,7 +4904,7 @@ Item {
     function discardLoopForTest() { discardLoop() }
     function clearForTest() { emptyBox(); mentionAt = -1; botMenu = null; mentionPicker.close() }
     function mentionForTest(text) { input.insert(input.cursorPosition, text); input.cursorPosition = input.length }
-    function pickMentionForTest(n) { mentionPicker.current = n || 0; mentionPicker.pick() }
+    function pickMentionForTest(n) { mentionPicker.marked = mentionPicker.people.length ? mentionPicker.keyOf(mentionPicker.people[n || 0]) : ""; mentionPicker.pick() }
     function cursorForTest(p) { input.cursorPosition = p }
     function mentionPickerForTest() { return mentionPicker }
     /// The @ picker's rows as shown ("kind: name / second line"), [] closed.

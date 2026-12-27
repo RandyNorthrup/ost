@@ -8,8 +8,10 @@ import "../qml" as Ost
 
 // Enter takes the one Up and Down marked, not whoever took its row when the
 // list changed by itself (TASK-1272, part B): New chat's To line, whose
-// interim list the service's answer replaces after the typing. Gone from the
-// new list, the first Enter only marks the first; a second Enter takes it.
+// interim list the service's answer replaces after the typing; the message
+// box's @mention picker, where the directory answers after the typing. Gone
+// from the new list, the first Enter only marks the first; a second Enter
+// takes it.
 // Real key events, offscreen (tools/ci/qml-tests.sh).
 Item {
     id: top
@@ -83,6 +85,55 @@ Item {
             compare(f.highlight, 0)
             keyClick(Qt.Key_Return)
             compare(f.picked.map(p => p.name), ["OST Test X"])
+        }
+
+        function composeBox() {
+            const c = Qt.createComponent(Qt.resolvedUrl("../qml/ComposeBox.qml"))
+            compare(c.status, Component.Ready, c.errorString())
+            const b = createTemporaryObject(c, top, { width: 640, y: 400 })
+            verify(b)
+            chatBackend.peopleJson = ""
+            b.focusEditor()
+            for (const ch of "hi @os") keyClick(ch)
+            return b
+        }
+        // (A mention's words are joined by no-break spaces.)
+        function said(b) { return b.plainText().replace(/\u00a0/g, " ") }
+        function directory(names) {
+            chatBackend.peopleJson = JSON.stringify(names.map(n => ({ id: "id-" + n, name: "OST Test " + n, mail: n + "@x" })))
+        }
+
+        // The directory's answer comes after the arrows and puts Z first:
+        // Enter mentions B, not whoever took its row.
+        function test_mention_enter_inserts_the_one_marked() {
+            const b = composeBox()
+            directory(["A", "B"])
+            const picker = b.mentionPickerForTest()
+            tryVerify(() => picker.opened)
+            keyClick(Qt.Key_Down)
+            compare(picker.people[picker.current].name, "OST Test B")
+            directory(["Z", "A", "B"])
+            compare(picker.current, 2, "the mark stays on B")
+            keyClick(Qt.Key_Return)
+            verify(said(b).indexOf("OST Test B") >= 0, said(b))
+            verify(said(b).indexOf("OST Test A") < 0, said(b))
+        }
+
+        // B isn't in the answer: Enter mentions nobody, it marks the first;
+        // a second Enter mentions that one.
+        function test_mention_marked_one_gone_enter_marks_the_first() {
+            const b = composeBox()
+            directory(["A", "B"])
+            const picker = b.mentionPickerForTest()
+            tryVerify(() => picker.opened)
+            keyClick(Qt.Key_Down)
+            directory(["Z", "A"])
+            compare(picker.current, -1)
+            keyClick(Qt.Key_Return)
+            compare(b.plainText(), "hi @os", "mentioned somebody else than B")
+            compare(picker.current, 0)
+            keyClick(Qt.Key_Return)
+            verify(said(b).indexOf("OST Test Z") >= 0, said(b))
         }
     }
 }

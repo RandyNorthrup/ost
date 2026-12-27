@@ -5170,8 +5170,8 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 131] = [
     ),
     (
         "ComposeBox.qml",
-        &["input.cursorPosition", "current"],
-        NotMeeting("a cursor position and a list's index"),
+        &["input.cursorPosition", "marked", "mentionPicker.marked"],
+        NotMeeting("a cursor position, and the @ suggestion the arrows went to"),
     ),
     (
         "ComposeBox.qml",
