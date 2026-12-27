@@ -215,3 +215,7 @@ pub(super) fn timers_changed(slot: &mut CallSlot, v: &serde_json::Value) -> Opti
 pub(super) fn timer_skew(t: &Timers, now_ms: impl FnOnce() -> i64) -> Option<i64> {
     t.stamp_ms.map(|stamp| now_ms() - stamp)
 }
+
+#[cfg(test)]
+#[path = "conversation_update_logic_tests.rs"]
+mod tests;
