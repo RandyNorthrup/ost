@@ -1168,7 +1168,7 @@ fn a_url_preview_is_masked_but_its_addresses_kept() {
 
 /// Properties that can name a meeting's people, each with what publishes
 /// it again from republish_people_views.
-const PEOPLE: [(&str, &str); 27] = [
+const PEOPLE: &[(&str, &str)] = &[
     ("messages_json", "show_messages("),
     ("chat_members_json", "show_chat_members("),
     ("calls_json", "shown_calls("),
@@ -1200,13 +1200,13 @@ const PEOPLE: [(&str, &str); 27] = [
 
 /// Masked from its own data (the service marks whom it masks), so it
 /// doesn't change with the masking: the pre-join people.
-const MASKED_BY_ITS_DATA: [&str; 1] = ["prejoin_info_json"];
+const MASKED_BY_ITS_DATA: &[&str] = &["prejoin_info_json"];
 
 /// Identities without names, kept in the call window by design (it acts
 /// on people by id); their photo, card and chat are refused by id
 /// (photo_for, request_profile, load_profile_card), and names come from
 /// the masked roster.
-const IDS_ONLY: [&str; 9] = [
+const IDS_ONLY: &[&str] = &[
     "call_speaker_mri",
     "call_speakers_json",
     "call_speaking_json",
@@ -1224,7 +1224,7 @@ const IDS_ONLY: [&str; 9] = [
 /// attendance views, directory and contact searches (nobody's meeting),
 /// and toasts and status lines (fixed text). The meeting views use none of
 /// the name caches here (`meeting_views_look_up_no_cached_names`).
-const NO_PEOPLE: [&str; 158] = [
+const NO_PEOPLE: &[&str] = &[
     "agent_search_json",
     "agent_store_json",
     "app_about_json",
@@ -1386,7 +1386,7 @@ const NO_PEOPLE: [&str; 158] = [
 ];
 
 /// Signals that can name a meeting's people: masked where they're emitted.
-const PEOPLE_SIGNALS: [&str; 10] = [
+const PEOPLE_SIGNALS: &[&str] = &[
     // Suggested replies (one can name someone the meeting hides).
     "smart_replies_ready",
     // An avatar's name looked up by its id (person_name refuses a hidden
@@ -1563,7 +1563,7 @@ fn every_published_string_is_classified() {
         .collect();
     assert!(unclassed.is_empty(), "class these signals: {unclassed:?}");
     // (And nothing classed that is gone.)
-    for (p, _) in PEOPLE {
+    for &(p, _) in PEOPLE {
         assert!(props.iter().any(|q| q == p), "{p} is gone");
     }
 }
@@ -1591,7 +1591,7 @@ fn every_people_view_is_republished_from_the_one_list() {
     let all = top
         + &body(calling, "pub(crate) fn republish_call_views()")
         + &body(chat, "pub(crate) fn remask_chat_views()");
-    for (p, publisher) in PEOPLE {
+    for &(p, publisher) in PEOPLE {
         assert!(
             all.contains(publisher),
             "{p}: {publisher} isn't reached from republish_people_views"
@@ -3108,7 +3108,7 @@ use Name::*;
 
 /// Words that look like they name someone (besides keys ending in "name"
 /// or "names").
-const NAME_WORDS: [&str; 36] = [
+const NAME_WORDS: &[&str] = &[
     "owner",
     "speaker",
     "from",
@@ -3284,7 +3284,7 @@ fn every_name_like_field_is_classified() {
     // Each class holds: a paired name is one its identity's masking
     // overwrites (or empties); a bare one is under the bare-name rule.
     let mask = include_str!("backend_identity_mask.rs");
-    for (k, class) in NAME_FIELDS {
+    for &(k, ref class) in NAME_FIELDS {
         match class {
             Paired(id) => assert!(
                 name_keys(id, true)
@@ -3305,7 +3305,7 @@ fn every_name_like_field_is_classified() {
 
 /// Every name-like field the app builds, and how a meeting that hides
 /// attendees' names shows it (every_name_like_field_is_classified).
-const NAME_FIELDS: [(&str, Name); 160] = [
+const NAME_FIELDS: &[(&str, Name)] = &[
     ("__typename", NotPeople("a GraphQL type tag")),
     (
         "actor",
@@ -4043,7 +4043,7 @@ fn every_people_view_is_republished_from_what_was_read() {
     let all = body(backend, "pub(crate) fn republish_people_views()")
         + &body(calling, "pub(crate) fn republish_call_views()")
         + &body(chat, "pub(crate) fn remask_chat_views()");
-    for (p, _) in PEOPLE {
+    for &(p, _) in PEOPLE {
         // (A profile card is never unmasked: one for someone now hidden
         // becomes the hidden one, and a card is opened again to show more.)
         if p == "profile_card_json" {
@@ -4059,7 +4059,7 @@ fn every_people_view_is_republished_from_what_was_read() {
 /// The QML that keeps what a signal naming people brought (an answer, a
 /// bubble) and doesn't let go of it on a masking change: none of a
 /// meeting's people, by why.
-const SIGNAL_RECEIVERS: [(&str, &str); 35] = [
+const SIGNAL_RECEIVERS: &[(&str, &str)] = &[
     (
         "Avatar.qml",
         "a name looked up by the avatar's id: person_name refuses a hidden person's, and a hidden person's id is a token",
@@ -4130,7 +4130,7 @@ fn every_people_signals_receiver_lets_go_on_a_masking_change() {
             continue;
         }
         let text = std::fs::read_to_string(&path).unwrap();
-        for s in PEOPLE_SIGNALS {
+        for &s in PEOPLE_SIGNALS {
             let camel: String = s
                 .split('_')
                 .map(|w| w[..1].to_ascii_uppercase() + &w[1..])
@@ -4185,7 +4185,7 @@ use QmlCopy::*;
 /// Whether a property or field named `k` looks like it holds a person's
 /// name.
 fn qml_name_like(k: &str) -> bool {
-    const WORDS: [&str; 41] = [
+    const WORDS: &[&str] = &[
         "owner",
         "speaker",
         "from",
@@ -4228,7 +4228,7 @@ fn qml_name_like(k: &str) -> bool {
         "speakers",
         "fetched",
     ];
-    const ENDS: [&str; 10] = [
+    const ENDS: &[&str] = &[
         "people",
         "members",
         "users",
@@ -4737,7 +4737,7 @@ fn every_qml_copy_of_names_is_classified() {
             .unwrap()
             .1
     };
-    for (f, keys, class) in &QML_OPAQUE_COPIES {
+    for (f, keys, class) in QML_OPAQUE_COPIES {
         let code = qml_code(source(f));
         for k in *keys {
             let assigned =
@@ -5698,7 +5698,7 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 131] = [
 /// backend answer kept whole: `smartReplies = JSON.parse(json)`): #425's
 /// manual sweep found them, and each must still be assigned where it says
 /// (every_qml_copy_of_names_is_classified; TASK-0898).
-const QML_OPAQUE_COPIES: [(&str, &[&str], QmlCopy); 9] = [
+const QML_OPAQUE_COPIES: &[(&str, &[&str], QmlCopy)] = &[
     (
         "CallWindow.qml",
         &["controlAlert"],

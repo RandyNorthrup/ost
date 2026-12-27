@@ -365,7 +365,7 @@ async fn a_recorder_command_goes_only_while_the_call_is_the_store() {
 fn calls_read_the_stored_tokens_only_through_the_gate() {
     // (A token minted from the stored sign-in counts: the gate's own
     // `key.access_token_for(` is the way, not `oauth`'s.)
-    const READS: [&str; 5] = [
+    const READS: &[&str] = &[
         "get_skype_token()",
         "get_ic3_token()",
         "get_recorder_token()",
@@ -373,7 +373,7 @@ fn calls_read_the_stored_tokens_only_through_the_gate() {
         "access_token_for(",
     ];
     // (file, function): why it may read the store itself.
-    const ALLOWED: [(&str, &str); 8] = [
+    const ALLOWED: &[(&str, &str)] = &[
         // The echo test call's start.
         ("call_test.rs", "run_call_test"),
         // The calling token's definition (`calling_token` reads through it).
