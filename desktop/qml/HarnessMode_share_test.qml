@@ -55,7 +55,7 @@ QtObject {
             else if (step === 21 && Qt.application.arguments.indexOf("--share-send") >= 0) { cap("picked"); oneDriveShare.send() }
             else if (step === 24 && Qt.application.arguments.indexOf("--share-send") >= 0) { log("sent"); cap("invited"); oneDriveShare.showForTest("manage", "people") }
             else if (step === 25 && Qt.application.arguments.indexOf("--share-send") >= 0) { log("shared"); cap("shared") }
-            else if (step === 26 && Qt.application.arguments.indexOf("--share-send") >= 0) filesBackend.shareAction("stop", JSON.stringify(oneDriveShare.item), "{}")
+            else if (step === 26 && Qt.application.arguments.indexOf("--share-send") >= 0) oneDriveShare.change("stop", {})
             else if (step === 29 && Qt.application.arguments.indexOf("--share-send") >= 0) { log("stopped"); cap("stopped") }
             else if (step === 18 || step === 30) { oneDriveShare.close(); Qt.quit() }
             step++
