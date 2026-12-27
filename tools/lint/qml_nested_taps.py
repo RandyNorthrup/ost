@@ -476,7 +476,7 @@ def subst_bools(expr, rid, known_bools):
 
 def site_exemption(src, o):
     """Single-site `// nested-tap: <why>` on `o`'s own line, the comment-only
-    line immediately above it, or inside `o['raw']`. Returns None if absent,
+    line immediately above it, or among the comments of its own body. Returns None if absent,
     '' if missing a reason, or the reason text."""
     line_start = src.rfind("\n", 0, o["start"]) + 1
     line_end = src.find("\n", o["start"])
@@ -485,7 +485,7 @@ def site_exemption(src, o):
     prev = src[prev_start : max(prev_start, line_start - 1)]
     if prev.strip().startswith("//"):
         near = prev + "\n" + near
-    m = EXEMPT.search(near) or EXEMPT.search(o["raw"])
+    m = EXEMPT.search(near) or EXEMPT.search(o["comments"])
     if not m:
         return None
     reason = m.group(1).strip()
