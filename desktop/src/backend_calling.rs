@@ -3517,16 +3517,15 @@ impl qobject::CallBackend {
         // The camera is on: the avatar (or your camera) takes its place,
         // the line unchanged, as choosing another camera does.
         let device = camera_device();
+        let qt = self.qt_thread();
         runtime().spawn(async move {
             let mut guard = call_slot().lock().await;
-            let Some(mut call) = MediaCall::of(&mut guard) else {
-                return;
-            };
-            let switched = either!(&mut call, c => c.set_camera(false, None))
-                .and_then(|()| video_allowed_now())
-                .and_then(|()| either!(&mut call, c => c.set_camera(true, device.clone())));
-            if let Err(e) = switched {
-                tracing::info!("switching to the avatar: {}", short_error(&e));
+            match switch_camera(&mut guard, device) {
+                CameraSwitch::Done(Err(e)) => {
+                    tracing::info!("switching to the avatar: {}", short_error(&e));
+                }
+                CameraSwitch::HeldBack => camera_held_back(&qt, call_generation()),
+                CameraSwitch::Done(Ok(())) | CameraSwitch::NoCall => {}
             }
         });
     }
@@ -3755,18 +3754,16 @@ impl qobject::CallBackend {
             return;
         }
         // The camera is on: capture from the new one, the line unchanged.
+        let qt = self.qt_thread();
         runtime().spawn(async move {
             let mut guard = call_slot().lock().await;
-            let Some(mut call) = MediaCall::of(&mut guard) else {
-                return;
-            };
-            let switched = either!(&mut call, c => c.set_camera(false, None))
-                .and_then(|()| video_allowed_now())
-                .and_then(|()| either!(&mut call, c => c.set_camera(true, Some(path.clone()))));
-            if let Err(e) = switched {
-                tracing::info!("switching camera: {}", short_error(&e));
-            } else {
-                tracing::info!(path, "camera switched");
+            match switch_camera(&mut guard, Some(path.clone())) {
+                CameraSwitch::Done(Err(e)) => {
+                    tracing::info!("switching camera: {}", short_error(&e));
+                }
+                CameraSwitch::Done(Ok(())) => tracing::info!(path, "camera switched"),
+                CameraSwitch::HeldBack => camera_held_back(&qt, call_generation()),
+                CameraSwitch::NoCall => {}
             }
         });
     }
@@ -5277,6 +5274,7 @@ impl qobject::CallBackend {
                     let camera = video
                         && can_video
                         && video_allowed_now().is_ok()
+                        && !call.recording_consent_required()
                         && match call.set_camera(true, camera_device()) {
                             Ok(()) => true,
                             Err(e) => {
@@ -5301,8 +5299,12 @@ impl qobject::CallBackend {
                     let id = call.call_id().to_string();
                     // Its mute as its start had it (a click while it rang), the
                     // window so, queued while the slot is ours.
-                    let shown =
-                        settle_start(&mute, call.mute_flag().as_ref(), |m| call.set_muted(m));
+                    let shown = settle_start_gated(
+                        &mute,
+                        call.recording_consent_required(),
+                        call.mute_flag().as_ref(),
+                        |m| call.set_muted(m),
+                    );
                     show_started_mute(&qt, shown);
                     window_shows_audio(call.audio_on());
                     slot.outgoing = Some(call);
@@ -5557,8 +5559,12 @@ impl qobject::CallBackend {
                     let capability = call.capability();
                     seed_roster(&qt, &call);
                     let id = call.call_id().to_string();
-                    let shown =
-                        settle_start(&mute, call.mute_flag().as_ref(), |m| call.set_muted(m));
+                    let shown = settle_start_gated(
+                        &mute,
+                        call.recording_consent_required(),
+                        call.mute_flag().as_ref(),
+                        |m| call.set_muted(m),
+                    );
                     show_started_mute(&qt, shown);
                     window_shows_audio(call.audio_on());
                     slot.outgoing = Some(call);
@@ -6411,7 +6417,12 @@ impl qobject::CallBackend {
                         as_window_shows(&room, true);
                         tracing::info!("back to the main meeting: held in its lobby; staying in the room until let in");
                         // (Its start is over; the window shows the room.)
-                        settle_start(&mute, call.mute_flag().as_ref(), |m| call.set_muted(m));
+                        settle_start_gated(
+&mute,
+call.recording_consent_required(),
+call.mute_flag().as_ref(),
+|m| call.set_muted(m),
+);
                         if let Some((old, _, _)) = slot.lobby_return.replace((call, target_url.clone(), target_title.clone())) {
                             runtime().spawn(leave_moved_from(old));
                         }
@@ -6447,7 +6458,12 @@ impl qobject::CallBackend {
                     let id = call.call_id().to_string();
                     let shown_id = id.clone();
                     slot.left_calls.retain(|left| *left != id);
-                    let shown = settle_start(&mute, call.mute_flag().as_ref(), |m| call.set_muted(m));
+                    let shown = settle_start_gated(
+&mute,
+call.recording_consent_required(),
+call.mute_flag().as_ref(),
+|m| call.set_muted(m),
+);
                     show_started_mute(&qt, shown);
                     window_shows_audio(call.audio_on());
                     slot.outgoing = Some(call);
@@ -8745,8 +8761,12 @@ impl qobject::CallBackend {
                         return;
                     }
                     slot.left_calls.retain(|left| *left != id);
-                    let shown =
-                        settle_start(&mute, call.mute_flag().as_ref(), |m| call.set_muted(m));
+                    let shown = settle_start_gated(
+                        &mute,
+                        call.recording_consent_required(),
+                        call.mute_flag().as_ref(),
+                        |m| call.set_muted(m),
+                    );
                     show_started_mute(&qt, shown);
                     window_shows_audio(call.audio_on());
                     slot.outgoing = Some(call);
@@ -9798,8 +9818,12 @@ impl qobject::CallBackend {
                         replace = call.replace_link().is_some(),
                         "consult call answered"
                     );
-                    let shown =
-                        settle_start(&mute, call.mute_flag().as_ref(), |m| call.set_muted(m));
+                    let shown = settle_start_gated(
+                        &mute,
+                        call.recording_consent_required(),
+                        call.mute_flag().as_ref(),
+                        |m| call.set_muted(m),
+                    );
                     show_started_mute(&qt, shown);
                     window_shows_audio(call.audio_on());
                     slot.consult = Some(call);
@@ -12894,7 +12918,12 @@ pub(crate) async fn take_transfer(
             let tell = call.take_over_mute(muted);
             // Nothing of a share in it carries over to the new call.
             shared_call_gone(&qt);
-            settle_start(&mute, call.mute_flag().as_ref(), |m| call.set_muted(m));
+            settle_start_gated(
+                &mute,
+                call.recording_consent_required(),
+                call.mute_flag().as_ref(),
+                |m| call.set_muted(m),
+            );
             slot.outgoing = Some(call);
             // The window shows it, queued while the slot is still ours: a
             // mute change made from here on (toggle_mute works on the slot,
@@ -13659,6 +13688,21 @@ fn show_reoffer_refused(
     });
 }
 
+/// A camera start held back because the call's recording consent is
+/// asked (TASK-1200): the window shows the camera off, through its own
+/// turn off (the meeting is told, as for a click), and asks.
+fn camera_held_back(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, generation: u64) {
+    let _ = qt.queue(move |mut this| {
+        if call_generation() != generation {
+            return;
+        }
+        if calling::call_camera_on() {
+            this.as_mut().toggle_camera();
+        }
+        this.as_mut().ask_recording_consent("camera");
+    });
+}
+
 /// `change` came to nothing (no answer in time, or given up after glare),
 /// as the call refusing it: a capture waiting for it is let go and the
 /// window says so, so the camera and Share work again (TASK-0906).
@@ -13738,8 +13782,27 @@ pub(crate) async fn resend_after_glare(qt: &cxx_qt::CxxQtThread<calling::qobject
     let auth = answered_call_auth().await;
     // (what went again or was given up, given up, the call's queue)
     let mut what = None;
+    // What wasn't offered again for the call's recording consent.
+    let mut held = None;
     let sent = media_op(|slot, queue| {
         let (change, again) = media_by_queue(slot, queue)?.take_glare_resend()?;
+        // The call's own consent (TASK-1200): our camera or screen isn't
+        // offered again while our agreement is asked; held back and asked,
+        // as an answered re-offer's start is (reoffer_reply).
+        if again
+            && matches!(change, Reoffer::Camera(true) | Reoffer::Share(true))
+            && consent_blocks(slot)
+        {
+            tracing::info!(
+                ?change,
+                "glare: our re-offer held back, recording consent asked"
+            );
+            if change == Reoffer::Share(true) {
+                slot.share_pending = None;
+            }
+            held = Some(change);
+            return None;
+        }
         what = Some((change, !again, queue.clone()));
         if !again {
             if change == Reoffer::Share(true) {
@@ -13757,6 +13820,18 @@ pub(crate) async fn resend_after_glare(qt: &cxx_qt::CxxQtThread<calling::qobject
         Some(media_by_queue(slot, queue)?.offer_media_op(&auth, change))
     })
     .await;
+    match held {
+        Some(Reoffer::Camera(_)) => camera_held_back(qt, generation),
+        Some(_) => {
+            let _ = qt.queue(move |mut this| {
+                if call_generation() == generation {
+                    calling::set_call_sharing(false);
+                    this.as_mut().ask_recording_consent("");
+                }
+            });
+        }
+        None => {}
+    }
     match (what, sent) {
         (Some((change, true, _)), _) => {
             tracing::warn!(

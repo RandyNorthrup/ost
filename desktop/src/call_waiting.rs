@@ -2332,6 +2332,155 @@ mod tests {
         assert!(queued < event.find("drop(slot);").unwrap());
     }
 
+    // TASK-1200: every start of our camera or screen in the backend reads
+    // the call's own recording consent in its function before it (under
+    // the slot's lock, or from the call being stored), and so does the
+    // glare resend before it offers our camera or screen again. A new
+    // start without one turns this red; the few that are no start of
+    // their own are named here, with why.
+    #[test]
+    fn every_camera_and_share_start_checks_the_calls_consent_first() {
+        const CHECKS: [&str; 3] = [
+            "consent_blocks(",
+            "consent_needed",
+            "recording_consent_required()",
+        ];
+        // (file, function, call): not a start of its own.
+        let apart = [
+            // MediaCall's wrappers: their callers are the starts.
+            ("backend.rs", "set_camera", ".set_camera(on"),
+            ("backend.rs", "start_share", ".start_share("),
+            // "Yes" to the consent: the window's own Share, which asks
+            // itself (share_kind) while consent is still needed.
+            ("backend_calling.rs", "recording_consent", ".start_share("),
+        ];
+        let fn_name = |line: &str| -> Option<String> {
+            let mut t = line.trim_start();
+            if let Some(rest) = t.strip_prefix("pub") {
+                t = rest.trim_start_matches(|c: char| c != ' ').trim_start();
+            }
+            t = t.strip_prefix("async ").unwrap_or(t);
+            let name = t.strip_prefix("fn ")?;
+            Some(
+                name.chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_')
+                    .collect(),
+            )
+        };
+        let mut found_apart = Vec::new();
+        let mut starts = 0;
+        for (file, src) in [
+            ("backend.rs", include_str!("backend.rs")),
+            ("backend_calling.rs", include_str!("backend_calling.rs")),
+        ] {
+            let mut current = (String::new(), 0usize);
+            let mut offset = 0;
+            for line in src.split_inclusive('\n') {
+                if let Some(name) = fn_name(line) {
+                    current = (name, offset);
+                }
+                for call in [".set_camera(true", ".set_camera(on", ".start_share("] {
+                    let Some(at) = line.find(call) else {
+                        continue;
+                    };
+                    // Text in a test or a comment isn't a start.
+                    if line[..at].contains('"') || line[..at].contains("//") {
+                        continue;
+                    }
+                    let (name, from) = &current;
+                    if apart.contains(&(file, name.as_str(), call)) {
+                        found_apart.push((file, name.clone(), call));
+                        continue;
+                    }
+                    starts += 1;
+                    let before = &src[*from..offset + at];
+                    assert!(
+                        CHECKS.iter().any(|c| before.contains(c)),
+                        "{file}: {name} starts {call}…) without reading the call's \
+                         recording consent first"
+                    );
+                }
+                offset += line.len();
+            }
+        }
+        assert_eq!(found_apart.len(), apart.len(), "{found_apart:?}");
+        assert!(starts >= 7, "only {starts} starts found");
+        // The glare resend: our camera or screen isn't offered again.
+        let calling = include_str!("backend_calling.rs");
+        let glare = &calling[calling.find("async fn resend_after_glare(").unwrap()..];
+        let glare = &glare[..glare.find("\n}\n").unwrap()];
+        assert!(
+            glare.find("&& consent_blocks(slot)").unwrap()
+                < glare.find(".offer_media_op(&auth, change)").unwrap(),
+            "the glare resend offers our camera again while consent is asked"
+        );
+    }
+
+    // TASK-1200: a camera switch (another camera, the avatar) whose lock
+    // comes after a recording began asking starts nothing: held back (the
+    // window then turns it off and asks); without the consent asked it
+    // switches as before.
+    #[test]
+    fn a_camera_switch_while_consent_is_asked_starts_nothing() {
+        let mut slot = CallSlot {
+            active: Some(invited(true)),
+            ..Default::default()
+        };
+        assert!(
+            matches!(
+                super::super::switch_camera(&mut slot, None),
+                super::super::CameraSwitch::HeldBack
+            ),
+            "the switch started a camera while consent is asked"
+        );
+        let mut slot = CallSlot {
+            active: Some(invited(false)),
+            ..Default::default()
+        };
+        assert!(matches!(
+            super::super::switch_camera(&mut slot, None),
+            super::super::CameraSwitch::Done(_)
+        ));
+        assert!(matches!(
+            super::super::switch_camera(&mut CallSlot::default(), None),
+            super::super::CameraSwitch::NoCall
+        ));
+    }
+
+    // TASK-1200: a placed or joined call whose reply already asks for our
+    // agreement is stored with its mic shut, whatever a click while it
+    // started said; otherwise the click's mute stands. Every start of a
+    // placed, joined, consult or transferred call settles so.
+    #[test]
+    fn a_start_whose_reply_asks_consent_is_stored_muted() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+        let mute = Arc::new(AtomicBool::new(false));
+        let set = std::cell::Cell::new(None);
+        let shown =
+            super::super::settle_start_gated(&mute, true, Some(&mute), |m| set.set(Some(m)));
+        assert!(shown, "shown unmuted while consent is asked");
+        assert!(mute.load(SeqCst));
+        assert_eq!(set.get(), Some(true), "the call's mic left open");
+        let mute = Arc::new(AtomicBool::new(false));
+        let shown =
+            super::super::settle_start_gated(&mute, false, Some(&mute), |m| set.set(Some(m)));
+        assert!(!shown);
+        let calling = include_str!("backend_calling.rs");
+        assert!(!calling.contains("settle_start(&mute, call.mute_flag()"));
+        // Each with that call's own consent.
+        let compact: String = calling.split_whitespace().collect();
+        let sites = compact.matches("settle_start_gated(").count();
+        assert!(sites >= 7, "{sites}");
+        assert_eq!(
+            compact
+                .matches("settle_start_gated(&mute,call.recording_consent_required(),")
+                .count(),
+            sites,
+            "a start settles without its call's consent"
+        );
+    }
+
     // TASK-1200: a consent change tagged for another call (one answered
     // while this one is still in the slot, such as a transfer's
     // replacement) is kept for that call: the call here isn't gated by it,

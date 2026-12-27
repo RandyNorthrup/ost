@@ -4086,6 +4086,27 @@ fn settle_start(
     value
 }
 
+/// [`settle_start`] for a placed or joined call whose reply already asks
+/// for our agreement to recording (TASK-1200): its mic is shut there,
+/// under the slot's lock, whatever a click while it started said, as an
+/// answered call's is; the window, told one hop later, asks. Otherwise as
+/// settle_start.
+fn settle_start_gated(
+    mute: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+    consent_required: bool,
+    call_flag: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    set_call: impl FnOnce(bool),
+) -> bool {
+    if consent_required {
+        tracing::info!("recording consent asked at the start: the mic stays shut");
+        mute.store(true, std::sync::atomic::Ordering::SeqCst);
+        set_call(true);
+        end_start(mute);
+        return true;
+    }
+    settle_start(mute, call_flag, set_call)
+}
+
 /// An answered call stored in the slot (under its lock): its mute settled
 /// ([`settle_start`]: a click while it connected counts) and told to the
 /// others as it is then, as Teams' callee does on accepting (TASK-1143).
@@ -6226,6 +6247,44 @@ fn consent_blocks(slot: &CallSlot) -> bool {
             .active
             .as_ref()
             .is_some_and(|c| c.recording_consent_required())
+}
+
+/// What a camera switch (another camera, the avatar) did under the slot's
+/// lock.
+#[derive(Debug)]
+enum CameraSwitch {
+    /// No call to switch.
+    NoCall,
+    /// The call's recording consent is asked (TASK-1200): the camera that
+    /// was on stopped and the new one didn't start.
+    HeldBack,
+    /// Stopped and started again with `device`.
+    Done(anyhow::Result<()>),
+}
+
+/// A camera that is on switched to `device` (another camera, or the
+/// avatar's), under the slot's lock: stopped, then started again only
+/// while the call's own consent and your meeting policy let it. A recording
+/// that began asking between the click and the lock (the window stopping
+/// the camera one hop later) gets no camera started again here.
+fn switch_camera(slot: &mut CallSlot, device: Option<String>) -> CameraSwitch {
+    let blocked = consent_blocks(slot);
+    let Some(mut call) = MediaCall::of(slot) else {
+        return CameraSwitch::NoCall;
+    };
+    let stopped = either!(&mut call, c => c.set_camera(false, None));
+    if blocked {
+        if let Err(e) = stopped {
+            tracing::info!("camera: {}", short_error(&e));
+        }
+        tracing::info!("camera switch held back: recording consent asked");
+        return CameraSwitch::HeldBack;
+    }
+    CameraSwitch::Done(
+        stopped
+            .and_then(|()| calling::video_allowed_now())
+            .and_then(|()| either!(&mut call, c => c.set_camera(true, device.clone()))),
+    )
 }
 
 /// The call the window shows (as [`MediaCall::of`] picks it: answered,
