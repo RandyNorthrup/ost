@@ -117,6 +117,29 @@ Item {
             compare(names(), ["Ann", "Bob", "Cat", "Della", "Dee"], "none gone to: the first, as before")
         }
 
+        function test_the_mark_follows_its_person() {
+            v.input.forceActiveFocus()
+            keyClick("d")
+            tryVerify(() => !!row("Dee"))
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            at("Dev")
+            // (More come in for what was typed, in another order.)
+            v.suggestions = ["Dan", "Dot", "Dev", "Dee"].map(n => t.person(n))
+            at("Dev")
+            keyClick(Qt.Key_Return)
+            compare(names(), ["Ann", "Bob", "Cat", "Dev"], "the one the arrows went to")
+            keyClick("d")
+            tryVerify(() => !!row("Dee"))
+            keyClick(Qt.Key_Down)
+            at("Dee")
+            v.suggestions = ["Dan", "Dot"].map(n => t.person(n))
+            tryVerify(() => !!row("Dan"))
+            verify(!row("Dan").Accessible.selected && !row("Dot").Accessible.selected, "gone: none marked")
+            keyClick(Qt.Key_Return)
+            compare(names(), ["Ann", "Bob", "Cat", "Dev", "Dan"], "and Enter takes the first, as before the arrows")
+        }
+
         function test_esc_closes_the_suggestions_first() {
             v.input.forceActiveFocus()
             keyClick("d")

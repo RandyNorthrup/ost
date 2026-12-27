@@ -8,10 +8,8 @@ import "../qml" as Ost
 // The voicemail transfer picker by keyboard (VoicemailTransferPicker.qml,
 // TASK-0857): the box keeps the focus while Up and Down go through the
 // suggestions, Enter picks one, Esc and Tab close them; with a target, Delete
-// is the stop; the two taking each other's place hand the keyboard on. (The
-// suggestion here is a typed number: a person's needs the Mri singleton, which
-// a component loaded from its folder doesn't find.) Real key events, offscreen
-// (tools/ci/qml-tests.sh).
+// is the stop; the two taking each other's place hand the keyboard on. Real
+// key events, offscreen (tools/ci/qml-tests.sh).
 Item {
     id: top
     width: 600
@@ -83,6 +81,29 @@ Item {
             tryVerify(() => !!row(number))
             keyClick(Qt.Key_Enter)
             compare(asked.length, 2, "without the arrows: the first")
+        }
+
+        function test_the_mark_follows_its_row() {
+            keyClick(Qt.Key_Tab)
+            type("de")
+            v.people = [{ id: "1", name: "Dee" }, { id: "2", name: "Dev" }]
+            v.peopleQuery = "de"
+            tryVerify(() => !!row("Dee"))
+            keyClick(Qt.Key_Down)
+            at("Dev")
+            // (More people come in for what was typed, in another order.)
+            v.people = [{ id: "3", name: "Dan" }, { id: "4", name: "Dot" }, { id: "2", name: "Dev" }]
+            at("Dev")
+            keyClick(Qt.Key_Return)
+            compare(asked, ["Dev"], "the one the arrows went to")
+            type("de")
+            v.people = [{ id: "1", name: "Dee" }, { id: "2", name: "Dev" }]
+            tryVerify(() => !!row("Dee"))
+            keyClick(Qt.Key_Down)
+            at("Dev")
+            v.people = [{ id: "3", name: "Dan" }, { id: "1", name: "Dee" }]
+            tryVerify(() => row("Dan").Accessible.selected, 1000, "gone: back on the first")
+            verify(!outline(row("Dan")).visible, "and no outline, as before the arrows")
         }
 
         function test_esc_and_tab_close_them() {

@@ -65,7 +65,14 @@ Item {
     /// The suggestion Up and Down are on (-1: none); Esc closed them.
     property int at: -1
     property bool closed: false
-    onSuggestionsChanged: at = -1
+    /// The suggestion the arrows went to (its Key): when more come in, the
+    /// mark stays on that person, so that Enter doesn't take whoever took the
+    /// place; gone, none is marked (Enter takes the first).
+    property string marked: ""
+    onSuggestionsChanged: {
+        at = marked ? suggestions.findIndex(e => e.Key === marked) : -1
+        if (at < 0) marked = ""
+    }
     /// Taken out: the chips are made anew, and the keyboard goes on to the
     /// next one.
     function remove(i) {
@@ -77,6 +84,7 @@ Item {
         const to = Roving.gridStep(key, at, suggestions.length, 1)
         if (to < 0) return
         at = to
+        marked = suggestions[to].Key || ""
         suggestionList.positionViewAtIndex(to, ListView.Contain)
         box.Accessible.announce(suggestions[to].DisplayText)
     }
@@ -135,7 +143,7 @@ Item {
         font.family: picker.fontFamily; font.pixelSize: 12; color: picker.ink
         clip: true
         activeFocusOnTab: true
-        onTextChanged: { picker.at = -1; picker.closed = false; picker.typed(text) }
+        onTextChanged: { picker.at = -1; picker.marked = ""; picker.closed = false; picker.typed(text) }
         Keys.onDownPressed: e => { if (found.visible) picker.move(e.key) }
         Keys.onUpPressed: e => { if (found.visible) picker.move(e.key) }
         // (Esc is the sheet's once they are closed.)
