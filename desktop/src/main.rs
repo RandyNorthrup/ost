@@ -14,6 +14,7 @@
 
 mod account_files;
 mod account_restart;
+mod app_updates_seen;
 mod audio_start;
 mod avatars;
 mod backend;

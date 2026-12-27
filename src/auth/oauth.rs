@@ -1800,6 +1800,7 @@ fn remove_desktop_account_files(
         "user-actions",
         "draft-deletes",
         "missed-channels",
+        "app-updates-seen",
     ] {
         let f = state.join(format!("{stem}{suffix}.json"));
         match std::fs::remove_file(&f) {
@@ -1880,6 +1881,7 @@ mod logout_tests {
             "held.json",
             "chat-requests.json",
             "user-actions.json",
+            "app-updates-seen.json",
             "outbox-test2.json",
             "drafts-test2.json",
             "ddv.json",

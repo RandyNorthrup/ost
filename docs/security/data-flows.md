@@ -72,6 +72,7 @@ folder is made 0700 by whichever write gets there first.
 | `held.json` | Messages Send was pressed on that hadn't gone: text and HTML, file paths and where each led when it was held (a path that leads elsewhere since is never sent), the chat id or the new chat's people (ids and names) and topic, the writer's id | 0600, atomic (`desktop/src/held.rs` `save`); an unreadable file is kept as it is | Until sent or deleted by the user; deleted at sign-out (`desktop/src/backend.rs` `forget_signed_out_account_state`) |
 | `chat-requests.json` | Chat ids and the user's answers to chat requests | 0600 (`desktop/src/backend.rs` `remember_request_answer`) | Until sign-out |
 | `event-forms.json` | A webinar or town hall form not saved when a sign-in was refused: its title, description, times and the people picked or typed, with the account it is for | 0600 (`desktop/src/event_forms_kept.rs` `keep`) | Until that account signs in again (given back once); deleted at sign-out and when another account signs in |
+| `app-updates-seen.json` | The account's user id, and the ids and versions of installed apps whose update it has seen in Manage your apps | 0600, atomic (`desktop/src/app_updates_seen.rs` `save_at`) | Until sign-out; an app's entry goes once it is updated or removed |
 | `downloads.json` | Names and paths of files downloaded with OST | 0600 (`src/api/downloads.rs`) | The last 200 (`src/api/downloads.rs:32,65`) |
 | `user-actions.json` | The user's own chat changes waiting out a chat-service hold: which one, the chat's id and name, the message's id, a reaction's key, the account's id and the time; the message's edit time then; for an edit its text (HTML), quote, pictures and options, its request as it will be sent (HTML, quote, the mentioned people's ids and names, options), and a SHA-256 of how the message then looks. Also scheduled messages whose deletion waits in the same way: the message's row (its text too), the chat's id, its time, the account's id, and an unsaved edit of it | 0600, atomic (`desktop/src/user_actions.rs` `save`) | An entry until its change is saved or refused, a deletion's until the service has answered; an edit, a delete, an undelete or a reaction a run left is sent at that account's next start once its message was read, for 48 h after it was made and at most 10 failed requests, and dropped if the message was changed or deleted elsewhere (`judge`); what isn't sent is told once, then taken out; deleted at sign-out and when another account signs in |
 | `scheduled-cancels.json` | An earlier version's file of the scheduled messages whose deletion waits | 0600 | Taken over into `user-actions.json` at the first start and removed (`desktop/src/user_actions.rs` `open`, `save`); deleted at sign-out and when another account signs in |
@@ -199,7 +200,8 @@ model (TB1).
     timelines, also with `teams-cli logout` (`desktop/src/backend.rs`
     `forget_signed_out_account_state`, `src/auth/oauth.rs`
     `remove_desktop_account_files`);
-  - its `event-forms.json`, in the same two ways.
+  - its `event-forms.json`, in the same two ways;
+  - its `app-updates-seen.json`, in the same two ways.
 - **Removing an added account** also deletes its profile folder, web
   storage and its own state files (`desktop/src/backend.rs:9031-9059`).
 - **Sign-out leaves:**

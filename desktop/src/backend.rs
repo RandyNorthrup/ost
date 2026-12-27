@@ -11148,6 +11148,8 @@ pub(crate) async fn cancel_client(account: &str) -> anyhow::Result<TeamsClient> 
     Ok(client)
 }
 
+pub(crate) const APP_UPDATES_SEEN_STEM: &str = crate::app_updates_seen::STEM;
+
 const PROFILE_STATE_STEMS: &[&str] = &[
     OUTBOX_STEM,
     crate::event_forms_kept::STEM,
@@ -11159,6 +11161,7 @@ const PROFILE_STATE_STEMS: &[&str] = &[
     CANCELS_STEM,
     DRAFT_DELETES_STEM,
     MISSED_CHANNELS_STEM,
+    APP_UPDATES_SEEN_STEM,
 ];
 
 /// The chat requests you answered here, by chat id ("Accepted" or

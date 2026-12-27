@@ -89,11 +89,14 @@ pub mod qobject {
         fn store_page_load(self: Pin<&mut AppHostBackend>, id: &QString);
         /// The Store's other data, answered by store_reply with `id`:
         /// `devices` ({key}: a Devices page), `device` ({id}: its details),
-        /// `manageApps` ({sort}: Manage your apps' list), `uninstall` ({app,
-        /// thread}: Remove an app from you or a team), `submitApp` ({file}:
-        /// an app package for your admin), `appBar` (your personal apps for
-        /// the app bar and View more apps), `appBarChange` ({app, op: pin |
-        /// unpin | move, target}: Teams' pinned apps).
+        /// `manageApps` ({sort}: Manage your apps' list), `appUpdates`
+        /// (installed apps with available updates and this account's seen
+        /// list), `appUpdatesSeen` ({account, updates}: record seen updates
+        /// for the signed-in account), `uninstall` ({app, thread}: Remove an
+        /// app from you or a team), `submitApp` ({file}: an app package for
+        /// your admin), `appBar` (your personal apps for the app bar and
+        /// View more apps), `appBarChange` ({app, op: pin | unpin | move,
+        /// target}: Teams' pinned apps).
         #[qinvokable]
         fn store_request(
             self: Pin<&mut AppHostBackend>,
@@ -864,16 +867,75 @@ impl qobject::AppHostBackend {
 
     pub fn store_request(self: Pin<&mut Self>, kind: &QString, id: &QString, payload: &QString) {
         let (kind, id, payload) = (kind.to_string(), id.to_string(), payload.to_string());
+        if kind == "appUpdatesSeen" {
+            let p: serde_json::Value = serde_json::from_str(&payload).unwrap_or_default();
+            let req_account = p
+                .get("account")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            let current = core_user_mri();
+            let me = if !current.trim().is_empty() {
+                current
+            } else {
+                config_self_mri().unwrap_or_default()
+            };
+            let updates: Vec<api::manage_apps::AppUpdate> = p
+                .get("updates")
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or_default();
+            let path = state_file(APP_UPDATES_SEEN_STEM);
+            let saved = crate::app_updates_seen::save_for_checked(
+                core_signed_in(),
+                &me,
+                req_account,
+                path.as_deref(),
+                &updates,
+            );
+            self.store_reply(
+                QString::from(id.as_str()),
+                QString::from(json!({ "ok": saved }).to_string().as_str()),
+            );
+            return;
+        }
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let p: serde_json::Value = serde_json::from_str(&payload).unwrap_or_default();
-            let s = |k: &str| p.get(k).and_then(|v| v.as_str()).unwrap_or_default().to_string();
+            let s = |k: &str| {
+                p.get(k)
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string()
+            };
             let result: anyhow::Result<serde_json::Value> = async {
                 let c = TeamsClient::new().await?;
                 Ok(match kind.as_str() {
                     "devices" => json!(api::devices::collection(&c, &s("key")).await?),
                     "device" => json!(api::devices::details(&c, &s("id")).await?),
-                    "manageApps" => json!({ "sort": s("sort"), "apps": api::manage_apps::installed(&c, &s("sort")).await? }),
+                    "manageApps" => {
+                        let account = c.self_mri().unwrap_or_default().to_ascii_lowercase();
+                        json!({
+                            "sort": s("sort"),
+                            "apps": api::manage_apps::installed(&c, &s("sort")).await?,
+                            "account": account,
+                        })
+                    }
+                    // The Store gear's update badge (TASK-0722).
+                    "appUpdates" => {
+                        let updates = api::manage_apps::available_updates(&c).await?;
+                        let account = c.self_mri().unwrap_or_default().to_ascii_lowercase();
+                        let path = state_file(APP_UPDATES_SEEN_STEM);
+                        let seen = crate::app_updates_seen::reconcile_for(
+                            path.as_deref(),
+                            &account,
+                            &updates,
+                        );
+                        json!({
+                            "account": account,
+                            "count": updates.len(),
+                            "updates": updates,
+                            "seen": seen,
+                        })
+                    }
                     "appBar" | "appBarChange" => {
                         let mut apps = if kind == "appBar" {
                             api::app_bar::load(&c).await?
@@ -887,7 +949,12 @@ impl qobject::AppHostBackend {
                         // The app CDN sends icons as application/octet-stream,
                         // which Qt's image loader won't decode: the bar's and
                         // the flyout's icons come from the private image cache.
-                        let shown: Vec<usize> = apps.iter().enumerate().filter(|(_, a)| !a.core && (a.flyout || a.order.is_some())).map(|(i, _)| i).collect();
+                        let shown: Vec<usize> = apps
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, a)| !a.core && (a.flyout || a.order.is_some()))
+                            .map(|(i, _)| i)
+                            .collect();
                         let fetches = shown.iter().map(|&i| {
                             let (icon, outline) = (apps[i].icon.clone(), apps[i].outline.clone());
                             let c = &c;
@@ -898,7 +965,10 @@ impl qobject::AppHostBackend {
                                     if https_icon(&u).is_empty() {
                                         return String::new();
                                     }
-                                    public_image_file(c, &u).await.map(|p| format!("file://{}", p.display())).unwrap_or_default()
+                                    public_image_file(c, &u)
+                                        .await
+                                        .map(|p| format!("file://{}", p.display()))
+                                        .unwrap_or_default()
                                 };
                                 (f(icon).await, f(outline).await)
                             }
@@ -910,8 +980,15 @@ impl qobject::AppHostBackend {
                         }
                         // Bots you have a chat with get Teams' Block / Unblock
                         // bot conversation.
-                        let bots: Vec<usize> = shown.iter().copied().filter(|&i| !apps[i].bot_id.is_empty()).collect();
-                        let chats = futures::future::join_all(bots.iter().map(|&i| api::bot_chat(&c, &apps[i].bot_id))).await;
+                        let bots: Vec<usize> = shown
+                            .iter()
+                            .copied()
+                            .filter(|&i| !apps[i].bot_id.is_empty())
+                            .collect();
+                        let chats = futures::future::join_all(
+                            bots.iter().map(|&i| api::bot_chat(&c, &apps[i].bot_id)),
+                        )
+                        .await;
                         for (&i, chat) in bots.iter().zip(chats) {
                             if let Some((id, blocked)) = chat {
                                 apps[i].bot_chat = id;
@@ -951,7 +1028,8 @@ impl qobject::AppHostBackend {
                 if blocked {
                     CHAT.with(|c| c.reload_chats());
                 }
-                this.as_mut().store_reply(QString::from(id.as_str()), QString::from(answer.as_str()))
+                this.as_mut()
+                    .store_reply(QString::from(id.as_str()), QString::from(answer.as_str()))
             });
         });
     }

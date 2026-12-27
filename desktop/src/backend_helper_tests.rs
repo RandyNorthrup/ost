@@ -2068,6 +2068,23 @@ fn sign_out_removes_only_this_profiles_event_forms() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// And the app updates it has seen in Manage your apps (TASK-0722).
+#[test]
+fn sign_out_removes_only_this_profiles_app_updates_seen_file() {
+    let dir =
+        std::env::temp_dir().join(format!("ost-n0722-app-updates-seen-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("app-updates-seen.json"), b"{}").unwrap();
+    std::fs::write(dir.join("app-updates-seen-test2.json"), b"{}").unwrap();
+    remove_state_files_in(&dir, None);
+    let left: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(left, ["app-updates-seen-test2.json"]);
+}
+
 /// Codex on #870 (security): signing out with a chat open whose box has a
 /// quote, delivery option or schedule set. Sign-out removes drafts.json,
 /// then the window leaves the chat, and the box keeps its options in the
