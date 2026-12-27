@@ -934,7 +934,6 @@
    "unqualified": 1
   },
   "desktop/qml/TagDialog.qml": {
-   "missing-property": 2,
    "unqualified": 1
   },
   "desktop/qml/TagsView.qml": {
@@ -944,7 +943,7 @@
    "unqualified": 1
   },
   "desktop/qml/TeamActionDialog.qml": {
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/TeamAppsView.qml": {
    "unqualified": 1

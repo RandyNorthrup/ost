@@ -127,7 +127,7 @@ Popup {
         }
 
         // Name and description.
-        Label { visible: dlg.hasName; y: 33.8; text: qsTr("Tag name"); mandatory: true }
+        FieldLabel { visible: dlg.hasName; y: 33.8; text: qsTr("Tag name"); mandatory: true }
         // Counters show while their field has focus.
         Text {
             visible: dlg.hasName && nameField.activeFocus
@@ -156,7 +156,7 @@ Popup {
             }
             Rectangle { visible: nameField.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: dlg.th.brand }
         }
-        Label { visible: dlg.hasName; y: dlg.mode === "edit" ? 109.8 : 101.8; text: qsTr("Tag description") }
+        FieldLabel { visible: dlg.hasName; y: dlg.mode === "edit" ? 109.8 : 101.8; text: qsTr("Tag description") }
         Text {
             visible: dlg.hasName && descField.activeFocus
             anchors.right: parent.right; y: dlg.mode === "edit" ? 109.8 : 101.8
@@ -186,7 +186,7 @@ Popup {
         }
 
         // Members.
-        Label { visible: dlg.hasPicker; y: dlg.mode === "add" ? 33.8 : 193.1; text: qsTr("Enter name of a member"); mandatory: true }
+        FieldLabel { visible: dlg.hasPicker; y: dlg.mode === "add" ? 33.8 : 193.1; text: qsTr("Enter name of a member"); mandatory: true }
         Item {
             id: pickerBox
             visible: dlg.hasPicker
@@ -289,7 +289,7 @@ Popup {
         picker.forceActiveFocus()
     }
 
-    component Label: Row {
+    component FieldLabel: Row {
         property string text
         property bool mandatory: false
         spacing: 4

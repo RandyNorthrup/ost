@@ -147,7 +147,7 @@ Popup {
     component Btn: Rectangle {
         id: btn
         /// The window's theme, typed: read it as btn.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        readonly property Theme th: dlg.th
         property string text
         property bool primary: false
         signal clicked()
