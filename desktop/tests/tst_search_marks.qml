@@ -41,6 +41,8 @@ Item {
         property var searched: []
         property var called: []
         property var stores: []
+        property var statuses: []
+        onSetStatusUntil: (status, duration) => statuses = statuses.concat([status])
         onSearchSubmitted: (text, filters) => searched = searched.concat([text])
         onStartCallWith: (mri, name) => called = called.concat([name])
         onOpenAppStore: appId => stores = stores.concat([appId])
@@ -51,14 +53,16 @@ Item {
         when: windowShown
 
         function init() {
-            failOnWarning(/TypeError|ReferenceError|is not a function/)
+            // (The status line's badge reads the app's Presence singleton, which
+            // the test module hasn't: its warning isn't this test's.)
+            failOnWarning(/^(?!.*PresenceBadge\.qml).*(TypeError|ReferenceError|is not a function)/)
             bar.leaveSlash()
             bar.gotoOn = false
             bar.setSearchText("")
             bar.searchFieldItem.focus = false
             bar.slashApps = []
             bar.topPeople = []
-            bar.searched = []; bar.called = []; bar.stores = []
+            bar.searched = []; bar.called = []; bar.stores = []; bar.statuses = []
             chatBackend.suggestJson = ""
             filesBackend.mockCalls = []
         }
@@ -123,6 +127,18 @@ Item {
             compare(suggest().options[suggest().current].kind, "moreapps", "the mark went along")
             keyClick(Qt.Key_Return)
             compare(bar.stores, [""], "More apps, not the app that came in its place")
+        }
+
+        function test_a_status_set_is_the_one_marked() {
+            typed("/")
+            keyClick("b")
+            compare(lit(), "busy")
+            keyClick(Qt.Key_Down)
+            compare(lit(), "brb")
+            appHostBackend.composeAppReply("slash-apps", JSON.stringify({ apps: [{ id: "app-bingo", name: "Bingo", short: "Games" }] }))
+            compare(lit(), "brb", "the mark went along")
+            keyClick(Qt.Key_Return)
+            compare(bar.statuses, ["BeRightBack"])
         }
 
         function test_call_rings_the_person_marked() {
