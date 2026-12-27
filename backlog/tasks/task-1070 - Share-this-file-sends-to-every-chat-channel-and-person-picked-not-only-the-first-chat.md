@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-24T06:21:00Z'
-updated_date: '2026-12-27T03:11:00Z'
+updated_date: '2026-12-27T06:02:00Z'
 labels:
   - files
   - sharing
@@ -53,7 +53,7 @@ coordinator, 2026-12-25: AC #1 and #3 unticked. A silent block is no word, and '
 
 Built so far on main (#939): #2 (tst_share_file_dialog.qml test_a_failed_share_stays_open_and_says_so); #1 and #3 in part (no chat is offered once anything is picked: test_a_chat_is_offered_only_while_nothing_is_picked, test_nothing_more_once_a_chat_is_picked; the backend refuses a chat with more: backend_files_logic.rs a_chat_is_shared_to_by_itself). Missing: #1 a word in the dialog when a mix is blocked, and a test of the backend's refusal message; #3 a two-chats test.
 
-Built for #1 and #3 (2026-12-27): the dialog now says why. When the search finds only what can't join the picks, the line "A chat or channel can only be shared to by itself" stands under the picker and is told to a screen reader; when anything found can still be picked, nothing is said. The picker takes text after a chat is picked too, or nobody could search and read it. The backend refuses such a mix with the same words before anything is sent.
+Built so far (#1 and #3, 2026-12-27): the dialog now says why. When the search finds only what can't join the picks, the line "A chat or channel can only be shared to by itself" stands under the picker and is told to a screen reader; when anything found can still be picked, nothing is said. The picker takes text after a chat is picked too, or nobody could search and read it. The backend refuses such a mix with the same words before anything is sent.
 
 Evidence, cloud run 1070b at bb0655b74: clippy clean with and without the test harness, 1197 desktop tests and all 170 QML test files passed, QML lint clean.
 #1: tst_share_file_dialog_mix.qml test_a_mix_says_why (five mixes) and test_a_screen_reader_hears_it; backend_files_logic.rs a_chat_is_shared_to_by_itself (the backend's words) and a_refused_mix_says_so_before_anything_is_sent (its place before the send).
