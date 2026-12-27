@@ -389,12 +389,12 @@ mod tests {
         assert!(kept(&d5).is_empty() && nothing_aside(&d5));
         // The restart's drop is this end, never the sign-out's clearing.
         let src = include_str!("oauth.rs");
-        let at = src.find("pub fn drop_refused_sign_in()").unwrap();
+        let at = src.find("fn drop_refused_tokens()").unwrap();
         let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
         assert!(body.contains("clear_tokens()") && body.contains("kept_aside::set_aside_again("));
         assert!(
             !body.contains("clear_stored_sign_in"),
-            "not a sign-out: drop_refused_sign_in clears the stored sign-in"
+            "not a sign-out: drop_refused_tokens clears the stored sign-in"
         );
         for d in [d, d2, d3, d4, d5] {
             let _ = std::fs::remove_dir_all(&d);

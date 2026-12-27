@@ -683,6 +683,9 @@ impl qobject::Backend {
         self.as_mut().set_has_credentials(false);
         self.as_mut().set_signed_in(false);
         let restart = may_restart && crate::account_restart::begin_restart_for(reason);
+        // (Its sign-in session, as it is after the refusal: only that one's
+        // tokens go at the restart, never a sign-in's stored meanwhile.)
+        let refused = teams_cli::auth::session();
         // (The sign-in page, Microsoft's page in it for an ended session, as
         // before: the same account may sign in again while a call holds the
         // restart, and the restart is off; another account's sign-in is
@@ -693,7 +696,7 @@ impl qobject::Backend {
         self.as_mut()
             .set_status_text(QString::from(refusal_words(reason).as_str()));
         if restart {
-            self.restart_when_free();
+            self.restart_when_free(refused);
         }
     }
 
@@ -719,8 +722,9 @@ impl qobject::Backend {
     /// A refusal's restart, once nothing holds it ([`Self::refused`]): a
     /// call we have (then the page says so), something the person started
     /// (account_restart::held_now). Called off when the same account signs
-    /// in again meanwhile (cancel_restart).
-    fn restart_when_free(self: Pin<&mut Self>) {
+    /// in again meanwhile (cancel_restart). `refused`: the refused sign-in's
+    /// session ([`teams_cli::auth::session`] at the refusal).
+    fn restart_when_free(self: Pin<&mut Self>, refused: u64) {
         let qt = self.qt_thread();
         let begun = crate::account_restart::restart_now();
         crate::account_restart::waits_for(None);
@@ -786,18 +790,32 @@ impl qobject::Backend {
                 // restart then, this one stays on the sign-in page. What
                 // the desktop keeps of the account stays set aside for its
                 // sign-in, as at the refusal: not a sign-out's wipe.)
-                if decided.reason != crate::account_restart::Reason::AnotherAccount
-                    && let Err(e) = teams_cli::auth::drop_refused_sign_in()
-                {
-                    tracing::warn!(
-                        "couldn't drop the refused sign-in: {}; not restarting",
-                        short_error(&e)
-                    );
-                    crate::account_restart::cancel_restart();
-                    // (Nothing runs any more: the page says why again.)
-                    this.as_mut()
-                        .set_status_text(QString::from(refusal_words(decided.reason).as_str()));
-                    return;
+                if decided.reason != crate::account_restart::Reason::AnotherAccount {
+                    match teams_cli::auth::drop_refused_sign_in(refused) {
+                        Ok(true) => {}
+                        // A sign-in stored since the refusal, its own callback
+                        // still queued behind this (Codex on #1074): its tokens
+                        // stay and no restart; that callback goes on as after
+                        // any sign-in (the same account's goes on here,
+                        // another's restarts for it).
+                        Ok(false) => {
+                            tracing::info!("signed in since the refusal: no restart");
+                            crate::account_restart::cancel_restart();
+                            return;
+                        }
+                        Err(e) => {
+                            tracing::warn!(
+                                "couldn't drop the refused sign-in: {}; not restarting",
+                                short_error(&e)
+                            );
+                            crate::account_restart::cancel_restart();
+                            // (Nothing runs any more: the page says why again.)
+                            this.as_mut().set_status_text(QString::from(
+                                refusal_words(decided.reason).as_str(),
+                            ));
+                            return;
+                        }
+                    }
                 }
                 tracing::info!("refused sign-in: restarting");
                 RESTART.store(true, Ordering::SeqCst);

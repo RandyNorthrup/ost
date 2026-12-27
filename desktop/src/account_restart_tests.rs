@@ -1045,10 +1045,17 @@ fn a_refusal_goes_one_way_and_restarts_once_nothing_holds_it() {
     let words = refused
         .find("refusal_words(reason)")
         .expect("the page says why");
+    // (The refused sign-in's session, read before the sign-in page can
+    // store another: its tokens alone go at the restart.)
+    let session = refused
+        .find("let refused = teams_cli::auth::session();")
+        .expect("the refused session");
+    let page = refused.find("self.as_mut().begin_sign_in();").unwrap();
     let wait = refused
-        .find("self.restart_when_free();")
+        .find("self.restart_when_free(refused);")
         .expect("the restart waits");
     assert!(loaded < drop && drop < views && views < decided && decided < words && words < wait);
+    assert!(views < session && session < page);
     assert!(refused[..wait].contains("if restart {"));
     // The wait: a call, a send, what else holds it; ended by a cancel.
     let free = fn_body("fn restart_when_free(");
@@ -1064,26 +1071,40 @@ fn a_refusal_goes_one_way_and_restarts_once_nothing_holds_it() {
     // aside for its sign-in, never a sign-out's wipe. Codex on #1074.)
     assert!(!free.contains("auth::sign_out()"), "not a sign-out");
     let gone = free
-        .find("teams_cli::auth::drop_refused_sign_in()")
-        .expect("the refused sign-in's tokens go");
+        .find("match teams_cli::auth::drop_refused_sign_in(refused) {")
+        .expect("the refused sign-in's tokens go, its session's only");
     let restart = free.find("RESTART.store(true").expect("the restart");
     let quit = free.find("quit_application();").expect("main's exec");
     assert!(still < send && send < call && call < held && held < gone);
     assert!(gone < restart && restart < quit);
+    let arm = |head: &str| {
+        let kept = &free[gone..restart];
+        let at = kept.find(head).unwrap_or_else(|| panic!("{head}"));
+        let end = kept[at..].find("return;").expect("no restart");
+        &kept[at..at + end]
+    };
+    assert!(
+        free[gone..restart].contains("Ok(true) => {}"),
+        "dropped: on"
+    );
+    // A sign-in stored since the refusal (Codex on #1074): its tokens stay,
+    // no restart, and its own callback goes on (no words of the refusal's).
+    let since = arm("Ok(false) => {");
+    assert!(
+        since.contains("crate::account_restart::cancel_restart();"),
+        "{since}"
+    );
+    assert!(!since.contains("refusal_words("), "{since}");
     // Tokens that couldn't go: no restart (the new process would be
     // refused again), this one stays on the sign-in page.
-    let kept = &free[gone..restart];
-    let off = kept
-        .find("crate::account_restart::cancel_restart();")
-        .expect("called off");
-    let back = kept[off..].find("return;").expect("no restart");
+    let failed = arm("Err(e) => {");
     assert!(
-        kept[off..off + back].contains("refusal_words(decided.reason)"),
-        "the page says why again: nothing runs any more"
+        failed.contains("crate::account_restart::cancel_restart();"),
+        "{failed}"
     );
     assert!(
-        free[..gone].trim_end().ends_with("let Err(e) ="),
-        "only when dropping them failed"
+        failed.contains("refusal_words(decided.reason)"),
+        "the page says why again: nothing runs any more"
     );
     // The page's words say what it waits for: the call's only with a call.
     assert!(

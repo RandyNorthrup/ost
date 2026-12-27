@@ -1368,20 +1368,39 @@ pub fn sign_out() -> Result<()> {
     SESSION.renew(clear_stored_sign_in)
 }
 
-/// A refused sign-in dropped before its restart (the desktop's, TASK-1188):
-/// its tokens go if any are left, as at [`end_stored_sign_in`], and what the
-/// desktop keeps of the account for its next start stays set aside for the
-/// same account's sign-in within 15 minutes. Never deleted as an explicit
-/// [`sign_out`] deletes it: the restart's "sign in again" brings it back.
-/// What the refusal set aside already stays (the identity is gone by then:
-/// `kept_aside::set_aside_again`). A new session, as [`sign_out`].
-pub fn drop_refused_sign_in() -> Result<()> {
-    SESSION.renew(|| {
-        let mri = Config::load().ok().and_then(|c| c.self_mri());
-        let cleared = clear_tokens();
-        super::kept_aside::set_aside_again(mri.as_deref());
-        cleared
-    })
+/// A refused sign-in dropped before its restart (the desktop's, TASK-1188),
+/// only while the session is still `refused` ([`session`] as the refusal
+/// was handled): a sign-in stored since keeps its tokens. Checked and
+/// dropped under the lock that stores a sign-in's tokens, so one can't be
+/// stored in between (Codex on #1074). `Ok(false)`, nothing dropped, once
+/// a sign-in or sign-out moved the session on. A new session otherwise,
+/// as [`sign_out`].
+pub fn drop_refused_sign_in(refused: u64) -> Result<bool> {
+    drop_in_session(&SESSION, refused, drop_refused_tokens)
+}
+
+/// [`Session::renew_if`] for a session read with [`session`] (a test's
+/// own sign-outs counted, as [`save_in_session`] counts them).
+fn drop_in_session(
+    session: &Session,
+    refused: u64,
+    drop: impl FnOnce() -> Result<()>,
+) -> Result<bool> {
+    session.renew_if(refused.wrapping_sub(signed_out_on_this_thread()), drop)
+}
+
+/// The refused sign-in's tokens go if any are left, as at
+/// [`end_stored_sign_in`], and what the desktop keeps of the account for
+/// its next start stays set aside for the same account's sign-in within
+/// 15 minutes. Never deleted as an explicit [`sign_out`] deletes it: the
+/// restart's "sign in again" brings it back. What the refusal set aside
+/// already stays (the identity is gone by then:
+/// `kept_aside::set_aside_again`).
+fn drop_refused_tokens() -> Result<()> {
+    let mri = Config::load().ok().and_then(|c| c.self_mri());
+    let cleared = clear_tokens();
+    super::kept_aside::set_aside_again(mri.as_deref());
+    cleared
 }
 
 /// The stored sign-in ended without the user signing out (its refresh token
@@ -1863,6 +1882,52 @@ mod serialization_tests {
                 .unwrap()
         );
         assert_eq!(signed_out, 1);
+    }
+
+    /// A refusal's restart drops the refused sign-in only while the
+    /// session is still the refusal's: a sign-in stored before the drop
+    /// (its Qt callback, which calls the restart off, still queued behind
+    /// the restart's) keeps its tokens (Codex on #1074).
+    #[test]
+    fn a_refusals_drop_leaves_a_sign_in_stored_since() {
+        let session = Session::new();
+        let stored = std::sync::Mutex::new(Some("refused"));
+        let drop = || {
+            *stored.lock().unwrap() = None;
+            Ok(())
+        };
+        // The refusal: its refresh ended the session, then the desktop read it.
+        let started = session.current();
+        assert!(session.renew_if(started, || Ok(())).unwrap());
+        let refused = session.current() + signed_out_on_this_thread();
+        // A new sign-in stored before the restart's drop (commit_sign_in).
+        session
+            .renew(|| {
+                *stored.lock().unwrap() = Some("new");
+                Ok(())
+            })
+            .unwrap();
+        assert!(!drop_in_session(&session, refused, drop).unwrap());
+        assert_eq!(
+            *stored.lock().unwrap(),
+            Some("new"),
+            "the new sign-in's tokens went"
+        );
+        // None since: the refused one goes, as a new session.
+        let refused = session.current() + signed_out_on_this_thread();
+        assert!(drop_in_session(&session, refused, drop).unwrap());
+        assert_eq!(*stored.lock().unwrap(), None);
+        assert_ne!(session.current() + signed_out_on_this_thread(), refused);
+        // The stored sign-in's drop goes this way.
+        let src = include_str!("oauth.rs");
+        let at = src
+            .find("pub fn drop_refused_sign_in(refused: u64)")
+            .unwrap();
+        let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        assert!(
+            body.contains("drop_in_session(&SESSION, refused, drop_refused_tokens)"),
+            "{body}"
+        );
     }
 
     /// Review H3.4: a new sign-in keeps none of the earlier one's tokens.
