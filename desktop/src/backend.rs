@@ -1918,6 +1918,9 @@ mod prejoin_call_logic;
 /// What Teams Premium's entry points show (premium_view, TASK-0943.11).
 #[path = "premium_logic.rs"]
 mod premium_logic;
+/// What a joined call's roster starts with (seed_roster, TASK-0943.10).
+#[path = "roster_seed_logic.rs"]
+mod roster_seed_logic;
 /// The events of our calls that aren't the one shown (on_call_event,
 /// TASK-0943.04).
 #[path = "tagged_call_logic.rs"]
@@ -17522,10 +17525,7 @@ fn seed_roster(
     publish_placed_ahead(call);
     // The join response's roster first: it has everyone's streams.
     let joined = call.joined_roster();
-    let own_server_muted = call
-        .endpoint_id()
-        .and_then(|ep| joined.iter().find(|p| p.endpoint_id == ep))
-        .map(|p| p.server_muted);
+    let own_server_muted = roster_seed_logic::own_server_muted(&joined, call.endpoint_id());
     tracing::info!(count = joined.len(), ?own_server_muted, "joined roster");
     let _ = qt.queue(move |mut this| this.as_mut().apply_roster(joined));
     // A compliance recorder already recording when we joined (TASK-0642):
@@ -17569,15 +17569,7 @@ fn seed_roster(
         let _ = qt.queue(move |mut this| {
             let named_since = {
                 let mut since = roster_since().lock().unwrap_or_else(|e| e.into_inner());
-                match since.take() {
-                    Some((n, named)) if n == asked => Some(named),
-                    // A later call's list is being asked for: this one's
-                    // answer is stale.
-                    other => {
-                        *since = other;
-                        None
-                    }
-                }
+                roster_seed_logic::take_named_since(&mut since, asked)
             };
             let people = match answer {
                 Ok(people) => people,
@@ -17587,13 +17579,11 @@ fn seed_roster(
                 }
             };
             tracing::info!(count = people.len(), "call participants");
-            let same_call = last_call_ids()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .placed
-                .as_ref()
-                .is_some_and(|p| p.0 == call_id);
-            let Some(named_since) = named_since.filter(|_| same_call) else {
+            let same_call = roster_seed_logic::is_placed(
+                &last_call_ids().lock().unwrap_or_else(|e| e.into_inner()),
+                &call_id,
+            );
+            let Some(named_since) = roster_seed_logic::still_counts(named_since, same_call) else {
                 return;
             };
             // (Its names noted for the masking first, everyone's: the real
@@ -17603,15 +17593,9 @@ fn seed_roster(
             if calling::note_call_names_of(&people) {
                 calling::remask_call_views();
             }
-            // (Not a presenter now: the list's real names go; Codex.)
-            let mut people = people;
-            teams_cli::calling::roster::list_names_for_role(
+            let missing = roster_seed_logic::missing(
                 &this.rust().roster,
                 &core_user_mri(),
-                &mut people,
-            );
-            let missing = teams_cli::calling::roster::list_additions(
-                &this.rust().roster,
                 &named_since,
                 people,
             );

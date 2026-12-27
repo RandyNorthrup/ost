@@ -8111,8 +8111,20 @@ fn a_joined_calls_names_are_learned_by_its_masking() {
 fn the_joined_calls_lists_lose_their_real_names_unless_you_present() {
     let backend = include_str!("backend.rs");
     let seed = &backend[backend.find("fn seed_roster(").unwrap()..];
-    let strip = seed.find("list_names_for_role(").unwrap();
-    assert!(strip < seed.find("roster::list_additions(").unwrap());
+    let seed = &seed[..seed.find("\n}\n").unwrap()];
+    // (roster_seed_logic::missing takes them out, then filters.)
+    let logic = include_str!("roster_seed_logic.rs");
+    let missing = &logic[logic.find("pub(super) fn missing(").unwrap()..];
+    let missing = &missing[..missing.find("\n}\n").unwrap()];
+    assert!(
+        missing.find("list_names_for_role(").unwrap()
+            < missing.find("roster::list_additions(").unwrap()
+    );
+    let strip = seed.find("roster_seed_logic::missing(").unwrap();
+    assert!(
+        strip < seed.find("apply_roster(missing)").unwrap(),
+        "seed_roster: only what is left of the list is applied"
+    );
     // (Its names noted for the masking before the real ones go and the
     // filter drops anyone: Codex.)
     let noted = seed
