@@ -8652,6 +8652,10 @@ mod link_tests;
 #[path = "outgoing_net_tests.rs"]
 mod net_tests;
 
+#[cfg(test)]
+#[path = "outgoing_actions_tests.rs"]
+mod actions_tests;
+
 /// A placed meeting call over the test server, for tests here and the
 /// desktop's.
 #[cfg(any(test, feature = "test-support"))]
