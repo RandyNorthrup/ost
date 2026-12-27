@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-25T00:36:00Z'
-updated_date: '2026-12-25T01:44:00Z'
+updated_date: '2026-12-27T15:21:00Z'
 labels:
   - calendar
   - timezone
@@ -22,9 +22,9 @@ OST's create path (schedule → mt_event_in) sent the form's wall-clock times wi
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A new single, weekly and all-day meeting made with the system's zone different from the mailbox's lands at the system's time (measured live, read back through Graph)
-- [ ] #2 A system zone with no Teams key of its own (America/Vancouver, America/Edmonton since 2026) gets a key whose zone keeps its offsets over the event's own span; none: a single meeting at its moments in the mailbox's zone, a repeat refused before anything is sent
-- [ ] #3 A form whose offset is no longer the system's (the zone changed while OST ran) keeps its moment; a repeat is refused
+- [x] #1 A new single, weekly and all-day meeting made with the system's zone different from the mailbox's lands at the system's time (measured live, read back through Graph)
+- [x] #2 A system zone with no Teams key of its own (America/Vancouver, America/Edmonton since 2026) gets a key whose zone keeps its offsets over the event's own span; none: a single meeting at its moments in the mailbox's zone, a repeat refused before anything is sent
+- [x] #3 A form whose offset is no longer the system's (the zone changed while OST ran) keeps its moment; a repeat is refused
 - [x] #4 A channel meeting made with a different system zone lands at the system's time (measured live)
 - [ ] #5 Unit tests and red drills cover each branch; the main version uses TASK-1011's key chooser only
 <!-- AC:END -->
@@ -47,4 +47,10 @@ All-day case: MATCH means "start day not shifted" (Dec 26 read back as Dec 26). 
 An invited person's copy (shell, 2026-12-25 01:19 UTC, main be65f3dcb, testpc2 as OST Test 2): a meeting by ost-test1 made through ChatKeysTest.qml's schedule step with start = now + 3 h as toISOString ("Z", about 03:12:52Z), no time_zone, so the mailbox's Pacific; test2's copy (notResponded, cancelled) read start_utc 2026-12-25T11:12:52Z: the middle tier read "03:12:52" as Pacific's wall time, 8 hours late. OST's read and display were right for what the server stores; the meeting itself was booked late. Covered by the fix (a form whose offset is neither the system's nor the mailbox's keeps its moment); test row: a_new_meeting_keeps_its_moment_when_the_systems_zone_changed, the form in UTC.
 
 tz6 (2026-12-25 01:28–01:43 UTC, testpc1, OST Test 3, TZ=America/New_York, mailbox Pacific, build dd4858569): a channel meeting in OST Test Team / OST test channel, Fri Dec 25 1:30 PM New York; the group calendar's event read 2026-12-25T18:30:00Z–19:00:00Z, originalStartTimeZone Eastern Standard Time: MATCH. Cancelled from its page in OST; the event 404. The channel's "Scheduled a meeting" post (1798162394233) was left: chatBackend isn't reachable from a --cal-test page step.
+
+State check 2026-12-27 (main aa1caf8cd, with the calendar agent): #1, #2 and #3 are met.
+- #1: tz5 read single and weekly meetings back at the system's time. For all-day it proved that the start day isn't shifted (the runner had made a two-day event by mistake). Test: a_new_meeting_is_at_the_systems_time_whatever_the_mailboxs_zone.
+- #2: a_system_zone_without_a_key_gets_one_that_keeps_its_time; tz5 read Edmonton live, single and weekly.
+- #3: a_new_meeting_keeps_its_moment_when_the_systems_zone_changed, the refused repeat too.
+Open: #5. The unit tests are on main and only TASK-1011's chooser is used, but the five red drills ran on the release line's version, which had another chooser. They are to be run again on main's.
 <!-- SECTION:NOTES:END -->
