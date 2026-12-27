@@ -6000,7 +6000,7 @@ impl qobject::CallBackend {
                     tracing::warn!("leaving the room: {}", short_error(&e));
                 }
             }
-            let Some((main, url, title)) = held else {
+            let Some((mut main, url, title)) = held else {
                 let _ = qt.queue(|mut this| this.as_mut().end_call_ui());
                 return;
             };
@@ -6020,6 +6020,7 @@ impl qobject::CallBackend {
             // it's resumed, in the slot at once so a click reaches it.
             let (view, id, roster, reduced) = {
                 let mut slot = call_slot().lock().await;
+                adopt_early_consent_back(&mut slot, &mut main);
                 as_window_shows(&main, true);
                 tracing::info!(
                     muted = main.is_muted(),

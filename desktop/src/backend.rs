@@ -6227,6 +6227,20 @@ fn adopt_early_consent_placed(slot: &mut CallSlot, call: &mut OutgoingCall) {
     slot.early_consent_adopted |= changed;
 }
 
+/// The main meeting about to go back into the slot (from a breakout room,
+/// or into its lobby once the room ended) takes the consent changes that
+/// came while it was in no slot: the room is left meanwhile (ci on #1139).
+/// Its mic and camera are shut there if our agreement is needed.
+fn adopt_early_consent_back(slot: &mut CallSlot, call: &mut OutgoingCall) {
+    adopt_early_consent_placed(slot, call);
+    if call.recording_consent_required() {
+        call.set_muted(true);
+        if call.camera_on() {
+            let _ = call.set_camera(false, None);
+        }
+    }
+}
+
 /// The recording consent changes kept for the call with `tag`
 /// ([`CallSlot::keep_early_consent`]), its own only, in the order they
 /// came; the others go (TASK-1200).
@@ -15024,7 +15038,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             }
             if let LobbyReturn::LetIn(main) = event {
                 let LetIn {
-                    call,
+                    mut call,
                     url,
                     title,
                     room,
@@ -15048,6 +15062,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 // the slot, in the same lock (TASK-1131).
                 let view = {
                     let mut slot = call_slot().lock().await;
+                    adopt_early_consent_back(&mut slot, &mut call);
                     as_window_shows(&call, false);
                     let view = JoinedView::of(&call);
                     window_shows_audio(call.audio_on());
@@ -16385,7 +16400,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         // the main meeting's lobby still holds us puts us in that lobby.
         if let Some(id) = end.ended_id.clone() {
             let mut slot = call_slot().lock().await;
-            if let Some((call, url, title)) = call_end_logic::room_ended_to_lobby(&mut slot, &id) {
+            if let Some((mut call, url, title)) =
+                call_end_logic::room_ended_to_lobby(&mut slot, &id)
+            {
                 tracing::info!("the room ended; waiting in the main meeting's lobby");
                 drop(slot);
                 let _ = qt.queue(move |mut this| {
@@ -16400,6 +16417,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 // the slot, in the same lock (TASK-1131).
                 let view = {
                     let mut slot = call_slot().lock().await;
+                    adopt_early_consent_back(&mut slot, &mut call);
                     as_window_shows(&call, false);
                     let view = JoinedView::of(&call);
                     window_shows_audio(call.audio_on());

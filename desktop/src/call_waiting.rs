@@ -2600,6 +2600,47 @@ mod tests {
         assert!(replay.contains("std::mem::take(&mut slot.early_consent_adopted)"));
     }
 
+    // TASK-1200: the main meeting back from a breakout room, or in its lobby
+    // once the room ended, takes the consent changes that came while it was
+    // in no slot: leaving the room is awaited meanwhile (ci on #1139).
+    #[test]
+    fn a_main_meeting_back_in_the_slot_has_taken_its_kept_consent() {
+        let _server = teams_cli::test_support::MockServer::start();
+        let mut slot = CallSlot::default();
+        let mut main = teams_cli::calling::outgoing::test_call::call();
+        let tag = main.call_tag().to_string();
+        // The room is being left, the slot is empty: the main meeting asks.
+        let asks = recording_asks();
+        assert!(
+            super::super::consent_event(&mut slot, Some(tag), &asks.to_string(), &asks).is_none()
+        );
+        assert!(!main.recording_consent_required());
+        super::super::adopt_early_consent_back(&mut slot, &mut main);
+        assert!(main.recording_consent_required(), "the change is lost");
+        assert!(slot.early_consent_adopted, "the window is never told");
+        slot.outgoing = Some(main);
+        assert!(consent_blocks(&slot), "its mic can be opened unasked");
+        // Its mic and camera are shut where it takes them, and all three
+        // ways back do so in the step that stores it.
+        let compact = |s: &str| -> String { s.split_whitespace().collect() };
+        let backend = compact(include_str!("backend.rs"));
+        assert!(backend.contains(
+            "ifcall.recording_consent_required(){call.set_muted(true);\
+             ifcall.camera_on(){let_=call.set_camera(false,None);}}"
+        ));
+        let back = "letmutslot=call_slot().lock().await;\
+                    adopt_early_consent_back(&mutslot,&mutcall);as_window_shows(&call,false);";
+        assert_eq!(backend.matches("as_window_shows(&call,false);").count(), 2);
+        assert_eq!(backend.matches(back).count(), 2, "back through the lobby");
+        assert!(
+            compact(include_str!("backend_calling.rs")).contains(
+                "letmutslot=call_slot().lock().await;\
+                 adopt_early_consent_back(&mutslot,&mutmain);as_window_shows(&main,true);"
+            ),
+            "back from the room"
+        );
+    }
+
     // TASK-1200: a camera click asks the consent only of the call it was
     // made in. Another call shown by the time it has the lock is neither
     // turned nor asked, and the question waits on that call still being
