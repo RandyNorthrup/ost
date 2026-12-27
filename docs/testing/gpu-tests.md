@@ -43,3 +43,19 @@ shows that it does:
 ```sh
 OST_VAAPI=0 OST_GPU_TESTS=1 ./teams_cli-<hash> calling::vaapi
 ```
+
+## Chips without an encoder OST can use
+
+The encoder needs a constant bitrate (`VA_RC_CBR`). Intel's iHD driver on
+a CometLake chip (10th generation Core, iHD 26.1.2) offers H.264 encoding
+with a constant quality only: `vainfo -a` says
+`VAConfigAttribRateControl: VA_RC_CQP`. On such a machine three tests fail
+with "no VA-API H.264 encoder here", and that is right: they need another
+chip or driver. The rest of the run, leaving them out:
+
+```sh
+OST_GPU_TESTS=1 ./teams_cli-<hash> calling::vaapi --nocapture \
+  --skip the_encoder_keeps_its_bitrate_within_its_level \
+  --skip the_gpu_encodes_what_openh264_decodes \
+  --skip our_gpu_encoders_stream_is_bit_exact
+```
