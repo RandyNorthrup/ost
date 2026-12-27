@@ -3414,6 +3414,196 @@ fn a_copy_cut_by_the_disk_reads_the_newest_page_again_for_older_messages() {
     }
 }
 
+/// TASK-0917's request counts, held in CI: three chats (an ordinary group
+/// chat, a 1:1 whose thread answers 404, and a chat whose list row names a
+/// message no page returns), each read in full in an earlier run, then
+/// opened cold (the first open after a start) and warm (again in the run).
+/// Exactly these go out: cold, the messages delta, the conversation, the
+/// read horizons and the saved marks (the 1:1 its pins too: its thread
+/// version can't be trusted); warm, only the read horizons. No page either
+/// time. (A later change that brings the page read back fails here.)
+#[tokio::test]
+async fn cold_and_warm_opens_send_exactly_these_requests() {
+    let _turn = KEPT_OPEN_TURN.lock().await;
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let one_to_one = format!("19:{ME_OID}_c0c0c0c0-0917-0917-0917-c0c0c0c0c0c0@unq.gbl.spaces");
+    let chats: [(&str, String, &str, &str); 3] = [
+        (
+            "group",
+            "19:counts-group-net0917@thread.v2".into(),
+            "1797800000101",
+            "3/3",
+        ),
+        ("1:1", one_to_one, "1797800000101", ""),
+        (
+            "hidden last",
+            "19:counts-hidden-net0917@thread.v2".into(),
+            "1797800000999",
+            "4/4",
+        ),
+    ];
+    let enc = |id: &str| id.replace(':', "%3A").replace('@', "%40");
+    let message = |id: &str| {
+        json!({ "id": id, "messagetype": "RichText/Html", "content": format!("<p>m{id}</p>"),
+                "from": "https://x/v1/users/ME/contacts/8:orgid:bbbb", "imdisplayname": "Bee",
+                "originalarrivaltime": "2026-12-20T10:00:00.000Z", "version": id })
+    };
+    for (_, chat, _, _) in &chats {
+        let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{}", enc(chat));
+        let thread = format!("{CHAT_SVC}/v1/threads/{}", enc(chat));
+        let delta = format!(
+            "{CHAT_SVC}/v1/users/ME/conversations/{chat}/messages?startTime=1&syncState=counts"
+        );
+        server.json(
+            "GET",
+            &format!("{conv}/messages"),
+            200,
+            json!({ "messages": [message("1797800000101"), message("1797800000100")],
+                    "_metadata": { "syncState": delta } }),
+        );
+        server.json(
+            "GET",
+            &delta,
+            200,
+            json!({ "messages": [], "_metadata": { "syncState": delta } }),
+        );
+        server.json(
+            "GET",
+            &format!("{conv}?"),
+            200,
+            json!({ "id": chat, "properties": {} }),
+        );
+        server.json(
+            "GET",
+            &format!("{thread}/consumptionhorizons"),
+            200,
+            json!({ "id": chat, "version": "1", "consumptionhorizons": [] }),
+        );
+        server.json(
+            "GET",
+            &format!("{conv}/rcmetadata"),
+            200,
+            json!({ "rcMetadataList": [] }),
+        );
+        if chat.ends_with("@unq.gbl.spaces") {
+            server.json(
+                "GET",
+                &format!("{thread}?"),
+                404,
+                json!({ "errorCode": 404 }),
+            );
+        } else {
+            server.json(
+                "GET",
+                &format!("{thread}?"),
+                200,
+                json!({ "members": [{ "id": "8:orgid:bbbb" }, { "id": format!("8:orgid:{ME_OID}") }], "properties": {} }),
+            );
+        }
+    }
+    let dir =
+        std::env::temp_dir().join(format!("ost-open-counts-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&dir).unwrap();
+    *crate::timeline_cache::TEST_DIR.lock().unwrap() = Some(dir.clone());
+    let owner = format!("8:orgid:{ME_OID}");
+    // (Each chat's requests by kind, reads only.)
+    let reads = |chat: &str| {
+        let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{}", enc(chat));
+        let thread = format!("{CHAT_SVC}/v1/threads/{}", enc(chat));
+        let n = |p: &str| {
+            server
+                .requests_to(p)
+                .iter()
+                .filter(|r| r.method == "GET")
+                .count()
+        };
+        [
+            ("page", n(&format!("{conv}/messages"))),
+            (
+                "delta",
+                n(&format!(
+                    "{CHAT_SVC}/v1/users/ME/conversations/{chat}/messages"
+                )),
+            ),
+            ("conversation", n(&format!("{conv}?"))),
+            ("thread", n(&format!("{thread}?"))),
+            ("read horizons", n(&format!("{thread}/consumptionhorizons"))),
+            ("saved marks", n(&format!("{conv}/rcmetadata"))),
+        ]
+    };
+    let sent = |before: [(&str, usize); 6], chat: &str| {
+        let after = reads(chat);
+        before
+            .iter()
+            .zip(after.iter())
+            .filter(|(b, a)| a.1 > b.1)
+            .map(|(b, a)| format!("{} {}", b.0, a.1 - b.1))
+            .collect::<Vec<_>>()
+    };
+    let row = |last: &str, thread: &str| RowNow {
+        last: Some(last.into()),
+        thread: (!thread.is_empty()).then(|| thread.to_string()),
+    };
+    let new_start = |chat: &str| {
+        server_timelines().lock().unwrap().remove(chat);
+        open_extras().lock().unwrap().remove(chat);
+        older_pages().lock().unwrap().remove(chat);
+        newest_seen().lock().unwrap().remove(chat);
+        forget_run_loads(chat);
+    };
+    note_list_read(losses_now());
+
+    // An earlier run's full reads, kept on disk with their syncStates.
+    for (_, chat, last, thread) in &chats {
+        load_messages(chat.clone(), false, false, row(*last, *thread))
+            .await
+            .unwrap();
+    }
+    for _ in 0..50 {
+        if chats.iter().all(|(_, chat, _, _)| {
+            crate::timeline_cache::load_open(chat, &owner).is_some_and(|(_, o)| o.is_some())
+        }) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    // (Every load's own copy written: a later one can't be overtaken.)
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+    for (kind, chat, last, thread) in &chats {
+        new_start(chat.as_str());
+        // Cold: the first open after a start.
+        let before = reads(chat.as_str());
+        load_messages(chat.clone(), false, false, row(*last, *thread))
+            .await
+            .unwrap();
+        let cold = sent(before, chat.as_str());
+        let pins: &[&str] = if thread.is_empty() {
+            &["thread 1"]
+        } else {
+            &[]
+        };
+        let mut want = vec!["delta 1", "conversation 1"];
+        want.extend(pins);
+        want.extend(["read horizons 1", "saved marks 1"]);
+        assert_eq!(cold, want, "{kind}: cold");
+        // Warm: again in this run.
+        let before = reads(chat.as_str());
+        load_messages(chat.clone(), false, false, row(*last, *thread))
+            .await
+            .unwrap();
+        assert_eq!(
+            sent(before, chat.as_str()),
+            ["read horizons 1"],
+            "{kind}: warm"
+        );
+    }
+
+    *crate::timeline_cache::TEST_DIR.lock().unwrap() = None;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 0.6.1 (S4): a rich message goes to the chat it was sent in, with what
 /// its box set then (quote, delivery option, schedule), though another
 /// chat is clicked while its pictures upload. (Before: the upload's end
