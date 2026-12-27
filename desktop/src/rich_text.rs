@@ -656,6 +656,44 @@ mod tests {
     }
 
     /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
+    /// A message given back in front of what was typed keeps its quotes
+    /// (between tables whose extra lines go), and the typed text after it
+    /// stays as it was: no quote, its own empty line after its own table.
+    fn a_message_put_in_front_keeps_its_quotes_and_the_typed_text_its_own() {
+        const T: &str = "<table><tbody><tr><td><p>x</p></td></tr></tbody></table>";
+        const OWN: &str = "T<p>&nbsp;</p><p>mine</p>";
+        let mut wrong = Vec::new();
+        for given in [
+            "<blockquote><p>q</p></blockquote><p>end</p>",
+            "<p>a</p>T<blockquote><p>q</p></blockquote><p>b</p>T<p>c</p>T<p>end</p>",
+            "<p>a</p>T<p>b</p>T<blockquote><p>q1</p><p>q2</p></blockquote><p>end</p>",
+        ] {
+            let h = CString::new(given.replace('T', T)).unwrap();
+            // SAFETY: a NUL-terminated string; the result is freed by `take`.
+            let got = take(unsafe { ost_rich_test_prepend_html(h.as_ptr()) })
+                .to_string()
+                .replace(T, "T");
+            let quotes = given.matches("<blockquote>").count();
+            let given_part = got.strip_suffix(OWN).unwrap_or(&got);
+            let given_part = given_part
+                .strip_suffix("<p>&nbsp;</p>")
+                .unwrap_or(given_part);
+            if !got.ends_with(OWN)
+                || given_part.matches("<blockquote>").count() != quotes
+                || got.matches("<blockquote>").count() != quotes
+                || given_part.contains("<p>&nbsp;</p>")
+                || !given_part.contains(
+                    &given
+                        [given.find("<blockquote>").unwrap()..given.find("</blockquote>").unwrap()],
+                )
+            {
+                wrong.push(format!("{given}\n   -> {got}"));
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
+    /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
     /// An edited message's quote behaves as one typed in the box: a line
     /// written below the closing quote after Enter twice (as in Teams) is
     /// the writer's own, the Quote button takes it off and puts it on again,
@@ -923,6 +961,7 @@ mod tests {
         a_message_put_in_front_leaves_the_typed_text_alone();
         a_quote_stays_a_quote_however_often_it_is_edited();
         an_edited_quote_behaves_as_a_typed_one();
+        a_message_put_in_front_keeps_its_quotes_and_the_typed_text_its_own();
         nested_lists_keep_their_structure_every_way_out();
         // A code block right before a table: the table follows the code
         // (its first cell isn't also sent as a paragraph).
