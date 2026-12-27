@@ -1,0 +1,493 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+//! The events of our calls that aren't the one shown (tagged_call_logic.rs,
+//! TASK-0943.04), on calls with no media over the engine's local test
+//! server.
+
+use super::*;
+use serde_json::{Value, json};
+use teams_cli::calling::outgoing::test_call;
+use teams_cli::test_support::MockServer;
+
+/// The test call's tag (every `test_call::call()` has it).
+const TAG: &str = "1234";
+const BOT: &str = "28:orgid:recorder";
+
+fn conversation(body: Value) -> String {
+    json!({ "callAgentPath": "conversation/conversationUpdate/", "callTag": TAG, "body": body })
+        .to_string()
+}
+
+fn roster(participants: Value) -> String {
+    json!({ "callAgentPath": "conversation/rosterUpdate/", "callTag": TAG,
+        "body": { "participants": participants } })
+    .to_string()
+}
+
+fn end() -> String {
+    json!({ "callAgentPath": "conversation/conversationEnd/", "callTag": TAG }).to_string()
+}
+
+/// A recorder named only in reduced form (no endpoints).
+fn reduced(bot: &str) -> String {
+    roster(json!({ bot: { "state": "active" } }))
+}
+
+fn left(bot: &str, version: u64) -> String {
+    roster(json!({ bot: { "state": "inactive", "version": version } }))
+}
+
+fn room(name: &str, open: bool) -> Value {
+    json!({ "name": name, "isOpen": open, "meetingJoinUrl": format!(
+        "https://teams.microsoft.com/l/meetup-join/19%3ameeting_{name}%40thread.v2/0") })
+}
+
+fn assigned(rooms: Value) -> String {
+    conversation(json!({ "breakoutDetails": { "mainMeetingProperties": {
+        "assignedBreakoutRooms": rooms
+    } } }))
+}
+
+fn ringing() -> IncomingCall {
+    IncomingCall::parse(
+        &json!({ "callNotification": { "links": { "attach": "https://example.com/a" } },
+            "debugContent": { "callId": "other-1" } })
+        .to_string(),
+    )
+    .expect("an invitation")
+}
+
+fn preheat(call: Option<OutgoingCall>) -> Preheat {
+    Preheat {
+        url: String::new(),
+        tag: TAG.into(),
+        call,
+        cancel: None,
+        stop: Default::default(),
+        breakout: None,
+        joining: false,
+        early: Vec::new(),
+    }
+}
+
+fn preheated(call: Option<OutgoingCall>) -> CallSlot {
+    CallSlot {
+        preheat: Some(preheat(call)),
+        ..Default::default()
+    }
+}
+
+/// The call shown is the room; `main` waits for us with its link and title.
+fn main_meeting() -> Option<(OutgoingCall, QString, QString)> {
+    Some((
+        test_call::call(),
+        QString::from("https://example.com/main"),
+        QString::from("Main"),
+    ))
+}
+
+/// The preheat's own tag only: another call's event, a tag nobody knows and
+/// one that comes after the pre-join closed (its preheat is out of the slot)
+/// are for the handlers after it.
+#[test]
+fn only_the_open_pre_joins_own_events_are_its() {
+    let mut slot = preheated(None);
+    let event = assigned(json!([room("a", true)]));
+    assert!(!preheat_event(&mut slot, "nobody", &event));
+    assert!(slot.preheat.as_ref().unwrap().breakout.is_none());
+    assert!(preheat_event(&mut slot, TAG, &event));
+    assert!(slot.preheat.as_ref().unwrap().breakout.is_some());
+
+    // Closed: answered late, it is no call of ours and brings none back.
+    slot.preheat = None;
+    assert!(!preheat_event(&mut slot, TAG, &event));
+    assert!(slot.preheat.is_none() && slot.outgoing.is_none());
+}
+
+/// The room assigned to us before Join now is kept for it, the newest; an
+/// event that says nothing of rooms leaves it.
+#[test]
+fn a_preheat_keeps_its_newest_breakout_rooms() {
+    let mut slot = preheated(None);
+    let kept = |slot: &CallSlot| -> Value {
+        let text = slot.preheat.as_ref().unwrap().breakout.clone();
+        serde_json::from_str(&text.expect("rooms are kept")).unwrap()
+    };
+    preheat_event(&mut slot, TAG, &assigned(json!([room("a", false)])));
+    let rooms = kept(&slot);
+    assert_eq!(
+        (&rooms[0]["name"], &rooms[0]["open"]),
+        (&json!("a"), &json!(false))
+    );
+    preheat_event(&mut slot, TAG, &assigned(json!([room("b", true)])));
+    let rooms = kept(&slot);
+    assert_eq!(rooms.as_array().unwrap().len(), 1);
+    assert_eq!(
+        (&rooms[0]["name"], &rooms[0]["open"]),
+        (&json!("b"), &json!(true))
+    );
+    for says_nothing in [
+        conversation(json!({ "breakoutDetails": {} })),
+        assigned(json!("broken")),
+        conversation(json!({})),
+        "{\"breakoutDetails\": broken".to_string(),
+    ] {
+        assert!(preheat_event(&mut slot, TAG, &says_nothing));
+        assert_eq!(kept(&slot), rooms, "{says_nothing}");
+    }
+    preheat_event(&mut slot, TAG, &assigned(json!([])));
+    assert_eq!(kept(&slot), json!([]), "we were taken out of the room");
+}
+
+/// While the preheated call is being placed, what names an app (a recorder)
+/// is kept for it, the newest of them; anything else isn't.
+#[test]
+fn a_preheat_still_being_placed_keeps_what_names_a_recorder() {
+    let mut slot = preheated(None);
+    let early = |slot: &CallSlot| slot.preheat.as_ref().unwrap().early.clone();
+    assert!(preheat_event(
+        &mut slot,
+        TAG,
+        &roster(json!({ "8:orgid:someone": { "state": "active" } }))
+    ));
+    assert!(preheat_event(&mut slot, TAG, "\"28:broken"));
+    assert!(early(&slot).is_empty());
+    for n in 0..=PREHEAT_EARLY_KEPT {
+        preheat_event(&mut slot, TAG, &reduced(&format!("28:orgid:{n}")));
+    }
+    let kept = early(&slot);
+    assert_eq!(kept.len(), PREHEAT_EARLY_KEPT);
+    let names = |v: &Value, bot: &str| v["body"]["participants"].get(bot).is_some();
+    assert!(names(&kept[0], "28:orgid:1"), "the oldest went first");
+    let last = format!("28:orgid:{PREHEAT_EARLY_KEPT}");
+    assert!(names(kept.last().unwrap(), &last));
+}
+
+/// Once placed, the preheated call takes its recorders itself.
+#[test]
+fn a_placed_preheat_notes_its_recorders() {
+    let _server = MockServer::start();
+    let mut slot = preheated(Some(test_call::call()));
+    assert!(preheat_event(&mut slot, TAG, &reduced(BOT)));
+    let p = slot.preheat.as_ref().unwrap();
+    assert_eq!(p.call.as_ref().unwrap().reduced_bots(), [BOT]);
+    assert!(p.early.is_empty(), "kept twice");
+}
+
+/// The main meeting's kept conversation, over the test server.
+async fn kept(server: &MockServer) -> outgoing::KeptConversation {
+    struct NoEndpoint;
+    impl Drop for NoEndpoint {
+        fn drop(&mut self) {
+            teams_cli::trouter::test_endpoint::set(None);
+        }
+    }
+    let _clear = NoEndpoint;
+    server.sign_in();
+    teams_cli::trouter::test_endpoint::set(Some((test_call::SURL.into(), test_call::EP.into())));
+    server.json(
+        "POST",
+        test_call::CONV,
+        200,
+        json!({ "links": { "leave": test_call::l("leave") } }),
+    );
+    let join = "https://teams.microsoft.com/l/meetup-join/19%3ameeting_main%40thread.v2/0";
+    let link = outgoing::MeetingLink::parse(join).expect("a meeting's link");
+    outgoing::keep_conversation(join, &link, test_call::CONV)
+        .await
+        .expect("the conversation is kept")
+}
+
+/// The main meeting we keep while in a breakout room goes on through its
+/// updates; ending, it is let go and the room we're in stays, as does a
+/// call that rings.
+#[tokio::test]
+async fn the_kept_main_meeting_ends_without_the_room() {
+    let server = MockServer::start();
+    let main = kept(&server).await;
+    let tag = main.call_tag().to_string();
+    let mut slot = CallSlot {
+        kept_main: Some(main),
+        outgoing: Some(test_call::call()),
+        ringing: Some(ringing()),
+        ..Default::default()
+    };
+    // The room's own end isn't the main meeting's.
+    assert!(!kept_main_event(&mut slot, TAG, &end()));
+    assert!(slot.kept_main.is_some());
+    for goes_on in [
+        assigned(json!([room("a", true)])),
+        assigned(json!("broken")),
+        conversation(json!({ "meetingData": { "meetingCode": "987" } })),
+        "broken".to_string(),
+    ] {
+        assert!(kept_main_event(&mut slot, &tag, &goes_on), "{goes_on}");
+        assert!(slot.kept_main.is_some(), "{goes_on}");
+    }
+    assert!(kept_main_event(&mut slot, &tag, &end()));
+    assert!(slot.kept_main.is_none());
+    assert_eq!(slot.outgoing.as_ref().unwrap().call_tag(), TAG);
+    assert!(slot.ringing.is_some());
+    // Its later events are nobody's here.
+    assert!(!kept_main_event(&mut slot, &tag, &end()));
+}
+
+/// The slot in a room, going back to a main meeting that has us wait.
+fn waiting() -> CallSlot {
+    CallSlot {
+        outgoing: Some(test_call::call()),
+        lobby_return: main_meeting(),
+        ringing: Some(ringing()),
+        ..Default::default()
+    }
+}
+
+fn admission() -> String {
+    conversation(json!({ "activeModalities": { "call": {} }, "links": {} }))
+}
+
+#[test]
+fn another_calls_event_isnt_the_lobbys() {
+    let _server = MockServer::start();
+    let mut slot = waiting();
+    assert!(lobby_return_event(&mut slot, "nobody", &admission()).is_none());
+    assert!(slot.lobby_return.is_some() && slot.outgoing.is_some());
+    slot.lobby_return = None;
+    assert!(lobby_return_event(&mut slot, TAG, &admission()).is_none());
+    assert!(slot.outgoing.is_some(), "the room was left for no meeting");
+}
+
+/// Waiting goes on until the update that lets us in; a recorder and the
+/// leg's new links are kept with the meeting meanwhile.
+#[tokio::test]
+async fn waiting_in_the_lobby_keeps_what_the_meeting_sends() {
+    let server = MockServer::start();
+    server.sign_in();
+    let mut slot = waiting();
+    let moved = json!({ "callAgentPath": "call/mediaAcknowledgement/", "callTag": TAG,
+        "body": { "links": { "callLeg": test_call::leg("new"), "hold": test_call::leg("newHold") } } })
+    .to_string();
+    for event in [
+        moved,
+        reduced(BOT),
+        conversation(json!({ "activeModalities": { "groupChat": {} } })),
+        "broken".to_string(),
+    ] {
+        assert!(
+            matches!(
+                lobby_return_event(&mut slot, TAG, &event),
+                Some(LobbyReturn::Waits)
+            ),
+            "{event}"
+        );
+    }
+    assert!(slot.outgoing.is_some() && slot.left_tags.is_empty());
+    let (main, _, _) = slot.lobby_return.take().expect("we wait");
+    assert_eq!(main.reduced_bots(), [BOT]);
+    // Hanging it up goes to the leg we were moved to.
+    let _ = main.hang_up().await;
+    let sent = |leg: &str| server.requests_to(&test_call::leg(leg)).len();
+    assert_eq!((sent("new"), sent("callLeg")), (1, 0));
+}
+
+/// Refused, or the meeting ended: we stay in the room, and nothing of it is
+/// marked as left. An end that also carries an admission is an end.
+#[test]
+fn a_lobby_that_ends_leaves_us_in_the_room() {
+    let _server = MockServer::start();
+    let mut both: Value = serde_json::from_str(&admission()).unwrap();
+    both["body"]["callEnd"] = json!({ "code": 0, "subCode": 5854 });
+    for event in [end(), both.to_string()] {
+        let mut slot = waiting();
+        assert!(
+            matches!(
+                lobby_return_event(&mut slot, TAG, &event),
+                Some(LobbyReturn::Ended)
+            ),
+            "{event}"
+        );
+        assert!(slot.lobby_return.is_none());
+        assert!(slot.outgoing.is_some() && slot.ringing.is_some());
+        assert!(slot.left_calls.is_empty() && slot.left_tags.is_empty());
+    }
+}
+
+/// Let in: the main meeting takes over with its link and title, and the
+/// room comes with it to be left, its later events and its end its own.
+#[test]
+fn let_in_the_main_meeting_takes_over_and_the_room_is_left() {
+    let _server = MockServer::start();
+    let mut slot = waiting();
+    let Some(LobbyReturn::LetIn(main)) = lobby_return_event(&mut slot, TAG, &admission()) else {
+        panic!("we were let in");
+    };
+    assert_eq!(main.url.to_string(), "https://example.com/main");
+    assert_eq!(main.title.to_string(), "Main");
+    assert!(!main.call.can_ask_unmute(), "its links are the update's");
+    assert!(main.room.is_some());
+    assert!(slot.outgoing.is_none() && slot.lobby_return.is_none());
+    assert_eq!(slot.left_calls, [test_call::CALL_ID]);
+    assert!(slot.is_left_call_event(Some(TAG)));
+    assert!(slot.ringing.is_some(), "the call ringing went");
+}
+
+/// The room ended while we waited: there is none to leave.
+#[test]
+fn let_in_without_a_room_leaves_nothing() {
+    let _server = MockServer::start();
+    let mut slot = waiting();
+    slot.outgoing = None;
+    let Some(LobbyReturn::LetIn(main)) = lobby_return_event(&mut slot, TAG, &admission()) else {
+        panic!("we were let in");
+    };
+    assert!(main.room.is_none());
+    assert!(slot.left_calls.is_empty() && slot.left_tags.is_empty());
+}
+
+fn holding() -> CallSlot {
+    CallSlot {
+        outgoing: Some(test_call::call()),
+        held_main: main_meeting(),
+        ringing: Some(ringing()),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn the_held_main_meeting_is_told_by_its_tag() {
+    let _server = MockServer::start();
+    let mut slot = holding();
+    assert!(is_held_main(&slot, TAG));
+    assert!(!is_held_main(&slot, "nobody"));
+    slot.held_main = None;
+    assert!(!is_held_main(&slot, TAG), "the room's own tag isn't its");
+}
+
+/// The held main meeting ending while we're in the room, another call
+/// ringing: only the held meeting goes.
+#[test]
+fn the_held_main_meeting_ends_without_the_room_or_the_ringing_call() {
+    let _server = MockServer::start();
+    let mut slot = holding();
+    for goes_on in [reduced(BOT), conversation(json!({})), "broken".to_string()] {
+        assert!(!held_main_ended(&mut slot, &goes_on), "{goes_on}");
+        assert!(slot.held_main.is_some(), "{goes_on}");
+    }
+    assert!(held_main_ended(&mut slot, &end()));
+    assert!(slot.held_main.is_none());
+    assert!(slot.outgoing.is_some() && slot.ringing.is_some());
+}
+
+/// What the held meeting changes is kept with it, not with the room: a
+/// meeting that began to hide names hides them on the way back.
+#[test]
+fn the_held_main_meeting_keeps_its_own_changes() {
+    let _server = MockServer::start();
+    let mut slot = holding();
+    let event = |text: &str| serde_json::from_str::<Value>(text).unwrap();
+    note_held_main(&mut slot, &event(&reduced(BOT)));
+    note_held_main(
+        &mut slot,
+        &event(&conversation(
+            json!({ "meetingDetails": { "meetingCapability": {
+            "lockMeeting": true, "maskIdentitiesForRole": "Attendee"
+        } } }),
+        )),
+    );
+    let main = &slot.held_main.as_ref().unwrap().0;
+    assert_eq!(main.reduced_bots(), [BOT]);
+    assert!(main.capability().locked && main.capability().mask_identities);
+    let room = slot.outgoing.as_ref().unwrap();
+    assert!(room.reduced_bots().is_empty());
+    assert!(!room.capability().locked && !room.capability().mask_identities);
+    // Gone meanwhile: nothing to keep it with.
+    slot.held_main = None;
+    note_held_main(&mut slot, &event(&reduced(BOT)));
+    assert!(slot.held_main.is_none());
+}
+
+/// The held meeting's recorders at their newest state: an older roster
+/// entry that comes late changes nothing, one that left and is named again
+/// is let go to be asked about, and an event without any, or a broken one,
+/// leaves them.
+#[test]
+fn the_held_meetings_recorders_are_kept_at_their_newest() {
+    use teams_cli::calling::compliance;
+    // (Departures are counted by call for the whole process.)
+    let tag = "held-recorders-test";
+    let bot = "28:orgid:held-recorders-test";
+    let held = std::sync::Mutex::new(String::new());
+    let note = |event: Option<String>| {
+        let event = event.map(|e| serde_json::from_str::<Value>(&e).unwrap());
+        held_main_recorders(tag, event.as_ref(), || held.lock().unwrap());
+        compliance::bots_from_window_json(&held.lock().unwrap())
+            .into_iter()
+            .map(|b| (b.state, b.version))
+            .collect::<Vec<_>>()
+    };
+    *held.lock().unwrap() = compliance::window_json(&[compliance::ComplianceRecording {
+        bot: bot.into(),
+        state: "Active".into(),
+        targets: Vec::new(),
+        version: 5,
+    }]);
+    let active = [("Active".to_string(), 5)];
+    assert_eq!(note(None), active, "a broken event");
+    assert_eq!(note(Some(conversation(json!({})))), active);
+    assert_eq!(note(Some(reduced(bot))), active, "it never left");
+    assert_eq!(note(Some(left(bot, 4))), active, "older than its state");
+    // Named again after that departure: what is kept says it records.
+    assert_eq!(note(Some(reduced(bot))), active);
+    assert_eq!(note(Some(left(bot, 6))), [("Inactive".to_string(), 6)]);
+    assert_eq!(note(Some(reduced(bot))), [], "back: asked about again");
+}
+
+/// Only your own entry in the held meeting's roster is taken, and who you
+/// are is asked only for a roster update.
+#[test]
+fn only_your_own_role_in_the_held_meeting_is_kept() {
+    let me = "8:orgid:00000000-0000-0000-0000-00000000000a";
+    let update = roster(json!({
+        me: { "state": "active", "meetingRole": "attendee" },
+        "8:orgid:00000000-0000-0000-0000-0000000000a1":
+            { "state": "active", "meetingRole": "organizer" },
+    }));
+    let mine = held_main_self(&update, || me.to_uppercase());
+    assert_eq!(mine.len(), 1);
+    assert_eq!(
+        (mine[0].id.as_str(), mine[0].role.as_str()),
+        (me, "attendee")
+    );
+    assert!(held_main_self(&update, || "8:orgid:nobody".into()).is_empty());
+    assert!(held_main_self(&update, String::new).is_empty(), "not known");
+    for other in [conversation(json!({})), "broken".to_string()] {
+        assert!(held_main_self(&other, || panic!("asked who you are")).is_empty());
+    }
+}
+
+/// The rooms the held meeting lists, open or not; none while it says
+/// nothing of them, an empty list once they are gone.
+#[test]
+fn the_held_meetings_rooms_are_shown_when_it_lists_them() {
+    let all = |rooms: Value| {
+        conversation(json!({ "breakoutDetails": { "mainMeetingProperties": {
+            "allBreakoutRooms": rooms
+        } } }))
+    };
+    let text = held_main_rooms(&all(json!([room("a", true), { "name": "no link" }])))
+        .expect("it lists its rooms");
+    let rooms: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(rooms.as_array().unwrap().len(), 1);
+    assert_eq!(rooms[0]["name"], "a");
+    assert_eq!(rooms[0]["open"], true);
+    assert_eq!(held_main_rooms(&all(json!([]))).as_deref(), Some("[]"));
+    for none in [
+        assigned(json!([room("a", true)])),
+        all(json!("broken")),
+        conversation(json!({})),
+        "broken".to_string(),
+    ] {
+        assert_eq!(held_main_rooms(&none), None, "{none}");
+    }
+}

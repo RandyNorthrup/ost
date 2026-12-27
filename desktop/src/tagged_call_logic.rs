@@ -220,3 +220,7 @@ pub(super) fn held_main_rooms(json: &str) -> Option<String> {
     let rooms = teams_cli::calling::breakout::all_rooms(json)?;
     Some(serde_json::to_string(&rooms).unwrap_or_default())
 }
+
+#[cfg(test)]
+#[path = "tagged_call_logic_tests.rs"]
+mod tests;
