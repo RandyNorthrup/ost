@@ -7679,6 +7679,7 @@ fn graphics_data_uri(path: &std::path::Path, sticker: bool) -> anyhow::Result<(S
 /// Where downloads go: Settings ▸ Files and links' location, else
 /// $XDG_DOWNLOAD_DIR, else ~/Downloads.
 fn download_dir() -> Option<std::path::PathBuf> {
+    use teams_cli::private_fs::env_os;
     // The folder the organization's policy sets, made when it's missing;
     // never another one (no download when it can't be made).
     if setting_locked("downloadDir") {
@@ -7701,9 +7702,9 @@ fn download_dir() -> Option<std::path::PathBuf> {
     {
         return Some(std::path::PathBuf::from(dir));
     }
-    std::env::var_os("XDG_DOWNLOAD_DIR")
+    env_os("XDG_DOWNLOAD_DIR")
         .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join("Downloads")))
+        .or_else(|| env_os("HOME").map(|h| std::path::PathBuf::from(h).join("Downloads")))
 }
 
 /// Teams' notification for a finished download, "1 file was downloaded."
@@ -18540,13 +18541,14 @@ fn sealed_options_kept() -> bool {
 /// test-harness run can have a file of its own (`OST_HARNESS_SETTINGS`),
 /// so a mode that changes a setting never writes the device's (TASK-0778).
 fn settings_path() -> Option<std::path::PathBuf> {
+    use teams_cli::private_fs::env_os;
     #[cfg(feature = "test-harness")]
     if let Some(own) = std::env::var_os("OST_HARNESS_SETTINGS").filter(|p| !p.is_empty()) {
         return Some(std::path::PathBuf::from(own));
     }
-    std::env::var_os("XDG_CONFIG_HOME")
+    env_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
+        .or_else(|| env_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
         .map(|b| b.join("ost").join("desktop.json"))
 }
 

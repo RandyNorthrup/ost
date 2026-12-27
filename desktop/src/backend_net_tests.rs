@@ -1031,6 +1031,42 @@ async fn a_breakout_csv_with_no_rooms_yet_only_creates() {
     assert_eq!(sent[0].2, None, "no version before the meeting");
 }
 
+/// Download CSV template: the file is in Downloads as Teams names it, a
+/// second one beside the first, both in the list of downloads.
+#[tokio::test]
+async fn the_breakout_csv_template_goes_to_downloads() {
+    let home = teams_cli::private_fs::test_home::TestHome::new("breakout-template");
+    let (server, main) = breakout_server();
+    for _ in 0..2 {
+        let v = breakout_run_at("csv_template", &json!({}), &main, "me_v1")
+            .await
+            .unwrap();
+        assert_eq!(v["loaded"], true);
+    }
+    let folder = home.path().join("Downloads");
+    let mut saved: Vec<_> = std::fs::read_dir(&folder)
+        .unwrap()
+        .map(|f| f.unwrap().path())
+        .collect();
+    saved.sort();
+    let first = folder.join(api::breakout_rooms::CSV_TEMPLATE_NAME);
+    assert_eq!(saved.len(), 2, "{saved:?}");
+    assert!(saved.contains(&first), "{saved:?}");
+    for f in &saved {
+        assert_eq!(
+            std::fs::read_to_string(f).unwrap(),
+            api::breakout_rooms::CSV_TEMPLATE
+        );
+    }
+    let mut listed: Vec<_> = api::downloads::list()
+        .into_iter()
+        .map(|d| std::path::PathBuf::from(d.download.path))
+        .collect();
+    listed.sort();
+    assert_eq!(listed, saved);
+    assert!(breakout_changes(&server).is_empty(), "the rooms stay");
+}
+
 /// The meeting options' people pickers name everyone they offer (the
 /// organizer too, with their sign-in name).
 #[tokio::test]

@@ -46,8 +46,8 @@ pub fn passwd_home() -> Option<std::ffi::OsString> {
     }
 }
 
-/// An environment variable; a test's own folders first ([`test_home`]).
-fn env_os(name: &str) -> Option<std::ffi::OsString> {
+/// An environment variable; a test's own folders first (`test_home`).
+pub fn env_os(name: &str) -> Option<std::ffi::OsString> {
     #[cfg(any(test, feature = "test-support"))]
     if let Some(v) = test_home::var(name) {
         return v;
