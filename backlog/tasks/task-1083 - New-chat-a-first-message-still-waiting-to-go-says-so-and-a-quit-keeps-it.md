@@ -3,9 +3,9 @@ id: TASK-1083
 title: 'New chat: a first message still waiting to go says so, and a quit keeps it'
 status: In Progress
 assignee:
-  - '@shell-agent'
+  - '@finisher-agent'
 created_date: '2026-12-24T07:06:00Z'
-updated_date: '2026-12-26T23:51:00Z'
+updated_date: '2026-12-27T17:39:00Z'
 labels:
   - desktop
   - chat
@@ -23,10 +23,10 @@ A New chat form's second and later messages wait in Main's in-memory queue for t
 <!-- AC:BEGIN -->
 - [ ] #1 While any first message waits for a chat, that chat shows a line above its compose box, A message is waiting to be sent, gone once none waits
 - [ ] #2 On quit, messages still waiting go into the New chat form's draft or the chat's draft (with their files and clip) instead of being lost; checked with a restart
-- [ ] #3 QML tests for the line and for the quit path, each with a red drill
-- [ ] #4 Messages restored after a restart are held, never sent by themselves: when their chat is open and its box is empty, the first goes into the box and goes only when you press Send, then the next; the chat's own draft is never touched
-- [ ] #5 Held messages show their own line above the compose box (e.g. A message wasn't sent before OST closed) while any is there
-- [ ] #6 A QML test of the restart: zero sends without a press, red when restored messages are queued to send
+- [x] #3 QML tests for the line and for the quit path, each with a red drill
+- [x] #4 Messages restored after a restart are held, never sent by themselves: when their chat is open and its box is empty, the first goes into the box and goes only when you press Send, then the next; the chat's own draft is never touched
+- [x] #5 Held messages show their own line above the compose box (e.g. A message wasn't sent before OST closed) while any is there
+- [x] #6 A QML test of the restart: zero sends without a press, red when restored messages are queued to send
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -71,4 +71,23 @@ Decided with the coordinator (2026-12-24, plan on 0.6.5's send paths): #1's line
 - #2 and #4-#6 come on a branch of their own.
 
 - Built so far (#1086): #1, the line over the box, and the line's half of #3. #1-#6 stay open: #1 for the look in the real window, #3 for its quit half, #2 and #4-#6 for the second part.
+
+2026-12-26 (finisher), #2 and #4-#6: branch task-1083-held-r1, on top of the waiting line's branch. Shell's range (d7a7211c8) squashed onto it, then read through as code nobody had approved yet; what that found is fixed in a commit of its own:
+- A first message still waiting for its chat had a made-up id and would have gone out under it after a restart: it has a real client message id from when it's asked for.
+- Each waiting message carries its writer's account: another account's isn't written to this one's file, nor sent as this one's.
+- Signed in again after the sign-in expired, a message still waiting was held too, there to send twice.
+- Files that couldn't be sent while another chat was open stayed held beside that chat's draft. The backend now says where the message went.
+- Going to another chat and back keeps the box as it was left (a removed file stays removed), and typed text isn't replaced.
+- An edited clip not rendered yet is rendered before it's uploaded.
+- held.json: written owner-only (private_fs::write_private), removed at sign-out, by teams-cli logout, for another account's sign-in and with a removed profile (the same state files), not written after a sign-out, and its text never in a log line. A test for each except the removed profile, whose call is read only. PRIVACY.md, docs/desktop.md and docs/security/data-flows.md name it.
+- QML then: tst_held_messages 26 passed (29 now), tst_new_chat_first_messages 18, tst_first_message_waiting_line 4. 33 QML drills, each red at its predicted assert (one also reddened a second test, both cases of the line it changes).
+- Rust, cloud run on Ubuntu 26.04, 2026-12-27, at 25209f1d9 (before the rebase onto the compose work): 1207 desktop and 4734 engine tests passed, clippy both ways, qmllint nothing above the baseline, all 172 QML test files on Qt 6.10.2. Two drill builds with 12 changed rules, red at exactly the 9 and 8 tests predicted before the run. A first run had found two of this branch's own faults: a test's list without held.json, and the two new signals not classed for the masking of names (they carry an id and a place, no names).
+- Coverage: this PR's own run, its figures in the PR.
+- 2026-12-27, a second cloud run (main 6c2e37b77 with this branch): the base had one red desktop test and one qmllint finding, both this branch's. send_next_as was a sender's name the restart's test didn't know: it sends nothing (it sets the id for the Send after it, each way of which is listed) and is listed with that reason. NewChat.isEmpty read a property that is gone since TASK-0959, so a held message could go over a form whose group's or tag's people were on their way: it asks `awaited` now. The rest: 4854 engine and 156 ost-vfx tests, clippy both ways, all 215 QML test files on Qt 6.10.2; two more drill builds red at the predicted asserts, beside that one test.
+- Found while reading for that: a held message with a picture was let go at Send, though its picture goes up first and the message is in memory only until then. It stays held until the outbox has it or it's back in its box or draft, as one with files (test_one_with_a_picture_is_held_until_its_safe, a_held_message_with_pictures_is_let_go_only_once_its_safe; QML drills HK3, HK4 red as predicted). With files, a picture that couldn't go up left it held beside the box's copy: let go too.
+- Rebased onto main with TASK-1023 and the edit box's check for lost pictures (one conflict, two functions side by side). Found while rereading: a sign-in while a held message's pictures go up dropped the message and then its held item too; held::done_with keeps the item (a_message_from_before_a_sign_in_lets_go_of_nothing).
+- Two more cloud runs, desktop tests only. Before that rebase: 1433 passed; drill (the held one let go before its message is sent) red exactly at a_held_message_with_pictures_is_let_go_only_once_its_safe. After it, at e5223c9a1: 1460 passed, clippy with the test harness; drill (done_with blind to the sign-in) red exactly at its own test, "signed in since". Both as predicted.
+- Known: one whose files were being posted when OST died may have gone already.
+- Open: #2 with a real restart (quit with a first message waiting, start again, the message in its box, nothing sent without a press), signed in.
+- Built so far: #3 to #6 whole, #1 and #2 built and tested; open are a look at the line in the real window (#1) and a real restart, signed in (#2).
 <!-- SECTION:NOTES:END -->
