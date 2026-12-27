@@ -124,22 +124,47 @@ fn roots() -> Roots {
 }
 
 fn ecs_setting(ns: &str, key: &str) -> Option<serde_json::Value> {
+    #[cfg(test)]
+    if let Some(v) = test_roots::ecs_override() {
+        return v.and_then(|root| teams_cli::api::ecs::setting_in(&root, ns, key));
+    }
     teams_cli::api::ecs::setting(ns, key)
 }
 
 fn ecs_is_loaded() -> bool {
+    #[cfg(test)]
+    if let Some(v) = test_roots::ecs_override() {
+        return v.is_some();
+    }
     teams_cli::api::ecs::loaded()
 }
 
 async fn ecs_wait_loaded(limit: Duration) -> bool {
+    #[cfg(test)]
+    if let Some(v) = test_roots::ecs_override() {
+        return v.is_some();
+    }
     teams_cli::api::ecs::wait_loaded(limit).await
 }
 
 fn current_settings() -> serde_json::Map<String, serde_json::Value> {
+    #[cfg(test)]
+    if let Some(m) = test_roots::settings_override() {
+        return m;
+    }
     crate::backend::load_settings()
 }
 
 fn spawn(fut: impl std::future::Future<Output = ()> + Send + 'static) {
+    spawn_boxed(Box::pin(fut));
+}
+
+fn spawn_boxed(fut: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>) {
+    #[cfg(test)]
+    if let Ok(rt) = tokio::runtime::Handle::try_current() {
+        rt.spawn(fut);
+        return;
+    }
     crate::backend::runtime().spawn(fut);
 }
 
@@ -150,15 +175,95 @@ fn spawn(fut: impl std::future::Future<Output = ()> + Send + 'static) {
 #[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) mod test_roots {
     use super::Roots;
+    use std::cell::RefCell;
     use std::path::Path;
     use std::sync::Mutex;
+    use std::sync::atomic::Ordering;
+    use std::thread::ThreadId;
 
     static ROOTS: Mutex<Option<Roots>> = Mutex::new(None);
     /// Held by the tests that use their own folders or the effects' state.
     static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    /// Held by the tests that connect to the single-client filter WebSocket.
+    static WS_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    /// Per-test-thread ECS document (`Some((tid, None))`: not loaded;
+    /// `Some((tid, Some(v)))`: loaded with `v`; `None`: use real ECS).
+    /// Keyed by thread id so a mock server thread can flip it mid-request
+    /// without affecting unrelated tests on other threads.
+    static ECS: Mutex<Option<(ThreadId, Option<serde_json::Value>)>> = Mutex::new(None);
+
+    thread_local! {
+        /// Per-test-thread saved settings map (`None`: use real settings).
+        static SETTINGS: RefCell<Option<serde_json::Map<String, serde_json::Value>>> =
+            const { RefCell::new(None) };
+    }
 
     pub(super) fn current() -> Option<Roots> {
         ROOTS.lock().unwrap().clone()
+    }
+
+    pub(super) fn ecs_override() -> Option<Option<serde_json::Value>> {
+        let me = std::thread::current().id();
+        ECS.lock()
+            .unwrap()
+            .as_ref()
+            .and_then(|(tid, v)| (*tid == me).then(|| v.clone()))
+    }
+
+    pub(crate) fn set_ecs(v: Option<Option<serde_json::Value>>) {
+        let tid = std::thread::current().id();
+        *ECS.lock().unwrap() = v.map(|inner| (tid, inner));
+    }
+
+    pub(crate) fn set_ecs_for(tid: ThreadId, v: Option<serde_json::Value>) {
+        *ECS.lock().unwrap() = Some((tid, v));
+    }
+
+    pub(super) fn settings_override() -> Option<serde_json::Map<String, serde_json::Value>> {
+        SETTINGS.with(|c| c.borrow().clone())
+    }
+
+    pub(crate) fn set_settings(m: Option<serde_json::Map<String, serde_json::Value>>) {
+        SETTINGS.with(|c| *c.borrow_mut() = m);
+    }
+
+    pub(crate) async fn ws_lock() -> tokio::sync::MutexGuard<'static, ()> {
+        let g = WS_LOCK.lock().await;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while super::FILTER_BUSY.load(Ordering::SeqCst) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "previous filter socket still busy"
+            );
+            // A closed client leaves serve_filter_page waiting in next_frame
+            // when no camera frames arrive; nudge it once so it sees EOF.
+            ost_vfx::filter::set_active(true);
+            let mut dummy = [0u8; 6];
+            ost_vfx::filter::apply(2, 2, &mut dummy, false);
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        ost_vfx::filter::set_active(false);
+        g
+    }
+
+    fn reset_state() {
+        super::forget_tenant();
+        no_background();
+        super::TENANT_WITH_ECS.store(false, Ordering::SeqCst);
+        super::TENANT_LOADING.store(false, Ordering::SeqCst);
+        *super::TENANT_FAILED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
+        super::REQUIRE_BACKGROUND_EFFECT.store(false, Ordering::SeqCst);
+        *super::FILTERS_POLICY
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
+        *super::APPLIED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        super::APPLIED_GREEN.store(false, Ordering::SeqCst);
+        *super::FAILED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        super::seat_reread(&super::SEAT, true);
+        *ECS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        set_settings(None);
     }
 
     /// The backgrounds kept under `base` (`base/cache`, `base/data`) until
@@ -169,8 +274,7 @@ pub(crate) mod test_roots {
             cache: base.join("cache"),
             data: base.join("data"),
         });
-        super::forget_tenant();
-        no_background();
+        reset_state();
         Guard { _lock: lock }
     }
 
@@ -205,7 +309,7 @@ pub(crate) mod test_roots {
         fn drop(&mut self) {
             *ROOTS.lock().unwrap() = None;
             // (A required one would be chosen for every test after.)
-            super::forget_tenant();
+            reset_state();
         }
     }
 }
@@ -2261,3 +2365,11 @@ mod more_tests;
 #[cfg(test)]
 #[path = "video_effects_files_tests.rs"]
 mod files_tests;
+
+#[cfg(test)]
+#[path = "video_effects_policy_tests.rs"]
+mod policy_tests;
+
+#[cfg(test)]
+#[path = "video_effects_media_tests.rs"]
+mod media_tests;

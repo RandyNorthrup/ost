@@ -14,6 +14,7 @@ const APP: &str = "https://filters.example";
 
 #[tokio::test]
 async fn only_the_secret_path_is_served() {
+    let _ws = test_roots::ws_lock().await;
     let url = filter_socket();
     assert!(url.starts_with("ws://127.0.0.1:"), "{url}");
     let (base, _) = url.rsplit_once('/').unwrap();
@@ -31,6 +32,7 @@ async fn only_the_secret_path_is_served() {
 /// sequence; the page's answer replaces the next camera frame.
 #[tokio::test]
 async fn frames_go_to_the_page_and_come_back_processed() {
+    let _ws = test_roots::ws_lock().await;
     // (A size no other test uses: the filter path is the process's.)
     let (w, h) = (6u32, 4u32);
     let n = ost_vfx::yuv420_len(w, h).unwrap();
