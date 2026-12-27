@@ -3123,10 +3123,11 @@ fn load_kept_known(path: &std::path::Path, owner: &str) -> (HashMap<String, Mask
 static SIGNED_OUT: Mutex<String> = Mutex::new(String::new());
 
 /// Signing out of `me`: its meetings' masking forgotten, and not taken
-/// again for it while the views still ask ([`SIGNED_OUT`]).
+/// again for it while the views still ask ([`SIGNED_OUT`]: said first, so
+/// none that asks between the two takes it).
 pub(crate) fn forget_signed_out(me: &str) {
-    forget();
     *SIGNED_OUT.lock().unwrap_or_else(|e| e.into_inner()) = canon(me);
+    forget();
 }
 
 /// Signed in (an overview read for a sign-in): a sign-out's account may
