@@ -3412,7 +3412,7 @@ Rectangle {
         activeFocusOnTab: true
         FluentIcon { anchors.centerIn: parent; name: rbButton.up ? "arrow-up-20" : "arrow-down-20"; size: 20; color: root.th.onFill(rbButton, root.th.textStrong) }
         HoverHandler { id: rbHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: { rbButton.forceActiveFocus(); root.reorderStep(rbButton.up ? -1 : 1) } }
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: { rbButton.forceActiveFocus(); root.reorderStep(rbButton.up ? -1 : 1) } }
         Keys.onReturnPressed: root.reorderStep(rbButton.up ? -1 : 1)
         Keys.onSpacePressed: root.reorderStep(rbButton.up ? -1 : 1)
         Accessible.role: Accessible.Button
@@ -3782,7 +3782,7 @@ Rectangle {
             color: srbHover.hovered ? root.th.hover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: "eye-20"; size: 20; color: root.th.onFill(seeReadButton, sh.seeReadOpen ? root.th.brand : root.th.textStrong) }
             HoverHandler { id: srbHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: sh.seeReadRequested(seeReadButton) }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: sh.seeReadRequested(seeReadButton) }
             ToolTip.visible: srbHover.hovered
             ToolTip.delay: 600
             ToolTip.text: qsTr("See read")
@@ -3797,7 +3797,7 @@ Rectangle {
             FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFill4, root.th.textStrong) }
             FocusRing { visible: root.moreRingOn(sh.navId) }
             HoverHandler { id: smHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: sh.menuRequested(parent.x, parent.y + parent.height) }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: sh.menuRequested(parent.x, parent.y + parent.height) }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("More section options")
         }
