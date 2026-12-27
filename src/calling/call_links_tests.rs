@@ -581,6 +581,58 @@ async fn a_leg_that_comes_later_is_told_then() {
     assert_eq!(kept.every, Duration::from_secs(108));
 }
 
+/// The hang-up of a leg at `url`, held by the server: the first channel hears
+/// when it got there, the second has it answered.
+pub(in crate::calling) fn held_hang_up(
+    server: &MockServer,
+    url: &str,
+) -> (
+    tokio::sync::mpsc::UnboundedReceiver<()>,
+    std::sync::mpsc::Sender<()>,
+) {
+    let (there, arrived) = tokio::sync::mpsc::unbounded_channel();
+    let (answer, told) = std::sync::mpsc::channel::<()>();
+    let told = Mutex::new(told);
+    server.on("DELETE", url, move |_| {
+        let _ = there.send(());
+        let _ = lock(&told).recv();
+        Reply::json(200, json!({}))
+    });
+    (arrived, answer)
+}
+
+/// `what` within ten seconds, or the test fails naming what didn't come (it
+/// would wait for ever for a hang-up that never went).
+pub(in crate::calling) async fn within<T>(what: &str, f: impl Future<Output = T>) -> T {
+    tokio::time::timeout(Duration::from_secs(10), f)
+        .await
+        .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
+}
+
+/// Not once the hang-up is on its way, before its answer comes too.
+#[tokio::test]
+async fn nothing_goes_while_the_hang_up_is_out() {
+    let server = MockServer::start();
+    server.sign_in();
+    let url = test_call::leg("callLeg");
+    server.json("POST", &url, 200, json!({}));
+    let c = test_call::call();
+    let update = c
+        .leg_update_for("https://t/new/", "ep-2")
+        .expect("an update");
+    let (mut arrived, answer) = held_hang_up(&server, &url);
+    let hung_up = tokio::spawn(c.hang_up());
+    within("the hang-up at the server", arrived.recv())
+        .await
+        .expect("the hang-up");
+    let sent = within("the update's refusal", update.send()).await;
+    assert!(sent.is_err());
+    answer.send(()).unwrap();
+    let hung_up = within("the end of the hang-up", hung_up).await;
+    hung_up.unwrap().unwrap();
+    assert_eq!(server.requests_to(&url).len(), 1, "the hang-up alone");
+}
+
 // --- The conversation -----------------------------------------------------
 
 /// The keep-alive is the whole UpdateConversationLinks (Teams 26334), at the

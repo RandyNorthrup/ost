@@ -810,4 +810,4 @@ pub(crate) fn keep_alive_interval(body: &Value) -> Option<u64> {
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 #[path = "call_links_tests.rs"]
-mod tests;
+pub(super) mod tests;

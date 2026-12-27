@@ -2249,6 +2249,30 @@ async fn an_answered_calls_leg_follows_a_retarget_of_its_own() {
     assert!(call.links_updates_for(NEW_SESSION, "ep-2").1.is_some());
 }
 
+#[tokio::test]
+async fn nothing_goes_while_an_answered_calls_hang_up_is_out() {
+    use crate::calling::call_links::tests::{held_hang_up, within};
+    let server = MockServer::start();
+    let _ep = Endpoint::set();
+    let mut call = answered(&server, true).await;
+    let (conversation, leg) = call.links_updates_for(NEW_SESSION, "ep-2");
+    let (mut arrived, answer) = held_hang_up(&server, &cc("leg"));
+    let hung_up = tokio::spawn(async move { auth().hang_up(call).await });
+    within("the hang-up at the server", arrived.recv())
+        .await
+        .expect("the hang-up");
+    let (conversation, leg) = (conversation.unwrap(), leg.unwrap());
+    let sent = within("the conversation's refusal", conversation.send()).await;
+    assert!(sent.is_err());
+    let sent = within("the leg's refusal", leg.send()).await;
+    assert!(sent.is_err());
+    answer.send(()).unwrap();
+    let hung_up = within("the end of the hang-up", hung_up).await;
+    hung_up.unwrap().unwrap();
+    assert!(server.requests_to(&cc("notify")).is_empty());
+    assert_eq!(server.requests_to(&cc("leg")).len(), 1);
+}
+
 // --- Answering a WebRTC offer (TASK-0657.06) ---------------------------
 
 /// The accept's answer, with the call's leg.
