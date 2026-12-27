@@ -202,6 +202,17 @@ Item {
             tryVerify(() => !!picture() && picture().presence === "Available")
         }
 
+        // Every hairline of the page and its cards stands out from what is
+        // under it, High contrast's black included.
+        function test_lines_show_in_high_contrast() {
+            theme.dark = true
+            theme.highContrast = true
+            const v = makeView("messages", pageOf({ messages: { total: 1, hits: [{ id: "m", thread: "19:x@thread.v2", sender_name: "OST Test 2", sender_mri: "8:orgid:p2", text: "OST", time: "2026-12-10T10:00:00Z" }] } }))
+            const thin = it => it.visible && it.color !== undefined && it.border !== undefined && it.width > 0 && it.height > 0 && (it.height === theme.tableBorder || it.width === theme.tableBorder)
+            tryVerify(() => findAll(v, thin).length >= 3, 2000, "the page's lines are drawn: " + findAll(v, thin).length)
+            for (const l of findAll(v, thin)) compare(String(l.color), "#ffffff", "at " + l.y + ", " + l.width + " by " + l.height)
+        }
+
         function test_a_message_says_which_chat_it_is_from() {
             const chats = [
                 { id: "19:grp1@thread.v2", name: "OST picture", named: true, isGroup: true, memberNames: ["OST Test 1", "Ann Lee"], memberCount: 2 },

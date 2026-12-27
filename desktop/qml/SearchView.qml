@@ -329,7 +329,7 @@ Rectangle {
             }
         }
     }
-    Rectangle { y: 60.7; width: root.resultsWidth; height: root.th.tableBorder; color: root.th.pick("#EBEBEB", "#3D3D3D", "#000000") }
+    Rectangle { y: 60.7; width: root.resultsWidth; height: root.th.tableBorder; color: root.th.pick("#EBEBEB", "#3D3D3D", "#FFFFFF") }
 
     // Filters.
     Item {
@@ -410,7 +410,7 @@ Rectangle {
                 Accessible.name: qsTr("Clear all")
             }
         }
-        Rectangle { y: 40.7; x: -column.x; width: root.resultsWidth; height: root.th.tableBorder; color: root.th.pick("#EBEBEB", "#3D3D3D", "#000000") }
+        Rectangle { y: 40.7; x: -column.x; width: root.resultsWidth; height: root.th.tableBorder; color: root.th.pick("#EBEBEB", "#3D3D3D", "#FFFFFF") }
         // Files' Grid view / List view (Teams: 30.67 + 32 x 31.33 outline
         // buttons sharing a #D1D1D1 edge, radius 4 outside, 52.5 in from
         // the list's right; the chosen one's icon filled in brand colour).
@@ -433,7 +433,7 @@ Rectangle {
                         border.width: 0.67; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
                     }
                     clip: true
-                    Rectangle { visible: lb.index === 1; width: root.th.tableBorder; height: parent.height; color: root.th.pick("#D1D1D1", "#666666", "#000000") }
+                    Rectangle { visible: lb.index === 1; width: root.th.tableBorder; height: parent.height; color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF") }
                     FluentIcon {
                         anchors.centerIn: parent; size: 16
                         name: lb.modelData.icon + (lb.on ? "-filled" : "")
@@ -658,7 +658,7 @@ Rectangle {
                 }
             }
         }
-        Rectangle { x: 1; y: 176; width: parent.width - 2; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+        Rectangle { x: 1; y: 176; width: parent.width - 2; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
         Text { x: 16; y: 190; text: qsTr("From"); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
         DatePickerField {
             x: 16; y: 210; width: parent.width - 32
@@ -1121,7 +1121,7 @@ Rectangle {
                         onClicked: root.openChatWindow(mc.h.thread, mc.place ? mc.place.channel.name : root.chatName(mc.h.thread))
                     }
                 }
-                Rectangle { x: 16; y: 52; width: parent.width - 32; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+                Rectangle { x: 16; y: 52; width: parent.width - 32; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
                 Avatar {
                     x: 16; y: 56
                     size: 28
