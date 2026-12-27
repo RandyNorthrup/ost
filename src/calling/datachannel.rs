@@ -338,7 +338,7 @@ fn run<T: Datagrams>(
                                             PayloadProtocolIdentifier::Dcep,
                                         )?;
                                         let adopt = takes_peer_stream(send_stream, id);
-                                        tracing::info!(
+                                        tracing::debug!(
                                             id,
                                             label = %theirs,
                                             adopt,
