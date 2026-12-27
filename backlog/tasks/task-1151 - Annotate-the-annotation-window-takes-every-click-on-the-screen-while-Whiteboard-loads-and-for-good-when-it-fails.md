@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-25T12:41:00Z'
-updated_date: '2026-12-25T22:32:00Z'
+updated_date: '2026-12-27T00:29:00Z'
 labels:
   - sharing
   - wayland
@@ -29,7 +29,7 @@ Taking every click outside Whiteboard's click-through mode is Teams' own behavio
 - [x] #1 What Teams 26334 does while the annotation board loads and when it fails (the annotation container's loading and error states, any time limit and its message) is read from its code and written down
 - [ ] #2 Until the board is there, the annotation window takes no clicks: they reach the windows below, checked in a compositor sandbox with no account
 - [ ] #3 When the board fails to load, or hasn't loaded within the time limit, the window closes, Annotate is off again and a message says so, in Teams' words where Teams has them
-- [ ] #4 Behaviour tests for loading, failure and the time limit, each red-drilled
+- [x] #4 Behaviour tests for loading, failure and the time limit, each red-drilled
 - [ ] #5 While sharing, the failure message shows where Annotate was pressed: under the Sharing control bar (expanded until dismissed), besides the call window, which is minimized during a share
 <!-- AC:END -->
 
@@ -63,4 +63,11 @@ Teams 26334, read from its code (whiteboard-renderer, 648378, 600612; 2026-12-25
 - AC #2's sandbox check uses the harness build of c32961770 (GitHub run 51793258743, sha256 d0d90d3b…, vetted): its legs show the annotation window alone, without the call window, so the later commit does not change them.
 
 AC #2, sandbox reading s1151 (2026-12-25 19:14-19:21 UTC, linuxlt, nested sway, Hyprland and KWin, no account; harness build of c32961770, sha256 d0d90d3b…; control = the build before, a806530b…): 3 presses on the main window's spot and 5 letters, right after the annotation window showed and 65 s later. The fix: the annotation window took 0 presses on all three (sway and Hyprland 3 of 3 reached the main window below, KWin 1 of 3), letters 5 of 5 to the main window, one set_input_region. Control: the annotation window took all 3 presses on all three, no set_input_region. A plain layer surface without OST, its input region empty, passed 3 of 3 presses to the window below on sway and Hyprland and 0 of 3 on nested KWin, so KWin's count is the nested compositor's (a closer look follows). Not ticked: with no account the board failed at once ('annotation board not loaded: failure address'), so both readings were taken after the failure, not while a board loads; the signed-in reading comes with the next linuxlt slot that has an account. Log: ~/.cache/ost-agents/shell-bins/s1151/runner/s1151/run.log.
+
+2026-12-26 (finisher): branch task-1151-annotation-board-r1, rebased onto main 07b85002e without conflicts; code and tests as at 226e16901.
+- #4 ticked: tests for loading, the failure and the time limit; D1-D16 (above) were red at 226e16901 and weren't run again, since neither the code nor the tests changed. Local on the rebased branch: tst_annotation_board_wait and tst_sharing_control_bar passed.
+- clippy on GitHub green (run 52018868830).
+- On a test tree with this and three other finished branches merged: 6098 Rust tests passed, none failed (run 52023746361); all 172 QML test files on Qt 6.10.2 (run 52022686446); CI's qmllint green.
+- Two Rust drills on that tree (runs 52026201984 and 52027902321), each red at the asserts predicted before the run in a_window_taking_every_click_ignores_the_pointer_until_pressed_in and in_click_through_mode_its_toolbar_follows_the_pointer: the keyboard step ignoring that the window covers the screen; keeping "used" when it's deactivated, and ignoring the cover's end.
+- Open: #2 with a signed-in account while a board loads (the sandbox reading above was taken after the failure); #3 and #5 in a real share (the message in the call window and under the sharing bar); whether Whiteboard in annotation mode sends loadingCallback(true).
 <!-- SECTION:NOTES:END -->
