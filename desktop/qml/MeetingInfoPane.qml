@@ -30,12 +30,16 @@ Rectangle {
     signal copyJoinInfo()
     color: root.th.pane
 
-    // Closed from the keyboard, the focus is on the stop before the pane,
-    // not on a button that is gone.
+    // Closed from the keyboard, the focus is back on what had it before the
+    // pane (as MeetingAppsPane's), not on whatever stop comes before it: in
+    // a call that may be one to leave with.
+    property Item before: null
+    Component.onCompleted: if (visible) before = root.Window.activeFocusItem
     onVisibleChanged: {
-        if (visible || !FocusWithin.within(root.Window.activeFocusItem, root)) return
-        const to = root.nextItemInFocusChain(false)
-        if (to) to.forceActiveFocus(Qt.BacktabFocusReason)
+        const now = root.Window.activeFocusItem
+        if (visible) before = now
+        else if (FocusWithin.within(now, root))
+            (before && before.visible ? before : root.Window.contentItem).forceActiveFocus(Qt.OtherFocusReason)
     }
     // Fluent's keyboard outline (strokeFocus2, 2 px), round what has the
     // focus: only the keyboard gives it to a button or a link here. What

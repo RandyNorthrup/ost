@@ -48,9 +48,28 @@ Item {
             verify(h)
             for (const k in props) h.pane[k] = props[k]
             waitForRendering(h.pane)
+            // (Opened while the stop before it has the focus.)
+            h.pane.visible = false
             h.before.forceActiveFocus()
+            h.pane.visible = true
             return h.pane
         }
+        // Closed by keys: back on what had the focus as the pane opened, not
+        // on the stop that comes before the pane (in a call that may be one
+        // to leave with).
+        function test_closed_the_focus_is_back_on_the_opener() {
+            const p = make({ info: info })
+            const opener = Array.from(p.parent.children).find(c => c.objectName === "after")
+            p.visible = false
+            opener.forceActiveFocus()
+            p.visible = true
+            p.parent.before.forceActiveFocus()
+            keyClick(Qt.Key_Tab)
+            verify(focusedIn(p), "in the pane")
+            p.visible = false
+            on("after")
+        }
+        function focusedIn(p) { let i = top.Window.activeFocusItem; while (i && i !== p) i = i.parent; return i === p }
         function on(name) {
             const a = top.Window.activeFocusItem
             compare(String(a.Accessible.name) || a.objectName, name)
@@ -88,7 +107,7 @@ Item {
             keyClick(Qt.Key_Space)
             compare(p.log, ["closed", "closed", "copy"])
             on("Copied to clipboard")
-            // The pane goes: the focus is on the stop before it.
+            // The pane goes: the focus is back on what had it.
             p.visible = false
             on("before")
         }
