@@ -2022,6 +2022,9 @@ pub struct ChatRust {
     pub(super) returned_files: HashMap<String, (u64, Vec<String>)>,
     /// The next message's pasted pictures' BlurHash (hash, AMS id).
     pub(super) next_blur_hash: Vec<(String, String)>,
+    /// What the status line says of a picture that didn't go, until its
+    /// chat's message has.
+    pub(super) picture_told: Option<PictureTold>,
     /// The next channel post's subject, headline and banner colour.
     pub(super) next_post: Option<NextPost>,
     pub(super) last_typing_sent: Option<std::time::Instant>,
@@ -2663,10 +2666,47 @@ pub(super) fn unreadable_picture(media: &[api::messages::ComposeMedia]) -> Optio
             let path = crate::link_gate::file_url_to_path_string(&m.path);
             match std::fs::metadata(&path) {
                 Ok(md) if md.is_file() => None,
-                Ok(_) => Some(tr("It isn't a file.")),
-                Err(e) => Some(short_error(&anyhow::Error::from(e))),
+                // (Never the file error's own words: TASK-1023.)
+                _ => Some(picture_lost_text()),
             }
         })
+}
+
+/// What the status line says of a picture that didn't upload (`e`, where
+/// the upload was at `stage`): one sentence, never the error's own text or
+/// an address (TASK-1023). The service or the connection failed: which, in
+/// the words every refused action uses (short_error). Its file can't be
+/// read: Send's words for a picture that can't go. Anything else has no
+/// words for a person, and it says only that the picture didn't go; the
+/// log has the stage and code. (Teams has no string for these: tr.)
+pub(super) fn picture_not_sent_text(stage: &str, e: &anyhow::Error) -> String {
+    let known = e.chain().any(|c| {
+        c.downcast_ref::<api::client::HttpError>().is_some()
+            || c.downcast_ref::<reqwest::Error>().is_some()
+    });
+    if known {
+        let told = tr("Couldn't send the picture: %1").replace("%1", &short_error(e));
+        return format!("{}.", told.trim_end().trim_end_matches('.'));
+    }
+    if stage == "read" {
+        return picture_lost_text();
+    }
+    tr("Couldn't send the picture.")
+}
+
+/// What the status line said of a picture that didn't go, and of which
+/// chat's (or channel's) message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct PictureTold {
+    pub(super) chat: String,
+    pub(super) text: String,
+}
+
+/// Whether a message gone to `conversation` ends what was `told`: its
+/// chat's (a reply's, its channel's), and the status line (`shown`) still
+/// says it. Never another chat's, nor a status shown since.
+pub(super) fn picture_told_ends(told: &PictureTold, conversation: &str, shown: &str) -> bool {
+    told.chat == reply_channel(conversation) && told.text == shown
 }
 
 /// What the status line and a refused Send say of a picture that wouldn't
@@ -10514,7 +10554,10 @@ impl qobject::ChatBackend {
                 // (Ends once this has run.)
                 let _held = held;
                 match result {
-                    Ok(_) => this.as_mut().load_scheduled(),
+                    Ok(_) => {
+                        this.as_mut().picture_told_over(&o.conversation_id);
+                        this.as_mut().load_scheduled();
+                    }
                     Err(e) => {
                         tracing::warn!("schedule failed: {}", short_error(&e));
                         let kept = back.is_some_and(|b| this.as_mut().give_back(b));
@@ -11427,6 +11470,7 @@ impl qobject::ChatBackend {
             self.schedule_outgoing(o, ms, back);
             return;
         }
+        self.as_mut().picture_told_over(&o.conversation_id);
         let _rt = runtime().enter();
         outbox().submit(o);
     }
@@ -12549,11 +12593,14 @@ impl qobject::ChatBackend {
     /// with its subject, headline, banner, reply setting, text, pictures
     /// and time (TASK-1024; before, it was lost).
     pub(super) fn submit_outgoing_back(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
         o: api::outbox::Outgoing,
         back: Option<RichBack>,
     ) {
+        // (With a banner picture to upload, the picture's sentence ends
+        // once that is up: below.)
         if !needs_banner_upload(&o) {
+            self.as_mut().picture_told_over(&o.conversation_id);
             let _rt = runtime().enter();
             outbox().submit(o);
             return;
@@ -12575,6 +12622,7 @@ impl qobject::ChatBackend {
                 let _held = held;
                 match result {
                     Ok(()) => {
+                        this.as_mut().picture_told_over(&o.conversation_id);
                         let _rt = runtime().enter();
                         outbox().submit(o);
                     }
@@ -16707,8 +16755,9 @@ impl qobject::ChatBackend {
         // when a picture can't upload (after the box let go of it). Send
         // asked first (send_refusal); this is every way's own check.
         if api::messages::lost_pictures(html, &media) > 0 {
-            let _ = qt.queue(move |this| {
+            let _ = qt.queue(move |mut this| {
                 core_status(QString::from(picture_lost_text().as_str()));
+                this.as_mut().picture_told(&chat_id, picture_lost_text());
                 failed(this);
             });
             return true;
@@ -16719,12 +16768,9 @@ impl qobject::ChatBackend {
         // A picture whose file is gone (removed since it was pasted): the
         // message is back whole with why, before anything goes.
         if let Some(why) = unreadable_picture(&media) {
-            let _ = qt.queue(move |this| {
-                core_status(QString::from(
-                    tr("Couldn't send the picture: %1")
-                        .replace("%1", &why)
-                        .as_str(),
-                ));
+            let _ = qt.queue(move |mut this| {
+                core_status(QString::from(why.as_str()));
+                this.as_mut().picture_told(&chat_id, why);
                 failed(this);
             });
             return true;
@@ -16796,17 +16842,44 @@ impl qobject::ChatBackend {
                             code = %picture_upload_failure_code(&e),
                             "picture upload failed"
                         );
-                        core_status(QString::from(
-                            tr("Couldn't send the picture: %1")
-                                .replace("%1", &short_error(&e))
-                                .as_str(),
-                        ));
+                        // (Signed out or in again meanwhile: the message goes
+                        // back to no box, and the next account isn't told.)
+                        if session == teams_cli::auth::session() {
+                            let why = picture_not_sent_text(stage, &e);
+                            core_status(QString::from(why.as_str()));
+                            this.as_mut().picture_told(&chat_id, why);
+                        }
                         failed(this);
                     }
                 }
             });
         });
         true
+    }
+
+    /// The status line says `text` of a picture in `chat`'s message: gone
+    /// once a message goes there ([`Self::picture_told_over`]).
+    fn picture_told(mut self: Pin<&mut Self>, chat: &str, text: String) {
+        self.as_mut().rust_mut().picture_told = Some(PictureTold {
+            chat: reply_channel(chat).to_string(),
+            text,
+        });
+    }
+
+    /// A message has gone to `conversation` (to the outbox, which shows how
+    /// it does from there, or to Teams' scheduled drafts): what the status
+    /// line said of a picture there is over (TASK-1023; it stayed up).
+    pub(super) fn picture_told_over(mut self: Pin<&mut Self>, conversation: &str) {
+        let shown = core_get(|b| b.status_text().to_string());
+        let over = self
+            .rust()
+            .picture_told
+            .as_ref()
+            .is_some_and(|t| picture_told_ends(t, conversation, &shown));
+        if over {
+            self.as_mut().rust_mut().picture_told = None;
+            core_status(QString::default());
+        }
     }
 
     /// The pictures we drew or pasted, once uploaded and their message
@@ -16896,9 +16969,10 @@ impl qobject::ChatBackend {
             return;
         }
         if back.loop_as_link {
-            core_status(QString::from(tr(
-                "Couldn't send the picture. Your Loop component is in the message as a link.",
-            )));
+            let why =
+                tr("Couldn't send the picture. Your Loop component is in the message as a link.");
+            core_status(QString::from(why.as_str()));
+            self.as_mut().picture_told(&back.chat, why);
         }
         say_app_card_lost(&back.draft);
         // (Offered to the boxes when its chat is shown in the main window,
@@ -17888,6 +17962,9 @@ mod files_back_tests;
 #[cfg(test)]
 #[path = "backend_chat_picture_list_tests.rs"]
 mod picture_list_tests;
+#[cfg(test)]
+#[path = "backend_chat_picture_status_tests.rs"]
+mod picture_status_tests;
 #[cfg(test)]
 #[path = "backend_chat_refusal_tests.rs"]
 mod refusal_tests;
