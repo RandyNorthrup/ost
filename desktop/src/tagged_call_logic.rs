@@ -138,3 +138,85 @@ pub(super) fn lobby_return_event(
     }
     Some(LobbyReturn::Waits)
 }
+
+/// Whether the event is the held main meeting's: its rooms (managed from
+/// the room too) and its end; the room's window shows nothing else of it.
+pub(super) fn is_held_main(slot: &CallSlot, tag: &str) -> bool {
+    slot.held_main
+        .as_ref()
+        .is_some_and(|(c, _, _)| c.call_tag() == tag)
+}
+
+/// The held main meeting ended: it is let go, and the room's call goes on.
+/// Whether this event is that.
+pub(super) fn held_main_ended(slot: &mut CallSlot, json: &str) -> bool {
+    if !teams_cli::calling::incoming::is_call_end_event(json) {
+        return false;
+    }
+    tracing::info!("the held main meeting ended");
+    slot.held_main = None;
+    true
+}
+
+/// What the held main meeting's event says for its way back, kept with it.
+pub(super) fn note_held_main(slot: &mut CallSlot, event: &serde_json::Value) {
+    if let Some((c, _, _)) = slot.held_main.as_mut() {
+        // Its recorders named only in reduced form, asked about then
+        // (Codex).
+        c.note_reduced_bots(event);
+        // Its capability updates (Allow reactions, attendee
+        // restrictions, the lock...): kept with it, so the way back
+        // shows the meeting as it allows things now (TASK-0897).
+        if c.apply_capability(event) {
+            tracing::info!("the held main meeting's capability changed");
+        }
+    }
+}
+
+/// Its compliance recorders' newest states (`compliance` locks them), kept
+/// with it until the organizer returns (TASK-0642).
+pub(super) fn held_main_recorders<'a>(
+    tag: &str,
+    event: Option<&serde_json::Value>,
+    compliance: impl Fn() -> std::sync::MutexGuard<'a, String>,
+) {
+    let recorders = event
+        .map(teams_cli::calling::compliance::compliance_recordings)
+        .unwrap_or_default();
+    if !recorders.is_empty() {
+        use teams_cli::calling::compliance;
+        let mut held = compliance();
+        *held = compliance::window_json(&compliance::merged(
+            &compliance::bots_from_window_json(&held),
+            &recorders,
+        ));
+    }
+    // (A recorder leaving, or back after leaving, as the call
+    // shown's: Codex.)
+    let reduced = event
+        .map(teams_cli::calling::compliance::reduced_bots)
+        .unwrap_or_default();
+    let mut held = compliance();
+    if let Some(v) = held_compliance_rejoins(tag, &recorders, &reduced, &held) {
+        *held = v;
+    }
+}
+
+/// Your own role changing while it's held (a demotion, a promotion): kept
+/// with it, so you come back as it has you now, and its masking with you
+/// (TASK-0904, Codex). Your entries in its roster update; `me`, your MRI, is
+/// asked for only when it is one.
+pub(super) fn held_main_self(
+    json: &str,
+    me: impl FnOnce() -> String,
+) -> Vec<teams_cli::calling::roster::Participant> {
+    teams_cli::calling::roster::roster_delta(json)
+        .map(|delta| held_main_roster_self(delta, &me()))
+        .unwrap_or_default()
+}
+
+/// The held main meeting's rooms, as the window's JSON, when it lists them.
+pub(super) fn held_main_rooms(json: &str) -> Option<String> {
+    let rooms = teams_cli::calling::breakout::all_rooms(json)?;
+    Some(serde_json::to_string(&rooms).unwrap_or_default())
+}

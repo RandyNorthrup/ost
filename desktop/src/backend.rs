@@ -14369,73 +14369,33 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // too) and its end; the room's window shows nothing else of it.
     if let Some(tag) = call_tag.clone() {
         let mut slot = call_slot().lock().await;
-        if slot
-            .held_main
-            .as_ref()
-            .is_some_and(|(c, _, _)| c.call_tag() == tag)
-        {
-            if teams_cli::calling::incoming::is_call_end_event(json) {
-                tracing::info!("the held main meeting ended");
-                slot.held_main = None;
+        if tagged_call_logic::is_held_main(&slot, &tag) {
+            if tagged_call_logic::held_main_ended(&mut slot, json) {
                 drop(slot);
                 calling::held_main_compliance().clear();
                 let _ = qt.queue(|_| calling::set_call_held_meeting_json(QString::default()));
                 return;
             }
-            // Its compliance recorders' newest states, kept with it until
-            // the organizer returns (TASK-0642); those named only in
-            // reduced form, asked about then (Codex).
             let event = serde_json::from_str::<serde_json::Value>(json).ok();
-            if let (Some((c, _, _)), Some(event)) = (slot.held_main.as_mut(), event.as_ref()) {
-                c.note_reduced_bots(event);
-                // Its capability updates (Allow reactions, attendee
-                // restrictions, the lock...): kept with it, so the way back
-                // shows the meeting as it allows things now (TASK-0897).
-                if c.apply_capability(event) {
-                    tracing::info!("the held main meeting's capability changed");
-                }
+            if let Some(event) = event.as_ref() {
+                tagged_call_logic::note_held_main(&mut slot, event);
             }
-            let recorders = event
-                .as_ref()
-                .map(teams_cli::calling::compliance::compliance_recordings)
-                .unwrap_or_default();
-            if !recorders.is_empty() {
-                use teams_cli::calling::compliance;
-                let mut held = calling::held_main_compliance();
-                *held = compliance::window_json(&compliance::merged(
-                    &compliance::bots_from_window_json(&held),
-                    &recorders,
-                ));
+            tagged_call_logic::held_main_recorders(
+                &tag,
+                event.as_ref(),
+                calling::held_main_compliance,
+            );
+            let mine = tagged_call_logic::held_main_self(json, crate::backend::user_mri_any_thread);
+            if !mine.is_empty() {
+                let _ = qt.queue(move |mut this| {
+                    teams_cli::calling::roster::apply(
+                        &mut this.as_mut().rust_mut().held_self,
+                        mine,
+                    );
+                });
             }
-            // (A recorder leaving, or back after leaving, as the call
-            // shown's: Codex.)
-            let reduced = event
-                .as_ref()
-                .map(teams_cli::calling::compliance::reduced_bots)
-                .unwrap_or_default();
-            {
-                let mut held = calling::held_main_compliance();
-                if let Some(v) = held_compliance_rejoins(&tag, &recorders, &reduced, &held) {
-                    *held = v;
-                }
-            }
-            // Your own role changing while it's held (a demotion, a
-            // promotion): kept with it, so you come back as it has you now,
-            // and its masking with you (TASK-0904, Codex).
-            if let Some(delta) = teams_cli::calling::roster::roster_delta(json) {
-                let mine = held_main_roster_self(delta, &crate::backend::user_mri_any_thread());
-                if !mine.is_empty() {
-                    let _ = qt.queue(move |mut this| {
-                        teams_cli::calling::roster::apply(
-                            &mut this.as_mut().rust_mut().held_self,
-                            mine,
-                        );
-                    });
-                }
-            }
-            if let Some(rooms) = teams_cli::calling::breakout::all_rooms(json) {
+            if let Some(text) = tagged_call_logic::held_main_rooms(json) {
                 drop(slot);
-                let text = serde_json::to_string(&rooms).unwrap_or_default();
                 let _ = qt.queue(move |_| {
                     calling::set_call_breakout_all_json(QString::from(text.as_str()))
                 });
