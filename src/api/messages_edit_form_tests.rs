@@ -126,3 +126,69 @@ fn a_lone_angle_bracket_is_text_and_nothing_repeats() {
     let (html, _) = teams_html_with_media("<p>a</p>b <c", &[]);
     assert_eq!(html.matches("b ").count(), 1, "{html}");
 }
+
+/// A recorded clip as Teams sends it ("OST TEST 263 edit tools", ost-test1's
+/// own chat, 2026-11-24).
+const CLIP: &str = "<video src=\"https://us-api.asm.skype.com/v1/objects/0-wus-d10-abc/views/video\" cardId=\"3fa8\" itemscope itemtype=\"http://schema.skype.com/AMSVideo\" data-duration=\"PT3S\" width=\"1280\" height=\"720\">Video-Clip</video>";
+
+/// Your own message with `content`, which has [`CLIP`] in it.
+fn with_clip(content: &str) -> serde_json::Value {
+    serde_json::json!({"id": "1795469892557", "messagetype": "RichText/Html", "content": content,
+        "from": "https://x/contacts/8:orgid:me", "imdisplayname": "OST Test 1", "amsreferences": ["0-wus-d10-abc"],
+        "properties": {"importance": "", "files": "[]"}})
+}
+
+/// A recorded clip is never a picture the edit box can't take: the box has
+/// no stand-in for it, alone, with text, or next to a picture that does get
+/// one (TASK-1362).
+#[test]
+fn a_clip_is_never_a_kept_picture() {
+    let other = r#"<img src="../hostedContents/1/$value" alt="chart">"#;
+    for (content, stand_ins) in [
+        (format!("<p>&nbsp;</p>{CLIP}<p>&nbsp;</p>"), 0),
+        (
+            format!("<p>&nbsp;</p>{CLIP}<p>OST TEST 263 edit tools</p>"),
+            0,
+        ),
+        (format!("<p>&nbsp;</p>{CLIP}<p>a {other} b</p>"), 1),
+    ] {
+        let v = view_of(&with_clip(&content), "8:orgid:me", "OST Test 1").expect("shows");
+        let why = format!("{content}: {} | {:?}", v.edit_html, v.edit_media);
+        assert_eq!(v.videos.len(), 1, "{why}");
+        assert_eq!(
+            v.edit_html.matches(KEPT_PIC_SRC).count(),
+            stand_ins,
+            "{why}"
+        );
+        assert_eq!(
+            lost_pictures(&v.edit_html, &v.edit_media),
+            stand_ins,
+            "{why}"
+        );
+        assert!(!v.edit_html.contains("video"), "{why}");
+    }
+}
+
+/// Text and a clip, the text edited and saved: nothing refuses the edit,
+/// and the clip is still in the message, where it was (TASK-1362).
+#[test]
+fn an_edited_text_keeps_the_clip_above_it() {
+    let m = with_clip(&format!(
+        "<p>&nbsp;</p>{CLIP}<p>OST TEST 263 edit tools</p>"
+    ));
+    let v = view_of(&m, "8:orgid:me", "OST Test 1").expect("shows");
+    let edited = v.edit_html.replace("edit tools", "edited text");
+    assert!(edited.contains("OST TEST 263 edited text"), "{edited}");
+    assert_eq!(lost_pictures(&edited, &v.edit_media), 0, "{edited}");
+    let (html, _) = teams_html_with_media(&edited, &v.edit_media);
+    let mut b = edit_body(&m, &html, None, 1);
+    apply_edit_extras(&mut b, &m, &EditExtras::default());
+    let saved = b["content"].as_str().unwrap();
+    assert_eq!(saved.matches(CLIP).count(), 1, "{saved}");
+    assert!(
+        saved.find(CLIP) < saved.find("OST TEST 263 edited text"),
+        "{saved}"
+    );
+    assert!(!saved.contains("<img"), "{saved}");
+    assert_eq!(b["amsreferences"], serde_json::json!(["0-wus-d10-abc"]));
+}

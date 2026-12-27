@@ -5289,6 +5289,16 @@ pub fn edit_form(
             .and_then(|n| n.parse::<usize>().ok())
         {
             let Some(pic) = pics.get(n) else { continue };
+            // A recorded clip isn't the box's: editClip keeps or removes
+            // it, and the edit's own body puts it back (apply_edit_extras).
+            // Never a stand-in, which would refuse the edit (TASK-1362).
+            if pic
+                .trim_start()
+                .get(..5)
+                .is_some_and(|n| n.eq_ignore_ascii_case("video"))
+            {
+                continue;
+            }
             // A Loop link unfurled in the message: back to its link.
             if is_loop_link(pic) {
                 if let Some(href) = attr(pic, "href") {
