@@ -15,8 +15,9 @@ Item {
     height: 700
 
     Ost.Theme { id: theme }
-    // 100 x 50, as a page of that ratio would come.
-    readonly property string page: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='50'/>"
+    // White, 2 x 1: a page twice as wide as it is high. A PNG, which every Qt
+    // reads (SVG is a plugin, which the machine that runs this may not have).
+    readonly property string page: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAAAAADRSSBWAAAAC0lEQVR42mP4/x8AAwAB/2+Bq7YAAAAASUVORK5CYII="
     // Nothing at this address: a page that can't be drawn.
     readonly property string bad: "image://pdfpage/0/"
     readonly property var file: ({ kind: "pdf", path: "file:///nonexistent/ost-preview/a.pdf" })
