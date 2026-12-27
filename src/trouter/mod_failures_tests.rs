@@ -1020,3 +1020,27 @@ async fn app_wording_child() {
     assert_eq!(old, "Skype token expired. Sign in to OST again.");
     assert!(server.requests().is_empty());
 }
+
+/// Lost pushes are told by an event frame (type 5) only: the same words in
+/// a frame of another type, or cut short before its JSON, name no flow, so
+/// nothing is read again and nothing is acknowledged.
+#[test]
+fn only_an_event_frame_tells_of_lost_pushes() {
+    assert_eq!(
+        dropped_indicators(&format!("5:1::{LOSS}")),
+        [(
+            "messaging".to_string(),
+            "2026-12-26T08:00:00.1Z".to_string()
+        )]
+    );
+    for frame in [
+        format!("3:1::{LOSS}"),
+        format!("4:1::{LOSS}"),
+        LOSS.to_string(),
+        format!("5:1:{LOSS}"),
+        "5:1::trouter.message_loss".to_string(),
+        "5:".to_string(),
+    ] {
+        assert!(dropped_indicators(&frame).is_empty(), "{frame}");
+    }
+}
