@@ -29,7 +29,7 @@ While one of about 60 modal dialogs was open, the keyboard stayed where it was: 
 - [ ] #5 Looked at live: the form dialogs below opened over a half-typed message, Esc before and after typing in them, against Teams
 - [x] #6 A dialog that opens with an answer, while somebody may be typing: Enter and Space press nothing in it
 - [x] #7 Manage team, Members: a screen reader hears a role that can't be changed (a guest's) as its word, not as a list that opens
-- [x] #8 A modal popup that opens again starts at its first place, not on the button used last, and tools/lint fails for a new one that doesn't: a test over seven kinds, a first place that is gone, and 93 of the app's dialogs, red without the reset
+- [x] #8 A modal popup that opens again starts at its first place, not on the button used last, and tools/lint fails for a new one that doesn't: a test over seven kinds, a first place that is gone, a list, and 93 of the app's dialogs, red without the reset
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -45,7 +45,9 @@ None of the 62 starts on a button. Six open with an answer and not under the cli
 
 Most buttons in these dialogs still take the mouse only; they become Tab stops in TASK-0857's batches. Until then Tab does nothing in such a dialog, where it moved through the page under it before.
 
-Opening again: a popup is a focus scope and keeps the place it had when it closed, so an Enter typed as it opened pressed Delete, Leave or Remove. The background puts that right for every popup, not only modal ones (popup_start.mjs, followed by FluentSurface): as the popup shows it remembers which items have the focus of their part of it, and as the popup hides they get it back. A modal popup with another background has a PopupStart in it. What a dialog does itself in onAboutToShow or onOpened comes later and still decides. A first place that is gone, off or hidden this time (a list's row, a wizard's page) leaves the keyboard to the popup itself. The lint's rule is `modals_that_keep_their_place`. WorkflowsDialog needs its web page to be made and isn't in the test. Showing and hiding a popup with 5,000 items takes 40 ms more on the laptop, so a dialog of a few hundred a millisecond or two.
+Opening again: a popup is a focus scope and keeps the place it had when it closed, so an Enter typed as it opened pressed Delete, Leave or Remove. The background puts that right for every popup, not only modal ones (popup_start.mjs, followed by FluentSurface): as the popup shows it remembers which items have the focus of their part of it, and as the popup hides they get it back. A modal popup with another background has a PopupStart in it. What a dialog does itself in onAboutToShow or onOpened comes later and still decides. A first place that is gone, off or hidden this time (a list's row, a wizard's page) leaves the keyboard to the popup itself. A list starts at its current row, whichever that is by then: not at the one that was current the first time (a time picked in the list of times), nor at a button used in a row. The lint's rule is `modals_that_keep_their_place`. WorkflowsDialog needs its web page to be made and isn't in the test. Showing and hiding a popup with 5,000 items takes 40 ms more on the laptop, so a dialog of a few hundred a millisecond or two.
 
-Test: desktop/tests/tst_modal_dialog_focus.qml. With the twelve dialogs as they were, the six that don't start on a field of their own fail. desktop/tests/tst_popup_start.qml, for opening again: without the reset in FluentSurface 86 of its 106 cases fail, without PopupStart's 6.
+Test: desktop/tests/tst_modal_dialog_focus.qml. With the twelve dialogs as they were, the six that don't start on a field of their own fail. desktop/tests/tst_popup_start.qml, for opening again: without the reset in FluentSurface 87 of its 112 cases fail, without PopupStart's 6.
+
+- Built so far: #1 to #4 and #6 to #8 whole; #5, the look beside Teams, is open.
 <!-- SECTION:NOTES:END -->

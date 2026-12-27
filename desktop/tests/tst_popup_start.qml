@@ -85,6 +85,22 @@ Item {
             Press { id: b }
         }
     } }
+    // (A list has the keyboard in its current row.)
+    Component { id: rowsOnly; Dialog_ {
+        id: rd
+        property var rows: 5
+        readonly property ListView list: rl
+        contentItem: ListView {
+            id: rl
+            focus: true
+            model: rd.rows
+            delegate: Row {
+                readonly property Item press: rb
+                activeFocusOnTab: true
+                Press { id: rb }
+            }
+        }
+    } }
     Component { id: otherBackground; Dialog_ { last: b; background: Rectangle { Ost.PopupStart {} } Column { Press {} Press { id: b } } } }
 
     TestCase {
@@ -141,10 +157,11 @@ Item {
             return rows
         }
         function test_a_first_place_that_is_gone(d) {
+            failOnWarning(/TypeError/)
             const dlg = createTemporaryObject(d.made, top)
             compare(openIt(dlg), dlg.start, "its first place, the first time")
             dlg.last.forceActiveFocus()
-            if (d.open) dlg.next()
+            if (d.open) { dlg.next(); wait(0) }
             closeIt(dlg)
             if (!d.open) dlg.next()
             const at = openIt(dlg)
@@ -154,6 +171,71 @@ Item {
             if (dlg.start) compare(dlg.start.presses, 0, "nothing unseen is pressed")
             keyClick(Qt.Key_Tab)
             compare(top.Window.activeFocusItem, dlg.last, "Tab goes to the first one there is")
+        }
+
+        /// A list opens on its current row: not on the one that was current
+        /// the first time, nor on the button used in one.
+        function test_a_list_starts_at_its_current_row() {
+            const dlg = createTemporaryObject(rowsOnly, top), l = dlg.list
+            const at = (row, why) => { l.forceLayout(); verify(top.Window.activeFocusItem === l.itemAtIndex(row), why + ": " + top.Window.activeFocusItem) }
+            openIt(dlg)
+            at(0, "the first one")
+            l.currentIndex = 2
+            at(2, "another row")
+            closeIt(dlg)
+            openIt(dlg)
+            at(2, "the row it is on")
+            const used = l.itemAtIndex(1).press
+            used.forceActiveFocus()
+            closeIt(dlg)
+            openIt(dlg)
+            at(2, "not the button in another row")
+            keyClick(Qt.Key_Return)
+            compare(used.presses, 0)
+            closeIt(dlg)
+            l.currentIndex = 4
+            openIt(dlg)
+            at(4, "chosen while it was closed")
+        }
+        /// The row that had the keyboard is destroyed while the list is closed.
+        function test_a_list_whose_rows_are_made_anew_data() {
+            return [
+                { tag: "all of them", change: (d, l) => { d.rows = ["c", "d", "e"]; l.currentIndex = 1 }, row: 1 },
+                { tag: "in another order", change: d => { const m = d.rows.slice().reverse(); d.rows = []; d.rows = m }, row: 0 },
+                { tag: "fewer", change: d => d.rows = ["a"], row: 0 },
+                { tag: "none", change: d => d.rows = [] }
+            ]
+        }
+        function test_a_list_whose_rows_are_made_anew(d) {
+            failOnWarning(/TypeError/)
+            const dlg = createTemporaryObject(rowsOnly, top, { rows: ["a", "b", "c", "d"] }), l = dlg.list
+            for (const inRow of [false, true]) {
+                dlg.rows = ["a", "b", "c", "d"]
+                openIt(dlg)
+                l.forceLayout()
+                l.currentIndex = 2
+                const used = inRow ? l.itemAtIndex(2).press : l.itemAtIndex(2)
+                used.forceActiveFocus()
+                compare(top.Window.activeFocusItem === used, true)
+                closeIt(dlg)
+                d.change(dlg, l)
+                wait(0)
+                openIt(dlg)
+                l.forceLayout()
+                const now = top.Window.activeFocusItem
+                if (d.row === undefined) verify(now === l, "the list itself: " + now)
+                else verify(now === l.itemAtIndex(l.currentIndex) && l.currentIndex === d.row, "row " + l.currentIndex + ": " + now)
+                closeIt(dlg)
+            }
+        }
+        function test_a_list_filled_after_it_opened() {
+            const dlg = createTemporaryObject(rowsOnly, top, { rows: 0 }), l = dlg.list
+            compare(openIt(dlg), l, "no rows yet")
+            dlg.rows = 3
+            tryVerify(() => l.currentItem && l.currentItem.activeFocus)
+            closeIt(dlg)
+            openIt(dlg)
+            verify(l.currentItem.activeFocus, "its first row again: " + top.Window.activeFocusItem)
         }
 
         /// The app's own, each with a stand-in for its last button: most get
