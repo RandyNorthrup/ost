@@ -1878,6 +1878,9 @@ mod dropped_push_tests;
 /// The connected call, answered or placed (MediaCall, TASK-0943.11).
 #[path = "media_call_logic.rs"]
 mod media_call_logic;
+/// Copilot's execute_plan in OneDrive's knowledge agent (odsp_ka_run, TASK-0943.08).
+#[path = "odsp_ka_logic.rs"]
+mod odsp_ka_logic;
 /// What Teams Premium's entry points show (premium_view, TASK-0943.11).
 #[path = "premium_logic.rs"]
 mod premium_logic;
@@ -6888,15 +6891,6 @@ const KA_PARALLEL_PLANS: usize = 2;
 const KA_PLAN_SLOT_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 static KA_PLAN_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(KA_PARALLEL_PLANS);
 
-/// One of the [`KA_PARALLEL_PLANS`] plan slots, waiting up to `wait` for
-/// one; None when all stay taken.
-async fn ka_plan_slot(wait: std::time::Duration) -> Option<tokio::sync::SemaphorePermit<'static>> {
-    tokio::time::timeout(wait, KA_PLAN_SLOTS.acquire())
-        .await
-        .ok()?
-        .ok()
-}
-
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod ka_plan_slot_tests {
@@ -6905,19 +6899,25 @@ mod ka_plan_slot_tests {
     #[tokio::test]
     async fn only_a_few_plans_run_at_once() {
         let short = std::time::Duration::from_millis(50);
-        let held: Vec<_> =
-            futures::future::join_all((0..KA_PARALLEL_PLANS).map(|_| ka_plan_slot(short))).await;
+        let held: Vec<_> = futures::future::join_all(
+            (0..KA_PARALLEL_PLANS).map(|_| odsp_ka_logic::plan_slot(&KA_PLAN_SLOTS, short)),
+        )
+        .await;
         assert!(
             held.iter().all(Option::is_some),
             "the first plans get a slot"
         );
         assert!(
-            ka_plan_slot(short).await.is_none(),
+            odsp_ka_logic::plan_slot(&KA_PLAN_SLOTS, short)
+                .await
+                .is_none(),
             "a further plan is refused while they run"
         );
         drop(held);
         assert!(
-            ka_plan_slot(short).await.is_some(),
+            odsp_ka_logic::plan_slot(&KA_PLAN_SLOTS, short)
+                .await
+                .is_some(),
             "a slot is free again once one ends"
         );
     }
@@ -6937,56 +6937,8 @@ async fn odsp_ka_run(
     qt: cxx_qt::CxxQtThread<qobject::Backend>,
 ) -> anyhow::Result<serde_json::Value> {
     static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    use api::knowledge_agent as ka;
-    use std::sync::{Arc, Mutex};
-    let started = teams_cli::clock::now_ms();
-    let args: serde_json::Value = serde_json::from_str(args_json).unwrap_or_default();
-    let code = args["code"].as_str().unwrap_or_default().to_string();
-    let fail = |code: &str, message: String, retriable: bool| {
-        let end = ka::PlanEnd::Failed {
-            code: code.into(),
-            message,
-            retriable,
-        };
-        Ok(json!({ "resultJSON": ka::plan_output(&end, &[], 0, false, 0, 0).to_string() }))
-    };
-    let refuse = |message: String| fail("INVALID_INPUT", message, false);
-    if code.trim().is_empty() || code.len() > 50_000 {
-        return refuse(
-            "code must be a non-empty plain JavaScript string of at most 50000 characters.".into(),
-        );
-    }
-    let data = match ka::plan_data(&args) {
-        Ok(d) => d,
-        Err(m) => return refuse(m),
-    };
-    // Only a few plans run at once, each in its own sandbox (review
-    // H-08.f): a page asking for plan after plan waits, then is told to
-    // try again, instead of starting sandboxes without end.
-    let Some(_slot) = ka_plan_slot(KA_PLAN_SLOT_WAIT).await else {
-        tracing::warn!("knowledge agent plan refused: {KA_PARALLEL_PLANS} already running");
-        return fail(
-            "THROTTLED",
-            "Another plan is still running; try again shortly.".into(),
-            true,
-        );
-    };
-    let scope = Arc::new(ka::Scope::load(client).await?);
-    let records: Arc<Mutex<Vec<ka::CallRecord>>> = Arc::new(Mutex::new(Vec::new()));
-    let sources: Arc<Mutex<Vec<serde_json::Value>>> = Arc::new(Mutex::new(Vec::new()));
-    let plan = crate::ka_sandbox::Plan {
-        code,
-        data_json: data,
-        globals: ka::plan_globals(&args),
-        timeout_ms: ka::PLAN_TIMEOUT_MS,
-    };
-    let bounds = crate::ka_sandbox::Bounds {
-        max_calls: ka::MAX_TOOL_CALLS,
-        parallel: ka::MAX_PARALLEL,
-        call_timeout: std::time::Duration::from_millis(ka::CALL_TIMEOUT_MS),
-    };
-    let progress_id = format!("{id}#progress");
-    let emit = move |qt: &cxx_qt::CxxQtThread<qobject::Backend>, v: serde_json::Value| {
+    let progress_id = odsp_ka_logic::progress_id(id);
+    let emit = move |v: serde_json::Value| {
         let (pid, text) = (progress_id.clone(), v.to_string());
         let _ = qt.queue(move |mut this| {
             let (pid, text) = (QString::from(pid.as_str()), QString::from(text.as_str()));
@@ -6994,88 +6946,19 @@ async fn odsp_ka_run(
             this.as_mut().events_reply(pid, text)
         });
     };
-    let run = crate::ka_sandbox::run(
-        crate::ka_sandbox::command()?,
-        plan,
-        bounds,
-        |t| ka::side_effect(t).is_some(),
-        |c| {
-            let (scope, records, sources, qt, emit) = (
-                scope.clone(),
-                records.clone(),
-                sources.clone(),
-                qt.clone(),
-                emit.clone(),
-            );
-            async move {
-                let t0 = teams_cli::clock::now_ms();
-                let mut rec = ka::CallRecord::new(
-                    &c.tool,
-                    format!("{}:{}:{t0}", c.tool, c.call_id),
-                    &c.args,
-                    t0,
-                );
-                emit(&qt, ka::progress(&rec, false));
-                let answer = ka::call_with_sources(client, &scope, &c.tool, &c.args).await;
-                rec.ended = teams_cli::clock::now_ms();
-                let result = match answer {
-                    Ok((v, cited)) => {
-                        if let Ok(mut s) = sources.lock() {
-                            s.extend(cited);
-                        }
-                        let out = v.to_string();
-                        rec.set_output(&out);
-                        crate::ka_sandbox::CallResult {
-                            call_id: c.call_id,
-                            success: true,
-                            result_json: Some(out),
-                            error_json: None,
-                        }
-                    }
-                    Err(e) => {
-                        rec.error_code = Some(e.code.to_string());
-                        let env = e.envelope(&c.tool, &rec.call_id).to_string();
-                        crate::ka_sandbox::CallResult {
-                            call_id: c.call_id,
-                            success: false,
-                            result_json: None,
-                            error_json: Some(env),
-                        }
-                    }
-                };
-                emit(&qt, ka::progress(&rec, true));
-                if let Ok(mut r) = records.lock() {
-                    r.push(rec);
-                }
-                result
-            }
+    odsp_ka_logic::run_plan(
+        client,
+        args_json,
+        conversation,
+        odsp_ka_logic::RunLimits {
+            slots: &KA_PLAN_SLOTS,
+            slot_wait: KA_PLAN_SLOT_WAIT,
+            runs: &RUNS,
         },
+        crate::ka_sandbox::command,
+        emit,
     )
-    .await;
-    let end = crate::ka_sandbox::plan_end(&run.finish);
-    tracing::info!(
-        calls = run.tool_calls,
-        ok = matches!(end, ka::PlanEnd::Returned(_)),
-        "knowledge agent: plan finished"
-    );
-    let calls = records.lock().map(|r| r.clone()).unwrap_or_default();
-    let mut out = ka::plan_output(
-        &end,
-        &calls,
-        run.tool_calls,
-        run.budget_spent,
-        run.exec_ms,
-        teams_cli::clock::now_ms() - started,
-    );
-    let cited = sources.lock().map(|s| s.clone()).unwrap_or_default();
-    let n = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-    let scope_id = if ka::valid_conversation_id(conversation) {
-        conversation
-    } else {
-        "ost"
-    };
-    ka::add_sources(&mut out, &cited, &format!("cm-{scope_id}-{n}"));
-    Ok(json!({ "resultJSON": out.to_string() }))
+    .await
 }
 
 fn spawn_call_park_check(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
