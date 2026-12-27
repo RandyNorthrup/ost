@@ -1,3 +1,7 @@
 - Keyboard: a meeting chat's Breakout rooms tab works by keyboard: Tab
   reaches Assign participants, the room actions and the rooms, the arrow
   keys go along them, and Enter or Space presses (TASK-0857).
+- Keyboard: a channel's Meetings pane works by keyboard: its filters, and
+  the meetings, with Up and Down from one to the next and Left and Right
+  along their buttons. In the Organizer filter Enter takes the person
+  marked, also when the search's answers change the list (TASK-0857).

@@ -5,6 +5,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import com.ost.desktop
+import "cell_rows.mjs" as CellRows
+import "focus_onward.mjs" as FocusOnward
+import "key_press.mjs" as KeyPress
 import "mark_key.mjs" as MarkKey
 
 // Teams' channel Meetings pane (View meetings in the channel header's
@@ -32,6 +35,13 @@ import "mark_key.mjs" as MarkKey
 // The meetings are the team's group calendar narrowed to the channel
 // (api::channel_meetings). Its width is Teams' end slot's (Theme's
 // endSlotWidth).
+// By keyboard (TASK-0857): Close, the filters (one Tab stop, Left and Right
+// along the pills and their Clear), then the meetings (another: Up and Down
+// from one to the next, Left and Right along a meeting's Edit, Chat and More).
+// Date's list is a stop, the arrows only moving in it, then its fields and
+// buttons; Organizer's field keeps the keyboard, Up and Down marking a person,
+// and Enter takes the one marked, not whoever took their row. Other meetings
+// coming in leave the keyboard on its own, or on the one in its place.
 Rectangle {
     id: pane
     /// The window's theme, typed (one context lookup for the whole file).
@@ -88,7 +98,11 @@ Rectangle {
         // The team's members once per channel, not on every filter change.
         if (!roster.length) Backends.chat.channelAction("channel-organizers", teamId, channelId, "")
     }
-    onVisibleChanged: if (visible) load()
+    onVisibleChanged: {
+        if (visible) load()
+        // (Closed by its own button: on to what comes after it.)
+        else Qt.callLater(() => FocusOnward.leave(pane, pane.Window.activeFocusItem))
+    }
     onChannelIdChanged: { dateKey = ""; organizer = null; meetings = []; roster = []; if (visible) load() }
     onDateKeyChanged: if (visible) load()
     onCustomGenChanged: if (visible) load()
@@ -167,6 +181,14 @@ Rectangle {
         return qsTr("%1 %2 - %3").arg(pane.th.fmtDate(s, "dddd")).arg(pane.th.time(s)).arg(pane.th.time(e))
     }
 
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: !!parent && parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: pane.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
+
     Rectangle { z: 3; width: pane.th.tableBorder; height: parent.height; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
 
     Text {
@@ -181,6 +203,12 @@ Rectangle {
         FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: pane.th.onFill(closeButton, pane.th.textStrong) }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pane.closed() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) pane.closed() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) pane.closed() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) pane.closed() }
+        FocusOutline {}
+        Accessible.onPressAction: pane.closed()
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Close Meetings")
     }
@@ -201,6 +229,9 @@ Rectangle {
         property string name: ""
         signal clicked()
         signal cleared()
+        // keyboard-group: its two stops are items of the RovingRow the pills are in (filters)
+        readonly property alias face: pillFace
+        readonly property alias clearer: pillClear
         readonly property real faceWidth: person ? 32 : active ? 12 + choiceText.implicitWidth + 6 : 12 + offText.implicitWidth + 3 + 12 + 11
         height: 24; radius: 12
         width: faceWidth + (active ? 18 : 0)
@@ -208,6 +239,7 @@ Rectangle {
                       : pillHover.hovered ? pane.th.pick("#DCE0FA", "#3D3E66", "#1AEBFF") : pane.th.pick("#E8EBFA", "#2F2F4A", "#000000")
         readonly property color ink: active ? "#FFFFFF" : pane.th.textStrong
         Item {
+            id: pillFace
             width: pill.faceWidth; height: parent.height
             Text { id: offText; visible: !pill.active; x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pill.label; font.family: pane.th.font; font.pixelSize: 12; color: pane.th.onFill(pill, pill.ink) }
             FluentIcon { visible: !pill.active; x: 12 + offText.implicitWidth + 3; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: pane.th.onFill(pill, pill.ink) }
@@ -215,15 +247,22 @@ Rectangle {
             Avatar { visible: !!pill.person; x: 2; anchors.verticalCenter: parent.verticalCenter; size: 20; name: pill.person ? pill.person.name : ""; photoId: pill.person ? pill.person.mri : "" }
             HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: pill.clicked() }
+            FocusOutline { radius: 12 }
+            Accessible.onPressAction: pill.clicked()
             Accessible.role: Accessible.Button
             Accessible.name: pill.name
         }
         Item {
+            id: pillClear
             visible: pill.active
+            // (Cleared: on to the pill itself, which only opens its list.)
+            onVisibleChanged: if (!visible && activeFocus) pillFace.forceActiveFocus(Qt.OtherFocusReason)
             x: pill.faceWidth; width: 18; height: parent.height
             FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "dismiss-12"; size: 12; color: pane.th.onFill(pill, pill.ink) }
             HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: pill.cleared() }
+            FocusOutline {}
+            Accessible.onPressAction: pill.cleared()
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Clear")
         }
@@ -234,14 +273,15 @@ Rectangle {
         return qsTr("%1 - %2").arg(pane.th.fmtDate(customFrom, "MMM d, yyyy")).arg(pane.th.fmtDate(customTo, "MMM d, yyyy"))
     }
     readonly property string dateChoice: dateKey === "custom" ? rangeLabel() : dateKey ? dateNames[dateKey] : ""
-    Row {
+    RovingRow {
         id: filters
+        items: [datePill.face, datePill.clearer, organizerPill.face, organizerPill.clearer]
         x: 12; y: 61 + 4; spacing: 8
         Pill {
             id: datePill
             label: qsTr("Date"); choice: pane.dateChoice
             name: pane.dateKey ? qsTr("Date %1.").arg(pane.dateChoice) : qsTr("Date filter")
-            onClicked: { datePop.x = filters.x + datePill.x; datePop.open() }
+            onClicked: { datePop.x = filters.x + datePill.x; datePop.byKeys = face.activeFocus; datePop.open() }
             onCleared: pane.dateKey = ""
         }
         Pill {
@@ -261,6 +301,13 @@ Rectangle {
     // the start of From to the end of To (Teams' getDateRange).
     Popup {
         id: datePop
+        /// Opened by a key it has the keyboard, by the mouse not. (Closed, the
+        /// focus is back on the pill: Qt's Popup sees to that.)
+        property bool byKeys: false
+        focus: byKeys
+        signal toPresets()
+        onOpened: if (byKeys) toPresets()
+        onClosed: byKeys = false
         y: filters.y + 24
         width: 254; height: 337; padding: 0
         property bool fromSet: false
@@ -282,9 +329,20 @@ Rectangle {
             sourceComponent: Component {
                 Item {
                     width: datePop.availableWidth; height: datePop.availableHeight
-                Column {
+                RovingColumn {
+                    id: presets
+                    items: [presetRep]
+                    Connections {
+                        target: datePop
+                        function onToPresets() {
+                            // (On the choice made, or the first.)
+                            presets.current = presetRep.itemAt(Math.max(0, ["today", "yesterday", "week", "month"].indexOf(pane.dateKey)))
+                            presets.forceActiveFocus(Qt.TabFocusReason)
+                        }
+                    }
                     x: 1; y: 7; width: parent.width - 2
                     Repeater {
+                        id: presetRep
                         model: ["today", "yesterday", "week", "month"]
                         Rectangle {
                             id: preset
@@ -295,7 +353,10 @@ Rectangle {
                             Text { x: 16; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pane.dateNames[preset.modelData]; font.family: pane.th.font; font.pixelSize: 14; color: pane.th.onFill(preset, pane.th.textStrong) }
                             FluentIcon { visible: preset.chosen; x: parent.width - 22 - 20; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-20"; size: 20; color: pane.th.onFill(preset, pane.th.textStrong) }
                             HoverHandler { id: presetHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { pane.dateKey = preset.chosen ? "" : preset.modelData; datePop.close() } }
+                            function press() { pane.dateKey = preset.chosen ? "" : preset.modelData; datePop.close() }
+                            TapHandler { onTapped: preset.press() }
+                            FocusOutline {}
+                            Accessible.onPressAction: preset.press()
                             Accessible.role: Accessible.ListItem
                             Accessible.name: pane.dateNames[modelData]
                             Accessible.selected: chosen
@@ -306,6 +367,7 @@ Rectangle {
                 Text { x: 16; y: 163; text: qsTr("From"); font.family: pane.th.font; font.pixelSize: 12; color: pane.th.textStrong }
                 DatePickerField {
                     x: 16; y: 182; width: 222
+                    activeFocusOnTab: true
                     filled: true; format: "dddd, MMMM d, yyyy"; iconSize: 16; iconRight: 6
                     empty: !datePop.fromSet; placeholder: qsTr("Select a date")
                     date: datePop.fromDate; maxDate: datePop.toDate
@@ -314,6 +376,7 @@ Rectangle {
                 Text { x: 16; y: 226; text: qsTr("To"); font.family: pane.th.font; font.pixelSize: 12; color: pane.th.textStrong }
                 DatePickerField {
                     x: 16; y: 245; width: 222
+                    activeFocusOnTab: true
                     filled: true; format: "dddd, MMMM d, yyyy"; iconSize: 16; iconRight: 6
                     date: datePop.toDate; minDate: datePop.fromSet ? datePop.fromDate : new Date(1900, 0, 1); maxDate: new Date()
                     onPicked: d => datePop.toDate = d
@@ -325,7 +388,14 @@ Rectangle {
                     color: usable && clearHover2.hovered ? pane.th.hover : "transparent"
                     Text { anchors.centerIn: parent; text: qsTr("Clear"); font.family: pane.th.font; font.pixelSize: 14; color: pane.th.onFill(clearButton, parent.usable ? pane.th.brand : pane.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
                     HoverHandler { id: clearHover2; cursorShape: parent.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                    TapHandler { enabled: parent.usable; onTapped: { datePop.fromSet = false; datePop.toDate = new Date(); pane.dateKey = ""; datePop.close() } }
+                    function press() { datePop.fromSet = false; datePop.toDate = new Date(); pane.dateKey = ""; datePop.close() }
+                    TapHandler { enabled: parent.usable; onTapped: clearButton.press() }
+                    activeFocusOnTab: usable || activeFocus
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e, clearButton.usable)) clearButton.press() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e, clearButton.usable)) clearButton.press() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e, clearButton.usable)) clearButton.press() }
+                    FocusOutline {}
+                    Accessible.onPressAction: if (clearButton.usable) clearButton.press()
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Clear the Selected Date Range")
                 }
@@ -336,10 +406,14 @@ Rectangle {
                     color: usable ? (applyHover.hovered ? pane.th.brandHover : pane.th.brandFill) : pane.th.pick("#F0F0F0", "#2E2E2E", "#000000")
                     Text { anchors.centerIn: parent; text: qsTr("Apply"); font.family: pane.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pane.th.onFill(applyButton, parent.usable ? "#FFFFFF" : pane.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
                     HoverHandler { id: applyHover; cursorShape: parent.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                    TapHandler {
-                        enabled: parent.usable
-                        onTapped: { pane.customFrom = datePop.fromDate; pane.customTo = datePop.toDate; pane.dateKey = "custom"; pane.customGen++; datePop.close() }
-                    }
+                    function press() { pane.customFrom = datePop.fromDate; pane.customTo = datePop.toDate; pane.dateKey = "custom"; pane.customGen++; datePop.close() }
+                    TapHandler { enabled: parent.usable; onTapped: applyButton.press() }
+                    activeFocusOnTab: usable || activeFocus
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e, applyButton.usable)) applyButton.press() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e, applyButton.usable)) applyButton.press() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e, applyButton.usable)) applyButton.press() }
+                    FocusOutline {}
+                    Accessible.onPressAction: if (applyButton.usable) applyButton.press()
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Apply the Selected Date Range")
                 }
@@ -359,6 +433,7 @@ Rectangle {
         // (No meeting's people: a team's people (a filter); what is typed in it stays when a
         // meeting's masking tightens. TASK-0642.)
         property bool keepOnMasking: true
+        focus: true
         y: filters.y + 24
         width: 254; padding: 0
         // At most what the pane has below it; the rest scroll.
@@ -374,22 +449,23 @@ Rectangle {
                 return r.keyword && r.keyword.toLowerCase() === q ? r.people || [] : []
             } catch (e) { return [] }
         }
-        /// The person Up and Down went to, by MRI ("": none, the first is
-        /// current): the team's roster and the search answer after the
-        /// typing, and Enter filters by the one marked, not whoever took
-        /// their row (TASK-1272).
-        property string marked: ""
-        readonly property int current: marked ? MarkKey.at(people, marked, p => p.mri) : 0
-        function move(step) { if (people.length) marked = people[Math.max(0, Math.min(current + step, people.length - 1))].mri }
         function pick(p) { pane.organizer = { mri: p.mri, name: p.name }; close() }
-        /// Gone from a new answer, Return only marks the first (announced);
-        /// a second Return takes them.
-        function choose() {
-            const e = MarkKey.enter(people, marked, p => p.mri)
-            if (!e) return
-            if (e.take !== undefined) { pick(people[e.take]); return }
-            marked = people[0].mri
-            who.Accessible.announce(people[0].name || "")
+        /// The person Up and Down went to, by their MRI ("": none, and Enter
+        /// takes the first who matches what was typed): the search's answers
+        /// come in after the typing, and Enter takes the one marked
+        /// (mark_key.mjs, TASK-1272).
+        property string marked: ""
+        readonly property bool typed: who.text.trim() !== ""
+        readonly property int current: marked ? MarkKey.at(people, marked, p => p.mri) : typed ? 0 : -1
+        function mark(i) {
+            if (i < 0 || i >= people.length) return
+            marked = people[i].mri
+            personList.positionViewAtIndex(i, ListView.Contain)
+            who.Accessible.announce(people[i].name || "")
+        }
+        function takeMarked() {
+            const e = MarkKey.enter(people, marked, p => p.mri, typed)
+            if (e) { if (e.take !== undefined) pick(people[e.take]); else mark(e.mark) }
         }
         background: FluentSurface { depth: 16; radius: 4; color: pane.th.surface }
         Rectangle {
@@ -403,9 +479,12 @@ Rectangle {
                 font.family: pane.th.font; font.pixelSize: 14; color: pane.th.text
                 clip: true
                 onTextChanged: { organizerPop.marked = ""; if (text.trim()) whoTimer.restart() }
-                Keys.onReturnPressed: organizerPop.choose()
-                Keys.onDownPressed: organizerPop.move(1)
-                Keys.onUpPressed: organizerPop.move(-1)
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) organizerPop.takeMarked() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) organizerPop.takeMarked() }
+                Keys.onDownPressed: organizerPop.mark(organizerPop.current + 1)
+                Keys.onUpPressed: organizerPop.mark(Math.max(0, organizerPop.current - 1))
+                Keys.onTabPressed: organizerPop.close()
+                Keys.onBacktabPressed: organizerPop.close()
                 Keys.onEscapePressed: organizerPop.close()
                 Text { visible: !who.text; text: qsTr("Filter by person"); font: who.font; color: pane.th.textSecondary }
                 Accessible.role: Accessible.EditableText
@@ -418,8 +497,8 @@ Rectangle {
             x: 16.7; y: 54; width: 222; height: organizerPop.listHeight
             clip: true
             boundsBehavior: Flickable.StopAtBounds
+            // keyboard-group: the field above keeps the keyboard; Up and Down mark a row there, Enter takes it
             model: organizerPop.people
-            currentIndex: organizerPop.current
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
             delegate: Rectangle {
                     id: personRow
@@ -427,7 +506,7 @@ Rectangle {
                     required property int index
                     readonly property bool me: String(modelData.mri || "").toLowerCase() === String(Backends.core.userMri || "").toLowerCase()
                     width: 222; height: 50; radius: 4
-                    color: personHover.hovered || (organizerPop.current === index && (who.text.trim() !== "" || organizerPop.marked !== "")) ? pane.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
+                    color: personHover.hovered || organizerPop.current === index ? pane.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
                     Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: personRow.modelData.name || ""; photoId: personRow.modelData.mri || "" }
                     Text {
                         x: 60; y: 7; width: parent.width - 68
@@ -445,6 +524,8 @@ Rectangle {
                     TapHandler { onTapped: organizerPop.pick(personRow.modelData) }
                     Accessible.role: Accessible.ListItem
                     Accessible.name: (modelData.name || "") + ", " + (modelData.mail || "")
+                    Accessible.selected: organizerPop.current === index
+                    Accessible.onPressAction: organizerPop.pick(personRow.modelData)
                 }
         }
     }
@@ -465,8 +546,44 @@ Rectangle {
         model: pane.rows
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        // One Tab stop (cell_rows.mjs), its rows the meetings alone: neither a
+        // month's heading nor "now".
+        QtObject {
+            id: meetingKeys
+            /// The keyboard's meeting, its place among them, and what it is on
+            /// there.
+            property string at: ""
+            property int atIndex: 0
+            property int col: 0
+            readonly property var places: pane.rows.map((r, i) => r.heading || r.now ? -1 : i).filter(i => i >= 0)
+            readonly property int count: places.length
+            function keyOf(i) { const m = pane.rows[places[i]]; return m.id + "|" + m.start }
+            function rowAt(i) {
+                list.forceLayout()
+                // (The current row stays made while it's scrolled away.)
+                list.currentIndex = places[i]
+                // (The first with its month above it.)
+                if (i === 0) list.positionViewAtBeginning()
+                else list.positionViewAtIndex(places[i], ListView.Contain)
+                return list.itemAtIndex(places[i])
+            }
+            function emptied() { filters.forceActiveFocus(Qt.OtherFocusReason) }
+        }
+        function settle() { if (CellRows.unsettled(list, focusedItem)) CellRows.settled(meetingKeys, meetingKeys) }
+        readonly property Item focusedItem: Window.activeFocusItem
+        onFocusedItemChanged: if (CellRows.unsettled(list, focusedItem)) Qt.callLater(list.settle)
+        activeFocusOnTab: count > 0 || activeFocus
+        keyNavigationEnabled: false
+        highlightMoveDuration: 0
+        // keyboard-group: the arrows go through the rows' cells, Enter and Space press one
+        Keys.onPressed: e => {
+            if (CellRows.unsettled(list, focusedItem)) return
+            e.accepted = CellRows.keyPressed(meetingKeys, e, focusedItem, Application.layoutDirection === Qt.RightToLeft, it => it.Accessible.pressAction())
+        }
         delegate: Item {
             id: row
+            /// What the keyboard stops on.
+            readonly property var cells: heading || now ? [] : [card, editButton, chatButton, moreButton]
             required property var modelData
             readonly property bool heading: !!modelData.heading
             readonly property bool now: !!modelData.now
@@ -495,6 +612,8 @@ Rectangle {
                 Rectangle { id: cardFill; anchors.fill: parent; color: cardHover.hovered ? pane.th.rowHover : "transparent" }
                 HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: pane.openMeeting(pane.withOrganizer(card.m)) }
+                FocusOutline { z: 1 }
+                Accessible.onPressAction: pane.openMeeting(pane.withOrganizer(card.m))
                 Rectangle {
                     x: 17; y: 15; width: 40; height: 40; radius: 4
                     color: "transparent"; border.width: 1; border.color: pane.th.onFill(cardFill, pane.th.pick("#D1D1D1", "#666666", "#FFFFFF"))
@@ -527,6 +646,8 @@ Rectangle {
                     Text { x: 33; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Edit"); font.family: pane.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: pane.th.onFill(editButton, pane.th.textStrong) }
                     HoverHandler { id: editHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: pane.editMeeting(pane.withOrganizer(card.m)) }
+                    FocusOutline {}
+                    Accessible.onPressAction: pane.editMeeting(pane.withOrganizer(card.m))
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Edit %1").arg(card.m.subject || "")
                 }
@@ -539,6 +660,8 @@ Rectangle {
                     FluentIcon { anchors.centerIn: parent; name: "chat-20"; size: 16; color: pane.th.onFill(chatButton, pane.th.textStrong) }
                     HoverHandler { id: chatHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: pane.openChat(card.m) }
+                    FocusOutline {}
+                    Accessible.onPressAction: pane.openChat(card.m)
                     ToolTip.visible: chatHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Chat with participants")
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Chat with participants")
@@ -556,6 +679,9 @@ Rectangle {
                     FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 16; color: pane.th.onFill([moreButton, cardFill], pane.th.textStrong) }
                     HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: moreMenu.open() }
+                    FocusOutline {}
+                    // (The menu's own outline shows when a key opened it.)
+                    Accessible.onPressAction: { moreMenu.open(); moreMenu.focusRing = true }
                     ToolTip.visible: moreHover.hovered && !moreMenu.opened; ToolTip.delay: 500; ToolTip.text: qsTr("More options")
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("More options")

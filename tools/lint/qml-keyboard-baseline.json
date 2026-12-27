@@ -55,7 +55,6 @@
  "desktop/qml/ChannelEditDialog.qml": 3,
  "desktop/qml/ChannelEmailDialog.qml": 4,
  "desktop/qml/ChannelFiles.qml": 7,
- "desktop/qml/ChannelMeetingsPane.qml": 11,
  "desktop/qml/ChannelPageTab.qml": 3,
  "desktop/qml/ChannelPosts.qml": 16,
  "desktop/qml/ChannelWindow.qml": 1,
