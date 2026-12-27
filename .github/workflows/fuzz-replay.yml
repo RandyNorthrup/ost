@@ -55,6 +55,8 @@ on:
       - src/api/disk_cache.rs
       - src/api/downloads.rs
       - src/api/draft_quote.rs
+      - src/api/drafts.rs
+      - src/api/drafts_kept.rs
       - src/api/drive.rs
       - src/api/drive_speed.rs
       - src/api/ecs.rs
@@ -101,10 +103,12 @@ on:
       - src/api/regional_numeric_dates_test.json
       - src/api/room_remote.rs
       - src/api/rooms.rs
+      - src/api/scheduled.rs
       - src/api/share_contact_idcard.b64
       - src/api/shared_files.rs
       - src/api/shared_link.rs
       - src/api/sharing.rs
+      - src/api/smart_replies.rs
       - src/api/store_content.rs
       - src/api/store_defaults.json
       - src/api/tab_add.rs
@@ -295,6 +299,8 @@ on:
       - src/api/disk_cache.rs
       - src/api/downloads.rs
       - src/api/draft_quote.rs
+      - src/api/drafts.rs
+      - src/api/drafts_kept.rs
       - src/api/drive.rs
       - src/api/drive_speed.rs
       - src/api/ecs.rs
@@ -341,10 +347,12 @@ on:
       - src/api/regional_numeric_dates_test.json
       - src/api/room_remote.rs
       - src/api/rooms.rs
+      - src/api/scheduled.rs
       - src/api/share_contact_idcard.b64
       - src/api/shared_files.rs
       - src/api/shared_link.rs
       - src/api/sharing.rs
+      - src/api/smart_replies.rs
       - src/api/store_content.rs
       - src/api/store_defaults.json
       - src/api/tab_add.rs
