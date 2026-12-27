@@ -318,6 +318,7 @@ fn token_builder() -> reqwest::ClientBuilder {
 /// and TLS sessions are kept and reused, so a request to a host asked
 /// before needs no new handshake. A server that goes quiet for
 /// [`READ_TIMEOUT`] fails the request; uploads use [`transfer_client`].
+#[cfg_attr(any(test, feature = "test-support"), track_caller)]
 pub fn http_client() -> reqwest::Client {
     #[cfg(any(test, feature = "test-support"))]
     if let Some(c) = test_route::client(token_builder().read_timeout(READ_TIMEOUT)) {
@@ -338,6 +339,7 @@ pub fn http_client() -> reqwest::Client {
 /// wait long: uploads (the answer comes only once the whole body is sent)
 /// and answers that take a while to start. A dead connection still ends
 /// (TCP keepalive).
+#[cfg_attr(any(test, feature = "test-support"), track_caller)]
 pub fn transfer_client() -> reqwest::Client {
     #[cfg(any(test, feature = "test-support"))]
     if let Some(c) = test_route::client(token_builder()) {
@@ -356,6 +358,7 @@ pub fn transfer_client() -> reqwest::Client {
 /// A shared client for requests that carry no token (public pictures and
 /// stock content, pre-authorised download addresses): kept connections and
 /// the connect and read timeouts, with reqwest's usual redirects.
+#[cfg_attr(any(test, feature = "test-support"), track_caller)]
 pub fn plain_client() -> reqwest::Client {
     #[cfg(any(test, feature = "test-support"))]
     if let Some(c) = test_route::client(plain_builder()) {
@@ -497,6 +500,97 @@ pub(crate) mod test_route {
         None
     }
 
+    /// Whether a shared client no test routed refuses every host
+    /// ([`Refuse`]): always in this crate's own tests, and once
+    /// [`refuse_unrouted`] is called (the desktop's tests, where its
+    /// runtime is made) or the program is a test binary cargo built
+    /// ([`a_test_binary`], so a desktop test that runs before anything
+    /// made the runtime is covered too); never in a harness build that
+    /// talks to Teams on purpose (TASK-1250).
+    static REFUSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(cfg!(test));
+
+    /// Whether this program is a test binary: cargo puts those, and only
+    /// those, in a `deps` folder of its target (a harness build runs as
+    /// `target/<profile>/ost-desktop` or a copy of it).
+    fn a_test_binary() -> bool {
+        static TEST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *TEST.get_or_init(|| {
+            std::env::current_exe().is_ok_and(|e| {
+                e.parent()
+                    .and_then(|d| d.file_name())
+                    .is_some_and(|d| d == "deps")
+            })
+        })
+    }
+
+    /// From here on, a request no test server answers fails the test
+    /// instead of going out ([`REFUSE`]).
+    pub fn refuse_unrouted() {
+        REFUSE.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// A shared client taken in a test with no server of its own: it
+    /// resolves no host, and names the test, the host, where the client
+    /// was taken and the function that asked, so what to answer with a
+    /// [`crate::test_support::MockServer`] is plain (TASK-1250).
+    struct Refuse {
+        thread: String,
+        taken_at: &'static std::panic::Location<'static>,
+    }
+
+    /// The first function of ours on the stack that isn't the client's
+    /// own plumbing (the request's sending, `TeamsClient`'s helpers): the
+    /// one that asked, such as `teams_cli::api::msgactions::mark_unread`.
+    fn asker() -> String {
+        let bt = std::backtrace::Backtrace::force_capture().to_string();
+        bt.lines()
+            .map(str::trim)
+            .filter_map(|l| l.split_once(": ").map(|(_, f)| f))
+            .filter(|f| f.starts_with("teams_cli::") || f.starts_with("ost_desktop::"))
+            .find(|f| {
+                !f.contains("token_hosts::test_route::")
+                    && !f.contains("::net::")
+                    && !f.starts_with("teams_cli::api::client::")
+            })
+            .map(|f| f.trim_end_matches("::{{closure}}").to_string())
+            .unwrap_or_else(|| "?".into())
+    }
+
+    impl reqwest::dns::Resolve for Refuse {
+        fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+            // (Loopback by name is no network, so it only fails the
+            // request, as a client that takes public addresses only fails
+            // it: this resolver stands in for the client's own, so it may
+            // not let through what that one wouldn't. A test's own local
+            // server answers at 127.0.0.1, an address no resolver sees.)
+            if name.as_str().eq_ignore_ascii_case("localhost") {
+                return Box::pin(async {
+                    Err::<reqwest::dns::Addrs, Box<dyn std::error::Error + Send + Sync>>(
+                        "localhost isn't resolved in unit tests: a local server answers at 127.0.0.1".into(),
+                    )
+                });
+            }
+            let msg = format!(
+                "no network in unit tests: test `{}` asked {} with no test server (request from {}, client taken at {}); \
+                 answer it with test_support::MockServer, or make no request",
+                self.thread,
+                name.as_str(),
+                asker(),
+                self.taken_at
+            );
+            // (On the test's own thread the panic fails that test; on
+            // another one it would only end a task, so the run stops.)
+            if std::thread::current().name() == Some(self.thread.as_str()) {
+                panic!("{msg}");
+            }
+            // (Straight to stderr: a test's captured output dies with it.)
+            let mut err = std::io::stderr();
+            let _ = std::io::Write::write_all(&mut err, format!("{msg}\n").as_bytes());
+            let _ = std::io::Write::flush(&mut err);
+            std::process::abort();
+        }
+    }
+
     pub(crate) fn set(route: Option<(SocketAddr, reqwest::Certificate)>) {
         let id = if route.is_some() {
             NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
@@ -522,8 +616,24 @@ pub(crate) mod test_route {
     /// `builder` pointed at this thread's test server, if one is set; else,
     /// in a `test-support` build only, at the mock services the
     /// environment names ([`process_route`]).
+    #[track_caller]
     pub(crate) fn client(builder: reqwest::ClientBuilder) -> Option<reqwest::Client> {
-        let (addr, ca) = ROUTE.with(|r| r.borrow().clone()).or_else(process_route)?;
+        let Some((addr, ca)) = ROUTE.with(|r| r.borrow().clone()).or_else(process_route) else {
+            if !REFUSE.load(std::sync::atomic::Ordering::SeqCst) && !a_test_binary() {
+                return None;
+            }
+            let refuse = Refuse {
+                thread: std::thread::current().name().unwrap_or("?").to_string(),
+                taken_at: std::panic::Location::caller(),
+            };
+            return Some(
+                builder
+                    .no_proxy()
+                    .dns_resolver(refuse)
+                    .build()
+                    .expect("the refusing test client"),
+            );
+        };
         Some(
             builder
                 // (a proxy in the environment would get the requests)
@@ -540,6 +650,70 @@ pub(crate) mod test_route {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// A test with no server of its own asks nothing of the network: the
+    /// shared client refuses the host before it is resolved, failing the
+    /// test with its name, the host and the function that asked
+    /// (TASK-1250).
+    #[test]
+    fn a_request_no_test_server_answers_fails_its_test() {
+        async fn ask_teams() {
+            let _ = http_client()
+                .get("https://chat.teams.invalid/v1/users/ME")
+                .send()
+                .await;
+        }
+        let failed = std::thread::Builder::new()
+            .name("guard-probe".into())
+            .spawn(|| {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap()
+                    .block_on(ask_teams())
+            })
+            .unwrap()
+            .join()
+            .expect_err("refused: the test fails");
+        let msg = failed.downcast_ref::<String>().cloned().unwrap_or_default();
+        assert!(msg.contains("test `guard-probe`"), "{msg}");
+        assert!(msg.contains("asked chat.teams.invalid"), "{msg}");
+        assert!(msg.contains("ask_teams"), "the function that asked: {msg}");
+        assert!(
+            msg.contains("token_hosts.rs"),
+            "where the client was taken: {msg}"
+        );
+        // A test's own local server answers at its address; by name, the
+        // request fails quietly (no panic) and nothing reaches it.
+        let local = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = local.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut c, _) = local.accept().unwrap();
+            let _ = c.read(&mut [0u8; 1024]);
+            let _ = c.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
+        });
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        // (The request is made inside the runtime: reqwest's send needs one.)
+        let by_name = rt.block_on(async move {
+            plain_client()
+                .get(format!("http://localhost:{port}/"))
+                .send()
+                .await
+        });
+        assert!(by_name.is_err(), "localhost by name: no answer");
+        let status = rt.block_on(async move {
+            plain_client()
+                .get(format!("http://127.0.0.1:{port}/"))
+                .send()
+                .await
+                .map(|r| r.status().as_u16())
+        });
+        assert_eq!(status.ok(), Some(204), "127.0.0.1 is the test's own");
+    }
 
     /// The mock services route (test-support builds only) takes a literal
     /// loopback address and nothing else: another address, a host name or

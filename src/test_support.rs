@@ -360,6 +360,16 @@ impl MockServer {
         }
     }
 
+    /// Stops answering, as a network that's gone: connections to it are
+    /// refused from now on, while this thread's clients still go to it
+    /// and nowhere else (TASK-1250: a dropped server leaves them no route).
+    pub fn go_offline(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
+        for addr in self.listeners.lock().unwrap().drain(..) {
+            let _ = TcpStream::connect(addr);
+        }
+    }
+
     /// Where the server listens (HTTPS, every host).
     pub fn address(&self) -> SocketAddr {
         self.addr
@@ -565,6 +575,14 @@ pub fn ws_route(
     req.headers_mut()
         .insert(WS_URL_HEADER, asked.parse().unwrap());
     req
+}
+
+/// From here on, in this process, a request that no test server answers
+/// fails the test that made it, naming the host and the function that
+/// asked, instead of going out to the real service (TASK-1250). This
+/// crate's own tests always have it; the desktop's turn it on.
+pub fn refuse_unrouted_network() {
+    crate::auth::token_hosts::test_route::refuse_unrouted();
 }
 
 /// The addresses this thread's WebSockets asked for while routed to a

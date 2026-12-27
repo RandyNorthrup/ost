@@ -8770,6 +8770,10 @@ fn channel_files_kept() -> &'static std::sync::Mutex<api::drive_speed::Kept> {
 pub(crate) fn runtime() -> &'static tokio::runtime::Runtime {
     static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
     RT.get_or_init(|| {
+        // (A unit test's request no test server answers fails it instead
+        // of going out to Microsoft's services: TASK-1250.)
+        #[cfg(test)]
+        teams_cli::test_support::refuse_unrouted_network();
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(engine_workers())
             .enable_all()
