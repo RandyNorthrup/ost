@@ -3,10 +3,11 @@ id: TASK-1322
 title: >-
   Another account's sign-in after a first load with no known account: OST
   doesn't restart, and the first account's push connection goes on
-status: To Do
+status: In Progress
 assignee:
   - '@finisher-agent'
 created_date: '2026-12-27T16:44:00Z'
+updated_date: '2026-12-27T17:40:00Z'
 labels:
   - accounts
   - desktop
@@ -33,8 +34,22 @@ Related: TASK-1218 (merge-backs keep every fix), TASK-1188 (the restart after a 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 After a first load with an unknown account, a load or a sign-in with a known account restarts OST, as in 0.6.9
-- [ ] #2 A test covers "unknown, then known" through load_begins and the sign-in's completion, red without the fix
-- [ ] #3 The known cases stay as they are: the same account signing in again after a known load doesn't restart, and an unknown moment never overwrites a known account
+- [x] #1 After a first load with an unknown account, another sign-in in OST restarts it: at the next load that knows an account, or when that sign-in completes. Only a load in the same sign-in as the first one records the account and goes on
+- [x] #2 A test covers "unknown, then known" through load_begins and the sign-in's completion, red without the fix
+- [x] #3 The known cases stay as they are: the same account signing in again after a known load doesn't restart, and an unknown moment never overwrites a known account
 - [ ] #4 The fix is on main before the next feature release branch
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-27 (finisher), branch task-1322-unknown-first-load:
+- load_begins now gets the sign-in's number (teams_cli::auth::session(), read after the account). An unknown first load notes it. A later load's account counts as the first one's only while that number is the same; after another sign-in OST restarts at that load, before anything of the new account is read (an_unknown_first_load_never_becomes_another_sign_ins_account).
+- As before: after a known first load the same account signing in again doesn't restart, and a moment when the account can't be read never replaces a known one (the older tests, unchanged but for the new argument).
+- The accepted price is smaller than in 0.6.9: a reload in the same sign-in notes the account, so the same person signing in again later causes no restart. Without such a reload it restarts once.
+- Cloud run on Ubuntu 26.04, 2026-12-27, with TASK-1083's second part in one tree: 1433 desktop tests passed. Drill (the arm that asks for the sign-in taken out): red exactly the new test, "a reload after another sign-in", left Go, right Restart, as predicted. The commit after it changes a comment only.
+- Known limit, in load_begins' comment: a sign-in by another process in the same profile (teams-cli login) doesn't change the number, so after an unknown first load its account is taken for the first one's. After a known one it is noticed.
+- #1's wording changed: it asked for a restart at any load that knows an account after an unknown first one, as 0.6.9 did. A load in the same sign-in only learns whose window it is, so it records the account and goes on; every other one restarts. The coordinator read and approved the code that way (2026-12-27).
+- #4 is met by this change's merge: it is ticked after it.
+- Built so far: #1 to #3 whole; #4 with the merge.
+<!-- SECTION:NOTES:END -->
