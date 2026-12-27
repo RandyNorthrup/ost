@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import com.ost.desktop
+import "collab_pane.mjs" as CollabPane
 
 // Quick views ▸ Mentions, as Teams lays it out (its Activities_Mentions
 // slice; message-slice-card rows measured on Teams web as ost-test1,
@@ -53,15 +54,18 @@ Rectangle {
     property string chip: ""
     // An Activity mention as a Mentions row (before 48:mentions is read).
     function fromActivity(a) {
-        return { id: a.id, record_id: "", activity_id: a.id, thread_id: a.thread_id || "", message_id: a.message_id || "",
-                 reply_chain: "", topic: a.context || "", channel: (a.thread_id || "").endsWith("@thread.tacv2"),
+        const thread = a.thread_id || ""
+        return { id: a.id, record_id: "", activity_id: a.id, thread_id: thread, message_id: a.message_id || "",
+                 reply_chain: "", topic: a.context || "", channel: CollabPane.isChannelConversation(thread, !!channelOf(thread)),
                  sender: a.actor_name || "", sender_mri: a.actor_mri || "", preview: a.preview || "",
                  time: a.time, unread: !!a.unread, saved: false }
     }
     // A conversation Teams knows: any chat, a channel of one of your teams.
     function known(m) { return !m.channel || !teams.length || !!channelOf(m.thread_id) }
     readonly property var mentions: loaded
-        ? records.map(r => Object.assign({ id: r.record_id }, r)).filter(m => known(m))
+        ? records.map(r => Object.assign({ id: r.record_id }, r, {
+            channel: !!r.channel || CollabPane.isChannelConversation(r.thread_id || "", !!channelOf(r.thread_id || ""))
+          })).filter(m => known(m))
         : items.filter(i => i.kind === "mention").map(a => fromActivity(a)).filter(m => known(m))
     readonly property var shown: mentions.filter(m => !chip
         || (chip === "unread" ? m.unread

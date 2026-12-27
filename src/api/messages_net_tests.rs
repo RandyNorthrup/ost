@@ -1160,6 +1160,22 @@ fn teams_reads_no_read_horizons_for_notes_a_new_chat_or_a_preview() {
     }
 }
 
+#[test]
+fn teams_reads_no_read_horizons_for_an_old_channel() {
+    let two = ["8:orgid:a".to_string(), "8:orgid:b".to_string()];
+    let id = "19:horizons-old-channel@thread.skype";
+    // Its id ends as a group chat's: only a team's list tells.
+    assert!(reads_horizons(id, &two, true));
+    crate::api::teams::remember_listed_channels(&[crate::api::teams::ListTeam {
+        channels: vec![crate::api::teams::ListChannel {
+            id: id.into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }]);
+    assert!(!reads_horizons(id, &two, true));
+}
+
 #[tokio::test]
 async fn a_threads_modality_and_a_conversations_facts_are_read() {
     let server = MockServer::start();

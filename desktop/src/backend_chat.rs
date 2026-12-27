@@ -6578,6 +6578,7 @@ impl qobject::ChatBackend {
             let chat = chat_logic::display_message_conversation(
                 &target.thread_id,
                 raw["reply_root"].as_str().unwrap_or_default(),
+                self.is_channel_conversation(&target.thread_id),
             );
             let mut o = new_outgoing(
                 &self.rust().teams_json,
@@ -7771,7 +7772,7 @@ impl qobject::ChatBackend {
         // The chat list shows typing in any chat (not channels, not above
         // the roster limit: Teams' maxRosterSizeInGroupChatChatServiceLimit).
         if !mine
-            && !t.conversation_id.ends_with("@thread.tacv2")
+            && !self.is_channel_conversation(&t.conversation_id)
             && api::messages::roster_size(&t.conversation_id)
                 .is_none_or(|n| n <= api::messages::MAX_ROSTER)
         {
@@ -7797,7 +7798,7 @@ impl qobject::ChatBackend {
         // its roster limit.
         if t.conversation_id != chat
             || mine
-            || chat.ends_with("@thread.tacv2")
+            || self.is_channel_conversation(&chat)
             || api::messages::roster_size(&chat).is_some_and(|n| n > api::messages::MAX_ROSTER)
         {
             return;
@@ -10796,7 +10797,7 @@ impl qobject::ChatBackend {
     pub(super) fn load_chat_members(mut self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
         self.as_mut().show_chat_members("[]");
-        if chat_id.is_empty() || chat_id.ends_with("@thread.tacv2") || chat_id.starts_with("48:") {
+        if !chat_logic::loads_chat_members(&chat_id, || teams_value(&self.rust().teams_json)) {
             return;
         }
         let qt = self.qt_thread();
@@ -11619,7 +11620,7 @@ impl qobject::ChatBackend {
             named
         };
         let id = message_id.to_string();
-        let channel = conv.ends_with("@thread.tacv2");
+        let channel = self.is_channel_conversation(&conv);
         let (url, label) = if channel {
             let tenant = teams_cli::config::Config::load()
                 .ok()

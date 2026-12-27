@@ -4093,6 +4093,7 @@ impl qobject::Backend {
 
     pub fn events_request(self: Pin<&mut Self>, kind: &QString, id: &QString, payload: &QString) {
         let (kind, id, payload) = (kind.to_string(), id.to_string(), payload.to_string());
+        let teams_json = (kind == "chatMembers").then(|| chat::teams_json().to_string());
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let p: serde_json::Value = serde_json::from_str(&payload).unwrap_or_default();
@@ -4366,7 +4367,15 @@ impl qobject::Backend {
                     // for the main window's chat): the header's roster count.
                     "chatMembers" => {
                         let thread = s("thread");
-                        anyhow::ensure!(thread.starts_with("19:") && !thread.ends_with("@thread.tacv2"), "Not a chat");
+                        anyhow::ensure!(
+                            chat_logic::allows_window_chat_members(&thread, || {
+                                teams_json
+                                    .as_deref()
+                                    .and_then(|j| serde_json::from_str(j).ok())
+                                    .unwrap_or_default()
+                            }),
+                            "Not a chat"
+                        );
                         let text = retry_throttled(|| members_with_presence(&thread)).await?;
                         Ok(serde_json::from_str(&text)?)
                     }

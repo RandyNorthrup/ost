@@ -9011,9 +9011,12 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
             .collect();
     }
     // Channels' last activity (the new chat form's local channel search
-    // orders by it).
+    // orders by it; readers look up only listed channels in teams_json).
     if let Ok(mut m) = CHANNEL_ACTIVITY.lock() {
-        for c in chats.iter().filter(|c| c.id.ends_with("@thread.tacv2")) {
+        for c in chats
+            .iter()
+            .filter(|c| chat_logic::is_channel_activity_candidate(&c.id))
+        {
             m.insert(c.id.clone(), c.activity_ms);
         }
     }

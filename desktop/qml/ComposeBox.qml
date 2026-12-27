@@ -8,6 +8,7 @@ import QtQuick.Dialogs
 import com.ost.desktop
 import "mention_query.mjs" as MentionQuery
 import "bot_menu.mjs" as BotMenu
+import "collab_pane.mjs" as CollabPane
 import "draft_keys.mjs" as DraftKeys
 
 // Teams' simplified compose (266342), measured on winpc. The same box is the
@@ -3334,6 +3335,9 @@ Item {
         copilotPopover.openFor()
     }
     function copilotForTest() { return copilotPopover }
+    readonly property bool inChannel: CollabPane.isChannelIn(
+        String(root.chatId || (root.chats ? root.chats.currentChatId : "") || "").split(";")[0],
+        root.chats && root.chats.teamsJson ? root.chats.teamsJson : "")
     CopilotPopover {
         id: copilotPopover
         compose: root
@@ -3341,7 +3345,7 @@ Item {
         postMode: root.post
         proofread: root.copilotState.proofread !== false
         threadId: root.chatId
-        contextType: String(root.chatId || Backends.chat.currentChatId).indexOf("@thread.tacv2") >= 0 ? "Channel" : "Chat"
+        contextType: root.inChannel ? "Channel" : "Chat"
         onReplaced: html => { root.setHtml(html); root.focusEditor() }
     }
     Shortcut {
@@ -3438,7 +3442,7 @@ Item {
             CloudAttach {
                 id: attachItem
                 chatId: String(root.chatId || Backends.chat.currentChatId)
-                channel: chatId.indexOf("@thread.tacv2") >= 0
+                channel: root.inChannel
                 teamName: root.editTeamName
                 teamId: root.editTeamId
                 onUploadRequested: editUpload.open()

@@ -2156,9 +2156,18 @@ impl qobject::AppHostBackend {
 
     fn tabs_load_into(mut self: Pin<&mut Self>, chat_id: &QString, meeting: bool) {
         let chat = chat_id.to_string();
+        // (The call window asks here for a legacy channel's meeting too: its
+        // post isn't known there, so its thread's tabs are all it gets.)
+        let is_chat = if meeting {
+            !chat.ends_with("@thread.tacv2")
+        } else {
+            !chat_logic::is_channel_conversation(&chat, || {
+                serde_json::from_str(&chat::teams_json().to_string()).unwrap_or_default()
+            })
+        };
         // (The call window's answer changes with each load, the same tabs
         // again too: it shows them only once their answer comes.)
-        if meeting && !chat.ends_with("@thread.tacv2") {
+        if meeting && is_chat {
             self.as_mut().set_meeting_tabs_json(QString::from(
                 json!({ "channel": chat, "kind": "chat", "loading": true })
                     .to_string()
@@ -2168,7 +2177,7 @@ impl qobject::AppHostBackend {
         // A channel's tabs come from channel_tabs_load (with their moves and
         // conversations); a chat load racing it while the conversation
         // isn't yet known to be a channel must not replace them.
-        if chat.ends_with("@thread.tacv2") {
+        if !is_chat {
             return;
         }
         let slot = if meeting {

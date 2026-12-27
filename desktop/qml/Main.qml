@@ -1091,7 +1091,7 @@ Window {
     /// its name and icon.
     function navPlace(e) {
         if (e.view === "chat" && e.chatId) {
-            if (e.chatId.endsWith("@thread.tacv2")) {
+            if (window.isChannelId(e.chatId)) {
                 const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
                 const team = teams.find(t => (t.channels || []).some(c => c.id === e.chatId))
                 const ch = team ? team.channels.find(c => c.id === e.chatId) : null
@@ -3297,10 +3297,10 @@ Window {
         // (By the layout, not the pane shown: browsing the separate Teams
         // app keeps the Chat badge as it is.)
         unreadChats: chatList.badgeChats + (window.splitView
-            ? mentionsView.mentions.filter(m => m.unread && !(m.thread_id || "").endsWith("@thread.tacv2")).length
+            ? mentionsView.mentions.filter(m => m.unread && !window.isChannelId(m.thread_id || "")).length
             : chatList.mentionsUnread + chatList.followedUnread)
         unreadActivity: chatBackend.activityUnread
-        unreadTeams: window.splitView ? mentionsView.mentions.filter(m => m.unread && (m.thread_id || "").endsWith("@thread.tacv2")).length + chatList.followedUnread : 0
+        unreadTeams: window.splitView ? mentionsView.mentions.filter(m => m.unread && window.isChannelId(m.thread_id || "")).length + chatList.followedUnread : 0
         // --view=<app> opens that rail app (for captures).
         Component.onCompleted: {
             const v = Qt.application.arguments.find(a => a.startsWith("--view="))
@@ -3416,7 +3416,7 @@ Window {
                 subtitle: theme.activityPlace(a.context) + (a.channel ? " > " + a.channel : ""),
                 thread: a.thread_id || "", actorName: a.actor_name || "", actorOid: (a.actor_mri || "").startsWith("8:orgid:") ? a.actor_mri.slice(8) : "",
                 avatarName: a.actor_name || a.title, photoId: (a.actor_mri || "").startsWith("8:orgid:") ? a.actor_mri.slice(8) : "", emoji: a.emoji || "",
-                channel: (a.thread_id || "").endsWith("@thread.tacv2") }))
+                channel: window.isChannelId(a.thread_id || "") }))
             const me = backend.userName
             const chats = chatList.chats.filter(c => !c.hidden && !c.unlisted && !c.empty && c.time).map(c => ({
                 kind: "chat", id: c.id, time: c.time, title: c.name, unread: !!c.unread && !c.muted,
@@ -5452,6 +5452,7 @@ Window {
         visible: rail.current === "chat" && chatList.draftsOpen
         anchors { top: statusBar.bottom; bottom: parent.bottom; left: chatList.right; right: parent.right }
         drafts: chatBackend.draftsJson ? JSON.parse(chatBackend.draftsJson) : []
+        teamsJson: chatBackend.teamsJson
         // A channel reply's draft opens its post in its channel, as a
         // message link does (its thread, whose box has the text), not as a
         // chat of that key (TASK-1014).

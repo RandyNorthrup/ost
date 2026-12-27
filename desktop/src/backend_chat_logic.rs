@@ -139,6 +139,24 @@ pub(crate) fn is_channel_conversation(id: &str, teams: impl FnOnce() -> Value) -
         || (id.ends_with("@thread.skype") && team_channel_ids(&teams()).contains(id))
 }
 
+/// Thread ids whose activity time `load_overview` records for the new-chat
+/// form's local channel search. Readers only look up ids listed under
+/// `teams_json`, so an unlisted `@thread.skype` chat is never treated as a
+/// channel.
+pub(crate) fn is_channel_activity_candidate(id: &str) -> bool {
+    id.ends_with("@thread.tacv2") || id.ends_with("@thread.skype")
+}
+
+/// Whether the chat-window roster request (`chatMembers`) accepts `thread`.
+pub(crate) fn allows_window_chat_members(thread: &str, teams: impl FnOnce() -> Value) -> bool {
+    thread.starts_with("19:") && !is_channel_conversation(thread, teams)
+}
+
+/// Whether opening `chat_id` in the main window should load its chat roster.
+pub(crate) fn loads_chat_members(chat_id: &str, teams: impl FnOnce() -> Value) -> bool {
+    !chat_id.is_empty() && !chat_id.starts_with("48:") && !is_channel_conversation(chat_id, teams)
+}
+
 /// A post's other channels as the composer chose them: channels only (a
 /// legacy `@thread.skype` one when the teams list names it), not the
 /// post's own.
@@ -365,11 +383,12 @@ pub(crate) fn apply_pushed_message(chats: &mut Vec<Value>, id: &str, msg: &Value
 /// Where a card's messageBack display text goes: a channel post's card
 /// answers in the post's thread (`<channel>;messageid=<post>`), any other
 /// card in its own conversation.
-pub(crate) fn display_message_conversation(thread: &str, reply_root: &str) -> String {
-    if thread.ends_with("@thread.tacv2")
-        && !reply_root.is_empty()
-        && reply_root.bytes().all(|b| b.is_ascii_digit())
-    {
+pub(crate) fn display_message_conversation(
+    thread: &str,
+    reply_root: &str,
+    channel: bool,
+) -> String {
+    if channel && !reply_root.is_empty() && reply_root.bytes().all(|b| b.is_ascii_digit()) {
         format!("{thread};messageid={reply_root}")
     } else {
         thread.to_string()
@@ -635,6 +654,36 @@ mod tests {
     }
 
     #[test]
+    fn a_listed_legacy_channel_loads_no_chat_roster() {
+        let teams = json!([{"channels": [{"id": "19:listed@thread.skype"}]}]);
+        for (id, chat) in [
+            ("19:listed@thread.skype", false),
+            ("19:modern@thread.tacv2", false),
+            // A group chat can have an old id too: only a team's is a channel.
+            ("19:unlisted@thread.skype", true),
+            ("19:chat@thread.v2", true),
+            ("48:notes", false),
+            ("", false),
+        ] {
+            assert_eq!(loads_chat_members(id, || teams.clone()), chat, "{id}");
+            assert_eq!(
+                allows_window_chat_members(id, || teams.clone()),
+                chat,
+                "{id}"
+            );
+        }
+        // Before the teams list is there, nothing is known to be a channel's.
+        assert!(loads_chat_members("19:listed@thread.skype", || Value::Null));
+    }
+
+    #[test]
+    fn an_old_channels_activity_time_is_kept_for_the_channel_search() {
+        assert!(is_channel_activity_candidate("19:modern@thread.tacv2"));
+        assert!(is_channel_activity_candidate("19:listed@thread.skype"));
+        assert!(!is_channel_activity_candidate("19:chat@thread.v2"));
+    }
+
+    #[test]
     fn cross_posts_go_to_listed_channels_but_not_the_origin() {
         let teams = json!([{"channels": [{"id": "19:listed@thread.skype"}]}]);
         let chosen = [
@@ -886,16 +935,21 @@ mod tests {
     fn a_post_cards_display_text_answers_in_the_posts_thread() {
         let channel = "19:c@thread.tacv2";
         assert_eq!(
-            display_message_conversation(channel, "1700000000123"),
+            display_message_conversation(channel, "1700000000123", true),
             "19:c@thread.tacv2;messageid=1700000000123"
         );
-        // A chat's card, or no post: its own conversation.
-        assert_eq!(display_message_conversation(channel, ""), channel);
+        // An old channel's too, whose id ends as a group chat's.
         assert_eq!(
-            display_message_conversation("19:chat@thread.v2", "1700000000123"),
+            display_message_conversation("19:old@thread.skype", "1700000000123", true),
+            "19:old@thread.skype;messageid=1700000000123"
+        );
+        // A chat's card, or no post: its own conversation.
+        assert_eq!(display_message_conversation(channel, "", true), channel);
+        assert_eq!(
+            display_message_conversation("19:chat@thread.v2", "1700000000123", false),
             "19:chat@thread.v2"
         );
         // (Only a post id: nothing else is put into the conversation id.)
-        assert_eq!(display_message_conversation(channel, "1;x"), channel);
+        assert_eq!(display_message_conversation(channel, "1;x", true), channel);
     }
 }

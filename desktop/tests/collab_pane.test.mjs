@@ -3,6 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { isChannelConversation, isChannelIn, paneForConversation } from "../qml/collab_pane.mjs";
 
 test("a listed legacy channel opens in Teams, not Chats", () => {
@@ -25,4 +26,15 @@ test("the teams list tells a legacy channel from a group chat", () => {
     assert.equal(isChannelIn("19:modern@thread.tacv2", ""), true);
     assert.equal(isChannelIn("19:chat@thread.v2", teams), false);
     assert.equal(isChannelIn("19:listed@thread.skype", "not json"), false);
+});
+
+test("Main.qml history, split unread mention counts and hub activity use isChannelId", () => {
+    const main = readFileSync(new URL("../qml/Main.qml", import.meta.url), "utf8");
+    const nav = main.slice(main.indexOf("function navPlace(e)"), main.indexOf("function navPlace(e)") + 600);
+    assert.ok(nav.includes("if (window.isChannelId(e.chatId))"), "navPlace must classify listed legacy channels");
+    const unread = main.slice(main.indexOf("unreadChats:"), main.indexOf("unreadChats:") + 450);
+    assert.ok(unread.includes("!window.isChannelId(m.thread_id || \"\")"), "unreadChats must exclude listed legacy channels");
+    assert.ok(unread.includes("window.isChannelId(m.thread_id || \"\")"), "unreadTeams must include listed legacy channels");
+    const hub = main.slice(main.indexOf("id: hubPublisher"), main.indexOf("id: hubPublisher") + 900);
+    assert.ok(hub.includes("channel: window.isChannelId(a.thread_id || \"\")"), "hubPublisher activity must classify listed legacy channels");
 });

@@ -6850,7 +6850,10 @@ pub fn not_read_whatever_the_members(chat_id: &str, receipts_on: bool) -> Option
     if chat_id.contains("preview-") {
         return Some("a preview thread");
     }
-    if chat_id.ends_with("@thread.tacv2") {
+    // (A legacy channel's id ends as a group chat's: the teams list tells.)
+    if chat_id.ends_with("@thread.tacv2")
+        || (chat_id.ends_with("@thread.skype") && super::teams::listed_channel(chat_id).is_some())
+    {
         return Some("a channel");
     }
     None

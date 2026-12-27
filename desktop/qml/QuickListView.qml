@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import com.ost.desktop
+import "collab_pane.mjs" as CollabPane
 
 // Quick views ▸ Followed threads and Saved, as Teams desktop lays them out
 // (measured on winpc 2026-11-09): a 380 px list beside the conversation's
@@ -91,12 +92,19 @@ Rectangle {
         return r.is_due ? qsTr("Due %1").arg(t) : t
     }
     readonly property var teams: Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []
+    function withChannel(i) {
+        if (i.channel || !CollabPane.isChannelConversation(i.thread_id || "", !!channelOf(i.thread_id || "")))
+            return i
+        return Object.assign({}, i, { channel: true })
+    }
     // (Teams drops a thread whose conversation it doesn't know — its slice
     // item needs one — so a followed thread of a channel you're no longer
     // in, or one that was deleted, isn't listed.)
-    readonly property var shown: reminders ? reminderItems.filter(r => !pills.length || pills.indexOf(reminderState(r)) >= 0) : items.filter(i => (!chip
-        || (chip === "unread" ? i.unread : chip === "channels" ? i.channel : !i.channel))
-        && (!followed || !i.channel || !teams.length || !!channelOf(i.thread_id)))
+    readonly property var shown: reminders
+        ? reminderItems.map(r => withChannel(r)).filter(r => !pills.length || pills.indexOf(reminderState(r)) >= 0)
+        : items.map(i => withChannel(i)).filter(i => (!chip
+            || (chip === "unread" ? i.unread : chip === "channels" ? i.channel : !i.channel))
+            && (!followed || !i.channel || !teams.length || !!channelOf(i.thread_id)))
     color: root.th.surface
     // Up / Down / Home / End through the rows, as Teams' (ListKeys).
     property alias enterToOpen: keys.enterToOpen
