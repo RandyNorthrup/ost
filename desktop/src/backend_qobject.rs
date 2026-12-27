@@ -7015,8 +7015,9 @@ fn open_this_accounts_drafts() {
 fn forget_shown_account() {
     chat::set_chats_json(QString::from("[]"));
     chat::set_messages_json(QString::from("[]"));
-    // No meeting's masking carries over to the next account (TASK-0642).
-    identity_mask::forget();
+    // No meeting's masking carries over to the next account (TASK-0642); a
+    // call still on keeps it until OST restarts.
+    identity_mask::forget_with_the_views(a_call_is_on());
     chat::set_messages_cached(false);
     // The messages kept from chats' last visits (shown again when one
     // reopens) go with the account.

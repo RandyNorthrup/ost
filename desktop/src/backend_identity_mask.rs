@@ -4104,6 +4104,17 @@ pub(crate) fn forget() {
     note_call_post(None);
 }
 
+/// The account's views went (a refused sign-in, another account's):
+/// [`forget`], unless a call of it is still on (`call_on`). That goes on
+/// showing people, so it keeps what its meeting hides, and what the
+/// meetings before it did, until OST restarts at its end (the same account
+/// back meanwhile goes on with it; TASK-1337).
+pub(crate) fn forget_with_the_views(call_on: bool) {
+    if !call_on {
+        forget();
+    }
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 #[path = "backend_identity_mask_tests.rs"]

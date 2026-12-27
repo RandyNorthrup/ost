@@ -1634,7 +1634,7 @@ mod tests {
         for piece in [
             "chat::set_chats_json(QString::from(\"[]\"));",
             "chat::set_messages_json(QString::from(\"[]\"));",
-            "identity_mask::forget();",
+            "identity_mask::forget_with_the_views(a_call_is_on());",
             "chat::set_current_chat_id(QString::default());",
             ".chats.clear();",
             ".unread.clear();",

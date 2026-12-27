@@ -1068,6 +1068,48 @@ fn another_account_signing_in_ends_the_last_ones_kept_masking() {
     assert_eq!(owner_now(&path), canon(ME));
 }
 
+/// TASK-1337: the account's views go while a call of it is on: what its
+/// meeting hides stays hidden, someone who left too, at a refused sign-in
+/// and once another account signed in, with and without a new roster. With
+/// no call on, all of it goes.
+#[test]
+fn a_call_keeps_its_masking_when_the_accounts_views_go() {
+    for (another, roster_again) in [(false, false), (false, true), (true, false), (true, true)] {
+        let mut alone = alone();
+        let path = alone.on_disk("call-on");
+        forget();
+        signed_in(None);
+        assert_eq!(owner_now(&path), canon(ME));
+        assert!(set(attendee(
+            MEETING,
+            &[hidden(IDA, "Ida Moss"), hidden(LEFT, "Lea Gone")]
+        )));
+        set(attendee(MEETING, &[hidden(IDA, "Ida Moss")]));
+        forget_with_the_views(true);
+        if another {
+            another_signs_in(&work(HAL), ME);
+            std::fs::remove_file(&path).unwrap();
+        }
+        owner_now(&path);
+        if roster_again {
+            set(attendee(MEETING, &[hidden(IDA, "Ida Moss")]));
+        }
+        let case = format!("another: {another}, a new roster: {roster_again}");
+        let caption = json!([{ "id": IDA, "name": "Ida Moss", "text": "Lea Gone said so" }]);
+        let caption = scrub_call_json(&caption.to_string(), false);
+        assert!(!caption.contains("Ida Moss"), "{case}: {caption}");
+        assert!(!caption.contains("Lea Gone"), "{case}: {caption}");
+        assert!(current().identity_hidden(IDA), "{case}");
+        assert_eq!(chat_text(MEETING, "Ida Moss"), "Hi Attendee", "{case}");
+        assert_eq!(chat_text(MEETING, "Lea Gone"), "Hi Attendee", "{case}");
+        assert!(flush_kept(None));
+        assert_eq!(path.exists(), !another, "{case}");
+        forget_with_the_views(false);
+        assert!(!current().active, "{case}: no call on");
+        signed_in(None);
+    }
+}
+
 /// TASK-1293: what the last account's masking still has to write (a slow
 /// disk) is written before another account's sign-in goes on to its file.
 #[test]

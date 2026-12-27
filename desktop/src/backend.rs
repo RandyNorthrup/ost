@@ -7086,12 +7086,29 @@ impl CallIds {
             .map(|(id, thread, _, _)| (id.clone(), thread.clone()))
             .unwrap_or_default()
     }
+
+    /// Whether one is on or held (not only ringing).
+    fn any_on(&self) -> bool {
+        self.placed.is_some()
+            || self.answered.is_some()
+            || self.held_main.is_some()
+            || !self.held_waiting.is_empty()
+    }
 }
 
 /// The ids last published, to queue only changes.
 fn last_call_ids() -> &'static std::sync::Mutex<CallIds> {
     static LAST: OnceLock<std::sync::Mutex<CallIds>> = OnceLock::new();
     LAST.get_or_init(Default::default)
+}
+
+/// Whether a call of ours is on or held, as the call slot was last let go
+/// of (any thread; one that only rings isn't).
+fn a_call_is_on() -> bool {
+    last_call_ids()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .any_on()
 }
 
 /// Mirror the calls' ids on the call's object (Qt thread), when they changed.
@@ -25734,6 +25751,39 @@ mod call_slot_tests {
             ids.placed_id_thread(),
             ("c1".into(), "19:m@thread.v2".into())
         );
+    }
+
+    /// A call placed, answered or held is on; one that rings isn't.
+    #[test]
+    fn a_ringing_call_alone_isnt_on() {
+        let on = [
+            CallIds {
+                placed: Some(("c1".into(), "19:m@thread.v2".into(), "p".into(), "e".into())),
+                ..Default::default()
+            },
+            CallIds {
+                answered: Some("c2".into()),
+                ..Default::default()
+            },
+            CallIds {
+                held_main: Some("c3".into()),
+                ..Default::default()
+            },
+            CallIds {
+                held_waiting: vec!["c4".into()],
+                ..Default::default()
+            },
+        ];
+        for ids in on {
+            assert!(ids.any_on(), "{ids:?}");
+        }
+        let rings = CallIds {
+            ringing_group: Some("19:g@thread.v2".into()),
+            ringing: Some((Some("c5".into()), None)),
+            ..Default::default()
+        };
+        assert!(!rings.any_on());
+        assert!(!CallIds::default().any_on());
     }
 
     /// The Qt thread puts and takes the placing call's cancel without the
