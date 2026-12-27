@@ -7,6 +7,9 @@ import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtCore
 import "calendar_layout.js" as Layout
+import "focus_scroll.mjs" as FocusScroll
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
 
 // A channel's Channel calendar tab (Microsoft's calendar-tab app,
 // 44263ed4-f1ac-4e96-93aa-d24dd50459ea, which Teams draws itself: its tab
@@ -24,6 +27,13 @@ import "calendar_layout.js" as Layout
 // - the days follow the mailbox's work week (Outlook's options).
 // The events are the team's group calendar narrowed to the channel
 // (api::channel_meetings, as the channel's Meetings pane).
+// By keyboard (TASK-0857): the bar's two sides are a Tab stop each, Left and
+// Right along them; the meetings are one, as an event is in Teams' calendar:
+// Up and Down go through the day's, Left and Right to the nearest one in the
+// next day that has any, Home and End to the first and the last, Enter or
+// Space opens one, and its Join is the next stop. The hours scroll along. The
+// meetings coming in make them all anew: the keyboard stays on its meeting,
+// or on the one in its place.
 Rectangle {
     id: tab
     /// The window's theme, typed (one context lookup for the whole file).
@@ -85,7 +95,9 @@ Rectangle {
             if (!r.ok && !tab.loading) return
             tab.loading = false
             tab.failed = !r.ok
+            const at = tab.keysOn, place = tab.order.findIndex(o => o.key === at)
             tab.meetings = r.ok && r.data ? (r.data.meetings || []) : []
+            if (at !== "") tab.keepKeys(at, place)
         }
     }
     // Each day's meetings, laid out side by side where they overlap.
@@ -106,6 +118,43 @@ Rectangle {
         flush()
         return out
     }
+    // The meetings in the order they read, each day's by time: what the arrows
+    // go through. (One over midnight is there in both days.)
+    readonly property var order: days.reduce((all, d, n) => all.concat(dayEvents(d).map(ev => ({ key: keyFor(d, ev.m), day: n, start: ev.start }))), [])
+    function keyFor(day, m) { return day.getTime() + "|" + m.id }
+    /// The meeting with the keyboard on it or its Join ("" once it goes
+    /// elsewhere; kept while its week changes), and the one Tab lands on.
+    property string keysOn: ""
+    property string lastOn: ""
+    readonly property string stop: order.some(o => o.key === lastOn) ? lastOn : order.length ? order[0].key : ""
+    /// The meeting `key` takes the focus.
+    signal focusMeeting(string key)
+    /// The meetings were made anew under the keyboard.
+    function keepKeys(key, place) {
+        const to = order.find(o => o.key === key) || order[Math.min(Math.max(0, place), order.length - 1)]
+        if (to) focusMeeting(to.key)
+        else barStart.forceActiveFocus(Qt.OtherFocusReason)
+    }
+    /// An arrow, Home or End on the meeting `key`. (The days run left to right
+    /// whatever the language, as they are drawn.)
+    function arrow(e, key) {
+        if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier | Qt.ShiftModifier)) return false
+        const i = order.findIndex(o => o.key === key), at = order[i]
+        if (!at) return false
+        let to = null
+        if (e.key === Qt.Key_Home) to = order[0]
+        else if (e.key === Qt.Key_End) to = order[order.length - 1]
+        else if (e.key === Qt.Key_Up || e.key === Qt.Key_Down) {
+            const o = order[i + (e.key === Qt.Key_Down ? 1 : -1)]
+            if (o && o.day === at.day) to = o
+        } else if (e.key === Qt.Key_Left || e.key === Qt.Key_Right) {
+            const days = order.filter(o => e.key === Qt.Key_Right ? o.day > at.day : o.day < at.day).map(o => o.day)
+            const day = e.key === Qt.Key_Right ? Math.min(...days) : Math.max(...days)
+            for (const o of order) if (o.day === day && (!to || Math.abs(o.start - at.start) < Math.abs(to.start - at.start))) to = o
+        } else return false
+        if (to) focusMeeting(to.key)
+        return true
+    }
     // Teams scrolls to an hour before now when today is shown (as far as
     // the hours go), else to the working day's start.
     function scrollToWork() {
@@ -119,6 +168,13 @@ Rectangle {
     readonly property color lineSolid: tab.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
     readonly property color lineDash: tab.th.pick("#E5E5E5", "#383838", "#FFFFFF")
 
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: tab.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
     // The bar.
     component BarItem: Rectangle {
         id: bi
@@ -141,29 +197,32 @@ Rectangle {
         HoverHandler { id: biH; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: bi.clicked() }
         ToolTip.visible: bi.tip !== "" && biH.hovered; ToolTip.delay: 500; ToolTip.text: bi.tip
+        FocusOutline {}
         Accessible.role: Accessible.Button; Accessible.name: bi.tip || bi.label
-        activeFocusOnTab: true
-        Keys.onReturnPressed: clicked(); Keys.onSpacePressed: clicked()
+        Accessible.onPressAction: bi.clicked()
     }
     Rectangle {
         id: bar
         width: parent.width; height: 40
         color: tab.th.pick("#FFFFFF", "#292929", "#000000")
-        Row {
+        RovingRow {
+            id: barStart
+            items: [todayBtn, previousBtn, nextBtn, monthBtn]
             x: 20; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-            BarItem { icon: "calendar-today-20"; label: qsTr("Today"); onClicked: tab.anchor = new Date() }
-            BarItem { icon: "chevron-left-20"; tip: tab.view === "day" ? qsTr("Previous day") : qsTr("Previous week"); onClicked: tab.shift(-1) }
-            BarItem { icon: "chevron-right-20"; tip: tab.view === "day" ? qsTr("Next day") : qsTr("Next week"); onClicked: tab.shift(1) }
+            BarItem { id: todayBtn; icon: "calendar-today-20"; label: qsTr("Today"); onClicked: tab.anchor = new Date() }
+            BarItem { id: previousBtn; icon: "chevron-left-20"; tip: tab.view === "day" ? qsTr("Previous day") : qsTr("Previous week"); onClicked: tab.shift(-1) }
+            BarItem { id: nextBtn; icon: "chevron-right-20"; tip: tab.view === "day" ? qsTr("Next day") : qsTr("Next week"); onClicked: tab.shift(1) }
             BarItem {
                 id: monthBtn
                 label: tab.th.fmtDate(tab.days.length ? tab.days[0] : tab.anchor, "MMMM yyyy"); strong: true; chevron: true
                 onClicked: monthMenu.openFor(monthBtn)
             }
         }
-        Row {
+        RovingRow {
+            items: [addBtn, viewBtn]
             anchors { right: parent.right; rightMargin: 20; verticalCenter: parent.verticalCenter }
             spacing: 8
-            BarItem { icon: "add-20"; label: qsTr("Add new event"); onClicked: tab.addEvent() }
+            BarItem { id: addBtn; icon: "add-20"; label: qsTr("Add new event"); onClicked: tab.addEvent() }
             BarItem {
                 id: viewBtn
                 icon: "calendar-work-week-20"; chevron: true
@@ -175,14 +234,15 @@ Rectangle {
     }
     MenuPopup {
         id: viewMenu
-        function openFor(item) { parent = item; x = item.width - width; y = item.height + 2; open() }
+        // (By keyboard the button has the focus: the menu's outline shows.)
+        function openFor(item) { const keys = item.activeFocus; parent = item; x = item.width - width; y = item.height + 2; open(); focusRing = keys }
         items: [{ label: qsTr("Day") }, { label: qsTr("Work week") }, { label: qsTr("Week") }]
         onPicked: i => tab.view = ["day", "workweek", "week"][i]
     }
     // The month ▾: the months around this one.
     MenuPopup {
         id: monthMenu
-        function openFor(item) { parent = item; x = 0; y = item.height + 2; open() }
+        function openFor(item) { const keys = item.activeFocus; parent = item; x = 0; y = item.height + 2; open(); focusRing = keys }
         readonly property var months: Array.from({ length: 7 }, (_, i) => new Date(tab.anchor.getFullYear(), tab.anchor.getMonth() + i - 3, 1))
         items: months.map(m => ({ label: tab.th.fmtDate(m, "MMMM yyyy") }))
         onPicked: i => tab.anchor = months[i]
@@ -228,6 +288,13 @@ Rectangle {
         contentWidth: width; contentHeight: 24 * tab.hourHeight
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { }
+        readonly property Item focusedItem: Window.activeFocusItem
+        onFocusedItemChanged: {
+            FocusScroll.reveal(grid, focusedItem)
+            // (Gone elsewhere; a meeting that goes leaves it on nothing, or
+            // on what holds the hours.)
+            if (focusedItem && !FocusWithin.within(focusedItem, grid) && !FocusWithin.within(grid, focusedItem)) tab.keysOn = ""
+        }
         Repeater {
             model: 24
             Text {
@@ -326,14 +393,38 @@ Rectangle {
                             Text { id: joinText; anchors.centerIn: parent; text: qsTr("Join"); font.family: tab.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: tab.th.onFill(joinBtn, tab.th.textOnBrand) }
                             HoverHandler { id: joinH; cursorShape: Qt.PointingHandCursor }
                             TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: tab.joinMeeting(tile.m) }
+                            onActiveFocusChanged: if (activeFocus) tile.note()
+                            // (Over, or too narrow now: on to its meeting.)
+                            onVisibleChanged: if (!visible && activeFocus) tile.forceActiveFocus(Qt.OtherFocusReason)
+                            activeFocusOnTab: tab.stop === tile.key || activeFocus
+                            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) tab.joinMeeting(tile.m) }
+                            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) tab.joinMeeting(tile.m) }
+                            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) tab.joinMeeting(tile.m) }
+                            FocusOutline {}
+                            Accessible.onPressAction: tab.joinMeeting(tile.m)
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("Join")
                         }
-                        activeFocusOnTab: true
-                        Keys.onReturnPressed: tab.openMeeting(tile.m)
+                        readonly property string key: tab.keyFor(col.modelData, m)
+                        Connections {
+                            target: tab
+                            // (Noted too: it may have had the focus already, for
+                            // another meeting: Qt keeps a day's tiles as long
+                            // as there are as many.)
+                            function onFocusMeeting(key) { if (key === tile.key) { tile.forceActiveFocus(Qt.TabFocusReason); tile.note() } }
+                        }
+                        /// The keyboard came to it, or its Join.
+                        function note() { tab.keysOn = tab.lastOn = key }
+                        onActiveFocusChanged: if (activeFocus) note()
+                        activeFocusOnTab: tab.stop === key || activeFocus
+                        Keys.onPressed: e => { if (tile.activeFocus) e.accepted = tab.arrow(e, tile.key) }
+                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) tab.openMeeting(tile.m) }
+                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) tab.openMeeting(tile.m) }
+                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) tab.openMeeting(tile.m) }
+                        Accessible.onPressAction: tab.openMeeting(tile.m)
                         Accessible.role: Accessible.Button
                         Accessible.name: (tile.m.subject || qsTr("(No title)")) + ", " + tab.th.time(new Date(tile.m.start)) + " - " + tab.th.time(new Date(tile.m.end))
-                        Rectangle { anchors.fill: parent; radius: 4; color: "transparent"; visible: tile.activeFocus; border.width: 2; border.color: tab.th.text }
+                        FocusOutline {}
                     }
                 }
                 // Now.
