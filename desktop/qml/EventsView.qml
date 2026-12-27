@@ -3974,7 +3974,9 @@ Rectangle {
             if (!out) { error = qsTr("Couldn't save the picture."); return }
             const scale = cropImg.sourceSize.width > 0 ? cropImg.sourceSize.width / cropImg.paintedWidth : 1
             cropBox.grabToImage(r => {
-                r.saveToFile(out)
+                // (The file is there already, empty: one not written over it
+                // isn't a picture to send.)
+                if (!r.saveToFile(out)) { error = qsTr("Couldn't save the picture."); return }
                 if (which === "cover") coverFile = "file://" + out; else logoFile = "file://" + out
                 view = "main"
             }, Qt.size(Math.round(cropBox.width * scale), Math.round(cropBox.height * scale)))
