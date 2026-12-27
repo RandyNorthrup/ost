@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls
+import "mark_key.mjs" as MarkKey
 import "people_picker.mjs" as PeoplePicker
 import "raised_hands.mjs" as RaisedHands
 import "roster_sections.mjs" as RosterSections
@@ -409,13 +410,12 @@ Rectangle {
             onTextChanged: {
                 root.query = text.trim()
                 picker.results = []
-                picker.highlighted = 0
-                picker.keyed = false
+                picker.markedMri = ""
                 if (root.canInvite && root.query.length > 0) pickDebounce.restart()
             }
-            Keys.onDownPressed: { picker.highlighted = Math.min(picker.options.length - 1, picker.highlighted + 1); picker.keyed = true }
-            Keys.onUpPressed: { picker.highlighted = Math.max(0, picker.highlighted - 1); picker.keyed = true }
-            Keys.onReturnPressed: if (picker.shown) picker.choose(picker.options[picker.highlighted])
+            Keys.onDownPressed: picker.move(1)
+            Keys.onUpPressed: picker.move(-1)
+            Keys.onReturnPressed: if (picker.shown) picker.enter()
             Keys.onEscapePressed: field.text = ""
             Accessible.role: Accessible.EditableText
             Accessible.name: root.canInvite || root.meeting ? root.invitePlaceholder : qsTr("Type a name")
@@ -489,12 +489,29 @@ Rectangle {
     Item {
         id: picker
         property var results: []
-        /// The active option, which Enter picks: the first one until the
-        /// arrow keys move it, as Teams (TASK-0568).
-        property int highlighted: 0
+        /// The option the arrow keys went to, by its MRI ("": none, Enter
+        /// picks the first, as Teams; TASK-0568). Answers, the number's
+        /// person and people joining the call change the options under it:
+        /// the mark stays on that person, wherever they are (TASK-1272).
+        property string markedMri: ""
+        /// The active option, which Enter picks (-1: the marked one is gone).
+        readonly property int highlighted: markedMri ? MarkKey.at(options, markedMri, o => o.mri) : 0
         /// The arrow keys moved the active option: only then is it drawn
         /// highlighted (Fluent's TagPicker; people_picker.mjs).
-        property bool keyed: false
+        readonly property bool keyed: markedMri !== "" && highlighted >= 0
+        function move(step) {
+            if (!options.length) return
+            markedMri = options[Math.max(0, Math.min(options.length - 1, highlighted + step))].mri
+        }
+        /// Enter rings in the one marked; gone, it only marks the first,
+        /// announced, and a second Enter rings them.
+        function enter() {
+            const e = MarkKey.enter(options, markedMri, o => o.mri)
+            if (!e) return
+            if (e.take !== undefined) { choose(options[e.take]); return }
+            markedMri = options[0].mri
+            field.Accessible.announce(options[0].name || "")
+        }
         readonly property string tag: "callinvite" + Math.floor(Math.random() * 1e9).toString(36)
         /// The number what's typed reads as (pickerPhoneNumber's {mri,
         /// display}), once your dial plan is read, so the number is the
@@ -523,16 +540,8 @@ Rectangle {
                 Backends.core.eventsRequest("pickerNumberPerson", picker.numberAsked.id, JSON.stringify({ q: root.query, mri: n.mri }))
             }
         }
-        /// The number's answer came: the active option stays the one the
-        /// arrow keys picked, by its id (Codex on #296).
-        function takeNumberLookup(lookup) {
-            const before = picker.keyed ? (picker.options[picker.highlighted] || {}).mri : ""
-            picker.numberLookup = lookup
-            if (!before) return
-            const i = picker.options.findIndex(o => o.mri === before)
-            picker.highlighted = i >= 0 ? i : 0
-            if (i < 0) picker.keyed = false
-        }
+        /// The number's answer came (the marked one stays marked by its MRI).
+        function takeNumberLookup(lookup) { picker.numberLookup = lookup }
         /// The number row (TASK-0347): Teams' picker puts it first for any
         /// text while you may dial numbers ("OST Test 2" is +167883782),
         /// with Teams' External badge; picking it rings the number into the
@@ -580,8 +589,6 @@ Rectangle {
                 try { v = JSON.parse(json) } catch (e) {}
                 if (v.q !== root.query) return
                 picker.results = v.people || []
-                picker.highlighted = 0
-                picker.keyed = false
             }
         }
         visible: shown

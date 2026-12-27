@@ -8,7 +8,8 @@ import "../qml" as Ost
 
 // Enter takes the one Up and Down marked, not whoever took its row when a new
 // answer came in (TASK-1272): the voicemail and forwarding picker saves its
-// choice at once. Gone from the answer, the first Enter only marks the first.
+// choice at once, the call's People pane rings the person into the call.
+// Gone from the answer, the first Enter only marks the first.
 // Real key events, offscreen (tools/ci/qml-tests.sh).
 Item {
     id: top
@@ -23,15 +24,31 @@ Item {
         onPicked: (mri, oid, name) => t.saved.push(name)
     }
 
+    Ost.PeoplePane {
+        id: pane
+        x: 0; y: 60; width: 360; height: 330
+        canInvite: true
+        onInvite: (mri, name) => t.rung.push(name)
+    }
+
     TestCase {
         id: t
         name: "PickerMarks"
         when: windowShown
         property var saved: []
+        property var rung: []
         function init() {
             failOnWarning(/TypeError|ReferenceError|is not a function/)
             saved = []
+            rung = []
+            pane.people = []
             vm.forceActiveFocus()
+        }
+        function find(from, test) {
+            if (!from) return null
+            if (test(from)) return from
+            for (const c of from.children) { const r = find(c, test); if (r) return r }
+            return null
         }
         function answer(names) {
             vm.people = names.map((n, i) => ({ id: n.toLowerCase(), name: n }))
@@ -68,6 +85,52 @@ Item {
             compare(marked(), "Dan", "it marks the first")
             keyClick(Qt.Key_Return)
             compare(saved, ["Dan"], "a second Enter saves it")
+        }
+
+        // The call's People pane: its options come from a search answer, the
+        // number's person, and leave out whoever is in the call.
+        function inviteBox() { return find(pane, it => it.Accessible.role === Accessible.EditableText && it.Accessible.name === pane.invitePlaceholder) }
+        function picker() { return find(pane, it => it.markedMri !== undefined && it.tag !== undefined) }
+        function found(names) {
+            backend.eventsReply(picker().tag, JSON.stringify({ q: "de", people: names.map(n => ({ mri: "8:orgid:" + n.toLowerCase(), name: n })) }))
+        }
+        function lit() { const p = picker(); return p.highlighted >= 0 ? p.options[p.highlighted].name : "" }
+        function typeInvite() { inviteBox().forceActiveFocus(); keyClick("d"); keyClick("e") }
+
+        function test_invite_rings_the_one_marked() {
+            typeInvite()
+            found(["Dee", "Dev"])
+            keyClick(Qt.Key_Down)
+            compare(lit(), "Dev")
+            found(["Dan", "Dot", "Dev"])
+            compare(lit(), "Dev", "the mark went along")
+            keyClick(Qt.Key_Return)
+            compare(rung, ["Dev"])
+        }
+
+        function test_invite_after_someone_joined() {
+            typeInvite()
+            found(["Dee", "Dev", "Dot"])
+            keyClick(Qt.Key_Down)
+            compare(lit(), "Dev")
+            // (Dee joins the call: the options leave her out.)
+            pane.people = [{ id: "8:orgid:dee", name: "Dee" }]
+            compare(lit(), "Dev")
+            keyClick(Qt.Key_Return)
+            compare(rung, ["Dev"], "the one marked, not who took the row")
+        }
+
+        function test_invite_gone_only_marks_the_first() {
+            typeInvite()
+            found(["Dee", "Dev"])
+            keyClick(Qt.Key_Down)
+            found(["Dan", "Dee"])
+            compare(lit(), "", "gone: nothing marked")
+            keyClick(Qt.Key_Return)
+            compare(rung, [], "Enter rings nobody")
+            compare(lit(), "Dan", "it marks the first")
+            keyClick(Qt.Key_Return)
+            compare(rung, ["Dan"])
         }
     }
 }
