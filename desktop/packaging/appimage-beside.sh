@@ -80,8 +80,9 @@ watch)
   while [ ! -s "$D/watch.pgid" ] && kill -0 "$pid" 2>/dev/null; do sleep 1; done
   while kill -0 "$pid" 2>/dev/null; do
     if [ -s "$D/rc" ] && [ "$(cat "$D/rc")" != 0 ]; then
-      kill -TERM -- "-$(cat "$D/watch.pgid")" 2>/dev/null || true
-      [ -s "$D/sampler.pid" ] && kill "$(cat "$D/sampler.pid")" 2>/dev/null
+      # (no "--": dash's kill takes "-TERM -<pgid>" but rejects "--" as an illegal number)
+      kill -TERM "-$(cat "$D/watch.pgid")" 2>/dev/null || true
+      [ -s "$D/sampler.pid" ] && kill "$(cat "$D/sampler.pid")" 2>/dev/null || true
       echo "::error::the AppImage's compile (in the background) failed with exit code $(cat "$D/rc"); its log follows"
       cat "$D/log"
       exit 1
