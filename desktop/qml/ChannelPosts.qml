@@ -210,7 +210,7 @@ Item {
         const id = box.postId
         const files = box.files.concat(box.cloudLines())
         // A scheduled reply leaves the box open (Teams, winpc 2026-12-01).
-        const scheduled = box.scheduleAt > 0 && !files.length
+        const scheduled = box.scheduleAt > 0
         // Its link preview or app card, delivery option, Loop component,
         // scheduled time and clip go with it, as from the channel's own
         // box (TASK-0420). (A clip still being stored holds it.)

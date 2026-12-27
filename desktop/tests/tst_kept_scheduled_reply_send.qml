@@ -157,6 +157,25 @@ Item {
             // (A scheduled reply leaves its box open, as Teams.)
             compare(view.replyBoxForTest("200"), box)
         }
+        // With a file too: it goes at that time, and the box stays open, empty.
+        function test_a_posts_channel_reply_box_stays_open_after_a_scheduled_file() {
+            const at = Date.now() + 7 * 864e5
+            keep("200", at)
+            view = postsComponent.createObject(root)
+            const box = view.openReplyForTest("200")
+            took(box, at)
+            box.files = ["/tmp/ost-plan.pdf"]
+            box.submit()
+            const sent = calls("sendThreadFilesHtml")
+            compare(sent.length, 1, "one files message")
+            compare(sent[0][3], "/tmp/ost-plan.pdf")
+            const s = indexOf("setNextSchedule", String(Math.round(at)))
+            verify(s >= 0 && s < indexOf("sendThreadFilesHtml", root.channel), "its time set before it")
+            compare(calls("sendThreadReply").length, 0)
+            compare(view.replyBoxForTest("200"), box)
+            compare(box.files, [])
+            compare(box.scheduleAt, 0)
+        }
         function test_a_posts_channel_reply_box_refuses_a_passed_time_and_keeps_it() {
             const at = Date.now() - 60000
             keep("200", at)
