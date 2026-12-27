@@ -146,6 +146,24 @@ pub(super) fn speaking_now(roster: &[Participant], ids: &[i64], shown: &str) -> 
     (shown != json).then_some(json)
 }
 
+/// The media processor's dominant speakers (`ids`, audio sources) as
+/// people: the speaker's MRI ("" for nobody) and the whole history, most
+/// recent first, as call_speakers_json has it (Teams' stage ranks
+/// speakers by it); the first is the speaker.
+pub(super) fn dominant_speakers(roster: &[Participant], ids: &[i64]) -> (String, String) {
+    let mut mris: Vec<String> = Vec::new();
+    for id in ids {
+        if let Some(p) = roster.iter().find(|p| p.audio_source == Some(*id))
+            && !mris.contains(&p.id)
+        {
+            mris.push(p.id.clone());
+        }
+    }
+    let mri = mris.first().cloned().unwrap_or_default();
+    let json = serde_json::to_string(&mris).unwrap_or_else(|_| "[]".into());
+    (mri, json)
+}
+
 #[cfg(test)]
 #[path = "data_channel_logic_tests.rs"]
 mod tests;

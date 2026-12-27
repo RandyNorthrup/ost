@@ -272,3 +272,25 @@ fn of_two_mixes_the_one_that_came_last_is_shown() {
     assert_eq!(after([&[201], &[301]]), format!("[\"{BO}\"]"));
     assert_eq!(after([&[301], &[201]]), format!("[\"{ANN}\"]"));
 }
+
+#[test]
+fn the_dominant_speaker_is_the_first_of_the_history_that_is_still_here() {
+    let one = |mri: &str| (mri.to_string(), format!("[\"{mri}\"]"));
+    // Most recent first, each person once (a source can come twice).
+    assert_eq!(
+        dominant_speakers(&roster(), &[301, 201, 301]),
+        (BO.into(), format!("[\"{BO}\",\"{ANN}\"]"))
+    );
+    // The other order is another speaker: the last event decides.
+    assert_eq!(
+        dominant_speakers(&roster(), &[201, 301]),
+        (ANN.into(), format!("[\"{ANN}\",\"{BO}\"]"))
+    );
+    // Ann left, or a source nobody sends: the next in the history speaks.
+    assert_eq!(dominant_speakers(&without_ann(), &[201, 301]), one(BO));
+    assert_eq!(dominant_speakers(&roster(), &[999, 201]), one(ANN));
+    // Nobody: an empty history, or the call ended.
+    let nobody = (String::new(), "[]".to_string());
+    assert_eq!(dominant_speakers(&roster(), &[]), nobody);
+    assert_eq!(dominant_speakers(&[], &[201, 301]), nobody);
+}

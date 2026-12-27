@@ -14577,25 +14577,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // The media processor's dominant speaker: whose audio source it is.
     if let Some(ids) = call_event_source_ids(json, "ost/dominantSpeakers/") {
         let _ = qt.queue(move |this| {
-            // The whole history, most recent first, as people (Teams'
-            // stage ranks speakers by it); the first is the speaker.
-            let mut mris: Vec<String> = Vec::new();
-            for id in &ids {
-                if let Some(p) = this
-                    .rust()
-                    .roster
-                    .iter()
-                    .find(|p| p.audio_source == Some(*id))
-                    && !mris.contains(&p.id)
-                {
-                    mris.push(p.id.clone());
-                }
-            }
-            let mri = mris.first().cloned().unwrap_or_default();
+            let (mri, json) = data_channel_logic::dominant_speakers(&this.rust().roster, &ids);
             if calling::call_speaker_mri().to_string() != mri {
                 calling::set_call_speaker_mri(QString::from(mri.as_str()));
             }
-            let json = serde_json::to_string(&mris).unwrap_or_else(|_| "[]".into());
             if calling::call_speakers_json().to_string() != json {
                 calling::set_call_speakers_json(QString::from(json.as_str()));
             }
