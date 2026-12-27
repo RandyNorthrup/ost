@@ -1,11 +1,11 @@
 ---
 id: TASK-0959
 title: 'Chat: a late group-people result never adds people to a later New chat form'
-status: Done
+status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-22T01:10:00Z'
-updated_date: '2026-12-27T00:18:00Z'
+updated_date: '2026-12-27T00:52:00Z'
 labels:
   - chat
   - bug
@@ -23,6 +23,7 @@ Found in the TASK-0946 sweep (2026-12-22) of window- and backend-wide values the
 <!-- AC:BEGIN -->
 - [x] #1 Only the result for this form's own request adds people; reset() clears the tag
 - [x] #2 Test with a late result after reset
+- [ ] #3 Seen live: a tag picked in To:, the form started over at once, and nobody joins the new form
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -45,10 +46,7 @@ Not checked live in OST.
 Live look (with the compose slot):
 1. Ctrl+N, type a group's or tag's name in To: and pick it, at once open another chat, then Ctrl+N again: To: stays empty, also some seconds later.
 2. Pick the same group again: its people join, once each.
+
+Built so far: The people of a group or tag picked in New chat's To: join only the form that asked for them, not one started over, a refused message's or another form.
+Open: the live look.
 <!-- SECTION:NOTES:END -->
-
-## Final Summary
-
-<!-- SECTION:FINAL_SUMMARY:BEGIN -->
-The people of a group or tag picked in New chat's To: join only the form that asked for them, not one started over, a refused message's or another form.
-<!-- SECTION:FINAL_SUMMARY:END -->
