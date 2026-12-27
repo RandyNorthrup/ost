@@ -114,10 +114,11 @@ Rectangle {
             Avatar { required property var modelData; size: 32; name: modelData.name; photoId: modelData.id }
         }
         Rectangle {
+            id: moreBadge
             visible: root.unassigned.length > 4
             width: 32; height: 32; radius: 16
             color: root.th.cardStroke
-            Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: "+" + (root.unassigned.length - 4); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.textSecondary }
+            Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: "+" + (root.unassigned.length - 4); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(moreBadge, root.th.textSecondary) }
         }
     }
     // Teams' first Assign participants step (assignment-type-breakout-

@@ -289,7 +289,7 @@ Item {
                 visible: !!card.app.installed
                 x: 29; y: 32; width: 24; height: 24; radius: 12; depth: 4
                 color: root.th.surface
-                FluentIcon { anchors.centerIn: parent; name: "checkmark-16"; size: 16; color: root.th.onFill(hcFill1, root.th.text) }
+                FluentIcon { anchors.centerIn: parent; name: "checkmark-16"; size: 16; color: root.th.text }
                 Accessible.role: Accessible.Graphic; Accessible.name: qsTr("Added")
             }
         }

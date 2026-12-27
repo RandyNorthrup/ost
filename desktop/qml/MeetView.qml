@@ -120,10 +120,10 @@ Item {
                     color: current ? root.th.surface : navHover.hovered ? root.th.rowHover : "transparent"
                     Row {
                         x: 18; anchors.verticalCenter: parent.verticalCenter; spacing: 12
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: navItem.modelData.icon; size: 20; color: navItem.current ? root.th.brand : root.th.text }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: navItem.modelData.icon; size: 20; color: root.th.onFill(navItem, navItem.current ? root.th.brand : root.th.text) }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: navItem.modelData.label
-                            font.family: root.th.font; font.pixelSize: 16; font.weight: navItem.current ? Font.Bold : Font.DemiBold; color: root.th.text
+                            font.family: root.th.font; font.pixelSize: 16; font.weight: navItem.current ? Font.Bold : Font.DemiBold; color: root.th.onFill(navItem, root.th.text)
                         }
                     }
                     HoverHandler { id: navHover; cursorShape: Qt.PointingHandCursor }
@@ -225,8 +225,8 @@ Item {
                     color: joinHover.hovered ? root.th.rowHover : root.th.surface; border.color: root.th.stroke
                     Row {
                         anchors.centerIn: parent; spacing: 10
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "number-symbol-square-20"; size: 20; color: root.th.brand }
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Join with a meeting ID"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "number-symbol-square-20"; size: 20; color: root.th.onFill(joinButton, root.th.brand) }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Join with a meeting ID"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.onFill(joinButton, root.th.text) }
                     }
                     HoverHandler { id: joinHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { idInput.text = ""; passInput.text = ""; joinPopup.open(); idInput.forceActiveFocus() } }
@@ -267,7 +267,7 @@ Item {
                                         required property int index
                                         width: (card.width - 56) / 2; height: 32; radius: 4
                                         color: cbHover.hovered ? root.th.rowHover : root.th.chrome
-                                        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: cardButton.modelData; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                                        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: cardButton.modelData; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(cardButton, root.th.text) }
                                         HoverHandler { id: cbHover; cursorShape: Qt.PointingHandCursor }
                                         TapHandler {
                                             onTapped: {
@@ -382,7 +382,7 @@ Item {
                             anchors.right: rowMore.left; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
                             width: Math.max(52, callLabel.implicitWidth + 24); height: 32; radius: 8
                             color: callHover.hovered ? root.th.rowHover : root.th.pick("#F5F5F5", "#292929", "#000000")
-                            Text { id: callLabel; anchors.centerIn: parent; text: qsTr("Call"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                            Text { id: callLabel; anchors.centerIn: parent; text: qsTr("Call"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(callButton, root.th.text) }
                             HoverHandler { id: callHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: root.callPerson(callRow.modelData.peer_mri, callRow.modelData.peer_name || "") }
                             Accessible.role: Accessible.Button
@@ -394,7 +394,7 @@ Item {
                             anchors.right: parent.right; anchors.rightMargin: 20; anchors.verticalCenter: parent.verticalCenter
                             width: 32; height: 32; radius: 4
                             color: moreHover.hovered ? root.th.rowHover : "transparent"
-                            FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.textStrong }
+                            FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(rowMore, root.th.textStrong) }
                             HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: rowMenu.open() }
                             Accessible.role: Accessible.Button

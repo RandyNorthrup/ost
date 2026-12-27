@@ -235,8 +235,8 @@ Item {
                             Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: numberRow.modelData }
                             Column {
                                 x: 52; anchors.verticalCenter: parent.verticalCenter
-                                Text { textFormat: Text.PlainText; text: numberRow.modelData; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
-                                Text { text: qsTr("Other"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+                                Text { textFormat: Text.PlainText; text: numberRow.modelData; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(numberRow, root.th.text) }
+                                Text { text: qsTr("Other"); font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(numberRow, root.th.textSecondary) }
                             }
                             HoverHandler { id: favHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: { numberBox.text = numberRow.modelData; root.callMe() } }

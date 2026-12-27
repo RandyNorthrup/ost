@@ -44,30 +44,9 @@ Item {
 
     InkTestCase {
         name: "ChatInHighContrast"
+        stage: top
         when: windowShown
 
-        function make(file, props) {
-            const c = Qt.createComponent(Qt.resolvedUrl("../qml/" + file))
-            compare(c.status, Component.Ready, c.errorString())
-            const v = createTemporaryObject(c, top, props)
-            verify(v)
-            return v
-        }
-        function text(root, words) {
-            const it = find(root, i => i.font !== undefined && typeof i.text === "string" && i.text.replace(/<[^>]*>/g, "") === words)
-            verify(it, "\"" + words + "\" shows")
-            return it
-        }
-        /// Nothing that shows in `it` is faint with the pointer on it.
-        function readable(it, expected, x, y) {
-            mouseMove(it, 1, 1)
-            mouseMove(it, x === undefined ? it.width / 2 : x, y === undefined ? it.height / 2 : y)
-            waitForRendering(top, 200)
-            verify(drawnFills(it).indexOf(String(theme.hcHighlight)) >= 0, "the pointer lights it: " + drawnFills(it))
-            compare(faint(it, expected), "", (expected || []).join(", ") + " under the pointer")
-        }
-        /// The fills a row draws, itself and beside its texts.
-        function drawnFills(it) { return [it, ...it.children].filter(i => i.visible && i.color !== undefined && i.radius !== undefined).map(i => String(i.color)) }
         function init() { mouseMove(top, top.width - 1, top.height - 1) }
 
         function test_search_suggestions() {

@@ -125,6 +125,7 @@ Item {
                     Rectangle {
                         x: 5; y: parent.height - 12; height: 8; radius: 2; width: nameText.implicitWidth + 6
                         color: Qt.rgba(0, 0, 0, 0.4)
+                        // ink: on the dark band over the picture
                         Text { id: nameText; anchors.centerIn: parent; textFormat: Text.PlainText; text: tile.modelData[0]; font.family: root.th.font; font.pixelSize: 6; color: "white" }
                     }
                 }

@@ -182,9 +182,10 @@ Popup {
             }
             // Close (20 from the top and the end).
             Rectangle {
+                id: closeButton
                 x: root.width - 20 - 32; y: 20; width: 32; height: 32; radius: 4
                 color: closeHover.hovered ? root.th.menuHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.textStrong }
+                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(closeButton, root.th.textStrong) }
                 HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.close() }
                 Accessible.role: Accessible.Button
@@ -406,7 +407,7 @@ Popup {
             textFormat: Text.PlainText
             text: nb.text
             font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: !nb.enabled ? root.th.disabled : nb.primary ? "white" : root.th.text
+            color: root.th.onFill(nb, !nb.enabled ? root.th.disabled : nb.primary ? "white" : root.th.text)
         }
         HoverHandler { id: nbHover; enabled: nb.enabled; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: nb.enabled; onTapped: nb.clicked() }

@@ -193,7 +193,7 @@ Rectangle {
                                 textFormat: Text.PlainText
                                 text: root.layoutName(li.modelData)
                                 font.family: root.th.font; font.pixelSize: 14
-                                color: root.inkSoft
+                                color: root.th.onFill(li, root.inkSoft)
                             }
                             HoverHandler { id: liHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: { layoutMenu.close(); root.command(li.modelData) } }
@@ -228,6 +228,7 @@ Rectangle {
             }
         }
         Rectangle {
+            id: leaveButton
             x: (pad.width - width) / 2; y: pad.at(420.77, 5)
             width: 120; height: 40; radius: 4
             color: leaveHover.hovered && root.canLeave ? root.th.menuHover : root.th.surface
@@ -236,7 +237,7 @@ Rectangle {
                 anchors.centerIn: parent
                 text: qsTr("Disconnect room", "x.roomremote:app_remote_end_call")
                 font.family: root.th.font; font.pixelSize: 12
-                color: root.canLeave ? root.ink : root.offText
+                color: root.th.onFill(leaveButton, root.canLeave ? root.ink : root.offText)
             }
             HoverHandler { id: leaveHover; cursorShape: root.canLeave ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { enabled: root.canLeave; onTapped: root.command("leaveMeeting") }

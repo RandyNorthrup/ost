@@ -355,13 +355,14 @@ Item {
                                 border.width: 1.33
                                 border.color: "transparent"
                                 Rectangle {
+                                    id: tileFill
                                     anchors.fill: parent; anchors.margins: 1.33; radius: 4
                                     color: abHover.hovered ? panels.th.menuHover : "transparent"
                                 }
                                 Column {
                                     anchors.centerIn: parent; spacing: 2
-                                    FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; name: backdropTile.modelData.icon; size: 20; color: panels.th.text }
-                                    Text { anchors.horizontalCenter: parent.horizontalCenter; textFormat: Text.PlainText; text: backdropTile.modelData.label; font.family: panels.th.font; font.pixelSize: 16; color: panels.th.text }
+                                    FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; name: backdropTile.modelData.icon; size: 20; color: panels.th.onFill(tileFill, panels.th.text) }
+                                    Text { anchors.horizontalCenter: parent.horizontalCenter; textFormat: Text.PlainText; text: backdropTile.modelData.label; font.family: panels.th.font; font.pixelSize: 16; color: panels.th.onFill(tileFill, panels.th.text) }
                                 }
                                 HoverHandler { id: abHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler {

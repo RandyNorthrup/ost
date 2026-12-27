@@ -48,7 +48,8 @@ TestCase {
             if (!it.visible || !it.enabled || it.opacity === 0 || it.width <= 0) return
             const p = it.mapToItem(root, it.width / 2, it.height / 2)
             if (!root.contains(p) && it.children.length === 0) return
-            if (it.font !== undefined && it.contentItem === undefined && it.text) out.push({ what: it.text, text: true, item: it })
+            // (A line between two links, "|", is only an ornament.)
+            if (it.font !== undefined && it.contentItem === undefined && it.text && it.text.trim() !== "|") out.push({ what: it.text, text: true, item: it })
             // (A file type's picture, ft-*, has colours of its own.)
             else if (it.sourceSize !== undefined && it.name && it.color !== undefined && it.name.indexOf("ft-") !== 0) out.push({ what: "icon " + it.name, text: false, item: it })
             // (A person's picture has colours of its own.)
@@ -81,6 +82,35 @@ TestCase {
             return null
         }
         return go(root)
+    }
+    /// The view in ../qml/`file`, made in `stage` with `props`.
+    property Item stage
+    function make(file, props) {
+        const c = Qt.createComponent(Qt.resolvedUrl("../qml/" + file))
+        compare(c.status, Component.Ready, c.errorString())
+        const v = createTemporaryObject(c, stage, props)
+        verify(v)
+        return v
+    }
+    /// The text in `root` that shows `words`.
+    function text(root, words) {
+        const it = find(root, i => i.font !== undefined && typeof i.text === "string" && i.text.replace(/<[^>]*>/g, "") === words)
+        verify(it, "\"" + words + "\" shows")
+        return it
+    }
+    /// The fills a row draws, itself and beside its texts.
+    function drawnFills(it) { return [it, ...it.children].filter(i => i.visible && i.color !== undefined && i.radius !== undefined).map(i => String(i.color)) }
+    /// Nothing that shows in `it` is faint with the pointer on it, at x, y
+    /// or in its middle; the pointer lights it (High contrast's #1AEBFF).
+    function readable(it, expected, x, y) {
+        // (A popup's rows get their places with its first picture.)
+        waitForRendering(stage, 200)
+        mouseMove(it, 1, 1)
+        mouseMove(it, x === undefined ? it.width / 2 : x, y === undefined ? it.height / 2 : y)
+        waitForRendering(stage, 200)
+        tryVerify(() => drawnFills(it).indexOf("#1aebff") >= 0, 1000, "the pointer lights it")
+        waitForRendering(stage, 200)
+        compare(faint(it, expected), "", (expected || []).join(", ") + " under the pointer")
     }
     function button(root, name) {
         const it = find(root, i => i.Accessible && i.Accessible.role === Accessible.Button && i.Accessible.name === name)

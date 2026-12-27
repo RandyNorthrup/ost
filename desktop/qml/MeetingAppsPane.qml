@@ -121,7 +121,7 @@ Rectangle {
             x: parent.width - 13 - width; anchors.verticalCenter: parent.verticalCenter
             width: 32; height: 32; radius: 4
             color: closeHover.hovered ? root.th.rowHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: closeHover.hovered ? "dismiss-20-filled" : "dismiss-20"; size: 20; color: root.th.textStrong }
+            FluentIcon { anchors.centerIn: parent; name: closeHover.hovered ? "dismiss-20-filled" : "dismiss-20"; size: 20; color: root.th.onFill(closeB, root.th.textStrong) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.closed() }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
@@ -146,10 +146,11 @@ Rectangle {
             Accessible.name: qsTr("Search for apps")
         }
         Rectangle {
+            id: clearButton
             visible: search.text.length > 0
             x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24; radius: 4
             color: clearHover.hovered ? root.th.rowHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 16; color: root.th.textStrong }
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 16; color: root.th.onFill(clearButton, root.th.textStrong) }
             HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { search.text = ""; search.forceActiveFocus() } }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Clear search")
@@ -188,7 +189,7 @@ Rectangle {
                         property real cellWidth
                         signal opened()
                         width: tile.cellWidth; height: 96
-                        Rectangle { anchors.fill: parent; radius: 4; color: tileHover.hovered ? tile.th.rowHover : "transparent" }
+                        Rectangle { id: tileFill; anchors.fill: parent; radius: 4; color: tileHover.hovered ? tile.th.rowHover : "transparent" }
                         // Teams desktop 26334: the 52 px icon itself, in the
                         // app squircle (border-radius 50%, corner-shape
                         // superellipse(2)), on no tile of its own.
@@ -197,7 +198,7 @@ Rectangle {
                             y: 64; width: parent.width - 8; x: 4
                             horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; maximumLineCount: 2; wrapMode: Text.Wrap
                             textFormat: Text.PlainText; text: tile.modelData.name
-                            font.family: tile.th.font; font.pixelSize: 12; color: tile.th.text
+                            font.family: tile.th.font; font.pixelSize: 12; color: tile.th.onFill(tileFill, tile.th.text)
                         }
                         HoverHandler { id: tileHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: tile.opened() }
@@ -263,23 +264,25 @@ Rectangle {
         anchors.bottom: parent.bottom; width: parent.width; height: 56
         Rectangle { width: parent.width; height: 1; color: root.th.divider }
         Rectangle {
+            id: manageButton
             x: 16; anchors.verticalCenter: parent.verticalCenter; width: 32; height: 32; radius: 4
             color: manageHover.hovered ? root.th.rowHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: manageHover.hovered ? "apps-settings-20-filled" : "apps-settings-20"; size: 20; color: root.th.textStrong }
+            FluentIcon { anchors.centerIn: parent; name: manageHover.hovered ? "apps-settings-20-filled" : "apps-settings-20"; size: 20; color: root.th.onFill(manageButton, root.th.textStrong) }
             HoverHandler { id: manageHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.manageApps() }
             ToolTip.visible: manageHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Manage apps")
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Manage apps")
         }
         Rectangle {
+            id: moreButton
             x: parent.width - 16 - width; anchors.verticalCenter: parent.verticalCenter
             width: moreRow.implicitWidth + 24; height: 32; radius: 4
             color: moreHover.hovered ? root.th.rowHover : root.th.surface
             border.width: 1; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
             Row {
                 id: moreRow; anchors.centerIn: parent; spacing: 6
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "add-square-20"; size: 20; color: root.th.textStrong }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Get more apps"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "add-square-20"; size: 20; color: root.th.onFill(moreButton, root.th.textStrong) }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Get more apps"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(moreButton, root.th.text) }
             }
             HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.getMoreApps() }
@@ -292,9 +295,11 @@ Rectangle {
         id: lr
         property string label
         property var th
+        // The row it lies on, which lights up under the pointer.
+        property Rectangle under
         signal picked()
         textFormat: Text.PlainText; text: lr.label
-        font.family: lr.th.font; font.pixelSize: 10; font.underline: lrHover.hovered; color: lr.th.text
+        font.family: lr.th.font; font.pixelSize: 10; font.underline: lrHover.hovered; color: lr.th.onFill(lr.under, lr.th.text)
         HoverHandler { id: lrHover; cursorShape: Qt.PointingHandCursor }
         // (A MouseArea takes the press, so the row's own tap, its details,
         // doesn't fire as well.)
@@ -312,42 +317,43 @@ Rectangle {
         signal permissions()
         signal link(string url)
         width: row.rowWidth; height: 90
-        Rectangle { anchors.fill: parent; color: rowHover.hovered ? row.th.rowHover : "transparent" }
+        Rectangle { id: rowFill; anchors.fill: parent; color: rowHover.hovered ? row.th.rowHover : "transparent" }
         HoverHandler { id: rowHover }
         TapHandler { onTapped: row.details() }
         // The 36 px icon in the app squircle (Teams desktop 26334).
         AppIcon { x: 24; y: 10; width: 36; height: 36; source: row.app.icon || "" }
         Column {
             x: 72; y: 8; width: row.width - 72 - 64
-            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: row.app.name; font.family: row.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: row.th.text }
-            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: row.app.short || ""; font.family: row.th.font; font.pixelSize: 12; color: row.th.textSecondary }
+            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: row.app.name; font.family: row.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: row.th.onFill(rowFill, row.th.text) }
+            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: row.app.short || ""; font.family: row.th.font; font.pixelSize: 12; color: row.th.onFill(rowFill, row.th.textSecondary) }
             Row {
                 visible: (row.app.count || 0) > 0
                 spacing: 4; height: 18
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "star-16-filled"; size: 12; color: row.th.brand }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "star-16-filled"; size: 12; color: row.th.onFill(rowFill, row.th.brand) }
                 // Teams' "<b>4.7</b> (12 ratings)", in two plain runs.
                 Row {
                     anchors.verticalCenter: parent.verticalCenter
-                    Text { textFormat: Text.PlainText; text: row.app.average_text || ""; font.family: row.th.font; font.pixelSize: 12; font.weight: Font.Bold; color: row.th.text }
-                    Text { textFormat: Text.PlainText; text: " " + (row.app.count === 1 ? qsTr("(%1 rating)") : qsTr("(%1 ratings)")).arg(row.app.count_text || ""); font.family: row.th.font; font.pixelSize: 12; color: row.th.text }
+                    Text { textFormat: Text.PlainText; text: row.app.average_text || ""; font.family: row.th.font; font.pixelSize: 12; font.weight: Font.Bold; color: row.th.onFill(rowFill, row.th.text) }
+                    Text { textFormat: Text.PlainText; text: " " + (row.app.count === 1 ? qsTr("(%1 rating)") : qsTr("(%1 ratings)")).arg(row.app.count_text || ""); font.family: row.th.font; font.pixelSize: 12; color: row.th.onFill(rowFill, row.th.text) }
                 }
             }
             // Teams' "Privacy | Terms of use | Permissions" under each app:
             // the app's privacy and terms pages, and its details' Permissions.
             Row {
                 spacing: 4; height: 16
-                LinkRun { th: row.th; visible: !!row.app.privacy_url; label: qsTr("Privacy"); onPicked: row.link(row.app.privacy_url) }
-                Text { visible: !!row.app.privacy_url; text: "|"; font.family: row.th.font; font.pixelSize: 10; color: row.th.textSecondary }
-                LinkRun { th: row.th; visible: !!row.app.terms_url; label: qsTr("Terms of use"); onPicked: row.link(row.app.terms_url) }
-                Text { visible: !!row.app.terms_url; text: "|"; font.family: row.th.font; font.pixelSize: 10; color: row.th.textSecondary }
-                LinkRun { th: row.th; label: qsTr("Permissions"); onPicked: row.permissions() }
+                LinkRun { th: row.th; under: rowFill; visible: !!row.app.privacy_url; label: qsTr("Privacy"); onPicked: row.link(row.app.privacy_url) }
+                Text { visible: !!row.app.privacy_url; text: "|"; font.family: row.th.font; font.pixelSize: 10; color: row.th.onFill(rowFill, row.th.textSecondary) }
+                LinkRun { th: row.th; under: rowFill; visible: !!row.app.terms_url; label: qsTr("Terms of use"); onPicked: row.link(row.app.terms_url) }
+                Text { visible: !!row.app.terms_url; text: "|"; font.family: row.th.font; font.pixelSize: 10; color: row.th.onFill(rowFill, row.th.textSecondary) }
+                LinkRun { th: row.th; under: rowFill; label: qsTr("Permissions"); onPicked: row.permissions() }
             }
         }
         Rectangle {
+            id: addButton
             x: row.width - 22 - width; y: 12; width: Math.max(40, addLabel.implicitWidth + 16); height: 24; radius: 4
             color: addHover.hovered ? row.th.rowHover : row.th.surface
             border.width: 1; border.color: row.th.pick("#D1D1D1", "#666666", "#FFFFFF")
-            Text { id: addLabel; anchors.centerIn: parent; text: qsTr("Add"); font.family: row.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: row.th.text }
+            Text { id: addLabel; anchors.centerIn: parent; text: qsTr("Add"); font.family: row.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: row.th.onFill(addButton, row.th.text) }
             HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
             // (Taking the press: Add doesn't open the details too.)
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: row.add() }

@@ -107,7 +107,7 @@ Popup {
         FluentIcon {
             visible: !!r.icon
             x: 6; anchors.verticalCenter: parent.verticalCenter; size: 20
-            name: r.icon; color: rh.hovered ? root.th.brand : root.th.textStrong
+            name: r.icon; color: root.th.onFill(r, rh.hovered ? root.th.brand : root.th.textStrong)
         }
         Avatar {
             visible: !r.icon
@@ -120,7 +120,7 @@ Popup {
             textFormat: Text.PlainText
             text: r.label; elide: Text.ElideRight
             font.family: root.th.font; font.pixelSize: 14
-            color: rh.hovered ? root.th.text : root.th.textStrong
+            color: root.th.onFill(r, rh.hovered ? root.th.text : root.th.textStrong)
         }
         Rectangle {
             visible: r.isSwitch
@@ -139,7 +139,7 @@ Popup {
         FluentIcon {
             visible: r.chevron
             anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter
-            name: "chevron-right-16"; size: 16; color: root.th.textStrong
+            name: "chevron-right-16"; size: 16; color: root.th.onFill(r, root.th.textStrong)
         }
         HoverHandler { id: rh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: r.activated() }

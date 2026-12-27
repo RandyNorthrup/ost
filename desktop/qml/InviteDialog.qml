@@ -100,14 +100,14 @@ Popup {
         property string label
         signal clicked()
         x: 24; width: 352; height: 48
-        FluentSurface { anchors.fill: parent; depth: 4; radius: 4; color: ibHover.hovered ? ib.th.menuHover : ib.th.surface; borderColor: ib.th.stroke }
-        FluentIcon { x: 17.7; anchors.verticalCenter: parent.verticalCenter; name: ib.icon; size: 16; color: ib.th.text }
+        FluentSurface { id: buttonFill; anchors.fill: parent; depth: 4; radius: 4; color: ibHover.hovered ? ib.th.menuHover : ib.th.surface; borderColor: ib.th.stroke }
+        FluentIcon { x: 17.7; anchors.verticalCenter: parent.verticalCenter; name: ib.icon; size: 16; color: ib.th.onFill(buttonFill, ib.th.text) }
         Text {
             x: 46.7; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: ib.label
             font.family: ib.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: ib.th.text
+            color: ib.th.onFill(buttonFill, ib.th.text)
         }
         HoverHandler { id: ibHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ib.clicked() }

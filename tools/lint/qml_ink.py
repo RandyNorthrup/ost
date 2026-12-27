@@ -26,6 +26,10 @@ A component of the same file on such a fill is one too when an icon or a text
 in it asks only the component's own fills (a row's button on the row that is
 picked): it needs to know the row, `onFill([button, button.under], …)`.
 
+The opposite is a finding too: one that asks for a fill (`onFill(row, …)`) but
+lies on an area of its own inside it that stays dark (a round slot in a row)
+turns black there, on black. It keeps its usual colour instead.
+
 Not seen: a fill that is a component of another file, a text handed into a
 component, a colour set from JavaScript or inside the text (`<font color=…>`),
 and a gradient. A finding that is none (the two are
@@ -66,6 +70,8 @@ OWN_COLORS = re.compile(r"""["']ft-|\b(?:typeIcon|fileIcon)\(""")
 # Windows of their own: they don't lie on what is around them in the file.
 APART = {"Popup", "Menu", "MenuPopup", "Dialog", "Drawer", "ToolTip", "PlainTip", "PlainMenu", "Window"}
 EXEMPT = re.compile(r"//\s*ink:(.*)$")
+# What a colour asks onFill for, and its usual colour.
+ASKS = re.compile(r"[\w.]*onFill\((\[[^\]]*\]|[^,]*),(.*)\)", re.S)
 NAMED = {"white": "#FFFFFF", "black": "#000000", "transparent": "#00000000"}
 HEX = re.compile(r"""^["'](#[0-9A-Fa-f]{3,8}|white|black|transparent)["']$""")
 # (First in the names already followed: the names are Theme.qml's own now.)
@@ -323,7 +329,7 @@ def pairs(src, theme):
         def look(o):
             ink = ink_of(o)
             if ink is not None:
-                asks = re.fullmatch(r"[\w.]*onFill\((\[[^\]]*\]|[^,]*),(.*)\)", ink, re.S)
+                asks = ASKS.fullmatch(ink)
                 own = asks and all(x.strip() in ids for x in asks.group(1).strip("[]").split(","))
                 if stays_light(asks.group(2) if own else ink) and not (own and HEX.match(asks.group(2).strip())):
                     return ink
@@ -360,6 +366,20 @@ def pairs(src, theme):
         inks(k, k, k)
         if o["parent"] is not None and not o["inline"] and fills_parent(o):
             inks(o["parent"], k, k)
+
+    # Black on a dark area of its own: asks for a fill behind that area.
+    ids = {value_of(o["text"], "id"): k for k, o in enumerate(objs)}
+    for k, o in enumerate(objs):
+        asks = ASKS.match(ink_of(o) or "")
+        asked = {ids.get(x.strip()) for x in asks.group(1).strip("[]").split(",")} if asks else {None}
+        p, area = o["parent"], None
+        while None not in asked and p is not None and p not in asked and not asked & set(objs[p]["children"]):
+            c = fill(objs[p])
+            if area is None and c is not None and colors.of(c) == {"dark"}:
+                area = c
+            p = objs[p]["parent"]
+        if area is not None and p is not None and None not in asked:
+            out[k] = (ink_of(o), [], area)
     return objs, out
 
 
@@ -421,8 +441,8 @@ def main(argv=None):
     for f, n in sorted(c.items()):
         if n > base.get(f, 0):
             fails.append(
-                f"{f}: {n} icons or texts stay white on a fill that is light in High contrast (baseline "
-                f"{base.get(f, 0)}): color: Theme.onFill(<the fill>, <its colour>); "
+                f"{f}: {n} icons or texts stay white on a fill that is light in High contrast, or turn black "
+                f"on a dark one (baseline {base.get(f, 0)}): color: Theme.onFill(<the fill it lies on>, <its colour>); "
                 f"tools/lint/qml_ink.py --report {f} lists them"
             )
     lower = [f"{f}: {c.get(f, 0)} (baseline {n})" for f, n in sorted(base.items()) if c.get(f, 0) < n]

@@ -95,6 +95,19 @@ class Findings(unittest.TestCase):
         }"""
         self.assertEqual(found(body), TEXT)
 
+    def test_black_on_a_dark_area_of_its_own(self):
+        ink = "root.th.onFill(row, root.th.text)"
+        row = "Rectangle { id: row; LIT; Rectangle { AREA; FluentIcon { color: " + ink + " } } }"
+        self.assertEqual(found(row, AREA="color: root.th.surface"), [("FluentIcon", ink)])
+        # One that is see-through, or that lights up itself, isn't in between.
+        self.assertEqual(found(row, AREA='color: "transparent"'), [])
+        self.assertEqual(found(row, AREA="color: on ? root.th.brandFill : root.th.surface"), [])
+        self.assertEqual(found(row.replace("onFill(row", "onFill(area"), AREA="id: area; color: root.th.surface"), [])
+        # A fill beside it, in the same dark area.
+        beside = "Rectangle { id: fill; anchors.fill: parent; LIT }"
+        text = "Text { color: root.th.onFill(fill, root.th.text) }"
+        self.assertEqual(found("Rectangle { color: root.th.surface; " + beside + text + " }"), [])
+
     def test_an_exemption_needs_its_reason(self):
         body = "Rectangle { LIT\n// ink:WHY\nText { color: root.th.text } }"
         self.assertEqual(found(body, WHY=" a heading isn't hovered"), [])

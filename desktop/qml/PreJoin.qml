@@ -1075,7 +1075,7 @@ Window {
                 x: 58; anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Add another account")
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                color: win.brand
+                color: theme.onFill(addAccountRow, win.brand)
             }
             HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { accountsDialog.close(); backend.addAccount() } }
@@ -1424,8 +1424,8 @@ Window {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 44; height: 32; radius: 4
                     color: camHover.hovered ? theme.rowHover : "transparent"
-                    FluentIcon { x: 2; anchors.verticalCenter: parent.verticalCenter; name: win.cameraOn ? "video-20-filled" : "video-off"; size: 20; color: theme.textStrong }
-                    FluentIcon { x: 28; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.textStrong }
+                    FluentIcon { x: 2; anchors.verticalCenter: parent.verticalCenter; name: win.cameraOn ? "video-20-filled" : "video-off"; size: 20; color: theme.onFill(camTrigger, theme.textStrong) }
+                    FluentIcon { x: 28; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.onFill(camTrigger, theme.textStrong) }
                     HoverHandler { id: camHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { cameraFlyout.parent = camTrigger; cameraFlyout.open() } }
                     Accessible.role: Accessible.Button
@@ -1766,7 +1766,9 @@ Window {
                 Rectangle { x: 1; y: win.audioHeaderH; width: parent.width - 2; height: parent.height - win.audioHeaderH - 1; color: theme.pick("#FAFAFA", "#1A1A1A", "#000000") }
                 Row {
                     x: 18; y: win.compactLayout ? 76 : 74; spacing: 12
+                    // ink: the device rows lie on their own area, black in High contrast
                     FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: win.micOn ? "mic-24" : "mic-off-24"; size: 20; color: win.connecting ? theme.disabled : theme.textStrong }
+                    // ink: the device rows lie on their own area, black in High contrast
                     DeviceTrigger { id: micTrigger; anchors.verticalCenter: parent.verticalCenter; maxWidth: Math.min(300, computerCard.width - 50 - 12 - micToggle.width - 18); label: win.mic; mic: true; onClicked: win.openDeviceFlyout(micTrigger, "mic") }
                 }
                 Toggle {
@@ -1805,9 +1807,11 @@ Window {
                     Accessible.name: win.speakerTip
                     Accessible.onPressAction: win.speakerOn = !win.speakerOn
                 }
+                // ink: the device rows lie on their own area, black in High contrast
                 DeviceTrigger { id: speakerTrigger; x: 49; y: win.compactLayout ? 114 : 116; maxWidth: Math.min(300, computerCard.width - 49 - 18); label: win.speaker; onClicked: win.openDeviceFlyout(speakerTrigger, "speaker") }
                 // Teams' "Test mic and speaker" (its audio test wizard; the
                 // link at the card's end, 17 in, 14 px brand).
+                // ink: the device rows lie on their own area, black in High contrast
                 Text {
                     id: testLink
                     anchors.right: parent.right; anchors.rightMargin: 17; y: win.compactLayout ? 150 : 156
@@ -1920,9 +1924,10 @@ Window {
                                 visible: win.roomSuggested
                                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                 text: "(suggested)"
-                                font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text
+                                font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(roomCard, theme.text)
                             }
                         }
+                        // ink: shown only on the chosen card, black in High contrast
                         Text {
                             visible: roomCard.selected && win.roomSuggested
                             text: qsTr("We've detected a room device.")
@@ -2069,7 +2074,7 @@ Window {
                 color: !win.canJoin ? theme.pick("#F0F0F0", "#141414", "#000000") : jmh.hovered || joinMenu.visible ? win.brandHover : win.brandFill
                 Rectangle { anchors.left: parent.left; width: theme.radius; height: parent.height; color: parent.color }
                 Rectangle { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; width: 1; height: parent.height; color: Qt.rgba(1, 1, 1, 0.5) }
-                FluentIcon { anchors.centerIn: parent; name: "chevron-down-16"; size: 16; color: win.brandOnFill }
+                FluentIcon { anchors.centerIn: parent; name: "chevron-down-16"; size: 16; color: theme.onFill([hcFill3, joinMore], win.brandOnFill) }
                 HoverHandler { id: jmh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { enabled: win.canJoin; onTapped: joinMenu.visible = !joinMenu.visible }
                 Accessible.role: Accessible.Button
@@ -2093,12 +2098,13 @@ Window {
                         Repeater {
                             model: win.eventJoin ? [win.eventJoin.joinAs === "Organizer" ? qsTr("Join as Organizer") : qsTr("Join as Presenter"), qsTr("Preview as Attendee")] : []
                             Rectangle {
+                                id: joinChoice
                                 required property string modelData
                                 required property int index
                                 width: Math.max(140.9, jmText.implicitWidth + 12); height: 32; radius: 4
                                 color: jmiHover.hovered ? theme.rowHover : "transparent"
                                 Text { id: jmText; x: 6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData
-                                       font.family: theme.font; font.pixelSize: 14; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
+                                       font.family: theme.font; font.pixelSize: 14; color: theme.onFill(joinChoice, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                                 HoverHandler { id: jmiHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: { joinMenu.visible = false; if (parent.index === 0) win.joinNow(); else win.previewAsAttendee() } }
                                 Accessible.role: Accessible.MenuItem

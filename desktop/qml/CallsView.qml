@@ -1273,13 +1273,13 @@ Item {
                                     Text {
                                         textFormat: Text.PlainText
                                         text: qsTr("Recording")
-                                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text
+                                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(recTile, root.th.text)
                                     }
                                     Text {
                                         width: parent.width; elide: Text.ElideRight
                                         textFormat: Text.PlainText
                                         text: details.recorderName(recapPane.rec)
-                                        font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
+                                        font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(recTile, root.th.textSecondary)
                                     }
                                 }
                                 HoverHandler { id: recTileHover; cursorShape: Qt.PointingHandCursor }
@@ -1511,8 +1511,8 @@ Item {
                                 color: vrH.hovered ? root.th.rowHover : "transparent"
                                 Row {
                                     anchors.centerIn: parent; spacing: 4
-                                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: vmCard.rate + "x"; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.textStrong }
-                                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: root.th.textStrong }
+                                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: vmCard.rate + "x"; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(vmRate, root.th.textStrong) }
+                                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: root.th.onFill(vmRate, root.th.textStrong) }
                                 }
                                 HoverHandler { id: vrH; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: rateMenu.open() }

@@ -3765,10 +3765,11 @@ Window {
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Try again")
                 }
                 Rectangle {
+                    id: cfDismiss
                     width: Math.max(96, cfDisText.implicitWidth + 32); height: 32; radius: 4
                     color: cfDisHover.hovered ? theme.menuHover : theme.surface
                     border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 1
-                    Text { id: cfDisText; anchors.centerIn: parent; text: qsTr("Dismiss"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                    Text { id: cfDisText; anchors.centerIn: parent; text: qsTr("Dismiss"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(cfDismiss, theme.text) }
                     HoverHandler { id: cfDisHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: callFailedPane.visible = false }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Dismiss")

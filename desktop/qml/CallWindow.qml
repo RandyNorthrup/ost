@@ -3361,9 +3361,10 @@ Window {
                         Row {
                             spacing: 8
                             Rectangle {
+                                id: manageSettingsButton
                                 width: manageText.implicitWidth + 24; height: 32; radius: 4
                                 color: manageHover.hovered ? theme.menuHover : theme.surface; border.color: theme.stroke; border.width: 0.67
-                                Text { id: manageText; anchors.centerIn: parent; text: qsTr("Manage settings"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                                Text { id: manageText; anchors.centerIn: parent; text: qsTr("Manage settings"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(manageSettingsButton, theme.text) }
                                 HoverHandler { id: manageHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: { interpCard.close(); interpreterDialog.show(!win.interpreterInGroup) } }
                                 Accessible.role: Accessible.Button; Accessible.name: manageText.text
@@ -4251,9 +4252,10 @@ Window {
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("More information")
             }
             Rectangle {
+                id: addVideosButton
                 x: 196; y: 14; width: 32; height: 32; radius: 4
                 color: addVideosHover.hovered ? theme.hover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "video-add-20"; size: 20; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
+                FluentIcon { anchors.centerIn: parent; name: "video-add-20"; size: 20; color: theme.onFill(addVideosButton, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                 HoverHandler { id: addVideosHover; cursorShape: Qt.PointingHandCursor }
                 ToolTip.visible: addVideosHover.hovered; ToolTip.text: qsTr("Add Videos")
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Add Videos")
@@ -4277,7 +4279,7 @@ Window {
                         border.width: chosen ? 0 : 1; border.color: theme.divider
                         Text {
                             id: pillText; anchors.centerIn: parent; textFormat: Text.PlainText; text: win.manageFilterLabel(pill.modelData)
-                            color: pill.chosen ? "white" : theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+                            color: theme.onFill(pill, pill.chosen ? "white" : theme.pick("#424242", "#D6D6D6", "#FFFFFF"))
                             font.family: theme.font; font.pixelSize: 12; font.weight: pill.chosen ? Font.DemiBold : Font.Normal
                         }
                         HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
@@ -4451,7 +4453,7 @@ Window {
                             width: ppText.implicitWidth + 13.3; height: 24; radius: 12
                             color: chosen ? theme.brand : ppHover.hovered ? theme.hover : "transparent"
                             Text { id: ppText; anchors.centerIn: parent; textFormat: Text.PlainText; text: win.manageFilterLabel(ppill.modelData)
-                                   color: ppill.chosen ? "white" : theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+                                   color: theme.onFill(ppill, ppill.chosen ? "white" : theme.pick("#424242", "#D6D6D6", "#FFFFFF"))
                                    font.family: theme.font; font.pixelSize: 12; font.weight: ppill.chosen ? Font.DemiBold : Font.Normal }
                             HoverHandler { id: ppHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: win.manageFilter = ppill.modelData }
@@ -4460,9 +4462,10 @@ Window {
                     }
                 }
                 Rectangle {
+                    id: producerAddButton
                     x: parent.width - 46; y: 14; width: 32; height: 32; radius: 4
                     color: prodAddHover.hovered ? theme.hover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "video-add-20"; size: 20; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
+                    FluentIcon { anchors.centerIn: parent; name: "video-add-20"; size: 20; color: theme.onFill(producerAddButton, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                     HoverHandler { id: prodAddHover; cursorShape: Qt.PointingHandCursor }
                     ToolTip.visible: prodAddHover.hovered; ToolTip.text: qsTr("Add Videos")
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Add Videos")
@@ -6909,7 +6912,7 @@ Window {
                     anchors.centerIn: parent
                     text: qsTr("Copy code")
                     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                    color: theme.text
+                    color: theme.onFill(copyCode, theme.text)
                 }
                 HoverHandler { id: copyHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: Backends.core.copyText(win.parkCode) }
@@ -8612,9 +8615,10 @@ Window {
                 Accessible.role: Accessible.Heading; Accessible.name: text
             }
             Rectangle {
+                id: appCloseButton
                 x: parent.width - 13 - width; anchors.verticalCenter: parent.verticalCenter; width: 32; height: 32; radius: 4
                 color: appCloseHover.hovered ? ap.th.rowHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: appCloseHover.hovered ? "dismiss-20-filled" : "dismiss-20"; size: 20; color: ap.th.textStrong }
+                FluentIcon { anchors.centerIn: parent; name: appCloseHover.hovered ? "dismiss-20-filled" : "dismiss-20"; size: 20; color: ap.th.onFill(appCloseButton, ap.th.textStrong) }
                 HoverHandler { id: appCloseHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: ap.closeRequested() }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
@@ -8859,7 +8863,7 @@ Window {
                     visible: bb.premium
                     x: -4; y: -3; width: 14; height: 14; radius: 7
                     color: bb.skin.pick("#E8EBFA", "#3D3E66", "#000000")
-                    FluentIcon { anchors.centerIn: parent; name: "premium-16"; size: 10; color: bb.skin.onFill(hcFill15, bb.skin.brand) }
+                    FluentIcon { anchors.centerIn: parent; name: "premium-16"; size: 10; color: bb.skin.brand }
                 }
                 Text {
                     visible: bb.badge > 0 && !bb.badgeAlert

@@ -2136,7 +2136,7 @@ Rectangle {
                                 x: 26; y: 1.3 + (65 - 32) / 2; width: 32; height: 32; radius: 16
                                 color: root.th.pick("#E6E6E6", "#3D3D3D", "#000000")
                                 border.color: root.th.highContrast ? "#FFFFFF" : "transparent"; border.width: 0.67
-                                FluentIcon { anchors.centerIn: parent; name: "person-add-20"; size: 16; color: root.th.onFill(addAcct, root.th.textSecondary) }
+                                FluentIcon { anchors.centerIn: parent; name: "person-add-20"; size: 16; color: root.th.textSecondary }
                             }
                             Text { x: 76; y: 1.3 + (65 - 20) / 2; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Add another account"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(addAcct, root.th.text) }
                             HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
