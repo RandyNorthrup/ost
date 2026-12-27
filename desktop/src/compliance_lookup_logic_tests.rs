@@ -227,6 +227,9 @@ fn a_recorder_that_left_meanwhile_is_neither_shown_nor_asked_about_again() {
     // Named or not, it's gone.
     let a = answer(&list(Vec::new()), &asked, &was, now);
     assert_eq!(a.missing, [OTHER]);
+    // Left and back before it was asked about, and not since: still open.
+    let a = answer(&list(Vec::new()), &asked, &was, |b| u64::from(b == REC));
+    assert_eq!(a.missing, [REC, OTHER]);
     // An earlier departure alone doesn't count against the answer.
     let a = answer(&reply, &asked, &was, |b| u64::from(b == REC));
     assert_eq!(states(&a.found), [(REC, "Active"), (OTHER, "Active")]);
@@ -309,6 +312,8 @@ fn an_answer_for_the_held_main_meeting_stays_with_it() {
     let found = [recorder(REC, "Active")];
     assert_eq!(goes_to(&mut slot, PLACED, &found), GoesTo::HeldMain);
     assert_eq!(goes_to(&mut slot, ANSWERED, &found), GoesTo::Shown);
+    // Neither's: the held meeting doesn't take another call's.
+    assert_eq!(goes_to(&mut slot, "ended", &found), GoesTo::Gone);
     // (Between the two calls none is shown: the held one is still found.)
     slot.active = None;
     assert_eq!(goes_to(&mut slot, PLACED, &found), GoesTo::HeldMain);
