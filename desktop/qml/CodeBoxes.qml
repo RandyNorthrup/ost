@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import com.ost.desktop
 
@@ -24,7 +26,7 @@ Item {
     // box (its size already whole device pixels) onto the window's pixels.
     // Again as the list it is in scrolls.
     property point shift: Qt.point(0, 0)
-    property Item flick: null
+    property Flickable flick: null
     property real dpr: 1
     function reshift() {
         const o = root.mapToItem(null, 0, 0)
@@ -62,8 +64,8 @@ Item {
     }
     Component.onCompleted: {
         let p = root.parent
-        while (p && p.contentY === undefined) p = p.parent
-        flick = p
+        while (p && !(p instanceof Flickable)) p = p.parent
+        flick = p as Flickable
         Qt.callLater(refresh)
     }
     Repeater {

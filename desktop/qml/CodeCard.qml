@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
@@ -90,18 +92,19 @@ Item {
             Repeater {
                 model: codeCard.lines
                 Item {
+                    id: lineRow
                     required property var modelData
                     required property int index
                     width: codeBody.width - 24; height: 24
                     Text {
                         width: 30; height: 24; horizontalAlignment: Text.AlignRight; verticalAlignment: Text.AlignVCenter
                         textFormat: Text.PlainText
-                        text: index + 1
+                        text: lineRow.index + 1
                         font.family: codeCard.th.mono; font.pixelSize: 14; color: codeCard.th.pick("#8A8886", "#ADADAD", "#FFFFFF")
                     }
                     Text {
                         x: 42.7; width: parent.width - 42.7; height: 24; verticalAlignment: Text.AlignVCenter
-                        text: parent.modelData
+                        text: lineRow.modelData
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
                         font.family: codeCard.th.mono; font.pixelSize: 14; color: codeCard.th.text

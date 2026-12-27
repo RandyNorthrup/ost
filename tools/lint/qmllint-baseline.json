@@ -271,11 +271,10 @@
    "use-proper-function": 2
   },
   "desktop/qml/CodeBoxes.qml": {
-   "missing-property": 1,
-   "unqualified": 7
+   "unqualified": 1
   },
   "desktop/qml/CodeCard.qml": {
-   "unqualified": 10
+   "unqualified": 1
   },
   "desktop/qml/CommunitiesView.qml": {
    "unqualified": 1
