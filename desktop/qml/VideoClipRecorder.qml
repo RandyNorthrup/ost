@@ -148,7 +148,8 @@ Popup {
         // Everything records what the picture shows (with its backdrop,
         // effects and drawings), as Stream records its canvas; so pausing
         // keeps sound and picture together.
-        if (!frames.start(file)) { console.warn("RECORDER couldn't start"); return }
+        // (Its file is made before it's written, owner-only: gone if nothing is.)
+        if (!frames.start(file)) { console.warn("RECORDER couldn't start"); Backends.core.removeRecorderFile(file); return }
         recordingFile = file
         framesReady = false
         stage = "recording"
@@ -312,7 +313,7 @@ Popup {
             if (r.saveToFile(file)) {
                 rec.shots = rec.shots.concat(["file://" + file])
                 if (first || !rec.thumbPath) rec.thumbPath = file
-            }
+            } else Backends.core.removeRecorderFile(file)
         }, Qt.size(1280, 720))
     }
     Timer {

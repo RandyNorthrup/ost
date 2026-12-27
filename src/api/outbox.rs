@@ -127,12 +127,23 @@ pub struct Outgoing {
     pub local_files: Vec<String>,
 }
 
+/// Whether something else than the outbox still names a device copy (a
+/// draft): see [`Outbox::open_keeping`].
+type Named = Box<dyn Fn(&std::path::Path) -> bool + Send + Sync>;
+
 /// The device copies of `gone` (messages sent or out of the outbox) that
-/// no message still in it (`left`) names: deleted, each only when it is a
-/// file right in one of this profile's folders for them.
-fn release_local_files<'a>(gone: impl IntoIterator<Item = &'a Outgoing>, left: &[Outgoing]) {
+/// no message still in it (`left`) and nothing else (`named`) names:
+/// deleted, each only when it is a file right in one of this profile's
+/// folders for them.
+fn release_local_files<'a>(
+    gone: impl IntoIterator<Item = &'a Outgoing>,
+    left: &[Outgoing],
+    named: &Named,
+) {
     release_local_files_with(gone, left, &|p| {
-        crate::private_fs::remove_account_file(p);
+        if !named(p) {
+            crate::private_fs::remove_account_file(p);
+        }
     });
 }
 
@@ -1000,6 +1011,8 @@ pub struct Outbox {
     /// older one.
     persist: Mutex<()>,
     changed: tokio::sync::watch::Sender<u64>,
+    /// What else keeps a device copy ([`Self::open_keeping`]).
+    named: Named,
 }
 
 fn now_ms() -> i64 {
@@ -1010,6 +1023,17 @@ impl Outbox {
     /// Open the outbox stored at `path` (None: memory only). Messages that
     /// were in flight when OST stopped are replayed like Retrying ones.
     pub fn open(path: Option<PathBuf>) -> Arc<Self> {
+        Self::open_keeping(path, |_| false)
+    }
+
+    /// [`Self::open`], where a sent message's device copy that `named`
+    /// answers true for (a draft written since shows the same picture)
+    /// stays: the start's clean-up takes it once nothing names it.
+    pub fn open_keeping(
+        path: Option<PathBuf>,
+        named: impl Fn(&std::path::Path) -> bool + Send + Sync + 'static,
+    ) -> Arc<Self> {
+        let named: Named = Box::new(named);
         let mut entries: Vec<Outgoing> = path.as_deref().map(load).unwrap_or_default();
         let now = now_ms();
         let (old, kept): (Vec<Outgoing>, Vec<Outgoing>) = entries.into_iter().partition(|o| {
@@ -1024,6 +1048,7 @@ impl Outbox {
                 .filter(|o| o.state == SendState::Delivered)
                 .chain(&old),
             &entries,
+            &named,
         );
         Arc::new(Self {
             entries: Mutex::new(entries),
@@ -1031,6 +1056,7 @@ impl Outbox {
             running: Mutex::new(HashSet::new()),
             persist: Mutex::new(()),
             changed: tokio::sync::watch::channel(0).0,
+            named,
         })
     }
 
@@ -1146,7 +1172,7 @@ impl Outbox {
     /// deleted unless a message still in the outbox names them.
     pub fn release_files_of(&self, o: &Outgoing) {
         let left = self.entries.lock().unwrap().clone();
-        release_local_files([o], &left);
+        release_local_files([o], &left, &self.named);
     }
 
     /// Take the messages `gone` picks out of the outbox: saved without
@@ -1166,7 +1192,7 @@ impl Outbox {
             return false;
         }
         self.save_and_notify();
-        release_local_files(&out, &left);
+        release_local_files(&out, &left, &self.named);
         true
     }
 
@@ -1227,6 +1253,7 @@ impl Outbox {
                     left.iter()
                         .filter(|e| e.client_message_id == o.client_message_id),
                     &left,
+                    &self.named,
                 );
                 true
             }

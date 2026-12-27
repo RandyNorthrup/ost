@@ -2860,7 +2860,7 @@ impl qobject::Backend {
             .unwrap_or_else(std::env::temp_dir)
             .join("ost");
         let path = dir.join("THIRD-PARTY-NOTICES.md");
-        match std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, NOTICES)) {
+        match write_private(&path, NOTICES.as_bytes()) {
             Ok(()) => QString::from(format!("file://{}", path.display()).as_str()),
             Err(e) => {
                 tracing::warn!("third-party notices: {e}");
@@ -3348,8 +3348,7 @@ impl qobject::Backend {
                         .error_for_status()?
                         .bytes()
                         .await?;
-                    std::fs::create_dir_all(file.parent().unwrap())?;
-                    std::fs::write(&file, &bytes)?;
+                    write_private(&file, &bytes)?;
                 }
                 anyhow::Ok(())
             }
@@ -4432,8 +4431,7 @@ impl qobject::Backend {
                             let r = client.graph_get(&format!("/drives/{d}/items/{i}/thumbnails/0/c126x72/content")).await?;
                             anyhow::ensure!(r.status().is_success(), "The thumbnail answered {}", r.status());
                             let bytes = r.bytes().await?;
-                            std::fs::create_dir_all(&dir)?;
-                            std::fs::write(&path, &bytes)?;
+                            write_private(&path, &bytes)?;
                         }
                         Ok(json!({ "path": path.display().to_string() }))
                     }
@@ -6587,7 +6585,14 @@ impl qobject::Backend {
         let Some(dir) = recordings_dir() else {
             return QString::default();
         };
-        QString::from(dir.join(safe).display().to_string().as_str())
+        // (There already, 0600: what records or draws over it keeps that.)
+        match crate::account_files::new_recorder_file(&dir, &safe) {
+            Ok(path) => QString::from(path.display().to_string().as_str()),
+            Err(e) => {
+                tracing::warn!("recorder file: {e}");
+                QString::default()
+            }
+        }
     }
 
     pub fn remove_recorder_file(self: Pin<&mut Self>, path: &QString) {
@@ -6920,7 +6925,10 @@ fn chat_fetch_landed_in(
         return false;
     }
     if ok && let Some(note) = chat_picture_note(chat) {
-        let _ = std::fs::write(note, api::thread_picture(chat).unwrap_or_default());
+        let _ = write_private(
+            &note,
+            api::thread_picture(chat).unwrap_or_default().as_bytes(),
+        );
     }
     true
 }

@@ -46,6 +46,26 @@ pub(crate) fn recorder_name(n: &str) -> bool {
         .is_some_and(|(ms, i)| digits(ms) && digits(i))
 }
 
+/// A new owner-only file for the recorder in `dir` (its folder), before
+/// Qt or FFmpeg writes over it, keeping its rights (0600): a recording, a
+/// frame or a rendered clip is never readable by others, not even while
+/// it's being made. Its path; one of ours already there stays (made
+/// owner-only), a link or anything else at that name is refused.
+pub(crate) fn new_recorder_file(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
+    let path = dir.join(name);
+    match private_fs::create_private_file(dir, name) {
+        Ok(_) => Ok(path),
+        Err(e)
+            if e.kind() == std::io::ErrorKind::AlreadyExists
+                && std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_file()) =>
+        {
+            private_fs::make_private(&path);
+            Ok(path)
+        }
+        Err(e) => Err(e),
+    }
+}
+
 /// A pasted (or Attach media) picture's file: `<uuid>.<picture type>`
 /// (paste_compose_picture, compose_picture_copy).
 pub(crate) fn pasted_name(n: &str) -> bool {
@@ -81,6 +101,13 @@ fn state_text(files: &[PathBuf]) -> Option<String> {
         }
     }
     Some(text)
+}
+
+/// Whether the state files `files` name the file `p`, or one of them
+/// can't be read (it may).
+pub(crate) fn named_in(files: &[PathBuf], p: &Path) -> bool {
+    let name = p.file_name().and_then(|n| n.to_str());
+    name.is_none_or(|n| state_text(files).is_none_or(|t| t.contains(n)))
 }
 
 /// Every profile's drafts and outbox in the state folder `state`.

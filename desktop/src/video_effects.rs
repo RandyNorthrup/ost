@@ -216,8 +216,7 @@ pub async fn load_catalog() -> Vec<Entry> {
     .await;
     let text = match fresh {
         Ok(t) if !parse_catalog(&t).is_empty() => {
-            let _ = std::fs::create_dir_all(dir());
-            let _ = std::fs::write(&cached, &t);
+            let _ = teams_cli::private_fs::write_private(&cached, t.as_bytes());
             t
         }
         other => {
@@ -1029,12 +1028,16 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
         .context("No file name")?
         .to_string_lossy()
         .into_owned();
-    let tmp = path.with_file_name(format!(
+    let part = format!(
         "{name}.{}.{}.part",
         std::process::id(),
         N.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::write(&tmp, bytes)?;
+    );
+    let tmp = path.with_file_name(&part);
+    // (Owner-only, as all OST keeps: TASK-0995.)
+    let dir = path.parent().unwrap_or(Path::new(""));
+    let mut f = teams_cli::private_fs::create_private_file(dir, &part)?;
+    std::io::Write::write_all(&mut f, bytes)?;
     std::fs::rename(&tmp, path).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
     })?;
@@ -1108,10 +1111,7 @@ async fn download(e: &Entry) -> anyhow::Result<PathBuf> {
         .await?
         .error_for_status()?;
     let bytes = teams_cli::net::read_capped_decoded(r, BACKGROUND_MAX_BYTES).await?;
-    std::fs::create_dir_all(dir())?;
-    let tmp = path.with_extension("part");
-    std::fs::write(&tmp, &bytes)?;
-    std::fs::rename(&tmp, &path)?;
+    teams_cli::private_fs::write_private(&path, &bytes)?;
     Ok(path)
 }
 

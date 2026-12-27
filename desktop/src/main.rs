@@ -3047,3 +3047,6 @@ mod tests {
 #[cfg(test)]
 #[path = "main_more_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+mod private_cache_tests;

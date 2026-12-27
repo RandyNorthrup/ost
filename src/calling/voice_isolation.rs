@@ -160,25 +160,7 @@ fn read_cached(path: &Path) -> Option<Vec<u8>> {
 /// synced and renamed into place, so a reader never sees part of it.
 #[cfg(any(feature = "video", test))]
 fn write_atomic(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
-    use std::io::Write;
-    let dir = path.parent().unwrap_or(Path::new("."));
-    std::fs::create_dir_all(dir)?;
-    let name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("download");
-    let tmp = dir.join(format!(".{name}.{}.part", std::process::id()));
-    let result = (|| {
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, path)?;
-        anyhow::Ok(())
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    result
+    Ok(crate::private_fs::write_private(path, bytes)?)
 }
 
 /// Downloads the model from [`MODEL_URL`], checks its SHA-256 and writes it

@@ -17734,3 +17734,6 @@ mod refusal_tests;
 #[cfg(test)]
 #[path = "backend_chat_send_paths_tests.rs"]
 mod send_paths_tests;
+#[cfg(test)]
+#[path = "backend_chat_sent_files_tests.rs"]
+mod sent_files_tests;

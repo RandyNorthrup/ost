@@ -9767,7 +9767,20 @@ fn profile_state_path(
 /// survive a restart.
 fn outbox() -> &'static std::sync::Arc<api::outbox::Outbox> {
     static OUTBOX: OnceLock<std::sync::Arc<api::outbox::Outbox>> = OnceLock::new();
-    OUTBOX.get_or_init(|| api::outbox::Outbox::open(state_file(OUTBOX_STEM)))
+    OUTBOX.get_or_init(open_outbox)
+}
+
+/// This profile's outbox; a sent message's file that one of its drafts
+/// still names stays.
+fn open_outbox() -> std::sync::Arc<api::outbox::Outbox> {
+    api::outbox::Outbox::open_keeping(state_file(OUTBOX_STEM), |p| state_names(&[DRAFTS_STEM], p))
+}
+
+/// Whether one of this profile's state files (`stems`) names the file `p`
+/// (or can't be read: then nothing is deleted on a guess).
+fn state_names(stems: &[&str], p: &std::path::Path) -> bool {
+    let files: Vec<_> = stems.iter().filter_map(|s| state_file(s)).collect();
+    crate::account_files::named_in(&files, p)
 }
 
 /// Each chat's last timeline from the service, so the messages being sent
@@ -12182,13 +12195,8 @@ fn build_app_language_catalogue(
             return None;
         }
     };
-    // Written atomically: a temporary file renamed over the old one.
-    let write = || -> std::io::Result<()> {
-        std::fs::create_dir_all(path.parent().expect("cache dir"))?;
-        let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
-        std::fs::write(&tmp, serde_json::to_vec(&cat)?)?;
-        std::fs::rename(&tmp, path)
-    };
+    // Written atomically, owner-only.
+    let write = || -> std::io::Result<()> { write_private(path, &serde_json::to_vec(&cat)?) };
     if let Err(e) = write() {
         tracing::warn!("app language {locale}: caching its catalogue failed: {e}");
         return None;
@@ -17861,9 +17869,9 @@ async fn custom_emoji_file(
     }
     let bytes = api::custom_emoji::picture(client, document_id).await?;
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+        teams_cli::private_fs::create_private_dir(dir)?;
     }
-    std::fs::write(&path, bytes)?;
+    write_private(&path, &bytes)?;
     Ok(path)
 }
 
@@ -18211,7 +18219,7 @@ async fn public_image_file(client: &TeamsClient, url: &str) -> anyhow::Result<st
         if let Ok(old) = std::fs::read(&path)
             && let Some(fixed) = teams_cli::svg::for_qt(&old)
         {
-            let _ = std::fs::write(&path, fixed);
+            let _ = write_private(&path, &fixed);
         }
         return Ok(path);
     }
@@ -19758,8 +19766,7 @@ fn team_picture_changed(group: &str, etag: &str) -> bool {
     if before.as_deref() == Some(etag) {
         return false;
     }
-    let _ = std::fs::create_dir_all(&dir);
-    let _ = std::fs::write(&file, etag);
+    let _ = write_private(&file, etag.as_bytes());
     match before {
         Some(_) => true,
         // First sight: stale only if a picture is already cached.
@@ -23103,3 +23110,7 @@ mod tab_answers_tests;
 #[cfg(test)]
 #[path = "backend_interpreter_net_tests.rs"]
 mod interpreter_net_tests;
+
+#[cfg(test)]
+#[path = "backend_private_files_tests.rs"]
+mod private_files_tests;

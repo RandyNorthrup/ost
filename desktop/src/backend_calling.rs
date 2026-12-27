@@ -3616,8 +3616,7 @@ impl qobject::CallBackend {
                 let path = music_dir().context("No cache directory")?.join(&name);
                 if !path.exists() {
                     let bytes = api::video_clips::fetch_music(&url).await?;
-                    std::fs::create_dir_all(path.parent().unwrap())?;
-                    std::fs::write(&path, bytes)?;
+                    teams_cli::private_fs::write_private(&path, &bytes)?;
                 }
                 anyhow::Ok(format!("file://{}", path.display()))
             }
