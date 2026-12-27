@@ -32,3 +32,6 @@
 - Keyboard: choosing people for a file's link works by keyboard: Up and Down
   go through the suggestions, Left and Right along the people chosen, and
   Enter or Space removes one (TASK-0857).
+- Keyboard: choosing who a call or its voicemail goes to works by keyboard:
+  Up and Down go through the suggestions, Enter picks one, Esc closes them,
+  and Tab reaches Delete on the one chosen (TASK-0857).

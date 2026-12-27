@@ -7,6 +7,8 @@ import QtQuick.Controls.Basic
 // (Mri, a singleton of the app's module: a test loads this file from its
 // folder, where only this import finds it as one; qmllint finds it there.)
 import com.ost.desktop // qmllint disable unused-imports
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
 import "mark_key.mjs" as MarkKey
 
 // Teams' voicemail transfer target (settings-app `rg`, measured on winpc
@@ -19,6 +21,10 @@ import "mark_key.mjs" as MarkKey
 // an External phone number. With a target, a 294 x 48 box of the same fill:
 // its picture (32, presence) at 12, 8, the name at 52, Delete (32 x 31.3,
 // delete-20) at 255, 8.3.
+// By keyboard (TASK-0857) the box is a Tab stop that keeps the focus while Up
+// and Down go through the suggestions (a screen reader hears each), Enter
+// picks one, and Esc or Tab closes them; with a target, Delete is one. The
+// box and the target taking each other's place hand the keyboard on.
 Item {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
@@ -74,36 +80,56 @@ Item {
             for (const p of people.filter(p => exclude.indexOf(Mri.work(p.id)) < 0).slice(0, 8)) out.push({ kind: "person", name: p.name || "", sub: p.sub || "", mri: Mri.work(p.id), oid: p.id })
         return out
     }
-    /// The row Up and Down went to, by its MRI ("": none, the first is shown
-    /// marked): people come in after the number, and a choice is saved at
-    /// once, so Enter takes the one marked, not whoever took its row
-    /// (TASK-1272). Gone, nothing is marked.
+    /// The row the arrows (or the pointer's own move) went to, by its MRI
+    /// (mark_key.mjs): when people come in, the mark stays on it, so that
+    /// Enter doesn't choose whatever took the place; gone (-1), Enter only
+    /// marks the first.
     property string markedMri: ""
     readonly property int current: markedMri ? MarkKey.at(rows, markedMri, r => r.mri) : 0
-    function move(step) {
-        if (!rows.length) return
-        markedMri = rows[Math.max(0, Math.min(current + step, rows.length - 1))].mri
-    }
-    function enter() {
-        const e = MarkKey.enter(rows, markedMri, r => r.mri)
-        if (!e) return
-        if (e.take !== undefined) { choose(rows[e.take]); return }
-        // (The one marked is gone: the first, announced; a second Enter takes it.)
-        markedMri = rows[0].mri
-        field.Accessible.announce(rows[0].name)
-    }
-    /// The suggestions are asked for: they show once there are some. (The
-    /// list's `visible` bound to its own `opened` ran in a loop.)
-    property bool wanted: false
+    onCurrentChanged: if (current < 0) ring = false
     /// The pointer's place the list saw last (MarkKey.moved).
     property var hoverSeen: null
-    onTargetMriChanged: { wanted = false; field.text = "" }
+    onTargetMriChanged: { wanted = false; field.text = ""; Qt.callLater(root.leaveHidden) }
+    /// The keyboard was on the one that went. (Hidden items keep the focus.)
+    function leaveHidden() {
+        const f = root.Window.activeFocusItem
+        if (f && !f.visible && root.visible && FocusWithin.within(f, root)) (targetMri ? del : field).forceActiveFocus(Qt.OtherFocusReason)
+    }
+    /// The suggestions are asked for: they show once there are some.
+    property bool wanted: false
+    /// The arrows are in use on the suggestions.
+    property bool ring: false
+    function move(step) {
+        if (!rows.length) return
+        wanted = true
+        const to = Math.max(0, Math.min(current + step, rows.length - 1))
+        markedMri = rows[to].mri
+        ring = true
+        field.Accessible.announce(rowName(rows[to]))
+    }
+    function chooseCurrent(e) {
+        if (!KeyPress.acts(e) || !list.opened) return
+        const m = MarkKey.enter(rows, markedMri, r => r.mri)
+        if (!m) return
+        if (m.take !== undefined) { choose(rows[m.take]); return }
+        markedMri = rows[0].mri
+        ring = true
+        field.Accessible.announce(rowName(rows[0]))
+    }
+    function rowName(r) { return r.name + (r.kind === "pstn" ? ", " + qsTr("External") : "") }
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
     function typeForTest(q) { field.forceActiveFocus(); field.text = q; root.markedMri = ""; root.search(q.trim()); wanted = !!q.trim() }
     function rowsForTest() { return { open: list.opened, rows: rows.map(r => [r.kind, r.name, r.sub || "", r.mri]), list: list.opened ? [list.x, list.y, list.width, list.height] : null } }
     function choose(r) {
         root.picked(r.mri, r.oid, r.kind === "pstn" ? r.name : r.name)
         field.text = ""
-        root.wanted = false
+        wanted = false
     }
     // The typed text in bold where it matches the name (Teams' <b>).
     function marked(name) {
@@ -126,13 +152,17 @@ Item {
             x: 12; width: parent.width - (text ? 42 : 24); anchors.verticalCenter: parent.verticalCenter
             font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true
             selectByMouse: true
-            onTextEdited: { root.markedMri = ""; searchDelay.restart(); root.wanted = !!text.trim() }
+            activeFocusOnTab: true
+            onTextEdited: { root.markedMri = ""; root.ring = false; searchDelay.restart(); root.wanted = !!text.trim() }
             Text { visible: !field.text; textFormat: Text.PlainText; text: root.placeholder; font: field.font; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
-            Keys.onDownPressed: { if (root.rows.length) root.wanted = true; root.move(1) }
+            Keys.onDownPressed: root.move(1)
             Keys.onUpPressed: root.move(-1)
-            Keys.onReturnPressed: if (list.opened) root.enter()
-            Keys.onEnterPressed: if (list.opened) root.enter()
-            Keys.onEscapePressed: { text = ""; root.wanted = false }
+            Keys.onReturnPressed: e => root.chooseCurrent(e)
+            Keys.onEnterPressed: e => root.chooseCurrent(e)
+            // (With nothing typed Esc isn't the box's.)
+            Keys.onEscapePressed: e => { e.accepted = list.opened || text !== ""; text = ""; root.wanted = false }
+            Keys.onTabPressed: e => { root.wanted = false; e.accepted = false }
+            Keys.onBacktabPressed: e => { root.wanted = false; e.accepted = false }
             Accessible.role: Accessible.EditableText
             Accessible.name: root.accessibleName
         }
@@ -141,6 +171,7 @@ Item {
         Popup {
             id: list
             y: box.height; width: box.width; padding: 4
+            // (Bound to `opened`, which depends on it, it ran in a loop.)
             visible: root.wanted && root.rows.length > 0
             // (Closed by a press outside, not for want of people to show.)
             onClosed: if (root.rows.length > 0) root.wanted = false
@@ -149,6 +180,7 @@ Item {
             closePolicy: Popup.CloseOnPressOutsideParent | Popup.CloseOnEscape
             background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
             contentItem: Column {
+                // keyboard-group: the box's Up, Down, Enter and Esc go through the rows
                 Repeater {
                     model: root.rows
                     Rectangle {
@@ -201,13 +233,15 @@ Item {
                             // made or shown under it.)
                             onPointChanged: {
                                 const p = point.scenePosition
-                                if (hovered && MarkKey.moved(root.hoverSeen, p)) root.markedMri = row.modelData.mri
+                                if (hovered && MarkKey.moved(root.hoverSeen, p)) { root.markedMri = row.modelData.mri; root.ring = false }
                                 root.hoverSeen = p
                             }
                         }
                         TapHandler { onTapped: root.choose(row.modelData) }
+                        FocusOutline { visible: root.ring && root.current === row.index }
                         Accessible.role: Accessible.ListItem
-                        Accessible.name: row.modelData.name + (row.modelData.kind === "pstn" ? ", " + qsTr("External") : "")
+                        Accessible.name: root.rowName(row.modelData)
+                        Accessible.selected: root.current === index
                     }
                 }
             }
@@ -246,6 +280,12 @@ Item {
             FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: root.th.onFill(del, root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
             HoverHandler { id: delHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.removed() }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.removed() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.removed() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.removed() }
+            FocusOutline {}
+            Accessible.onPressAction: root.removed()
             ToolTip {
                 visible: delHover.hovered; delay: 500
                 y: -height - 4; padding: 8
