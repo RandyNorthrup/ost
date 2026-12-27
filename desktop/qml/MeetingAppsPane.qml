@@ -60,13 +60,14 @@ Rectangle {
     /// ost-test1 in a new Meet now; the chat's own Website, PDF, Word…
     /// tabs have none): the tab store's `installed` that are `meeting`.
     readonly property var recentApps: store && store.installed ? store.installed.filter(a => a.meeting) : []
-    /// Whether an app opens here without setup: the call window's to say.
-    property var needsNoSetup: app => false
+    /// The ids of the recent apps that open here without setup: the call
+    /// window's to say.
+    property var noSetupApps: []
     /// A recent app the meeting already has as a tab opens it; another
     /// sets its tab up first. (One that needs no setup has a tab of its
     /// own: one that was set up isn't it, Teams 26334, TASK-1092.)
     function openRecent(app) {
-        var own = needsNoSetup(app)
+        var own = noSetupApps.includes(app.id)
         var tab = meetingApps.find(t => t.app_id === app.id && !(own && t.set_up))
         if (tab) openApp(tab); else addApp(app)
     }

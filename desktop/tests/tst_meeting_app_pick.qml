@@ -65,6 +65,13 @@ Item {
             const p = { config_url: setup ? "https://apps.example.test/setup" : "", url: own ? "about:blank" : "", entity: own ? "e" : "" }
             return { id: id, name: "App " + id, icon: "", installed: true, meeting: true, config_url: p.config_url, chat_panel: p, team_panel: p }
         }
+        // The pane's grid of recent apps, once its tab store has them.
+        function recents(list) {
+            appHost.agentStoreJson = ""
+            appHost.agentStoreJson = JSON.stringify({ conversation: pane.thread, mode: "tab", kind: pane.kind, installed: list, collections: [] })
+            compare(pane.recentApps.length, list.length)
+            return pane.recentApps
+        }
         function calls(name) { return appHost.mockCalls.filter(c => c[0] === name) }
         function tab(id, appId, page) {
             return { id: id, name: "Tab " + id, kind: "Extension", app_id: appId, entity_id: "", content_template: page, meeting_side_panel: true, icon: "" }
@@ -84,8 +91,7 @@ Item {
 
         function test_a_pick_opens_with_the_read_that_has_its_tab() {
             // Clicked in the pane's grid of recent apps.
-            appHost.agentStoreJson = JSON.stringify({ conversation: top.chat, mode: "tab", kind: "meetingPanel", installed: [app("a", true, true)], collections: [] })
-            pane.openRecent(pane.recentApps[0])
+            pane.openRecent(recents([app("a", true, true)])[0])
             compare(calls("openMeetingAppTab"), [["openMeetingAppTab", top.chat, "a", "App a"]])
             compare(setUp(), "", "no setup, though it has a setup page")
             // Read before the tab was added: the pane stays.
@@ -239,20 +245,20 @@ Item {
         // one with a setup page only opens the tab there.
         function test_a_tab_that_was_set_up_isnt_an_apps_own() {
             const made = (id, appId) => Object.assign(tab(id, appId, "about:blank"), { set_up: true })
-            const recent = [app("a", true, true), app("s", false, true)]
+            const both = [app("a", true, true), app("s", false, true)]
             tabs([made("t0", "a"), made("t1", "s")])
-            pane.openRecent(recent[1])
+            pane.openRecent(recents(both)[1])
             compare(open(), "t1")
             compare(setUp(), "")
             compare(calls("openMeetingAppTab").length, 0)
             openPane()
-            pane.openRecent(recent[0])
+            pane.openRecent(recents(both)[0])
             compare(calls("openMeetingAppTab"), [["openMeetingAppTab", top.chat, "a", "App a"]])
             result("a", "t2")
             tabs([made("t0", "a"), made("t1", "s"), tab("t2", "a", "about:blank")])
             compare(open(), "t2")
             openPane()
-            pane.openRecent(recent[0])
+            pane.openRecent(recents(both)[0])
             compare(open(), "t2")
             compare(calls("openMeetingAppTab").length, 1, "its own tab is there: nothing asked for")
             // A channel meeting: any tab of the app, as before.
@@ -261,7 +267,7 @@ Item {
             chatBackend.teamsJson = JSON.stringify([{ id: "team", thread_id: "19:team@thread.skype", channels: [{ id: legacy }] }])
             openPane()
             tabs([made("t3", "a")], { channel: legacy })
-            pane.openRecent(recent[0])
+            pane.openRecent(recents(both)[0])
             compare(open(), "t3")
             compare(calls("openMeetingAppTab").length, 1)
         }

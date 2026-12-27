@@ -5358,7 +5358,7 @@ Window {
         p.kind = Qt.binding(() => win.appsTeam ? "channelMeetingPanel" : "meetingPanel")
         p.closed.connect(() => { win.side = "" })
         p.openApp.connect(tab => win.openMeetingApp(tab))
-        p.needsNoSetup = win.needsNoSetup
+        p.noSetupApps = Qt.binding(() => p.recentApps.filter(a => win.needsNoSetup(a)).map(a => a.id))
         p.addApp.connect(app => {
             // The tab that is a meeting side panel: a configurable one is
             // set up first (its own configuration page, not a chat-only
