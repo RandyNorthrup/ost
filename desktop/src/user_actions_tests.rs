@@ -473,6 +473,13 @@ fn item<'a>(src: &'a str, start: &str, end: &str) -> &'a str {
             .unwrap_or_else(|| panic!("no end of {start}"))]
 }
 
+/// The end of `text`: its last `n` bytes, less a character they'd cut.
+fn tail(text: &str, n: usize) -> &str {
+    let from = text.len().saturating_sub(n);
+    let whole = (from..=text.len()).find(|i| text.is_char_boundary(*i));
+    &text[whole.unwrap_or(from)..]
+}
+
 // Where the store is wired (TASK-1179): its file is one of the profile's
 // state files (gone at sign-out, at teams-cli logout and with a removed
 // profile); a sign-out forgets it beside the kept cancels; another
@@ -559,7 +566,7 @@ fn a_persons_actions_wait_out_a_hold() {
         let mut seen = 0;
         for (at, _) in chat.match_indices(call) {
             seen += 1;
-            let before = &chat[at.saturating_sub(4000)..at];
+            let before = tail(&chat[..at], 4000);
             let run = before
                 .rfind("crate::user_actions::run")
                 .or_else(|| before.rfind("self.message_action"))
@@ -568,7 +575,7 @@ fn a_persons_actions_wait_out_a_hold() {
             assert!(
                 run.is_some_and(|r| spawn.is_none_or(|s| r > s)),
                 "{call} isn't in a waiting run:\n{}",
-                &before[before.len().saturating_sub(600)..]
+                tail(before, 600)
             );
         }
         assert!(seen > 0, "no {call}");
@@ -1011,7 +1018,7 @@ async fn no_account_is_a_plain_failure() {
     );
     let kept = item(chat, "pub(super) fn message_action_kept<F>(", "\n    }\n");
     assert!(
-        kept.contains("let waiting = crate::user_actions::press("),
+        kept.contains("crate::user_actions::press(self.waiting_of(kind, &chat_id, message_id)"),
         "{kept}"
     );
 }

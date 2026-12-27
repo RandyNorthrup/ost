@@ -20,6 +20,7 @@ async fn main() -> anyhow::Result<()> {
                 chat,
                 std::slice::from_ref(mri),
                 SharedHistory::None,
+                teams_cli::clock::now_ms(),
             )
             .await?
         }

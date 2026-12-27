@@ -190,13 +190,17 @@ async fn main() -> anyhow::Result<()> {
             println!("{}", json!({ "hidden": v.pointer("/properties/hidden") }));
         }
         "rename" => msgactions::set_chat_topic(&client, &arg(1), &arg(2)).await?,
-        "hide" => msgactions::set_chat_hidden(&client, &arg(1), arg(2) == "true").await?,
+        "hide" => {
+            let now = teams_cli::clock::now_ms();
+            msgactions::set_chat_hidden(&client, &arg(1), arg(2) == "true", now).await?
+        }
         "add" => {
             msgactions::add_chat_members(
                 &client,
                 &arg(1),
                 &[arg(2)],
                 msgactions::SharedHistory::All,
+                teams_cli::clock::now_ms(),
             )
             .await?
         }
