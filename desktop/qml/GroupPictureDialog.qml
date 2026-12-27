@@ -159,7 +159,7 @@ Popup {
                 readonly property bool selected: dlg.emojiTab === index
                 width: 57.1; height: 52; radius: 4
                 color: etHover.hovered ? dlg.th.menuHover : "transparent"
-                EmojiPanel.CategoryIcon {
+                EmojiCategoryIcon {
                     anchors.centerIn: parent
                     categoryId: et.modelData.id
                     color: et.selected || etHover.hovered ? dlg.th.brand : dlg.th.textStrong

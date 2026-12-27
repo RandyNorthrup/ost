@@ -133,6 +133,7 @@ fn main() {
         "qml/PeopleTagPicker.qml",
         "qml/AddPeopleDialog.qml",
         "qml/EmojiPanel.qml",
+        "qml/EmojiCategoryIcon.qml",
         "qml/FunAnimation.qml",
         "qml/FunPicker.qml",
         "qml/CustomEmojiAdd.qml",
