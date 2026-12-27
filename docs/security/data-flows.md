@@ -71,6 +71,9 @@ folder is made 0700 by whichever write gets there first.
 | `chat-requests.json` | Chat ids and the user's answers to chat requests | 0600 (`desktop/src/backend.rs` `remember_request_answer`) | Until sign-out |
 | `event-forms.json` | A webinar or town hall form not saved when a sign-in was refused: its title, description, times and the people picked or typed, with the account it is for | 0600 (`desktop/src/event_forms_kept.rs` `keep`) | Until that account signs in again (given back once); deleted at sign-out and when another account signs in |
 | `downloads.json` | Names and paths of files downloaded with OST | 0600 (`src/api/downloads.rs`) | The last 200 (`src/api/downloads.rs:32,65`) |
+| `user-actions.json` | The user's own chat changes waiting out a chat-service hold: which one, the chat's id and name, the message's id, a reaction's key, the account's id and the time; for an edit its text (HTML), quote, pictures and options, and a SHA-256 of how the message then looks | 0600, atomic (`desktop/src/user_actions.rs` `save`) | An entry until its change is saved or refused; one a run left is told at that account's next start, then taken out; deleted at sign-out and when another account signs in |
+| `scheduled-cancels.json` | Scheduled messages whose deletion waits in the same way: the message's row (its text too), the chat's id, its time, the account's id, and an unsaved edit of it | 0600, atomic (`desktop/src/scheduled_cancels.rs` `save`) | An entry until the service has answered; deleted at sign-out and when another account signs in |
+| `account.json` | The ids of the account whose drafts, queued messages and waiting changes are kept here | 0600 (`desktop/src/backend.rs` `forget_another_accounts_files_in`) | Until sign-out, or until another account signs in, whose ids replace it |
 
 The folder is made 0700 at start-up, before anything is written to it
 (`desktop/src/main.rs` `prepare_private_folders`), as are `~/.config/ost`
@@ -183,6 +186,9 @@ model (TB1).
 - **Sign-out removes:**
   - the tokens;
   - the account's `accounts.json` entry;
+  - its changes and cancels still waiting out a hold (`user-actions.json`,
+    `scheduled-cancels.json`) and `account.json`, also with `teams-cli
+    logout`;
   - the account's web profile, before WebEngine next starts
     (`desktop/src/backend.rs:13356-13416`, `9003-9022`);
   - the account's `drafts.json`, `outbox.json` and `chat-requests.json`,
