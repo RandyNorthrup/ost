@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-24T08:42:00Z'
-updated_date: '2026-12-25T12:43:00Z'
+updated_date: '2026-12-27T02:51:00Z'
 labels:
   - desktop
   - calls
@@ -76,4 +76,6 @@ On wlroots compositors a layer-shell window mapped with keyboard interactivity o
 
 - Correction to s1152's sway reading above: "the click meant for the window below" wasn't meant for the window below. Outside Whiteboard's click-through mode Teams' annotation window has the shared screen's bounds and takes every click (Teams 26334, the annotation container's onStartClickthroughMode / onStopClickthroughMode: updateSize to the toolbar, then back to the bounds); in that leg the board never loaded, so it never asked for click-through. The click landing on the annotation window is Teams' behaviour; the 20 letters going there after it are the fault.
 - Fix built (branch task-1085-annotation-keys): while the window takes every click, the pointer says nothing; on-demand only once pressed in and while it holds the keyboard, and a press again once the keyboard has gone elsewhere; in click-through mode its toolbar follows the pointer as the other layer windows do. Unit tests in window_tool.rs; live before and after in a later sandbox slot.
+
+- Built so far (#1106): #1's code and tests; open for the look on sway and Hyprland.
 <!-- SECTION:NOTES:END -->

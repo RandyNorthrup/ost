@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-25T12:41:00Z'
-updated_date: '2026-12-27T01:08:00Z'
+updated_date: '2026-12-27T02:51:00Z'
 labels:
   - sharing
   - wayland
@@ -74,4 +74,6 @@ AC #2, sandbox reading s1151 (2026-12-25 19:14-19:21 UTC, linuxlt, nested sway, 
 - 2026-12-27, after the coordinator's review: annotationGaveUp is reset as a NEW Annotate starts, no longer as Annotate goes off. The loader's address (annotationFrameUrl) and the reset hang on the same change of `annotating`, in no promised order. It really happened: with the old line the new test test_a_failed_board_makes_no_second_window counts 2 windows once Annotate is off, 1 expected, so after a failed board the window came back over the whole screen for a moment.
 - That test's drills, each red where predicted: the reset as the board fails (2 windows, 1 expected, while Annotate is still on); no reset at all (1 window, 2 expected, at the next Annotate). tst_annotation_board_wait: 17 passed. So the code isn't as at 226e16901 any more in this one line of CallWindow.qml.
 - Built so far on branch task-1151-annotation-board-r1, one pull request with the annotation window's keyboard part (TASK-1085 #1): all of #1 and #4; #2, #3 and #5 built, open for the live look. To be looked at before a feature release: one real Annotate for longer than a minute, whether Whiteboard says its board is there (else the time limit would close a working board).
+
+- Built so far (#1106): #1 and #4 whole; #2, #3 and #5 built and tested, open for the look in a real share.
 <!-- SECTION:NOTES:END -->
