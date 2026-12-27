@@ -194,7 +194,7 @@ async fn a_failed_messages_files_wait_for_its_retry() {
     // (A start in between keeps them too, however old: the outbox names
     // them.)
     for f in both.iter().flat_map(|c| &c.files) {
-        aged(f, 48);
+        aged(f, OLD);
     }
     clean_up_account_files();
     assert!(retried.here() && deleted.here());
@@ -205,6 +205,9 @@ async fn a_failed_messages_files_wait_for_its_retry() {
     o.delete(&ids[1]);
     assert!(deleted.gone());
 }
+
+/// Older than anything a start leaves for its age alone (hours).
+const OLD: u64 = 8 * 24;
 
 pub(super) fn aged(f: &Path, hours: u64) {
     std::fs::File::options()
@@ -243,7 +246,7 @@ async fn a_file_a_draft_or_an_unsent_message_names_stays() {
     assert!(drafted.here(), "a draft still names it");
     assert!(shared.here(), "an unsent message still names it");
     for f in &drafted.files {
-        aged(f, 48);
+        aged(f, OLD);
     }
     clean_up_account_files();
     assert!(drafted.here(), "the start's clean-up reads the drafts too");
@@ -304,7 +307,7 @@ async fn another_running_profiles_files_stay() {
     assert!(work.gone());
     assert!(first.here(), "another profile's files");
     for f in &first.files {
-        aged(f, 48);
+        aged(f, OLD);
     }
     clean_up_account_files();
     crate::account_files::remove_at_sign_out(None);
@@ -346,9 +349,9 @@ fn recordings_dir_path() -> PathBuf {
         .join("recordings")
 }
 
-/// The start's clean-up: a recording nothing names goes after its hour; a
-/// younger one, a file OST didn't name and a link (with what it points to)
-/// stay.
+/// The start's clean-up: a recording nothing names goes after 7 days; a
+/// younger one, never sent (TASK-0973), a file OST didn't name and a link
+/// (with what it points to) stay.
 #[test]
 fn a_start_takes_only_old_recordings_nothing_names() {
     let home = TestHome::new("sweep");
@@ -358,22 +361,25 @@ fn a_start_takes_only_old_recordings_nothing_names() {
     let link = dir.join("clip-9.mp4");
     for f in [&theirs, &target] {
         std::fs::write(f, b"theirs").unwrap();
-        aged(f, 48);
+        aged(f, OLD);
     }
     std::os::unix::fs::symlink(&target, &link).unwrap();
-    // (The link itself two days old too, or its age alone would keep it.)
+    // (The link itself as old, or its age alone would keep it.)
     let touched = std::process::Command::new("touch")
-        .args(["-h", "-d", "2 days ago"])
+        .args(["-h", "-d", "8 days ago"])
         .arg(&link)
         .status()
         .unwrap();
     assert!(touched.success());
     for f in &old.files {
-        aged(f, 2);
+        aged(f, 7 * 24);
+    }
+    for f in &young.files {
+        aged(f, 6 * 24);
     }
     clean_up_account_files();
-    assert!(old.gone(), "two hours old, named by nothing");
-    assert!(young.here(), "under an hour old");
+    assert!(old.gone(), "a week old, named by nothing");
+    assert!(young.here(), "an unsent recording, six days old");
     assert!(theirs.exists(), "not a name OST gives");
     assert!(link.symlink_metadata().is_ok() && target.exists());
 }

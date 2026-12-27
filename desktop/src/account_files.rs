@@ -5,7 +5,8 @@
 //! (a clip's recordings, pasted pictures): each profile's own folder,
 //! owner-only, under `<cache>/ost/accounts` (`private_fs::account_dir`).
 //! Its files go once their message has gone (the outbox), the whole folder
-//! at sign-out, and what nothing names any more at start. Earlier versions
+//! at sign-out, and what nothing names any more at a start 7 days later (a
+//! recording never sent isn't lost sooner, TASK-0973). Earlier versions
 //! kept them in folders every profile shared (`~/.cache/ost/recordings`,
 //! `~/.cache/ost/pasted`): those are cleaned up once per version, only of
 //! names OST made itself, old enough and named by no profile's draft or
@@ -21,9 +22,11 @@ use teams_cli::private_fs;
 /// pasted picture that no draft names yet, in the shared folders, for as
 /// long as it runs.
 const LEGACY_MIN_AGE: Duration = Duration::from_secs(7 * 24 * 3600);
-/// This profile's own files that nothing names are left this long (a
-/// second start racing a quit).
-const OWN_MIN_AGE: Duration = Duration::from_secs(3600);
+/// This profile's own files that nothing names are left as long: one may
+/// be a recording that was never sent (a quit or a crash while its box
+/// held it, or while it was being stored), named by no draft (TASK-0973).
+/// What was sent or removed goes at once, not here.
+const OWN_MIN_AGE: Duration = Duration::from_secs(7 * 24 * 3600);
 /// The state file that says which version found the old folders gone.
 const CLEANUP_MARK: &str = "account-files-cleanup";
 
@@ -1698,8 +1701,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&cache);
     }
 
-    /// This profile's own folder: what its drafts or outbox name stays,
-    /// another profile's folder isn't looked at.
+    /// This profile's own folder: what its drafts or outbox name stays, as
+    /// does a recording or picture nothing names until it's 7 days old (one
+    /// never sent, TASK-0973); another profile's folder isn't looked at.
     #[test]
     fn its_own_unnamed_files_go_at_start() {
         let (state, cache) = (tmp("state-o"), tmp("cache-o"));
@@ -1708,10 +1712,12 @@ mod tests {
         std::fs::create_dir_all(root.join("pasted")).unwrap();
         std::fs::create_dir_all(root.join("recordings")).unwrap();
         std::fs::create_dir_all(&other).unwrap();
-        old_file(&root.join("pasted").join(PIC), 1);
-        old_file(&root.join("pasted").join(PIC2), 1);
-        old_file(&root.join("recordings/clip-1.mp4"), 1);
-        old_file(&other.join(PIC3), 1);
+        old_file(&root.join("pasted").join(PIC), 7);
+        old_file(&root.join("pasted").join(PIC2), 30);
+        old_file(&root.join("pasted").join(PIC3), 6);
+        old_file(&root.join("recordings/clip-1.mp4"), 7);
+        old_file(&root.join("recordings/recording-2.mp4"), 6);
+        old_file(&other.join(PIC3), 30);
         let drafts = state.join("drafts-work.json");
         std::fs::write(
             &drafts,
@@ -1731,6 +1737,11 @@ mod tests {
             !root.join("pasted").join(PIC).exists() && !root.join("recordings/clip-1.mp4").exists()
         );
         assert!(root.join("pasted").join(PIC2).exists());
+        assert!(
+            root.join("pasted").join(PIC3).exists()
+                && root.join("recordings/recording-2.mp4").exists(),
+            "never sent, six days old"
+        );
         assert!(other.join(PIC3).exists(), "another profile's own folder");
         let _ = std::fs::remove_dir_all(&state);
         let _ = std::fs::remove_dir_all(&cache);
