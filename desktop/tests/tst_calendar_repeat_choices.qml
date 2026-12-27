@@ -540,6 +540,99 @@ Item {
             compare(save(form).recurrenceChanged, false)
         }
 
+        // The number of "Repeat every" in the time panel (Teams names it
+        // Interval), and the one in Set recurrence.
+        function panelNumber(form) {
+            const box = find(form, it => it.Accessible.name === "Interval" && it.activeFocusOnTab)
+            verify(box, "the time panel's number")
+            return box
+        }
+        function dialogOf(form) {
+            const dialog = popup(form, it => it.openWith !== undefined && it.draft !== undefined)
+            verify(dialog, "Set recurrence")
+            return dialog
+        }
+        function dialogNumber(dialog) {
+            const field = find(dialog.contentItem, it => it.Accessible.name === "Repeat every" && it.validator)
+            verify(field, "Set recurrence's number")
+            return field
+        }
+
+        // TASK-1096: with year, Teams' form has no number. A series read
+        // every year shows none, in the time panel and in Set recurrence; one
+        // read every 2 years shows its own in both, says so and keeps it.
+        function test_the_number_shows_with_year_only_when_the_series_has_one_data() {
+            const rule = n => ({ pattern: { type: "absoluteYearly", interval: n, dayOfMonth: 24, month: 12 },
+                                 range: { type: "noEnd", startDate: "2026-12-24" } })
+            return [
+                { tag: "every year", rule: rule(1), count: 1, shown: false, said: "Occurs every year on day 24 of December" },
+                { tag: "every 2 years", rule: rule(2), count: 2, shown: true, said: "Occurs every 2 years on day 24 of December" },
+                { tag: "every month", rule: { pattern: { type: "absoluteMonthly", interval: 1, dayOfMonth: 24 }, range: rule(1).range },
+                  count: 1, shown: true, said: "" },
+            ]
+        }
+        function test_the_number_shows_with_year_only_when_the_series_has_one(data) {
+            view.formOpen = true
+            const form = open(data.rule, "2026-12-24T18:00:00Z")
+            compare(form.recurrence.interval, data.count, "as read")
+            const number = panelNumber(form)
+            // (Its row is shown: only the number's own rule hides it.)
+            tryVerify(() => number.parent.visible, 1000, "the panel's repeat row")
+            compare(number.visible, data.shown, "the panel's number")
+            if (data.said)
+                compare(form.summary(form.recurrence).indexOf(data.said), 0, form.summary(form.recurrence))
+            // Set recurrence opened on it, and saved untouched.
+            form.pickRepeat(6)
+            const dialog = dialogOf(form), field = dialogNumber(dialog)
+            tryVerify(() => dialog.opened, 1000, "Set recurrence is open")
+            compare(field.visible, data.shown, "the dialog's number")
+            if (data.shown)
+                compare(field.text, String(data.count))
+            form.saveDialogRepeat()
+            dialog.close()
+            compare(form.recurrence.interval, data.count, "kept")
+            form.setSubject("Plan, moved")
+            compare(save(form).recurrenceChanged, false, "no new rule")
+            view.formOpen = false
+        }
+
+        // Picking year where a number is set (every 3 months) makes it every
+        // year, in the panel and in Set recurrence: the number goes, and 1
+        // is what is saved.
+        function test_picking_year_sets_the_number_to_one() {
+            const every3 = { pattern: { type: "absoluteMonthly", interval: 3, dayOfMonth: 24 }, range: { type: "noEnd", startDate: "2026-12-24" } }
+            view.formOpen = true
+            const form = open(every3, "2026-12-24T18:00:00Z")
+            const number = panelNumber(form)
+            tryVerify(() => number.visible, 1000, "every 3 months shows its number")
+            form.pickUnit("year")
+            compare(form.recurrence.unit, "year")
+            compare(form.recurrence.interval, 1, "the panel's pick")
+            verify(!number.visible, "no number with year")
+            compare(json(save(form).recurrence.pattern.yearly), json({ interval: 1, month: 12, dayOfMonth: 24 }), "every year is saved")
+
+            // A team's or a personal account's form (no default ends) takes
+            // the new unit through repeatTo.
+            const other = open(every3, "2026-12-24T18:00:00Z"), r = other.recurrence
+            compare(other.repeatTo("year", r.interval, r.days, r.start, r.end).interval, 1, "without default ends")
+
+            const again = open(every3, "2026-12-24T18:00:00Z")
+            again.pickRepeat(6)
+            const dialog = dialogOf(again), field = dialogNumber(dialog)
+            tryVerify(() => field.visible, 1000, "the dialog's number")
+            compare(field.text, "3")
+            const units = popup(dialog.contentItem, it => it.items !== undefined && it.items.length === 4 && it.items[3].label === "Year" && it.picked !== undefined)
+            verify(units, "the unit list")
+            units.picked(3)
+            compare(dialog.unit, "year")
+            compare(dialog.interval, 1, "the dialog's pick")
+            verify(!field.visible, "no number with year")
+            again.saveDialogRepeat()
+            dialog.close()
+            compare(json(save(again).recurrence.pattern.yearly), json({ interval: 1, month: 12, dayOfMonth: 24 }), "every year is saved")
+            view.formOpen = false
+        }
+
         // By keyboard the choices are one group, as a radio group is: the
         // picked one is its Tab stop, Down goes to the next, Space picks it
         // and the focus stays on it, though the pick makes the rows anew
