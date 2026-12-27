@@ -2863,6 +2863,67 @@ mod tests {
         assert_eq!(answer.matches("_op(").count(), 1, "sent a second way");
     }
 
+    // TASK-1200: an unmute opens the mic of the call it was clicked in, as a
+    // camera click turns only its own: another call in the slot by its turn
+    // keeps its mic. A click while the call was still being placed or
+    // answered is that call's.
+    #[test]
+    fn an_unmute_opens_only_the_call_it_was_clicked_in() {
+        use super::super::{CallIds, WindowCall, slot_call};
+        let _server = teams_cli::test_support::MockServer::start();
+        let click_in = |slot: &CallSlot| WindowCall {
+            call: CallIds::of(slot).call,
+            generation: 7,
+        };
+        let mut slot = CallSlot::default();
+        let starting = click_in(&slot);
+        slot.outgoing = Some(teams_cli::calling::outgoing::test_call::call());
+        let placed = click_in(&slot);
+        assert!(placed.is(slot_call(&slot), 7));
+        assert!(starting.is(slot_call(&slot), 7), "a click as it connected");
+        // The placed call ended, the answered one is shown.
+        slot.outgoing = None;
+        slot.active = Some(invited(false));
+        assert!(
+            !placed.is(slot_call(&slot), 7),
+            "another call's mic is opened"
+        );
+        assert!(
+            !starting.is(slot_call(&slot), 8),
+            "another call's mic is opened"
+        );
+        // An answered call without an id, the same.
+        let answered = click_in(&slot);
+        assert!(answered.is(slot_call(&slot), 7));
+        slot.active = Some(invited(false));
+        assert!(
+            !answered.is(slot_call(&slot), 7),
+            "another call's mic is opened"
+        );
+        assert!(!answered.is(None, 7));
+        // Noted as it's clicked; checked under the slot's lock, before
+        // anything is asked or opened. A mute isn't held back.
+        let calling = include_str!("backend_calling.rs");
+        let mute = &calling[calling.find("    fn mute_to(").unwrap()..];
+        let mute = &mute[..mute.find("\n    }\n").unwrap()];
+        let steps = [
+            "let clicked = WindowCall::shown(self.rust());",
+            "runtime().spawn(",
+            "let slot = call_slot().lock().await;",
+            "if !muted && !clicked.is(slot_call(&slot), call_generation()) {",
+            "if !muted && consent_blocks(&slot) {",
+            "let route = mute_route(",
+            "window_shows_muted(muted);",
+        ];
+        let at: Vec<_> = steps
+            .iter()
+            .map(|s| mute.find(s).unwrap_or_else(|| panic!("no {s}")))
+            .collect();
+        assert!(at.is_sorted(), "{at:?}");
+        let gone = &mute[at[3]..at[4]];
+        assert!(gone.contains("return;") && !gone.contains("set_muted"));
+    }
+
     // TASK-1200: the camera and sharing ask the call's own consent under the
     // slot's lock before they start: a turn on in the window's one hop, a
     // start that waited for the lock while the meeting began asking, or a

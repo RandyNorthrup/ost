@@ -9122,8 +9122,10 @@ call.mute_flag().as_ref(),
             return;
         }
         let qt = self.qt_thread();
-        // The call it's for: its question only while it's still shown.
+        // The call it's for: its question only while it's still shown, and
+        // an unmute opens no other call's mic.
         let generation = call_generation();
+        let clicked = WindowCall::shown(self.rust());
         self.as_mut().rust_mut().unmute_pending = None;
         let turn = MUTE_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
         runtime().spawn(async move {
@@ -9133,6 +9135,12 @@ call.mute_flag().as_ref(),
             // lobby's switch, quick on, off, on) sets what it asks itself,
             // so an older one that comes late does nothing (Codex on #979).
             if !mute_turn_stands(turn, MUTE_TURNS.load(Ordering::SeqCst)) {
+                return;
+            }
+            // Another call is in the slot by now: an unmute leaves its mic
+            // as it is. (A mute shuts the mic of whatever call is there.)
+            if !muted && !clicked.is(slot_call(&slot), call_generation()) {
+                tracing::info!("unmute: the call it was for isn't shown any more; mic not opened");
                 return;
             }
             // The call's own consent, under the lock (TASK-1200): an unmute
