@@ -14706,14 +14706,9 @@ impl qobject::ChatBackend {
                         return;
                     }
                     if failed {
-                        with_core(|b| {
-                            b.toast_with(
-                                &tr("We couldn't save your settings. Please try again."),
-                                "",
-                                "error",
-                                "",
-                            )
-                        });
+                        // (Teams' words and its 5 s: 26334's ReorderTeam.)
+                        let text = tr("We couldn't reorder the teams. Please try again.");
+                        with_core(|b| b.toast_for(&text, "error", 5000));
                     }
                     if let Some(order) = show {
                         this.as_mut().show_teams_order(&order);
