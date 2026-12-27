@@ -4,6 +4,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
+import "cell_rows.mjs" as CellRows
+import "key_press.mjs" as KeyPress
 import QtQuick.Controls.Basic
 
 // Create a channel (a team's menu ▸ Add channel, Manage team ▸ Add channel;
@@ -39,6 +41,12 @@ import QtQuick.Controls.Basic
 // teams (32 tall, #F5F5F5, a search glyph 10 from its end) and the teams
 // (rows 50 tall, 2 apart: a 16 px check when chosen 7 in, the picture at
 // 27, the name at 73; the chosen row #F5F5F5), then Back and Done (96 x 32).
+// By keyboard (TASK-0857): the fields and buttons are a Tab stop each, in
+// reading order (not read in Teams). The type is a list that Enter, Space or
+// Down opens, on the type it has; Up and Down move, Enter or Space picks.
+// The layouts and the teams to pick from are one stop each, on the chosen
+// one, where the arrows choose, as nothing is written before Create or Done.
+// Esc on the teams goes back to the form.
 Popup {
     id: dlg
     // (No meeting's people: a new channel; what is typed in it stays when a
@@ -81,6 +89,7 @@ Popup {
         pickTeam = false; picking = false
         name = ""; description = ""; type = ""; recommend = false; layout = "Conversational"
         creating = false; failure = ""
+        layoutCards.current = layoutCards.selected
         open()
         nameField.forceActiveFocus()
     }
@@ -97,7 +106,14 @@ Popup {
         start("", "")
         pickTeam = true
     }
-    function openPicker() { pickChoice = teamId; teamQuery = ""; findTeams.text = ""; picking = true; findTeams.forceActiveFocus() }
+    function openPicker() { teamList.at = ""; teamList.atIndex = 0; pickChoice = teamId; teamQuery = ""; findTeams.text = ""; picking = true; findTeams.forceActiveFocus() }
+    /// Back to the form: on the button that opened the page, by keyboard; the
+    /// mouse leaves the caret in the name, and no outline.
+    function leavePicker(keys) {
+        picking = false
+        if (keys) teamButton.forceActiveFocus(Qt.OtherFocusReason)
+        else nameField.forceActiveFocus()
+    }
     function pickDone() {
         const t = allTeams.find(t => t.id === pickChoice)
         if (t) { teamId = t.id; teamName = t.name || "" }
@@ -163,11 +179,24 @@ Popup {
             color: dlg.th.onFill(tl.fill, tl.dim ? dlg.th.textSecondary : dlg.th.text)
         }
     }
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: dlg.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
     component Label: Row {
         property string text
         property bool required: false
         Text { textFormat: Text.PlainText; text: parent.text; font.family: dlg.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: dlg.th.text }
         Text { visible: parent.required; leftPadding: 4; text: "*"; font.family: dlg.th.font; font.pixelSize: 12; color: dlg.th.pick("#D13438", "#DC626D", "#FFFFFF") }
+    }
+    // A team of the picker's: its row and what the keyboard goes to in it.
+    component TeamRow: Item {
+        required property var modelData
+        property list<Item> cells
+        height: 50
     }
     component LayoutCard: Rectangle {
         id: lc
@@ -209,9 +238,11 @@ Popup {
         }
         HoverHandler { id: lcHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: dlg.layout = lc.key }
+        FocusOutline { radius: 6 }
         Accessible.role: Accessible.RadioButton
         Accessible.checked: chosen
         Accessible.name: label
+        Accessible.onPressAction: dlg.layout = lc.key
     }
 
     contentItem: Item {
@@ -259,8 +290,14 @@ Popup {
                 FluentIcon { x: parent.width - 18 - 20; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-20"; size: 20; color: dlg.th.onFill(teamButton, dlg.th.text) }
                 HoverHandler { id: teamHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: dlg.openPicker() }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) dlg.openPicker() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) dlg.openPicker() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) dlg.openPicker() }
+                FocusOutline {}
                 Accessible.role: Accessible.Button
                 Accessible.name: dlg.pickedTeam ? qsTr("Selected team: %1").arg(dlg.pickedTeam.name) : qsTr("Select a team")
+                Accessible.onPressAction: dlg.openPicker()
             }
             Item { width: 1; height: dlg.pickTeam ? 16 : 0 }
             Label { text: qsTr("Channel name"); required: true }
@@ -270,6 +307,7 @@ Popup {
                 color: dlg.th.pick("#F5F5F5", "#1F1F1F", "#000000")
                 TextInput {
                     id: nameField
+                    activeFocusOnTab: true
                     anchors.fill: parent; leftPadding: 12; rightPadding: 34
                     verticalAlignment: TextInput.AlignVCenter
                     maximumLength: 50
@@ -302,6 +340,15 @@ Popup {
                 color: dlg.th.pick("#F5F5F5", "#1F1F1F", "#000000")
                 TextEdit {
                     id: descField
+                    activeFocusOnTab: true
+                    // (Tab leaves it: no tab typed.)
+                    Keys.onTabPressed: e => descField.leave(e, true)
+                    Keys.onBacktabPressed: e => descField.leave(e, false)
+                    function leave(e, forward) {
+                        if (e.modifiers & Qt.ControlModifier) { e.accepted = false; return }
+                        const to = descField.nextItemInFocusChain(forward)
+                        if (to && to !== descField) to.forceActiveFocus(forward ? Qt.TabFocusReason : Qt.BacktabFocusReason)
+                    }
                     x: 12; y: 10; width: parent.width - 24
                     text: dlg.description
                     onTextChanged: if (text !== dlg.description) dlg.description = text
@@ -323,10 +370,17 @@ Popup {
                     color: infoHover.hovered ? dlg.th.rowHover : "transparent"
                     FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "info-20"; size: 20; color: dlg.th.onFill(hcFill2, dlg.th.textStrong) }
                     HoverHandler { id: infoHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: Backends.core.openExternal("https://learn.microsoft.com/en-us/microsoftteams/teams-channels-overview") }
+                    function follow() { Backends.core.openExternal("https://learn.microsoft.com/en-us/microsoftteams/teams-channels-overview") }
+                    TapHandler { onTapped: hcFill2.follow() }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) hcFill2.follow() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) hcFill2.follow() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) hcFill2.follow() }
+                    FocusOutline {}
                     ToolTip.visible: infoHover.hovered; ToolTip.delay: 300; ToolTip.text: qsTr("Learn more about channel types")
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Learn more about channel types")
+                    Accessible.onPressAction: hcFill2.follow()
                 }
             }
             Item { width: 1; height: 3 }
@@ -348,16 +402,40 @@ Popup {
                 FluentIcon { x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: dlg.th.textSecondary }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: typeList.opened ? typeList.close() : typeList.open() }
+                activeFocusOnTab: true
+                Keys.onPressed: e => {
+                    if (e.key !== Qt.Key_Return && e.key !== Qt.Key_Enter && e.key !== Qt.Key_Space && e.key !== Qt.Key_Down) return
+                    e.accepted = true
+                    if (KeyPress.acts(e)) typeList.openByKeys()
+                }
+                FocusOutline {}
                 Accessible.role: Accessible.ComboBox
                 Accessible.name: qsTr("Choose a channel type")
+                Accessible.description: dlg.chosenType ? dlg.chosenType.label : ""
+                Accessible.onPressAction: typeList.openByKeys()
                 Popup {
                     id: typeList
+                    // Opened by keyboard it takes the focus, on the type it
+                    // has, and Qt gives it back; by the mouse it takes none.
+                    property bool byKeys: false
+                    focus: byKeys
+                    function openByKeys() { close(); byKeys = true; open() }
+                    onOpened: if (byKeys) {
+                        typeRows.current = typeRep.itemAt(Math.max(0, dlg.types.findIndex(t => t.key === dlg.type)))
+                        typeRows.forceActiveFocus(Qt.TabFocusReason)
+                    }
+                    onClosed: byKeys = false
                     y: parent.height + 1.4
                     width: parent.width; height: 156; padding: 4
                     background: FluentSurface { depth: 16; radius: 4; color: dlg.th.surface }
-                    contentItem: Column {
+                    contentItem: RovingColumn {
+                        id: typeRows
+                        items: [typeRep]
                         spacing: 2
+                        Keys.onTabPressed: typeList.close()
+                        Keys.onBacktabPressed: typeList.close()
                         Repeater {
+                            id: typeRep
                             model: dlg.types
                             Rectangle {
                                 id: opt
@@ -374,9 +452,13 @@ Popup {
                                 Text { x: 67; y: 6; textFormat: Text.PlainText; text: opt.modelData.label; font.family: dlg.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: dlg.th.onFill(opt, dlg.th.text) }
                                 Text { x: 67; y: 26; width: parent.width - 75; elide: Text.ElideRight; textFormat: Text.PlainText; text: opt.modelData.hint; font.family: dlg.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: dlg.th.onFill(opt, dlg.th.text) }
                                 HoverHandler { id: optHover; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: { dlg.type = opt.modelData.key; typeList.close() } }
+                                function pick() { dlg.type = opt.modelData.key; typeList.close() }
+                                TapHandler { onTapped: opt.pick() }
+                                FocusOutline {}
                                 Accessible.role: Accessible.ListItem
                                 Accessible.name: opt.modelData.label + " " + opt.modelData.hint
+                                Accessible.selected: dlg.type === opt.modelData.key
+                                Accessible.onPressAction: opt.pick()
                             }
                         }
                     }
@@ -387,6 +469,7 @@ Popup {
                 visible: dlg.type === "Standard"
                 width: parent.width; height: visible ? 42 : 0
                 Item {
+                    id: recBox
                     x: 0; y: 8.1; width: recText.x + recText.implicitWidth + 8; height: 36
                     Rectangle {
                         id: hcFill4
@@ -397,20 +480,34 @@ Popup {
                     }
                     Text { id: recText; x: 36; y: 8; text: qsTr("Recommend that people show this channel in their channel lists"); font.family: dlg.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: dlg.recommend ? dlg.th.text : dlg.th.textSecondary }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: dlg.recommend = !dlg.recommend }
+                    function flip() { dlg.recommend = !dlg.recommend }
+                    TapHandler { onTapped: recBox.flip() }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) recBox.flip() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) recBox.flip() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) recBox.flip() }
+                    FocusOutline {}
                     Accessible.role: Accessible.CheckBox
                     Accessible.checked: dlg.recommend
                     Accessible.name: recText.text
+                    Accessible.onPressAction: recBox.flip()
+                    Accessible.onToggleAction: recBox.flip()
                 }
             }
             Item { width: 1; height: 16 }
             Text { text: qsTr("Layout"); font.family: dlg.th.font; font.pixelSize: 12; font.weight: Font.Bold; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: dlg.th.text }
             Text { text: qsTr("Channel owners can change this at any time"); font.family: dlg.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: dlg.th.text }
             Item { width: 1; height: 10 }
-            Row {
+            RovingRow {
+                id: layoutCards
+                /// The chosen card: where Tab lands. The arrows choose.
+                selected: dlg.layout === "PostReply" ? postsCard : threadsCard
+                onSelectedChanged: current = selected
+                onCurrentChanged: if (current && current !== selected) dlg.layout = (current as LayoutCard).key
+                items: [threadsCard, postsCard]
                 spacing: 12
-                LayoutCard { key: "Conversational"; picture: "conversational"; label: qsTr("Threads"); hint: qsTr("Looks like chat with replies on the side in threads. Good for back-and-forth discussions."); isNew: true }
-                LayoutCard { key: "PostReply"; picture: "post-reply"; label: qsTr("Posts"); hint: qsTr("Posts reorder by most recent reply. Good for forums and announcements.") }
+                LayoutCard { id: threadsCard; key: "Conversational"; picture: "conversational"; label: qsTr("Threads"); hint: qsTr("Looks like chat with replies on the side in threads. Good for back-and-forth discussions."); isNew: true }
+                LayoutCard { id: postsCard; key: "PostReply"; picture: "post-reply"; label: qsTr("Posts"); hint: qsTr("Posts reorder by most recent reply. Good for forums and announcements.") }
             }
             Text {
                 visible: !!dlg.failure
@@ -424,19 +521,20 @@ Popup {
         Item {
             id: picker
             visible: dlg.picking
+            Keys.onEscapePressed: dlg.leavePicker(true)
             y: 36; width: 550; height: parent.height - y - 31.3 - 8.7 - 8
             Rectangle {
                 width: parent.width; height: 32; radius: 4
                 color: dlg.th.pick("#F5F5F5", "#1F1F1F", "#000000")
                 TextInput {
                     id: findTeams
+                    activeFocusOnTab: true
                     x: 13; width: parent.width - 13 - 40
                     anchors.verticalCenter: parent.verticalCenter
                     font.family: dlg.th.font; font.pixelSize: 14
                     color: dlg.th.text
                     clip: true
                     onTextChanged: dlg.teamQuery = text.trim()
-                    Keys.onEscapePressed: dlg.picking = false
                     Text { visible: !findTeams.text; text: qsTr("Find teams"); font: findTeams.font; color: dlg.th.textTertiary }
                     Accessible.role: Accessible.EditableText
                     Accessible.name: qsTr("Find teams")
@@ -445,30 +543,72 @@ Popup {
                 Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: findTeams.activeFocus ? 2 : 0; color: dlg.th.brand }
             }
             ListView {
+                id: teamList
+                // One Tab stop (cell_rows.mjs), on the chosen team, which the
+                // arrows choose; the rows are made anew as the teams come in.
+                property string at: ""
+                property int atIndex: 0
+                property int col: 0
+                function keyOf(i) { return dlg.pickList[i].id }
+                function rowAt(i) {
+                    forceLayout()
+                    currentIndex = i
+                    positionViewAtIndex(i, ListView.Contain)
+                    return itemAtIndex(i)
+                }
+                function emptied() { findTeams.forceActiveFocus(Qt.OtherFocusReason) }
+                function settle() { CellRows.settled(teamList, focusedItem) }
+                /// Tab came in: to the chosen team (the mouse may have chosen
+                /// another since), or the first.
+                function land() {
+                    if (!activeFocus) return
+                    const i = dlg.pickList.findIndex(t => t.id === dlg.pickChoice)
+                    if (at === "" || (i >= 0 && at !== dlg.pickChoice)) CellRows.goTo(teamList, Math.max(0, i), 0)
+                    else settle()
+                }
+                readonly property Item focusedItem: Window.activeFocusItem
+                onActiveFocusChanged: if (activeFocus) Qt.callLater(teamList.land)
+                onFocusedItemChanged: if (CellRows.unsettled(teamList, focusedItem)) Qt.callLater(teamList.land)
+                activeFocusOnTab: count > 0 || activeFocus
+                keyNavigationEnabled: false
+                highlightMoveDuration: 0
+                // keyboard-group: the arrows go from team to team and choose, Enter and Space choose
+                Keys.onPressed: e => {
+                    e.accepted = CellRows.keyPressed(teamList, e, focusedItem, Application.layoutDirection === Qt.RightToLeft, it => it.Accessible.pressAction())
+                    if (e.accepted && e.key !== Qt.Key_Return && e.key !== Qt.Key_Enter && e.key !== Qt.Key_Space) dlg.pickChoice = teamList.at
+                }
                 y: 48; width: parent.width; height: parent.height - y
                 clip: true
                 spacing: 2
                 model: dlg.pickList
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                delegate: Rectangle {
-                    id: teamRow
-                    required property var modelData
-                    readonly property bool chosen: dlg.pickChoice === modelData.id
-                    width: ListView.view.width; height: 50; radius: 4
-                    color: chosen || rowHover.hovered ? dlg.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
-                    FluentIcon { visible: teamRow.chosen; x: 7; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-16"; size: 16; color: dlg.th.onFill(teamRow, dlg.th.text) }
-                    TeamLine { team: teamRow.modelData; x: 27; y: 7; fill: teamRow; dim: !teamRow.chosen && !rowHover.hovered }
-                    HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: dlg.pickChoice = teamRow.modelData.id; onDoubleTapped: { dlg.pickChoice = teamRow.modelData.id; dlg.pickDone() } }
-                    Accessible.role: Accessible.RadioButton
-                    Accessible.checked: teamRow.chosen
-                    Accessible.name: (teamRow.modelData.name || "") + (teamRow.modelData["public"] ? "" : " " + qsTr("Private"))
+                delegate: TeamRow {
+                    id: rowItem
+                    width: ListView.view.width
+                    cells: [teamRow]
+                    Rectangle {
+                        id: teamRow
+                        readonly property var team: rowItem.modelData
+                        readonly property bool chosen: dlg.pickChoice === team.id
+                        anchors.fill: parent; radius: 4
+                        color: chosen || rowHover.hovered ? dlg.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
+                        FluentIcon { visible: teamRow.chosen; x: 7; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-16"; size: 16; color: dlg.th.onFill(teamRow, dlg.th.text) }
+                        TeamLine { team: teamRow.team; x: 27; y: 7; fill: teamRow; dim: !teamRow.chosen && !rowHover.hovered }
+                        HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: dlg.pickChoice = teamRow.team.id; onDoubleTapped: { dlg.pickChoice = teamRow.team.id; dlg.pickDone() } }
+                        FocusOutline {}
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.checked: teamRow.chosen
+                        Accessible.name: (teamRow.team.name || "") + (teamRow.team["public"] ? "" : " " + qsTr("Private"))
+                        Accessible.onPressAction: dlg.pickChoice = teamRow.team.id
+                    }
                 }
             }
         }
         Row {
             visible: dlg.picking
+            Keys.onEscapePressed: dlg.leavePicker(true)
             width: parent.width
             y: parent.height - 31.3 - 8.7
             Rectangle {
@@ -481,8 +621,14 @@ Popup {
                     Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Back"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(backButton, dlg.th.textStrong) }
                 }
                 HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: dlg.picking = false }
+                TapHandler { onTapped: dlg.leavePicker(backButton.activeFocus) }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) dlg.leavePicker(true) }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) dlg.leavePicker(true) }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) dlg.leavePicker(true) }
+                FocusOutline {}
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Back")
+                Accessible.onPressAction: dlg.leavePicker(true)
             }
             Item { width: parent.width - 96 - 96 - 25; height: 1 }
             Rectangle {
@@ -493,7 +639,13 @@ Popup {
                 Text { anchors.centerIn: parent; text: qsTr("Done"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(doneButton, doneButton.on ? "white" : dlg.th.disabled) }
                 HoverHandler { id: doneHover; cursorShape: doneButton.on ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler { enabled: doneButton.on; onTapped: dlg.pickDone() }
+                activeFocusOnTab: on || activeFocus
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e, doneButton.on)) dlg.pickDone() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e, doneButton.on)) dlg.pickDone() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e, doneButton.on)) dlg.pickDone() }
+                FocusOutline {}
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Done")
+                Accessible.onPressAction: if (doneButton.on) dlg.pickDone()
             }
         }
         Row {
@@ -509,7 +661,13 @@ Popup {
                 Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(hcFill5, dlg.th.text) }
                 HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: dlg.close() }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) dlg.close() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) dlg.close() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) dlg.close() }
+                FocusOutline {}
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Cancel")
+                Accessible.onPressAction: dlg.close()
             }
             Rectangle {
                 id: hcFill6
@@ -518,7 +676,15 @@ Popup {
                 Text { anchors.centerIn: parent; text: qsTr("Create"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(hcFill6, dlg.canCreate ? "white" : dlg.th.disabled) }
                 HoverHandler { id: createHover; cursorShape: dlg.canCreate ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler { enabled: dlg.canCreate; onTapped: dlg.create() }
+                // (Off while creating, it keeps the focus: Qt can't take a
+                // focused item out of the Tab order.)
+                activeFocusOnTab: dlg.canCreate || activeFocus
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e, dlg.canCreate)) dlg.create() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e, dlg.canCreate)) dlg.create() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e, dlg.canCreate)) dlg.create() }
+                FocusOutline {}
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Create")
+                Accessible.onPressAction: if (dlg.canCreate) dlg.create()
             }
         }
     }
