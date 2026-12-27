@@ -50,12 +50,14 @@ Rectangle {
     component Ring: Rectangle {
         property real corner: 4
         property real out: 0
-        property bool filled: false
+        /// What it is drawn on (Theme.focusRing): its item, or the page
+        /// round it.
+        property var over: out > 0 ? null : parent
         visible: parent.activeFocus
         onVisibleChanged: if (visible) root.reveal(parent)
         anchors.fill: parent; anchors.margins: -out
         radius: corner + out; color: "transparent"
-        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", filled ? "#1AEBFF" : "#FFFFFF")
+        border.width: 2; border.color: root.th.focusRing(over)
     }
 
     Flickable {
@@ -184,7 +186,7 @@ Rectangle {
                 Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.explorePlans() }
                 Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.explorePlans() }
                 Accessible.onPressAction: root.explorePlans()
-                Ring { filled: true; out: 2 }
+                Ring {}
                 Accessible.role: Accessible.Button
                 Accessible.name: exploreText.text
             }

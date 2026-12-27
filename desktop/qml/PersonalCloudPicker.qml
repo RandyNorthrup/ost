@@ -72,12 +72,13 @@ Popup {
     component Ring: Rectangle {
         property real corner: 4
         property real out: 0
-        property bool filled: false
-        property bool picked: false
+        /// What it is drawn on (Theme.focusRing): its item, or the page
+        /// round it.
+        property var over: out > 0 ? null : parent
         visible: parent.activeFocus
         anchors.fill: parent; anchors.margins: -out
         radius: corner + out; color: "transparent"
-        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", filled ? "#1AEBFF" : picked ? "#000000" : "#FFFFFF")
+        border.width: 2; border.color: root.th.focusRing(over)
     }
     Connections {
         target: Backends.files
@@ -158,7 +159,7 @@ Popup {
                     Accessible.name: pl.modelData.label
                     Accessible.selected: pl.on
                     Accessible.onPressAction: root.go(pl.modelData.key)
-                    Ring { picked: pl.on }
+                    Ring {}
                 }
             }
         }
@@ -276,7 +277,7 @@ Popup {
                 Accessible.name: rw.modelData.name
                 Accessible.selected: rw.sel
                 Accessible.onPressAction: root.tap(rw.modelData)
-                Ring { corner: 0; picked: rw.sel }
+                Ring { corner: 0 }
             }
         }
         Text {
@@ -303,7 +304,7 @@ Popup {
                 Keys.onEnterPressed: e => { if (KeyPress.acts(e)) if (attachButton.ok) root.attach() }
                 Keys.onSpacePressed: e => { if (KeyPress.acts(e)) if (attachButton.ok) root.attach() }
                 Accessible.onPressAction: if (attachButton.ok) root.attach()
-                Ring { filled: true; out: 2 }
+                Ring {}
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Attach")
             }

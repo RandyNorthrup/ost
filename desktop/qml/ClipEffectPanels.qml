@@ -167,11 +167,14 @@ Item {
     component Ring: Rectangle {
         property real corner: 4
         property real out: 0
+        /// What it is drawn on (Theme.focusRing): its item, or the page
+        /// round it.
+        property var over: out > 0 ? null : parent
         visible: parent.activeFocus
         onVisibleChanged: if (visible) panels.reveal(parent)
         anchors.fill: parent; anchors.margins: -out
         radius: corner; color: "transparent"
-        border.width: 2; border.color: panels.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+        border.width: 2; border.color: panels.th.focusRing(over)
         Rectangle { anchors.fill: parent; anchors.margins: 2; radius: Math.max(0, parent.corner - 2); color: "transparent"; border.width: 1; border.color: panels.th.pick("#FFFFFF", "#000000", "#000000") }
     }
     function revealFocus() { if (keysIn()) reveal(panels.Window.activeFocusItem) }
@@ -300,7 +303,7 @@ Item {
             width: 20; height: 20; radius: 10
             color: panels.th.surface
             border.color: panels.th.stroke; border.width: 1
-            Rectangle { visible: fs.visualFocus; anchors.fill: parent; anchors.margins: -3; radius: 13; color: "transparent"; border.width: 2; border.color: panels.th.pick("#000000", "#FFFFFF", "#FFFFFF") }
+            Rectangle { visible: fs.visualFocus; anchors.fill: parent; anchors.margins: -3; radius: 13; color: "transparent"; border.width: 2; border.color: panels.th.focusRing(null) }
             Rectangle { anchors.centerIn: parent; width: fs.pressed ? 10 : 12; height: width; radius: width / 2; color: panels.th.hc(panels.th.brandFill, panels.th.hcHighlight) }
         }
     }

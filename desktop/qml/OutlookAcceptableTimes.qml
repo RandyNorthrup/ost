@@ -75,12 +75,13 @@ Popup {
     component Ring: Rectangle {
         property real corner: 4
         property real out: 0
-        property bool filled: false
-        property bool picked: false
+        /// What it is drawn on (Theme.focusRing): its item, or the page
+        /// round it.
+        property var over: out > 0 ? null : parent
         visible: parent.activeFocus
         anchors.fill: parent; anchors.margins: -out
         radius: corner + out; color: "transparent"
-        border.width: 2; border.color: pop.th.pick("#000000", "#FFFFFF", filled ? "#1AEBFF" : picked ? "#000000" : "#FFFFFF")
+        border.width: 2; border.color: pop.th.focusRing(over)
     }
 
     Text { x: 16.67; y: 16.67; width: 492.67; height: 16; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
@@ -210,7 +211,7 @@ Popup {
                 Keys.onReturnPressed: e => { if (KeyPress.acts(e)) cell.toggle() }
                 Keys.onEnterPressed: e => { if (KeyPress.acts(e)) cell.toggle() }
                 Keys.onSpacePressed: e => { if (KeyPress.acts(e)) cell.toggle() }
-                Ring { picked: cell.picked }
+                Ring { over: pickedFill }
             }
         }
     }
@@ -251,7 +252,7 @@ Popup {
                 }
                 TapHandler { enabled: !wd.required; onTapped: wd.toggle() }
                 Accessible.onPressAction: wd.toggle()
-                Ring { corner: 15; picked: wd.picked }
+                Ring { corner: 15 }
                 Accessible.role: Accessible.Button
                 Accessible.name: Qt.locale().dayName(wd.index, Locale.LongFormat)
                 Accessible.checked: wd.picked

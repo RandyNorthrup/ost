@@ -71,12 +71,14 @@ Popup {
     component Ring: Rectangle {
         property real corner: 4
         property real out: 0
-        property bool filled: false
+        /// What it is drawn on (Theme.focusRing): its item, or the page
+        /// round it.
+        property var over: out > 0 ? null : parent
         visible: parent.activeFocus
         onVisibleChanged: if (visible) dlg.reveal(parent)
         anchors.fill: parent; anchors.margins: -out
         radius: corner + out; color: "transparent"
-        border.width: 2; border.color: dlg.th.pick("#000000", "#FFFFFF", filled ? "#1AEBFF" : "#FFFFFF")
+        border.width: 2; border.color: dlg.th.focusRing(over)
     }
     // (A switch that gets the focus is scrolled into view.)
     function reveal(it: Item) {
@@ -188,7 +190,7 @@ Popup {
         Keys.onEnterPressed: e => { if (KeyPress.acts(e)) dlg.accept() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e)) dlg.accept() }
         Accessible.onPressAction: dlg.accept()
-        Ring { filled: true; out: 2 }
+        Ring {}
         Accessible.role: Accessible.Button; Accessible.name: qsTr("OK")
     }
     Rectangle {

@@ -47,11 +47,14 @@ Rectangle {
     component Ring: Rectangle {
         property real corner: 4
         property real out: 0
+        /// What it is drawn on (Theme.focusRing): its item, or the page
+        /// round it.
+        property var over: out > 0 ? null : parent
         visible: parent.activeFocus
         onVisibleChanged: if (visible) root.reveal(parent)
         anchors.fill: parent; anchors.margins: -out
         radius: corner; color: "transparent"
-        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+        border.width: 2; border.color: root.th.focusRing(over)
     }
     function reveal(it: Item) {
         let p = it

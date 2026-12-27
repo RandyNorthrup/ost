@@ -78,11 +78,13 @@ Popup {
     component Ring: Rectangle {
         property real corner: 4
         property real out: 0
-        property bool filled: false
+        /// What it is drawn on (Theme.focusRing): its item, or the page
+        /// round it.
+        property var over: out > 0 ? null : parent
         visible: parent.activeFocus
         anchors.fill: parent; anchors.margins: -out
         radius: corner + out; color: "transparent"
-        border.width: 2; border.color: dlg.th.pick("#000000", "#FFFFFF", filled ? "#1AEBFF" : "#FFFFFF")
+        border.width: 2; border.color: dlg.th.focusRing(over)
     }
     component OutlineButton: Rectangle {
         id: ob
@@ -233,7 +235,7 @@ Popup {
                         Rectangle {
                             visible: zoomSlider.visualFocus
                             anchors.fill: parent; anchors.margins: -4; radius: 9; color: "transparent"
-                            border.width: 2; border.color: dlg.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+                            border.width: 2; border.color: dlg.th.focusRing(null)
                         }
                     }
                     Accessible.name: qsTr("Image Crop slider. The number value represents amplifying multiplier.")
@@ -280,7 +282,7 @@ Popup {
                     Keys.onEnterPressed: e => { if (KeyPress.acts(e)) dlg.finish() }
                     Keys.onSpacePressed: e => { if (KeyPress.acts(e)) dlg.finish() }
                     Accessible.onPressAction: dlg.finish()
-                    Ring { filled: true; out: 2 }
+                    Ring {}
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Done")
                 }
             }

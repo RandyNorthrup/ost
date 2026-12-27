@@ -79,11 +79,15 @@ Rectangle {
     // Fluent's keyboard outline (strokeFocus2, 2 px), round what has the
     // focus: only the keyboard gives it to a button here.
     component Ring: Rectangle {
-        property real corner: 6
+        property real corner: 4
+        property real out: 0
+        /// What it is drawn on (Theme.focusRing): its item, or the page
+        /// round it.
+        property var over: out > 0 ? null : parent
         visible: parent.activeFocus
-        anchors.fill: parent; anchors.margins: -2
-        radius: corner; color: "transparent"
-        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#1AEBFF")
+        anchors.fill: parent; anchors.margins: -out
+        radius: corner + out; color: "transparent"
+        border.width: 2; border.color: root.th.focusRing(over)
     }
     function time(iso) { return new Date(Date.parse(iso)).toLocaleTimeString(Qt.locale(), "h:mm AP") }
 
@@ -127,7 +131,7 @@ Rectangle {
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Cast to this room with:") + " " + qsTr("Teams Cast")
                 Accessible.onPressAction: castTip.shown = !castTip.shown
-                Ring { corner: 4 }
+                Ring { out: 2 }
             }
             Text {
                 textFormat: Text.PlainText

@@ -407,10 +407,12 @@ Rectangle {
     // focus: only the keyboard gives it to a button here.
     component Ring: Rectangle {
         property var th
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
         visible: parent.activeFocus
         anchors.fill: parent
         radius: 4; color: "transparent"
-        border.width: 2; border.color: th ? th.pick("#000000", "#FFFFFF", "#FFFFFF") : "#000000"
+        border.width: 2; border.color: th ? th.focusRing(over) : "#000000"
     }
     // An app you can add: icon, name, description, rating, its links, Add.
     // (An Item round its Text: on a Text itself a TapHandler that takes the
