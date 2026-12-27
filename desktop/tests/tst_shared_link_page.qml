@@ -41,7 +41,9 @@ Item {
         }
         function done(op, value, error) { filesBackend.shareDone(op, value === undefined ? "" : JSON.stringify(value), error || "") }
         /// What was asked of the service, but for reading the file's sharing.
-        function sent() { return filesBackend.mockCalls.filter(c => c[0] === "shareAction" && c[1] !== "info").map(c => [c[1], JSON.parse(c[3])]) }
+        function sent() { return filesBackend.mockCalls.filter(c => c[0] === "shareAction" && c[1] !== "info").map(c => [c[1].split(":").pop(), JSON.parse(c[3])]) }
+        /// The last change sent, by the name its answer comes back with.
+        function change() { return filesBackend.mockCalls.filter(c => c[0] === "shareAction" && /relink$/.test(c[1])).pop()[1] }
 
         function walk(item, pred, out) {
             for (const c of item.children || []) { if (pred(c)) out.push(c); walk(c, pred, out) }
@@ -129,8 +131,9 @@ Item {
             press(part("link-apply"))
             compare(dlg.ask, null, "no second question")
             compare(sent().length, 1, "once, while it is on its way")
+            const op = change()
             filesBackend.mockCalls = []
-            done("relink")
+            done(op)
             compare(dlg.view, "manage")
             compare(filesBackend.mockCalls.filter(c => c[1] === "info").length, 1, "the links are read again")
         }
@@ -174,13 +177,50 @@ Item {
             press(part("link-expiration-clear"))
             press(part("link-apply"))
             answer("Change")
-            done("relink", undefined, "Links must end within 30 days.")
+            done(change(), undefined, "Links must end within 30 days.")
             compare(dlg.view, "link")
             compare(part("link-error").text, "Links must end within 30 days.")
             press(part("link-apply"))
             answer("Change")
             compare(sent().length, 2, "it can be tried again")
             verify(!shows("link-error"))
+        }
+
+        // Back and another link's gear while a change is on its way: its answer isn't that page's.
+        function test_a_late_answer_leaves_another_links_page_data() { return [{ tag: "done", error: "" }, { tag: "refused", error: "Links must end within 30 days." }] }
+        function test_a_late_answer_leaves_another_links_page(data) {
+            gear(0)
+            press(part("link-expiration-clear"))
+            press(part("link-apply"))
+            answer("Change")
+            const first = change()
+            press(part("link-back"))
+            compare([dlg.view, dlg.ask], ["manage", null])
+            const page = pageOf(3)
+            press(part("link-expiration-clear"))
+            filesBackend.mockCalls = []
+            done(first, undefined, data.error)
+            compare([dlg.view, page.link.share_id, page.expiration, page.busy], ["link", "noload", "", false], "still open, with what was chosen")
+            verify(!shows("link-error"), "nothing was said against this one")
+            compare(filesBackend.mockCalls.filter(c => c[1] === "info").length, data.error ? 0 : 1, "the links are read again")
+            press(part("link-apply"))
+            answer("Change")
+            compare(sent()[0][1].share_id, "noload")
+            done(change())
+            compare(dlg.view, "manage", "its own answer closes it")
+        }
+
+        function test_the_same_link_again_while_its_change_is_on_its_way() {
+            gear(0)
+            press(part("link-expiration-clear"))
+            press(part("link-apply"))
+            answer("Change")
+            press(part("link-back"))
+            const page = pageOf(0)
+            compare([page.busy, page.expiration], [true, ""], "as it was left, not the link from before the change")
+            verify(!part("link-apply").on)
+            done(change())
+            compare(dlg.view, "manage")
         }
 
         function test_back_asks_before_a_change_is_lost() {

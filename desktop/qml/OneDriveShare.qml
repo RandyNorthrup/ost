@@ -76,6 +76,8 @@ Popup {
     property var link: null
     property string linkFrom: "manage"
     property bool linkBusy: false
+    /// Counts the link pages opened: a change's answer belongs to the page that sent it.
+    property int linkTurn: 0
     property string linkError: ""
     // A question over the dialog: {title, text, ok, run} and, for a third
     // button at the left, other: {label, run}.
@@ -157,11 +159,12 @@ Popup {
                 Backends.core.copyText(v.url)
                 root.copied = root.linkSentence(root.linkScope, root.linkEdit, false)
                 root.load()
-            } else if (op === "relink") {
-                root.linkBusy = false
-                root.linkError = error
+            } else if (op.endsWith(":relink")) {
+                // (Another link's page may be open by now: this answer isn't its.)
+                const here = op === root.linkTurn + ":relink"
+                if (here) { root.linkBusy = false; root.linkError = error } else if (error) root.error = error
                 if (error) return
-                if (root.view === "link") root.view = root.linkFrom
+                if (here && root.view === "link") root.view = root.linkFrom
                 root.load()
             } else if (op === "role" || op === "unlink" || op === "stop") {
                 if (error) root.error = error
@@ -961,7 +964,7 @@ Popup {
                     onAsked: question => root.ask = question
                     onChanged: link => {
                         root.linkBusy = true; root.linkError = ""
-                        Backends.files.shareAction("relink", JSON.stringify(root.item), JSON.stringify(link))
+                        Backends.files.shareAction(root.linkTurn + ":relink", JSON.stringify(root.item), JSON.stringify(link))
                     }
                 }
 
@@ -1163,8 +1166,11 @@ Popup {
     }
     /// A link's gear (More link options): that link's own settings.
     function openLink(l) {
-        linkBusy = false; linkError = ""
         linkFrom = view
+        // (Its change is still on its way: the page as it was left.)
+        if (linkBusy && link && link.share_id === l.share_id) { view = "link"; return }
+        linkTurn++
+        linkBusy = false; linkError = ""
         // (Always a new object: the page starts from what the link has.)
         link = Object.assign({}, l)
         view = "link"
