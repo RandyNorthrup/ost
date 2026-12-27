@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-22T01:11:00Z'
-updated_date: '2026-12-26T23:22:00Z'
+updated_date: '2026-12-27T00:18:00Z'
 labels:
   - chat
   - bug
@@ -42,6 +42,10 @@ AC #1: Main.qml's popOutChatName is gone, so nothing is left to clear. The reque
 AC #2: desktop/tests/tst_new_chat_first_messages.qml, 5 new tests. With main's lines all of them fail, for one the refused chat: the next chat opened goes into a window (`[19:me_t1,OST Test 3]` for `[]`). With the fix all pass, here and on GitHub's Qt 6.10 (run 52022331182, all QML tests). Rust tests passed (run 52021147600).
 
 Not checked live in OST.
+
+Live look (with the compose slot):
+1. Ctrl+Shift+N, a chat that is refused (a person who can't be reached, or the network off when you send): no chat window opens. Then click any chat in the list: it opens in the main window, not in one of its own.
+2. Ctrl+Shift+N to a person whose chat is open in the main window already, send: that chat gets its own window, titled with its own name.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
