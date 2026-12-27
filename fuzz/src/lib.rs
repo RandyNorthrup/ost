@@ -320,21 +320,35 @@ pub fn rtcp(data: &[u8]) {
 
 /// REMB and receiver reports from the peer (RTCP), and the send-side
 /// estimator they bound. The first byte is the call's shape: bit 0 with
-/// transport-wide feedback, bit 1 with REMB negotiated. Whatever arrives,
-/// a REMB round-trips within its precision and the estimate is 0 or
-/// within the estimator's bounds.
+/// transport-wide feedback, bit 1 with REMB negotiated, bits 2 to 7 how
+/// much media we send all along (pairs of packets between two of the
+/// peer's; 0: only the first 20). Whatever arrives, a REMB round-trips
+/// within its precision and the estimate stays within the estimator's
+/// bounds.
 pub fn remb(data: &[u8]) {
+    let _ = remb_held(data);
+}
+
+/// [`remb`]'s body: whether a REMB held (`SendSide::remb_holds`) after any
+/// of the input's packets. The replay checks that a seed gets there.
+pub fn remb_held(data: &[u8]) -> bool {
     use calling::{remb, rtp, send_bwe};
+    /// Between two of the peer's packets.
+    const STEP: Duration = Duration::from_millis(300);
     let Some((&shape, rest)) = data.split_first() else {
-        return;
+        return false;
     };
+    let media = u16::from(shape >> 2) * 2;
     let mut side = send_bwe::SendSide::with((shape & 1 != 0).then_some(3), Some(1), shape & 2 != 0);
     let start = Instant::now();
     for seq in 0..20u16 {
         let mut p = rtp::encode(96, seq, u32::from(seq) * 3000, 1, &[0; 100]);
         side.stamp(&mut p, start + Duration::from_millis(u64::from(seq) * 5));
     }
-    for (i, p) in packets(rest).into_iter().enumerate() {
+    let mut held = false;
+    let mut at = start + Duration::from_millis(200);
+    let mut seq = 20u16;
+    for p in packets(rest) {
         for r in remb::parse(p) {
             let again = remb::parse(&remb::build(r.sender_ssrc, r.bitrate_bps, &r.ssrcs));
             assert_eq!(again.len(), 1);
@@ -344,11 +358,18 @@ pub fn remb(data: &[u8]) {
         for (_, loss) in remb::report_losses(p) {
             assert!((0.0..=1.0).contains(&loss));
         }
-        let at = start + Duration::from_millis(200 + i as u64 * 300);
         let _ = side.on_rtcp(p, at);
         let bps = side.bps();
         assert!((80_000..=4_000_000).contains(&bps), "{bps}");
+        held |= side.remb_holds(at);
+        for k in 0..media {
+            let mut p = rtp::encode(96, seq, u32::from(seq) * 3000, 1, &[0; 1200]);
+            side.stamp(&mut p, at + STEP * u32::from(k) / u32::from(media));
+            seq = seq.wrapping_add(1);
+        }
+        at += STEP;
     }
+    held
 }
 
 /// The absolute send time extension: read from RTP of the peer (the first

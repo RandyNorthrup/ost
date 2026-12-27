@@ -26,7 +26,7 @@ crate turns on.
 | `rtp` | RTP headers and extensions, Teams' H.264 metadata, TWCC sequence numbers, x-much2 audio | `calling/rtp.rs`, `twcc.rs`, `much.rs` |
 | `rtcp` | RTCP compound packets and TWCC feedback, read by the send-side estimator | `calling/rtcp.rs`, `send_bwe.rs` |
 | `twcc_recorder` | Transport-wide sequence numbers recorded and reported | `calling/twcc.rs` |
-| `remb` | REMB and receiver reports from the peer (RTCP), a REMB's round trip, and the send-side estimator they bound | `calling/remb.rs`, `send_bwe.rs` |
+| `remb` | REMB and receiver reports from the peer (RTCP), a REMB's round trip, and the send-side estimator they bound, with or without media going out all along | `calling/remb.rs`, `send_bwe.rs` |
 | `abs_send_time` | The absolute send time header extension read from RTP and SDP, a stamp written and read back, and the receive-side estimator fed with packets | `calling/abs_send_time.rs`, `recv_bwe.rs` |
 | `data_packets` | A meeting's data channel packets put back together into messages; what waits stays within its limits | `calling/datapacket.rs` |
 | `p2p_video_sub` | A 1:1 peer's P2P video subscription messages: nothing over the length cap read, sizes and rates in range, only a newer one taken, and none waits past its turn | `calling/p2p_video_sub.rs` |
