@@ -52,11 +52,8 @@ Item {
             while (p && !(p.modelData && p.modelData.thread)) p = p.parent
             compare(p ? p.modelData.name : "", name, why)
         }
-        // (A used MenuPopup destroyed while open logs "… of null": a fault of
-        // its own, known.)
-        readonly property var ourFaults: /^(?![\s\S]*MenuPopup\.qml\S* TypeError: Cannot read property '\w+' of null)[\s\S]*(TypeError|ReferenceError|Unable to assign|Cannot assign|is not a function|Cannot set activeFocusOnTab)/
         function init() {
-            guard(ourFaults)
+            guard()
             made.active = false
             made.active = true
             show([])
