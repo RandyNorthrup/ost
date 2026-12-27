@@ -22,7 +22,6 @@
  "desktop/qml/AttendanceCard.qml": 1,
  "desktop/qml/AttendanceView.qml": 5,
  "desktop/qml/AudioFlyout.qml": 8,
- "desktop/qml/AudioRecapPlayer.qml": 4,
  "desktop/qml/AudioSettingsPane.qml": 9,
  "desktop/qml/AudioTestDialog.qml": 3,
  "desktop/qml/AutoLocationDialog.qml": 1,

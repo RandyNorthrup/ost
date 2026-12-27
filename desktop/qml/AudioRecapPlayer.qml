@@ -7,6 +7,8 @@ import QtQuick.Window
 import QtQuick.Controls.Basic
 import QtMultimedia
 import com.ost.desktop
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
 
 // Teams' Audio recap mini player (its podcast mini player popped out from
 // the recap window's Audio recap; measured on winpc 2026-11-21, Teams
@@ -27,6 +29,9 @@ import com.ost.desktop
 // - when it couldn't be made (106 tall): the error banner (8, 48, 383.3 x
 //   51.3, #FDF6F6): a 20 px warning (#BC2F32), "Couldn't generate the
 //   audio recap" (12/600) and the reason (12, #424242).
+// By keyboard (TASK-0857): View generated audio recaps and Close are a Tab
+// stop each, as Teams' title bar buttons; the controls are one, Left and
+// Right along them, while there is something to play; Like and Dislike one.
 Window {
     id: win
     // Another account, or a refused sign-in (accountGone): the recap it plays is the
@@ -53,6 +58,12 @@ Window {
     height: state_ === "error" ? 106 : 152
     color: win.th.pick("#F5F5F5", "#1F1F1F", "#000000")
     onVisibleChanged: if (!visible) { player.stop(); win.dismissed() }
+    // Asked for again, or it can't be played: the controls go off and an
+    // error hides them, and the keyboard with them: on to the first button.
+    onState_Changed: {
+        const f = win.activeFocusItem
+        if (win.state_ !== "playing" && FocusWithin.within(f, controls) || win.state_ === "error" && FocusWithin.within(f, feedback)) listBtn.forceActiveFocus(Qt.OtherFocusReason)
+    }
 
     /// The answer of the recap window's recapAudio request.
     function result(v) {
@@ -109,8 +120,8 @@ Window {
             font.family: win.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
             color: win.state_ === "generating" ? win.th.textSecondary : win.th.text
         }
-        SmallBtn { x: 341.3; y: 12; icon: "list-16"; tip: qsTr("View generated audio recaps"); onClicked: if (typeof window !== "undefined") window.openAudioRecaps() }
-        SmallBtn { x: 367.3; y: 12; icon: "dismiss-16"; tip: qsTr("Close mini player"); onClicked: win.close() }
+        SmallBtn { id: listBtn; stop: true; x: 341.3; y: 12; icon: "list-16"; tip: qsTr("View generated audio recaps"); onClicked: if (typeof window !== "undefined") window.openAudioRecaps() }
+        SmallBtn { stop: true; x: 367.3; y: 12; icon: "dismiss-16"; tip: qsTr("Close mini player"); onClicked: win.close() }
 
         // Couldn't make it.
         Rectangle {
@@ -152,41 +163,68 @@ Window {
                     width: player.duration > 0 ? parent.width * player.position / player.duration : 0
                 }
             }
-            Item {
+            RovingRow {
                 id: controls
-                x: 103.7; y: 70.3; width: 192; height: 40
+                x: 103.7; y: 70.3; height: 40; spacing: 10
+                items: [speedBtn, skipBack, playBtn, skipForward]
+                activeFocusOnTab: live || activeFocus
                 readonly property bool live: win.state_ === "playing"
                 readonly property color dim: win.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")
                 // Playback speed (1x, 1.25x, 1.5x, 2x, 0.75x, then 1x).
                 Rectangle {
-                    x: 0; y: 8.4; width: 24; height: 23.3; radius: 4
+                    id: speedBtn
+                    function next() { const r = [1, 1.25, 1.5, 2, 0.75]; player.playbackRate = r[(r.indexOf(player.playbackRate) + 1) % r.length] }
+                    y: 8.4; width: 24; height: 23.3; radius: 4
                     color: spH.hovered && controls.live ? win.th.rowHover : "transparent"
-                    Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: qsTr("%1x").arg(player.playbackRate); font.family: win.th.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: controls.live ? win.th.textStrong : controls.dim }
+                    Text { id: speedText; anchors.centerIn: parent; textFormat: Text.PlainText; text: qsTr("%1x").arg(player.playbackRate); font.family: win.th.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: controls.live ? win.th.textStrong : controls.dim }
                     HoverHandler { id: spH; cursorShape: controls.live ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                    TapHandler { enabled: controls.live; onTapped: { const r = [1, 1.25, 1.5, 2, 0.75]; player.playbackRate = r[(r.indexOf(player.playbackRate) + 1) % r.length] } }
+                    TapHandler { enabled: controls.live; onTapped: speedBtn.next() }
+                    FocusOutline {}
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Playback speed")
+                    Accessible.description: speedText.text
+                    Accessible.onPressAction: if (controls.live) speedBtn.next()
                 }
-                CtrlBtn { x: 34; y: 4.4; icon: "skip-back-10-20"; tip: qsTr("Skip back 10 seconds"); onClicked: player.position = Math.max(0, player.position - 10000) }
+                CtrlBtn { id: skipBack; y: 4.4; icon: "skip-back-10-20"; tip: qsTr("Skip back 10 seconds"); onClicked: player.position = Math.max(0, player.position - 10000) }
                 Rectangle {
-                    x: 76; y: 0; width: 40; height: 40; radius: 20
+                    id: playBtn
+                    function toggle() { player.playbackState === MediaPlayer.PlayingState ? player.pause() : player.play() }
+                    width: 40; height: 40; radius: 20
                     color: controls.live ? win.th.brand : controls.dim
                     FluentIcon { anchors.centerIn: parent; name: player.playbackState === MediaPlayer.PlayingState || win.state_ === "generating" ? "pause-20-filled" : "play-20-filled"; size: 20; color: win.th.textOnBrand }
                     HoverHandler { cursorShape: controls.live ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                    TapHandler { enabled: controls.live; onTapped: player.playbackState === MediaPlayer.PlayingState ? player.pause() : player.play() }
+                    TapHandler { enabled: controls.live; onTapped: playBtn.toggle() }
+                    // (Clear of the button's own blue, as Fluent's on a brand button.)
+                    FocusOutline { anchors.margins: -3; radius: 23 }
                     Accessible.role: Accessible.Button
                     Accessible.name: player.playbackState === MediaPlayer.PlayingState || win.state_ === "generating" ? qsTr("Pause") : qsTr("Play")
+                    Accessible.onPressAction: if (controls.live) playBtn.toggle()
                 }
-                CtrlBtn { x: 126; y: 4.4; icon: "skip-forward-10-20"; tip: qsTr("Skip forward 10 seconds"); onClicked: player.position = Math.min(player.duration, player.position + 10000) }
-                SmallBtn { x: 168; y: 6; icon: "more-horizontal-20"; iconSize: 20; tip: qsTr("More options") }
+                CtrlBtn { id: skipForward; y: 4.4; icon: "skip-forward-10-20"; tip: qsTr("Skip forward 10 seconds"); onClicked: player.position = Math.min(player.duration, player.position + 10000) }
+                // (It has nothing to open yet: no stop for the arrows.)
+                SmallBtn { y: 6; icon: "more-horizontal-20"; iconSize: 20; tip: qsTr("More options") }
             }
             Text { x: 16; y: 125.3; text: qsTr("AI-generated content may be incorrect"); lineHeight: 14; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 10; color: win.th.textSecondary }
-            SmallBtn { x: 333.3; y: 120.7; height: 23.3; icon: win.liked ? "thumb-like-16-filled" : "thumb-like-20"; iconSize: 20; tip: qsTr("Like"); onClicked: { win.liked = !win.liked; if (win.liked) win.disliked = false } }
-            SmallBtn { x: 359.3; y: 120.7; height: 23.3; icon: win.disliked ? "thumb-dislike-16-filled" : "thumb-dislike-20"; iconSize: 20; tip: qsTr("Dislike"); onClicked: { win.disliked = !win.disliked; if (win.disliked) win.liked = false } }
+            RovingRow {
+                id: feedback
+                x: 333.3; y: 120.7; spacing: 2
+                items: [like, dislike]
+                SmallBtn { id: like; height: 23.3; icon: win.liked ? "thumb-like-16-filled" : "thumb-like-20"; iconSize: 20; tip: qsTr("Like"); Accessible.checkable: true; Accessible.checked: win.liked; onClicked: { win.liked = !win.liked; if (win.liked) win.disliked = false } }
+                SmallBtn { id: dislike; height: 23.3; icon: win.disliked ? "thumb-dislike-16-filled" : "thumb-dislike-20"; iconSize: 20; tip: qsTr("Dislike"); Accessible.checkable: true; Accessible.checked: win.disliked; onClicked: { win.disliked = !win.disliked; if (win.disliked) win.liked = false } }
+            }
         }
     }
 
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: win.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
     component SmallBtn: Rectangle {
         id: sb
+        /// A Tab stop of its own (not one of a group's).
+        property bool stop: false
         property string icon
         property string tip
         property int iconSize: 16
@@ -196,6 +234,12 @@ Window {
         FluentIcon { anchors.centerIn: parent; name: sb.icon; size: sb.iconSize; color: win.th.textStrong }
         HoverHandler { id: sbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: sb.clicked() }
+        activeFocusOnTab: stop
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) sb.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) sb.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) sb.clicked() }
+        FocusOutline {}
+        Accessible.onPressAction: sb.clicked()
         ToolTip.visible: sbh.hovered && !!tip; ToolTip.text: tip; ToolTip.delay: 500
         Accessible.role: Accessible.Button; Accessible.name: tip
     }
@@ -209,6 +253,8 @@ Window {
         FluentIcon { anchors.centerIn: parent; name: cb.icon; size: 20; color: controls.live ? win.th.textStrong : controls.dim }
         HoverHandler { id: cbh; cursorShape: controls.live ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: controls.live; onTapped: cb.clicked() }
+        FocusOutline {}
+        Accessible.onPressAction: if (controls.live) cb.clicked()
         ToolTip.visible: cbh.hovered && !!tip; ToolTip.text: tip; ToolTip.delay: 500
         Accessible.role: Accessible.Button; Accessible.name: tip
     }
