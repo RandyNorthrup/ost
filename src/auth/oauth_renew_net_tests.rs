@@ -433,3 +433,56 @@ async fn a_throttled_or_offline_renewal_never_signs_anyone_out() {
         assert_eq!(server.requests_to(WORK_TOKEN).len(), 1, "{what}");
     }
 }
+
+/// TASK-1069: a sign-out is a new session and ends the sign-in, its tokens
+/// gone. (The desktop's kept files, which it deletes too, are the
+/// profile's: not in a test.)
+#[tokio::test]
+async fn a_sign_out_ends_the_sign_in() {
+    let _one = ONE_AT_A_TIME.lock().await;
+    let server = MockServer::start();
+    server.sign_in();
+    let session = Session::new();
+
+    sign_out_of(&session, clear_tokens).unwrap();
+    assert_eq!(session.current(), 1);
+    assert_eq!(session.sign_in(), 1, "the sign-in goes on");
+    let left = server.saved_config().unwrap();
+    assert!(left.get_refresh_token().is_none() && left.get_access_token().is_none());
+}
+
+/// TASK-1069: a refresh token that Azure AD refuses ends the sign-in, once:
+/// a second refresh of the same session, refused after it, ends nothing
+/// more. A throttled one ends nothing.
+#[tokio::test]
+async fn a_refused_refresh_ends_the_sign_in_once() {
+    let _one = ONE_AT_A_TIME.lock().await;
+    let server = MockServer::start();
+    server.sign_in();
+    let session = Session::new();
+    let started = session.current();
+    let numbers = || (session.current(), session.sign_in());
+
+    server.on("POST", WORK_TOKEN, |_| throttled());
+    let mut config = Config::load().unwrap();
+    assert!(
+        renew_locked(&session, &mut config, started, Renew::All)
+            .await
+            .is_err()
+    );
+    assert_eq!(numbers(), (0, 0), "a throttled refresh");
+    assert!(!take_sign_in_refused());
+
+    server.on("POST", WORK_TOKEN, |_| refused());
+    for (which, told) in [("the first", true), ("one after it", false)] {
+        let mut config = signed_in_config();
+        let e = renew_locked(&session, &mut config, started, Renew::All)
+            .await
+            .unwrap_err();
+        assert!(super::super::spa::needs_renewal(&e), "{e:#}");
+        assert_eq!(numbers(), (1, 1), "{which} refused");
+        let left = server.saved_config().unwrap();
+        assert!(left.get_refresh_token().is_none(), "{which} refused");
+        assert_eq!(take_sign_in_refused(), told, "{which} refused");
+    }
+}

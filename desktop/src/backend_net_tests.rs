@@ -4935,6 +4935,8 @@ async fn urgent_reminders_end_with_the_sign_in_they_came_to() {
             let asked = server.requests().len();
             server.sign_out();
             let mut config = teams_cli::test_support::signed_in_config();
+            // (Lapsed: a client made for a round now would renew it.)
+            config.access_token = Some(teams_cli::auth::StoredToken::new("old".into(), Some(0)));
             if !same_account {
                 config.set_identity(teams_cli::identity::AccountIdentity::work(
                     "99999999-0000-0000-0000-000000001069",
@@ -4955,54 +4957,93 @@ async fn urgent_reminders_end_with_the_sign_in_they_came_to() {
     local.run_until(test).await;
 }
 
-/// TASK-1069: a switch while a round's own reads are on their way: the
-/// message isn't read any more and nobody is notified.
+/// TASK-1069: a sign-out while a round's own requests are on their way, at
+/// each of them in turn (the tokens' renewal, how far you've read, the
+/// message): the chat service is asked nothing after it and nobody is
+/// notified. Without one each of these rounds asks both and reminds.
 #[tokio::test]
 async fn a_switch_during_an_urgent_round_ends_it() {
     let local = tokio::task::LocalSet::new();
     let test = async {
-        let server = MockServer::start();
-        server.sign_in();
         let (chat, id) = ("19:urgent-during-net1069@thread.v2", "1797800000500");
-        urgent_message(&server, chat, id, json!({ "importance": "urgent" }));
-        let (entered_tx, entered) = std::sync::mpsc::channel::<()>();
-        let (release, released) = std::sync::mpsc::channel::<()>();
-        let (entered_tx, released) = (
-            std::sync::Mutex::new(entered_tx),
-            std::sync::Mutex::new(released),
-        );
         let conv = format!(
             "{CHAT_SVC}/v1/users/ME/conversations/{}",
             api::path_segment(chat)
         );
-        server.on("GET", &format!("{conv}?"), move |_| {
-            let _ = entered_tx.lock().unwrap().send(());
-            let _ = released.lock().unwrap().recv();
-            Reply::json(200, json!({ "id": chat, "properties": {} }))
-        });
-        let reminders = urgent_reminders(chat, id);
-        step_clock(chat::URGENT_REPEAT_EVERY).await;
-        while entered.try_recv().is_err() {
-            assert!(!reminders.task.is_finished());
-            tokio::task::yield_now().await;
+        let token =
+            json!({ "token_type": "Bearer", "access_token": "renewed", "expires_in": 3600 });
+        let read = json!({ "id": chat, "properties": {
+            "consumptionhorizon": "1797800000100;1797800000100;c" } });
+        let message = json!({ "id": id, "messagetype": "RichText/Html",
+            "content": "<p>now, please</p>", "from": "https://x/v1/users/ME/contacts/8:orgid:pat",
+            "imdisplayname": "Pat", "originalarrivaltime": "2026-12-20T10:00:00.000Z",
+            "properties": { "importance": "urgent" } });
+        // Each request, its answer, and how many the chat service had by then.
+        let held = [
+            (
+                "POST",
+                "https://login.microsoftonline.com/".to_string(),
+                token,
+                0,
+            ),
+            ("GET", format!("{conv}?"), read, 1),
+            ("GET", format!("{conv}/messages/{id}"), message, 2),
+        ];
+        for (at, (_, held_at, _, asked_by_then)) in held.iter().enumerate() {
+            for signs_out in [false, true] {
+                let case = format!("at {held_at}, signed out: {signs_out}");
+                let server = MockServer::start();
+                let mut config = teams_cli::test_support::signed_in_config();
+                config.access_token =
+                    Some(teams_cli::auth::StoredToken::new("old".into(), Some(0)));
+                server.sign_in_with(config);
+                let (entered_tx, entered) = std::sync::mpsc::channel::<()>();
+                let (release, released) = std::sync::mpsc::channel::<()>();
+                let gate = std::sync::Mutex::new(Some((entered_tx, released)));
+                let gate = std::sync::Arc::new(gate);
+                for (i, (method, url, answer, _)) in held.iter().enumerate() {
+                    let (gate, answer) = (gate.clone(), answer.clone());
+                    server.on(method, url, move |_| {
+                        // (Its first request only.)
+                        let first = (i == at).then(|| gate.lock().unwrap().take()).flatten();
+                        if let Some((entered, released)) = first {
+                            let _ = entered.send(());
+                            let _ = released.recv();
+                        }
+                        Reply::json(200, answer.clone())
+                    });
+                }
+                let reminders = urgent_reminders(chat, id);
+                step_clock(chat::URGENT_REPEAT_EVERY).await;
+                while entered.try_recv().is_err() {
+                    assert!(!reminders.task.is_finished(), "{case}");
+                    tokio::task::yield_now().await;
+                }
+                if signs_out {
+                    server.sign_out();
+                }
+                release.send(()).unwrap();
+                reminders.until(1).await;
+                let asked = server.requests_to(CHAT_SVC).len();
+                if signs_out {
+                    assert_eq!(reminders.count(), 0, "a reminder after it, {case}");
+                    assert_eq!(asked, *asked_by_then, "asked after it, {case}");
+                    assert!(reminders.task.is_finished(), "{case}");
+                } else {
+                    assert_eq!((reminders.count(), asked), (1, 2), "{case}");
+                    reminders.task.abort();
+                }
+            }
         }
-        server.sign_out();
-        release.send(()).unwrap();
-        reminders.until(1).await;
-        assert_eq!(reminders.count(), 0, "a reminder after the sign-out");
-        assert_eq!(
-            server.requests_to(&format!("{conv}/messages/{id}")).len(),
-            0,
-            "the message read after the sign-out"
-        );
     };
     local.run_until(test).await;
 }
 
 /// TASK-1069: under the sign-in they came to, each urgent message's
-/// reminders go on as before: two in one chat each their own, one read
-/// elsewhere (or answered, which reads it) and one no longer urgent stop, a
-/// PC that slept an hour gets one, not a burst, and ten are all.
+/// reminders go on as before, over its silent renewal too: two in one chat
+/// each their own, one read elsewhere (or answered, which reads it) and one
+/// no longer urgent stop, a PC that slept an hour gets one, not a burst, and
+/// ten are all.
 #[tokio::test]
 async fn urgent_reminders_go_on_until_read_or_withdrawn() {
     let local = tokio::task::LocalSet::new();
@@ -5025,6 +5066,11 @@ async fn urgent_reminders_go_on_until_read_or_withdrawn() {
             tokio::task::yield_now().await;
         }
         assert_eq!((first.count(), second.count()), (1, 1), "a burst");
+        // The sign-in renewed itself meanwhile: a new session, the same one.
+        let (session, sign_in) = (teams_cli::auth::session(), teams_cli::auth::sign_in());
+        server.renew_sign_in();
+        assert_ne!(teams_cli::auth::session(), session);
+        assert_eq!(teams_cli::auth::sign_in(), sign_in);
         // The first read on another device.
         read_up_to(&server, chat, one);
         step_clock(chat::URGENT_REPEAT_EVERY).await;

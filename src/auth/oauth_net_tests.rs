@@ -853,18 +853,50 @@ async fn a_renewal_is_a_new_session_of_the_same_sign_in() {
     assert!(!renews(&signed_out, &first), "after a sign-out");
     assert!(!renews(&Config::default(), &first), "the first sign-in");
 
-    // (Another test's sign-in may come between: a renewal that ended the
-    // sign-in would do so every time.)
-    let kept = (0..20).any(|_| {
-        server.sign_in_with(first.clone());
-        let (session_was, was) = (session(), sign_in());
-        commit_sign_in(&first).unwrap();
-        assert_ne!(session(), session_was);
-        sign_in() == was
-    });
-    assert!(kept, "a renewal ended the sign-in");
+    // How far saving `now` over `before` moves the session and the sign-in.
+    let own = Session::new();
+    let moved = |before: &Config, now: &Config| {
+        server.sign_in_with(before.clone());
+        let was = (own.current(), own.sign_in());
+        save_sign_in(&own, now).unwrap();
+        assert_eq!(server.saved_config().unwrap().self_mri(), now.self_mri());
+        (own.current() - was.0, own.sign_in() - was.1)
+    };
+    assert_eq!(moved(&first, &first), (1, 0), "a renewal ended the sign-in");
+    assert_eq!(moved(&first, &other), (1, 1), "another account");
+    assert_eq!(moved(&signed_out, &first), (1, 1), "after a sign-out");
+    assert_eq!(moved(&Config::default(), &first), (1, 1), "the first");
+
+    // The app's own sign-in goes this way.
     server.sign_in_with(first.clone());
     let was = sign_in();
     commit_sign_in(&other).unwrap();
     assert_ne!(sign_in(), was, "another account's sign-in is the same one");
+}
+
+/// TASK-1069: whether a sign-in only renews is decided, and its tokens are
+/// saved, under the lock both numbers are read under, so nobody sees the new
+/// session with the sign-in before it.
+#[test]
+fn a_sign_in_is_decided_and_saved_under_the_sessions_lock() {
+    let session = Session::new();
+    let locked = || session.0.try_lock().is_err();
+    for renewal in [true, false] {
+        let mut saved = false;
+        session
+            .signed_in(
+                || {
+                    assert!(locked(), "decided before the lock");
+                    renewal
+                },
+                || {
+                    assert!(locked(), "saved after the lock");
+                    saved = true;
+                    Ok(())
+                },
+            )
+            .unwrap();
+        assert!(saved);
+    }
+    assert_eq!((session.current(), session.sign_in()), (2, 1));
 }

@@ -480,6 +480,13 @@ impl MockServer {
         crate::auth::oauth::sign_out_on_this_thread();
     }
 
+    /// Renews this thread's sign-in, as a browser sign-in renews itself
+    /// about once a day: [`crate::auth::session`] moves on and
+    /// [`crate::auth::sign_in`] doesn't.
+    pub fn renew_sign_in(&self) {
+        crate::auth::oauth::renew_on_this_thread();
+    }
+
     /// Answers Azure AD's token endpoint (`login.microsoftonline.com`, any
     /// tenant) with [`MINTED_TOKEN`] for every scope, for code that mints
     /// its own token from the refresh token (`oauth::access_token_for`,

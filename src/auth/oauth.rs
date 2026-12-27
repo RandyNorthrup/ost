@@ -365,27 +365,52 @@ impl Refreshes {
 /// finishes after Sign Out doesn't sign the account back in (review H3.3).
 /// A plain lock, not [`REFRESHING`]: sign-out runs on the GUI thread and
 /// mustn't wait for a refresh's network requests.
-struct Session(std::sync::Mutex<u64>);
+///
+/// The sign-in ([`sign_in`]) is numbered beside it, under the same lock:
+/// whatever ends a session ends its sign-in, but for a renewal of the same
+/// account's ([`Session::signed_in`]; TASK-1069).
+struct Session(std::sync::Mutex<Numbers>);
+
+struct Numbers {
+    session: u64,
+    sign_in: u64,
+}
+
+impl Numbers {
+    /// A new session, of a new sign-in or of none.
+    fn end_sign_in(&mut self) {
+        self.session = self.session.wrapping_add(1);
+        self.sign_in = self.sign_in.wrapping_add(1);
+    }
+}
 
 impl Session {
     const fn new() -> Self {
-        Self(std::sync::Mutex::new(0))
+        Self(std::sync::Mutex::new(Numbers {
+            session: 0,
+            sign_in: 0,
+        }))
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, u64> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Numbers> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// The session now. Read before the config a refresh starts from.
     fn current(&self) -> u64 {
-        *self.lock()
+        self.lock().session
+    }
+
+    /// The sign-in now ([`sign_in`]).
+    fn sign_in(&self) -> u64 {
+        self.lock().sign_in
     }
 
     /// Run `save` if the session is still `started`; `Ok(false)` without
     /// running it when the account signed out or signed in again since.
     fn commit(&self, started: u64, save: impl FnOnce() -> Result<()>) -> Result<bool> {
-        let session = self.lock();
-        if *session != started {
+        let now = self.lock();
+        if now.session != started {
             tracing::info!("signed out during a token refresh: its tokens aren't kept");
             return Ok(false);
         }
@@ -396,19 +421,36 @@ impl Session {
     /// Start a new session (sign-out, a new sign-in) and run `f` before
     /// any refresh of the old one can save.
     fn renew<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
-        let mut session = self.lock();
-        *session = session.wrapping_add(1);
+        let mut now = self.lock();
+        now.end_sign_in();
         f()
+    }
+
+    /// [`Session::renew`] for a sign-in that `save` stores. When it only
+    /// renews the one stored (`renews`, asked before `save` and under the
+    /// lock), the session is new and the sign-in stays.
+    fn signed_in(
+        &self,
+        renews: impl FnOnce() -> bool,
+        save: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        let mut now = self.lock();
+        if renews() {
+            now.session = now.session.wrapping_add(1);
+        } else {
+            now.end_sign_in();
+        }
+        save()
     }
 
     /// [`Session::renew`] only while the session is still `started` (a
     /// refresh that found the sign-in ended); `Ok(false)` otherwise.
     fn renew_if(&self, started: u64, f: impl FnOnce() -> Result<()>) -> Result<bool> {
-        let mut session = self.lock();
-        if *session != started {
+        let mut now = self.lock();
+        if now.session != started {
             return Ok(false);
         }
-        *session = session.wrapping_add(1);
+        now.end_sign_in();
         f()?;
         Ok(true)
     }
@@ -480,7 +522,7 @@ pub async fn refresh_expired() -> Result<bool> {
     // A personal account renews only its lapsed tokens here: not the full
     // refresh a waiting `refresh()` asked for, so not shared with it.
     let full = !super::is_personal_flow(config.auth_flow.as_deref());
-    let renewed = renew_locked(&mut config, started, Renew::Expired).await?;
+    let renewed = renew_locked(&SESSION, &mut config, started, Renew::Expired).await?;
     if renewed && full {
         REFRESHING.renewed();
     }
@@ -501,13 +543,13 @@ pub async fn refresh() -> Result<bool> {
             if config.get_refresh_token().is_none() {
                 return Ok(false);
             }
-            renew_locked(&mut config, started, Renew::All).await
+            renew_locked(&SESSION, &mut config, started, Renew::All).await
         })
         .await
 }
 
 /// Renew the stored sign-in's tokens ([`REFRESHING`] held) and save them
-/// if the session is still `started`.
+/// if `session` ([`SESSION`], but in a test) is still `started`.
 ///
 /// - A refresh token Azure AD refuses (the session ended:
 ///   [`super::spa::needs_renewal`]) signs the profile out, as Teams asks to
@@ -515,7 +557,12 @@ pub async fn refresh() -> Result<bool> {
 ///   (review H3.1).
 /// - Any other failure still saves a personal account's rotated refresh
 ///   token (the one used is spent), and the tokens renewed before it.
-async fn renew_locked(config: &mut Config, started: u64, renew: Renew) -> Result<bool> {
+async fn renew_locked(
+    session: &Session,
+    config: &mut Config,
+    started: u64,
+    renew: Renew,
+) -> Result<bool> {
     let before = config.get_refresh_token();
     let client = stored_client(config);
     let result = if super::is_personal_flow(config.auth_flow.as_deref()) {
@@ -530,14 +577,14 @@ async fn renew_locked(config: &mut Config, started: u64, renew: Renew) -> Result
     };
     match result {
         Ok(()) => {
-            let saved = SESSION.commit(started, || config.save())?;
+            let saved = session.commit(started, || config.save())?;
             if saved {
                 tracing::info!("Token refresh complete");
             }
             Ok(saved)
         }
         Err(e) if super::spa::needs_renewal(&e) => {
-            if SESSION.renew_if(started, end_stored_sign_in)? {
+            if session.renew_if(started, end_stored_sign_in)? {
                 tracing::warn!("The sign-in ended (its refresh token was refused): signed out");
                 SIGN_IN_REFUSED.store(true, Ordering::Release);
             }
@@ -545,7 +592,7 @@ async fn renew_locked(config: &mut Config, started: u64, renew: Renew) -> Result
         }
         Err(e) => {
             if config.get_refresh_token() != before
-                && let Err(se) = SESSION.commit(started, || config.save())
+                && let Err(se) = session.commit(started, || config.save())
             {
                 tracing::warn!("Couldn't keep the rotated refresh token: {se:#}");
             }
@@ -1127,17 +1174,21 @@ fn commit_sign_in(config: &Config) -> Result<()> {
     // earlier sign-in ended come back for the same account within 15
     // minutes, and go for anyone else; TASK-0886.)
     super::kept_aside::signed_in(config.self_mri().as_deref());
-    let saved = SESSION.renew(|| {
-        if !Config::load().is_ok_and(|before| renews(&before, config)) {
-            next_sign_in();
-        }
-        config.save()
-    });
+    let saved = save_sign_in(&SESSION, config);
     forget_session_tokens();
     if saved.is_ok() {
         REFRESHING.renewed();
     }
     saved
+}
+
+/// `config`'s sign-in saved as a new session, and as a new sign-in unless it
+/// [`renews`] the one stored until now.
+fn save_sign_in(session: &Session, config: &Config) -> Result<()> {
+    session.signed_in(
+        || Config::load().is_ok_and(|before| renews(&before, config)),
+        || config.save(),
+    )
 }
 
 /// Whether signing in as `now` only renews the sign-in stored `before`: the
@@ -1337,19 +1388,12 @@ pub fn session() -> u64 {
     SESSION.current() + signed_out_on_this_thread()
 }
 
-/// Moves on with each sign-in that isn't a renewal, and each sign-out.
-static SIGN_IN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-fn next_sign_in() {
-    SIGN_IN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-}
-
 /// The sign-in now, for work that lasts as long as the account stays signed
 /// in: a sign-out, or a sign-in as another account, moves it on, as
 /// [`session`]; the silent renewal of the same account's sign-in doesn't,
 /// which [`session`] counts as new (TASK-1069).
 pub fn sign_in() -> u64 {
-    SIGN_IN.load(std::sync::atomic::Ordering::SeqCst) + signed_out_on_this_thread()
+    SESSION.sign_in() + signed_out_on_this_thread() - renewed_on_this_thread()
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -1357,6 +1401,10 @@ thread_local! {
     /// Sign-outs on this test's thread alone ([`sign_out_on_this_thread`]),
     /// so tests running alongside keep their sessions.
     static THREAD_SIGN_OUTS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+
+    /// How many of them were renewals ([`renew_on_this_thread`]): new
+    /// sessions of the same sign-in.
+    static THREAD_RENEWALS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -1370,6 +1418,17 @@ const fn signed_out_on_this_thread() -> u64 {
     0
 }
 
+#[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(ost_coverage, coverage(off))]
+fn renewed_on_this_thread() -> u64 {
+    THREAD_RENEWALS.with(std::cell::Cell::get)
+}
+
+#[cfg(not(any(test, feature = "test-support")))]
+const fn renewed_on_this_thread() -> u64 {
+    0
+}
+
 /// A test's sign-out, for this thread's work only: the session moves on as
 /// [`sign_out`] moves it, and work begun before keeps nothing.
 #[cfg(any(test, feature = "test-support"))]
@@ -1378,13 +1437,22 @@ pub(crate) fn sign_out_on_this_thread() {
     THREAD_SIGN_OUTS.with(|n| n.set(n.get() + 1));
 }
 
+/// A test's silent renewal, for this thread's work only: the session moves
+/// on and the sign-in doesn't, as [`save_sign_in`] has it.
+#[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub(crate) fn renew_on_this_thread() {
+    sign_out_on_this_thread();
+    THREAD_RENEWALS.with(|n| n.set(n.get() + 1));
+}
+
 /// Run `save` only while the sign-in session is still `started`, holding
 /// it, so a sign-out can't clear the account's files in between and work
 /// begun before it can't write them back; false (not run) when the account
 /// signed out or in again since.
 pub fn save_in_session(started: u64, save: impl FnOnce()) -> bool {
-    let session = SESSION.lock();
-    if *session + signed_out_on_this_thread() != started {
+    let now = SESSION.lock();
+    if now.session + signed_out_on_this_thread() != started {
         return false;
     }
     save();
@@ -1394,10 +1462,12 @@ pub fn save_in_session(started: u64, save: impl FnOnce()) -> bool {
 /// Forget all stored credentials. A new session: a refresh or mint still
 /// running saves nothing after this (review H3.3).
 pub fn sign_out() -> Result<()> {
-    SESSION.renew(|| {
-        next_sign_in();
-        clear_stored_sign_in()
-    })
+    sign_out_of(&SESSION, clear_stored_sign_in)
+}
+
+/// [`sign_out`] of `session`, whose sign-in `clear` removes.
+fn sign_out_of(session: &Session, clear: impl FnOnce() -> Result<()>) -> Result<()> {
+    session.renew(clear)
 }
 
 /// A refused sign-in dropped before its restart (the desktop's, TASK-1188),
@@ -1440,7 +1510,6 @@ fn drop_refused_tokens() -> Result<()> {
 /// names kept for the next start are set aside for the same account's
 /// sign-in within 15 minutes (TASK-0886, `kept_aside`).
 fn end_stored_sign_in() -> Result<()> {
-    next_sign_in();
     let mri = Config::load().ok().and_then(|c| c.self_mri());
     let cleared = clear_tokens();
     super::kept_aside::set_aside(mri.as_deref());
