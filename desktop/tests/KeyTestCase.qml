@@ -1,0 +1,73 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+import QtQuick
+import QtTest
+
+// What the keyboard tests of TASK-0857 share: where the focus is, by the
+// focused item's accessible name (or its objectName), with Fluent's outline
+// on it; and items found by name in a file that has no ids to reach.
+//
+// on() and tabs() want Fluent's outline: a child of the focused item, 2 px
+// and nothing inside. For a stop that shows its focus another way, or a
+// stand-in, use onStop().
+//
+// Every test function is guarded against script errors by init(). A test case
+// with an init() of its own calls guard() first in it, and one with a cleanup()
+// of its own calls guarded() in that; without guard() each function fails.
+TestCase {
+    id: walk
+    when: windowShown
+    /// Any item of the window under test.
+    property Item scene: walk.parent
+
+    function focused() { return scene.Window.activeFocusItem }
+    function focusName() {
+        const a = focused()
+        return !a ? "" : String(a.Accessible.name) || a.objectName
+    }
+    /// The outline of `it`, if it has one: 2 px and nothing inside.
+    function outline(it) {
+        for (const c of it.children)
+            if (c.border && c.border.width === 2 && c.color.a === 0) return c
+        return null
+    }
+    /// The focus is on `name`, and shows.
+    function on(name, why) {
+        tryVerify(() => focusName() === name, 1000, (why ? why + ": " : "") + "on \"" + name + "\"")
+        const ring = outline(focused())
+        verify(ring && ring.visible, "\"" + name + "\" shows the focus outline")
+    }
+    /// The focus is on the item of this objectName (a stand-in's stop).
+    function onStop(name, why) {
+        tryVerify(() => focusName() === name, 1000, (why ? why + ": " : "") + "on " + name)
+    }
+    /// Tab from here goes through these, in order.
+    function tabs(names) {
+        for (const n of names) { keyClick(Qt.Key_Tab); on(n, "Tab") }
+    }
+    /// The shown items under `from` named `name` (of `role`, if given).
+    function named(from, name, role) {
+        const out = []
+        const go = it => {
+            if (!it || !it.visible) return
+            if (it.Accessible.name === name && (role === undefined || it.Accessible.role === role)) out.push(it)
+            for (const c of it.children) go(c)
+        }
+        go(from)
+        return out
+    }
+    /// What no test may see: script errors, and a Tab stop taken off what
+    /// has the focus (Qt refuses).
+    readonly property var faults: /TypeError|ReferenceError|Unable to assign|Cannot assign|is not a function|Cannot set activeFocusOnTab/
+    property bool _guard: false
+    /// From here to the function's end a warning that matches fails it.
+    function guard(pattern) { failOnWarning(pattern || faults); _guard = true }
+    function guarded() {
+        const was = _guard
+        _guard = false
+        verify(was, "the test case's own init() calls guard()")
+    }
+    function init() { guard() }
+    function cleanup() { guarded() }
+}
