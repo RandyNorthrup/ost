@@ -8,9 +8,9 @@ import "title_nav.mjs" as TitleNav
 /// window history keeps them (title_nav.mjs; Main.qml shows and applies
 /// them).
 QtObject {
-    /// The place shown now: a function giving {view, chatId, chatName,
-    /// tab, page} (Main.qml's navCurrent).
-    required property var here
+    /// The place shown now, {view, chatId, chatName, tab, page}: whoever
+    /// uses this type gives it (Main.qml's navCurrent).
+    function here() { return ({}) }
     property var stack: []
     property int index: -1
     /// Set while Back, Forward or a history menu shows a place: what that

@@ -19,7 +19,7 @@ TestCase {
     property string openChat: ""
     function at(view) { place = { view: view, chatId: view === "chat" ? openChat : "", chatName: "", tab: "", page: "" } }
 
-    Ost.NavHistory { id: nav; here: () => tc.place }
+    Ost.NavHistory { id: nav; function here() { return tc.place } }
 
     // As Main.qml: the app bar switches, then (for Chat) the chat it opens
     // is selected in the same turn, whose change records a turn later.

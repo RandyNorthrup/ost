@@ -1037,7 +1037,7 @@ Window {
     // window history, Teams 26304: at most maxWindowHistoryLength, 10,
     // places — apps, chats, channels and Settings pages; the history menus
     // name them as Teams' HistoryMenuItem* do).
-    NavHistory { id: nav; here: () => window.navCurrent() }
+    NavHistory { id: nav; function here() { return window.navCurrent() } }
     property alias navStack: nav.stack
     property alias navIndex: nav.index
     property alias navApplying: nav.applying

@@ -72,7 +72,7 @@ test("an app still opening becomes the place it opens", () => {
 // a chat's change a turn later. No handler records the switch itself.
 test("Main.qml: the app bar's change and a chat's go through NavHistory as its test drives them", () => {
     const main = readFileSync(new URL("../qml/Main.qml", import.meta.url), "utf8");
-    assert.match(main, /NavHistory \{ id: nav; here: \(\) => window\.navCurrent\(\) \}/);
+    assert.match(main, /NavHistory \{ id: nav; function here\(\) \{ return window\.navCurrent\(\) \} \}/);
     const changed = main.match(/\n {8}onCurrentChanged: \{\n([\s\S]*?)\n {8}\}/);
     assert.ok(changed, "the app bar's onCurrentChanged");
     assert.match(changed[1], /^ +nav\.appChanged\(current\)$/m);
