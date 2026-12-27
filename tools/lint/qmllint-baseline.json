@@ -721,7 +721,7 @@
    "unqualified": 2
   },
   "desktop/qml/PersonalPhotosTab.qml": {
-   "unqualified": 7,
+   "unqualified": 1,
    "use-proper-function": 2
   },
   "desktop/qml/PersonalRefusedDialog.qml": {
@@ -1042,7 +1042,7 @@
    "unqualified": 1
   },
   "desktop/qml/WorkflowsDialog.qml": {
-   "unqualified": 7
+   "unqualified": 1
   },
   "desktop/qml/YourTeams.qml": {
    "unqualified": 1
