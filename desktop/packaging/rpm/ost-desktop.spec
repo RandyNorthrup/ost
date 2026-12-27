@@ -86,7 +86,7 @@ Requires:       qt6-declarative-imports
 Requires:       qt6-multimedia-imports
 Requires:       qt6-webengine-imports
 Requires:       qt6-webchannel-imports
-Requires:       qt6-pdf-imports
+Requires:       libQt6Pdf6
 Requires:       qt6-wayland
 Requires:       libQt6Svg6
 Requires:       qt6-imageformats

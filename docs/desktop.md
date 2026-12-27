@@ -219,7 +219,7 @@ sudo apt install build-essential cargo rustc clang lld cmake nasm pkgconf \
   libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev libswscale-dev \
   libasound2-dev libpipewire-0.3-dev libssl-dev libopus-dev \
   libwebrtc-audio-processing-dev libdbus-1-dev xdg-desktop-portal \
-  qt6-qpa-plugins qt6-wayland qt6-svg-plugins qt6-image-formats-plugins \
+  qt6-qpa-plugins qt6-wayland qt6-svg-plugins qt6-image-formats-plugins qt6-image-formats-plugin-pdf \
   qml6-module-qtqml qml6-module-qtqml-workerscript qml6-module-qtquick \
   qml6-module-qtquick-templates qml6-module-qtquick-layouts qml6-module-qtcore \
   qml6-module-qt-labs-platform
