@@ -25,19 +25,42 @@ Item {
     Ost.Theme { id: theme }
 
     // (The form's bodies go through the backend's sanitizer: as given.)
-    Backend { id: backend; mockReturns: ({ safeRichHtml: h => h, regionalFormatsJson: "{}" }) }
+    Backend {
+        id: backend
+        mockReturns: ({ safeRichHtml: h => h,
+                        regionalFormatsJson: JSON.stringify({ shortTime: "h:mm AP", longTime: "h:mm:ss AP", shortDate: "M/d/yyyy", longDate: "dddd, MMMM d, yyyy", longDateNoYear: "dddd, MMMM d" }) })
+    }
     ChatBackend { id: chatBackend }
+    CallBackend { id: callBackend }
+    CalendarBackend { id: calendarBackend }
     SettingsBackend { id: settingsBackend }
     FilesBackend { id: filesBackend }
     AppHostBackend { id: appHostBackend }
-
-    Ost.CalendarView {
-        id: view
-        anchors.fill: parent
+    // (Both views are made once the registry has its backends, as in the
+    // app, where each backend is in it from its construction on.)
+    Component.onCompleted: {
+        Backends.core = backend; Backends.chat = chatBackend; Backends.call = callBackend
+        Backends.calendar = calendarBackend; Backends.settings = settingsBackend
+        Backends.files = filesBackend; Backends.appHost = appHostBackend
+        viewMade.active = true
+        personalMade.active = true
     }
 
+    Loader {
+        id: viewMade
+        anchors.fill: parent
+        active: false
+        sourceComponent: Ost.CalendarView {}
+    }
+    readonly property Ost.CalendarView view: viewMade.item as Ost.CalendarView
+
     // (A personal account's event page, on its own: its options answers.)
-    Ost.PersonalEventPage { id: personal; visible: false; width: 600; height: 400 }
+    Loader {
+        id: personalMade
+        active: false
+        sourceComponent: Ost.PersonalEventPage { visible: false; width: 600; height: 400 }
+    }
+    readonly property Ost.PersonalEventPage personal: personalMade.item as Ost.PersonalEventPage
 
     SignalSpy {
         id: actions

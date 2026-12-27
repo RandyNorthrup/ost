@@ -17,9 +17,10 @@ Item {
     width: 400
     height: 300
 
-    // What Avatar reads from Main.qml's context.
+    // What Avatar reads from Main.qml's context and Backends.core.
     Ost.Theme { id: theme }
     Backend { id: backend }
+    Component.onCompleted: Backends.core = backend
 
     Component { id: avatarC; Ost.Avatar { size: 64 } }
     // A picture its caller gives (Group picture's preview): bound, no id.
@@ -73,6 +74,19 @@ Item {
             // A name of brackets only has no initials either.
             const b = make({ name: "(You)" })
             compare(b.shows, "unknown")
+        }
+
+        // A meeting's and a phone number's picture is a glyph, made only then.
+        function test_a_meeting_and_a_phone_number_draw_their_glyph() {
+            const glyphs = (item, out) => {
+                if (item.size !== undefined && typeof item.name === "string" && item.visible) out.push(item.name)
+                for (let i = 0; i < item.children.length; i++) glyphs(item.children[i], out)
+                return out
+            }
+            const inside = a => { let out = []; for (let i = 0; i < a.children.length; i++) glyphs(a.children[i], out); return out }
+            compare(inside(make({ name: "Weekly", meeting: true })), ["meeting-chat-20"])
+            compare(inside(make({ name: "+1 805-555-0100", phone: true })), ["person-20"])
+            compare(inside(make({ name: "Ann Lee" })), [])
         }
 
         function test_an_unnamed_person_is_named_from_the_lookup() {

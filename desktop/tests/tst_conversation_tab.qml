@@ -17,6 +17,7 @@ Item {
 
     Ost.Theme { id: theme }
     Backend { id: backend }
+    Component.onCompleted: Backends.core = backend
     ChatBackend { id: chatBackend }
     SettingsBackend { id: settingsBackend }
     AppHostBackend { id: appHostBackend }

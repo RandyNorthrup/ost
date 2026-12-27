@@ -18,7 +18,7 @@ Item {
 
     // What the list reads from Main.qml's context.
     Ost.Theme { id: theme }
-    Backend { id: backend }
+    Backend { id: backend; Component.onCompleted: Backends.core = backend }
     ChatBackend { id: chatBackend }
 
     Item { id: pill; x: 100; y: 20; width: 40; height: 24 }

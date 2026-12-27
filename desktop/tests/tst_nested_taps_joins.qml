@@ -18,6 +18,7 @@ Item {
 
     Ost.Theme { id: theme }
     Backend { id: backend }
+    Component.onCompleted: Backends.core = backend
     CalendarBackend { id: calendarBackend }
     CallBackend { id: callBackend }
     property Item cal: null
