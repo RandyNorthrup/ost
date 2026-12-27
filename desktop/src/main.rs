@@ -55,6 +55,7 @@ mod log_lint_tests;
 mod loopback_ws;
 mod meeting_palette;
 mod mem_trim;
+mod message_bus;
 #[cfg(feature = "test-harness")]
 mod net_guard_test;
 mod net_state;
