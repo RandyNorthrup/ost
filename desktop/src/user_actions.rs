@@ -660,8 +660,9 @@ pub(crate) fn open(path: Option<PathBuf>) {
     for v in all {
         match serde_json::from_value::<Waiting>(v.clone()) {
             Ok(w) => s.left.push(w),
-            Err(e) => {
-                tracing::warn!("a waiting action this version can't read is kept: {e}");
+            // (Not the error: it can quote an edit's text.)
+            Err(_) => {
+                tracing::warn!("a waiting action this version can't read is kept");
                 s.unread.push(v);
             }
         }
