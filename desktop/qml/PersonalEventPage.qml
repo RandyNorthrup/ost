@@ -7,6 +7,7 @@ import com.ost.desktop
 import "focus_within.mjs" as FocusWithin
 import "html_text.mjs" as HtmlText
 import "key_press.mjs" as KeyPress
+import "mark_key.mjs" as MarkKey
 import "roving.mjs" as Roving
 import QtQuick.Controls.Basic
 
@@ -439,7 +440,7 @@ Item {
                                 /// where they are: a new answer may put them
                                 /// elsewhere, or leave them out (-1).
                                 property string who: ""
-                                readonly property int at: who ? root.suggestions.findIndex(p => key(p) === who) : -1
+                                readonly property int at: MarkKey.at(root.suggestions, who, key)
                                 /// Esc closed them until the text changes.
                                 property bool closed: false
                                 function key(p) { return String(p.mri || p.mail).toLowerCase() }
@@ -690,8 +691,9 @@ Item {
         if (t.length < 2) return
         // (The one announced isn't among a new answer's: the first of these is
         // announced, before Enter can add them.)
-        if (suggestions.length && !found.closed && found.who && found.at < 0) { found.goTo(0); return }
-        if (suggestions.length && !found.closed) { const s = suggestions[Math.max(0, found.at)] || suggestions[0]; addPerson({ name: s.name || "", address: s.mail || "", mri: s.mri || "" }); return }
+        const e = found.closed ? null : MarkKey.enter(suggestions, found.who, found.key)
+        if (e && e.mark !== undefined) { found.goTo(e.mark); return }
+        if (e) { const s = suggestions[e.take]; addPerson({ name: s.name || "", address: s.mail || "", mri: s.mri || "" }); return }
         if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t)) addPerson({ name: t, address: t, mri: "" })
     }
 
