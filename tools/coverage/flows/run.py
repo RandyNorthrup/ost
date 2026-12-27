@@ -18,7 +18,8 @@ Each flow is a directory with:
                                         (its own win). Before the others.
                  noseed                 nobody is signed in: the app starts at the sign-in
                                         page. Before the others.
-                 wait <secs> <regex>    until the app's log has a line matching it
+                 wait <secs> <regex>    until the app's log has a line matching it, since the
+                                        app was last started
                  rc <command>           a harness command (desktop/qml/HarnessTimers.qml:
                                         "js <expression>" logs "RC js <its JSON>")
                  expect <secs> <js expression> == <JSON>
@@ -125,6 +126,7 @@ class Flow:
         self.rc = os.path.join(self.dir, "rc.txt")
         self.rc_count = 0
         self.mock_proc = self.app_proc = None
+        self.started_at = 0
         self.wanted = []
         self.unwanted = []
         self.counted = []
@@ -281,9 +283,9 @@ class Flow:
         problem = self.quit_app()
         if problem:
             raise FlowFailed(problem)
-        since = len(self.lines())
+        self.started_at = len(self.lines())
         self.launch()
-        self.wait(120, STARTED, since)
+        self.wait(120, STARTED, self.started_at)
 
     def runtime_dir(self):
         d = os.path.join(self.dir, "run")
@@ -386,7 +388,7 @@ class Flow:
             try:
                 if word == "wait":
                     secs, _, regex = rest.partition(" ")
-                    self.wait(float(secs), regex)
+                    self.wait(float(secs), regex, self.started_at)
                 elif word == "expect":
                     secs, _, check = rest.partition(" ")
                     expression, sep, want = check.rpartition(" == ")

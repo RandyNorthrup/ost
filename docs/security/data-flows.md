@@ -89,6 +89,7 @@ private.
 
 | Folder | Contents | Retention |
 |---|---|---|
+| `timelines[-<profile>]/` | The newest 100 messages of the last 64 conversations opened, each file naming its account; with a chat its members' ids, its thread's properties (topic, meeting with its join link, tabs, pins; no call's liveness) and your saved, followed and reminder marks (0600, `desktop/src/timeline_cache.rs`, `desktop/src/backend_open_kept.rs` `open_to_keep`) | An explicit sign-out deletes them. A sign-in that ends on its own moves the folder aside (`.aside`) with `chat-list.json`, by the same rules (`src/auth/kept_aside.rs`, TASK-0917) |
 | `images/` | Inline message images (0600, `desktop/src/backend.rs:11923-11954`), recording thumbnails, app icons | No eviction |
 | `photos/` | Profile pictures (0600), refetched after 24 hours (`desktop/src/backend.rs:12495,12514-12519`) | No eviction |
 | `card-images/`, `emoticons/`, `custom-emoji/` | Pictures from cards (any https host), cards' Fluent icons (their drawings, as JSON), and emoji and stickers (`src/api/emoticons.rs`) | No eviction |
