@@ -12,3 +12,7 @@
   through its buttons, the comments and their reply boxes, Enter or Space
   presses, and a reply being typed stays when the activity is read again
   (TASK-0857).
+- Keyboard: People works by keyboard. Up and Down move along the views and
+  the contacts, Left and Right along what a contact has and along the column
+  headers, and Enter or Space presses; adding, editing and deleting a contact,
+  its categories and Manage column view too (TASK-0857).
