@@ -628,14 +628,35 @@ mod tests {
         // (Qt's import puts the quote level on a quote's first paragraph
         // only: the others are known by its margins.)
         "<p>before</p><blockquote><p>q1</p><p>q2</p><p>q3</p></blockquote>",
+        // An empty line inside a quote, and a quote as the last thing.
+        "<blockquote><p>q1</p><p>&nbsp;</p><p>q2</p></blockquote>",
         "<p>a</p><blockquote><p>q</p></blockquote><p>b</p><blockquote><p>r</p></blockquote><p>c</p>",
+    ];
+
+    /// Quotes the box holds as one (it has one quote level, as Teams'
+    /// editor shows them): a quote inside a quote with a line of the outer
+    /// one after it, and two quotes right after each other. (Shape, what
+    /// every way gives.)
+    const QUOTES_JOINED: &[(&str, &str)] = &[
+        (
+            "<blockquote><p>outer</p><blockquote><p>inner</p></blockquote><p>outer again</p></blockquote><p>end</p>",
+            "<blockquote><p>outer</p><p>inner</p><p>outer again</p></blockquote><p>end</p>",
+        ),
+        (
+            "<blockquote><p>q1</p></blockquote><blockquote><p>q2</p></blockquote><p>end</p>",
+            "<blockquote><p>q1</p><p>q2</p></blockquote><p>end</p>",
+        ),
     ];
 
     /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
     fn a_quote_stays_a_quote_however_often_it_is_edited() {
         let send = |h: &str| teams_cli::api::messages::teams_html_with_media(h, &[]).0;
         let mut wrong = Vec::new();
-        for shape in QUOTES {
+        let shapes = QUOTES
+            .iter()
+            .map(|q| (*q, *q))
+            .chain(QUOTES_JOINED.iter().copied());
+        for (shape, want) in shapes {
             let mut sent = shape.to_string();
             let (mut undone, mut drafted) = (sent.clone(), sent.clone());
             for round in 1..=3 {
@@ -645,9 +666,9 @@ mod tests {
                 // (What is sent has Teams' link attributes; the box's own
                 // export the bare link.)
                 for (way, got, want) in [
-                    ("sent", &sent, send(shape)),
-                    ("undone", &undone, shape.to_string()),
-                    ("draft", &drafted, shape.to_string()),
+                    ("sent", &sent, send(want)),
+                    ("undone", &undone, want.to_string()),
+                    ("draft", &drafted, want.to_string()),
                 ] {
                     if *got != want {
                         wrong.push(format!("{way}, round {round}: {shape}\n   -> {got}"));
