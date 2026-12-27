@@ -548,12 +548,43 @@ async fn a_load_that_gave_up_reads_nothing_more() {
     messages_loads::run(start.unwrap().leave, session, async {
         assert!(messages_loads::retry_throttled(refused).await.is_err());
         assert!(messages_loads::retry_throttled(refused).await.is_err());
+        Ok(())
     })
-    .await;
+    .await
+    .unwrap();
     assert_eq!(asked.get(), 1, "asked on after it gave up");
     asked.set(0);
     assert!(messages_loads::retry_throttled(refused).await.is_err());
     assert_eq!(asked.get(), 4, "outside a load: three more times");
+}
+
+/// A load that panics ends as a failed one, its words not told: the chat is
+/// asked for again, and opened again it loads. Unsaid, it stood in for every
+/// later opening of its chat.
+#[tokio::test(start_paused = true)]
+async fn a_load_that_panics_is_done_too() {
+    let (chat, mark) = ("19:held-panic@thread.v2", messages_loads::Mark::default());
+    let mut w = Window::new();
+    w.answers(chat, vec![fine()]);
+    w.rust.select_for_tests(chat);
+    let start = w
+        .rust
+        .messages_loads
+        .open(chat, session(), mark, |_| false)
+        .unwrap();
+    async fn breaks() -> anyhow::Result<()> {
+        panic!("cut in the middle of what Ann wrote")
+    }
+    let result = messages_loads::run(start.leave, session, breaks()).await;
+    let error = format!("{:#}", result.as_ref().unwrap_err());
+    assert_eq!(error, "This chat's messages can't be shown");
+    w.handle(Event::Loaded(chat.to_string(), start.number, result));
+    assert!(!w.loads(chat), "still in the list");
+    assert_eq!(w.rust.messages_failures, 1);
+    w.select("");
+    w.select(chat);
+    w.until("shown", |w| w.shown == [chat]).await;
+    assert_eq!(w.asked(chat), 1);
 }
 
 /// Only the load a chat's opening began serves its next opening. One asked

@@ -6,7 +6,9 @@
 //! chat service holds calls. A load that waits out a hold asks again only
 //! while its chat is the open one, under the sign-in it was asked under.
 
+use futures::FutureExt;
 use std::future::Future;
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -49,9 +51,23 @@ tokio::task_local! {
 }
 
 /// Run a load's reads under its `leave` ([`retry_throttled`]), `session`
-/// telling the sign-in now.
-pub(super) async fn run<F: Future>(leave: Arc<Leave>, session: fn() -> u64, load: F) -> F::Output {
-    LEAVE.scope((leave, session), load).await
+/// telling the sign-in now. One that panics is done too, failed: left in
+/// the list ([`Loads`]) it would stand in for its chat's every later
+/// opening, and the chat never load again. (What it panicked with isn't
+/// told: it may quote a message.)
+pub(super) async fn run<T>(
+    leave: Arc<Leave>,
+    session: fn() -> u64,
+    load: impl Future<Output = anyhow::Result<T>>,
+) -> anyhow::Result<T> {
+    AssertUnwindSafe(LEAVE.scope((leave, session), load))
+        .catch_unwind()
+        .await
+        .unwrap_or_else(|_| {
+            Err(anyhow::anyhow!(super::tr(
+                "This chat's messages can't be shown"
+            )))
+        })
 }
 
 /// The engine's `retry_throttled`, except that a chat's load asks nothing
