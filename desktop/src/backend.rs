@@ -5178,9 +5178,7 @@ async fn preheat_for_prejoin(
             return;
         }
     }
-    let ours = |slot: &CallSlot| {
-        request.is_current() && slot.preheat.as_ref().is_some_and(|p| p.tag == tag)
-    };
+    let ours = |slot: &CallSlot| prejoin_call_logic::is_ours(slot, request.is_current(), &tag);
     let publish = async |available: bool, how: &'static str| {
         if !ours(&*call_slot().lock().await) {
             return;
@@ -5437,10 +5435,7 @@ async fn preheat_for_prejoin(
                 if ev.kind != teams_cli::event_hub::EventKind::Call {
                     continue;
                 }
-                let Ok(v) = serde_json::from_str::<serde_json::Value>(&ev.json) else { continue };
-                if v["callTag"].as_str() != Some(tag.as_str()) {
-                    continue;
-                }
+                let Some(v) = prejoin_call_logic::own_event(&ev.json, &tag) else { continue };
                 // (A capability or your role that the join answer left out
                 // and an update brings: the chat is masked from then on.
                 // One that comes while the call is placed is kept for it.)

@@ -144,3 +144,65 @@ fn phone_audio_is_decided_once() {
     assert_eq!(phone.updated(update(&phone_on())), None, "too late");
     assert!(phone.decided());
 }
+
+/// A preheat being placed, as preheat_for_prejoin puts it in the slot.
+fn placing(tag: &str) -> Preheat {
+    Preheat {
+        url: "https://teams.example/meet/1".into(),
+        tag: tag.into(),
+        call: None,
+        cancel: Some(tokio::sync::oneshot::channel().0),
+        stop: Default::default(),
+        breakout: None,
+        joining: false,
+        early: Vec::new(),
+    }
+}
+
+fn slot_with(preheat: Preheat) -> CallSlot {
+    CallSlot {
+        preheat: Some(preheat),
+        ..Default::default()
+    }
+}
+
+/// What the watcher learns is told only while the pre-join it was learned
+/// for is open and has this very call.
+#[test]
+fn a_closed_or_newer_pre_join_is_told_nothing() {
+    let slot = slot_with(placing("tag-1"));
+    assert!(is_ours(&slot, true, "tag-1"));
+    assert!(!is_ours(&slot, false, "tag-1"), "another page opened since");
+    assert!(!is_ours(&slot, true, "tag-0"), "the slot has a newer call");
+    let closed = CallSlot::default();
+    assert!(!is_ours(&closed, true, "tag-1"), "closed, or joined");
+}
+
+/// Join now while the call is still being placed waits for it: it stays
+/// the pre-join's until Join now takes it out of the slot.
+#[test]
+fn join_now_waiting_for_the_call_keeps_it_the_pre_joins() {
+    let mut slot = slot_with(Preheat {
+        joining: true,
+        ..placing("tag-1")
+    });
+    assert!(is_ours(&slot, true, "tag-1"));
+    let _joined = slot.preheat.take();
+    assert!(!is_ours(&slot, true, "tag-1"));
+}
+
+/// Another meeting's details, or an event of no call of ours, don't reach
+/// the decision; this call's do, as they came.
+#[test]
+fn only_the_preheated_calls_own_events_count() {
+    let own = update(&phone_on());
+    assert_eq!(own_event(&own.to_string(), "tag-1"), Some(own.clone()));
+    assert_eq!(own_event(&own.to_string(), "tag-2"), None, "another's");
+    let mut untagged = own.clone();
+    untagged["callTag"] = Value::Null;
+    assert_eq!(own_event(&untagged.to_string(), "tag-1"), None);
+    let mut number = own;
+    number["callTag"] = json!(1);
+    assert_eq!(own_event(&number.to_string(), "1"), None);
+    assert_eq!(own_event("not JSON", "tag-1"), None);
+}

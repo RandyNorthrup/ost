@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
-//! The pre-join's preheated call: what the window is told of Phone audio,
-//! decided apart from the live call and the Qt thread (TASK-0943.07).
-//! preheat_for_prejoin asks these and applies what they say.
+//! The pre-join's preheated call: what the window is told of Phone audio
+//! and whether the call is still the window's, decided apart from the live
+//! call and the Qt thread (TASK-0943.07). preheat_for_prejoin asks these
+//! and applies what they say.
 
+use super::*;
 use teams_cli::calling::phone_audio::{has_meeting_details, prejoin_fallback, prejoin_pstn};
 
 /// Whether the pre-join offers Phone audio, decided once: from the
@@ -55,6 +57,24 @@ impl PhoneChoice {
         self.decided = true;
         prejoin_fallback(self.latest.as_ref())
     }
+}
+
+/// Whether the call tagged `tag` is still the pre-join's: its page is the
+/// one open (`current`) and the slot still holds it. Not once the pre-join
+/// was closed or opened again, or Join now took it: then nothing more is
+/// told for it, and its answer is left. Checked under the slot's lock.
+pub(super) fn is_ours(slot: &CallSlot, current: bool, tag: &str) -> bool {
+    current && slot.preheat.as_ref().is_some_and(|p| p.tag == tag)
+}
+
+/// A call event that is of the call tagged `tag`: another call's or
+/// meeting's says nothing of this one.
+pub(super) fn own_event(json: &str, tag: &str) -> Option<serde_json::Value> {
+    let v = serde_json::from_str::<serde_json::Value>(json).ok()?;
+    if v["callTag"].as_str() != Some(tag) {
+        return None;
+    }
+    Some(v)
 }
 
 #[cfg(test)]
