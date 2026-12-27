@@ -14314,24 +14314,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // leaves the room once the main meeting's call is connected).
     if let Some(tag) = call_tag.clone() {
         let mut slot = call_slot().lock().await;
-        if let Some((pending, _, _)) = slot
-            .lobby_return
-            .as_mut()
-            .filter(|(c, _, _)| c.call_tag() == tag)
-        {
-            if let Some(links) = teams_cli::calling::outgoing::leg_retarget(json) {
-                // Not our call yet: what it sends is described once it is.
-                let _ = pending.retarget(links);
-            }
-            // A recorder starting or stopping while we wait: kept with the
-            // call and shown once it is let in, as the preheated call's
-            // (Codex).
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(json) {
-                pending.note_compliance(&v);
-            }
-            if teams_cli::calling::incoming::is_call_end_event(json) {
-                tracing::info!("the main meeting's lobby call ended; staying in the room");
-                slot.lobby_return = None;
+        if let Some(event) = tagged_call_logic::lobby_return_event(&mut slot, &tag, json) {
+            use tagged_call_logic::{LetIn, LobbyReturn};
+            if let LobbyReturn::Ended = event {
                 drop(slot);
                 let _ = qt.queue(|mut this| {
                     this.as_mut()
@@ -14339,16 +14324,13 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 });
                 return;
             }
-            if let Some(update) = teams_cli::calling::outgoing::lobby_admission(json) {
-                let Some((mut call, url, title)) = slot.lobby_return.take() else {
-                    return;
-                };
-                call.admit_from_lobby(&update);
-                let room = slot.outgoing.take();
-                if let Some(r) = room.as_ref() {
-                    slot.left_calls.push(r.call_id().to_string());
-                    slot.left_tags.push(r.call_tag().to_string());
-                }
+            if let LobbyReturn::LetIn(main) = event {
+                let LetIn {
+                    call,
+                    url,
+                    title,
+                    room,
+                } = *main;
                 drop(slot);
                 tracing::info!("let in from the main meeting's lobby; leaving the room");
                 if let Some(r) = room {

@@ -71,3 +71,70 @@ pub(super) fn kept_main_event(slot: &mut CallSlot, tag: &str, json: &str) -> boo
     }
     true
 }
+
+/// What an event of the main meeting we're going back to means.
+pub(super) enum LobbyReturn {
+    /// We go on waiting in its lobby.
+    Waits,
+    /// It ended, or we weren't let in: we stay in the room.
+    Ended,
+    /// Let in: it takes over.
+    LetIn(Box<LetIn>),
+}
+
+/// The main meeting that let us in, with its link and title, and the
+/// room's call, which is left (its events and its end are its own from
+/// now on).
+pub(super) struct LetIn {
+    pub call: OutgoingCall,
+    pub url: QString,
+    pub title: QString,
+    pub room: Option<OutgoingCall>,
+}
+
+/// The main meeting we're going back to, held in its lobby while we stay in
+/// the room: let in, it takes over and the room is left (Teams leaves the
+/// room once the main meeting's call is connected). None when the event
+/// isn't its.
+pub(super) fn lobby_return_event(
+    slot: &mut CallSlot,
+    tag: &str,
+    json: &str,
+) -> Option<LobbyReturn> {
+    let (pending, _, _) = slot
+        .lobby_return
+        .as_mut()
+        .filter(|(c, _, _)| c.call_tag() == tag)?;
+    if let Some(links) = teams_cli::calling::outgoing::leg_retarget(json) {
+        // Not our call yet: what it sends is described once it is.
+        let _ = pending.retarget(links);
+    }
+    // A recorder starting or stopping while we wait: kept with the
+    // call and shown once it is let in, as the preheated call's
+    // (Codex).
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(json) {
+        pending.note_compliance(&v);
+    }
+    if teams_cli::calling::incoming::is_call_end_event(json) {
+        tracing::info!("the main meeting's lobby call ended; staying in the room");
+        slot.lobby_return = None;
+        return Some(LobbyReturn::Ended);
+    }
+    if let Some(update) = teams_cli::calling::outgoing::lobby_admission(json)
+        && let Some((mut call, url, title)) = slot.lobby_return.take()
+    {
+        call.admit_from_lobby(&update);
+        let room = slot.outgoing.take();
+        if let Some(r) = room.as_ref() {
+            slot.left_calls.push(r.call_id().to_string());
+            slot.left_tags.push(r.call_tag().to_string());
+        }
+        return Some(LobbyReturn::LetIn(Box::new(LetIn {
+            call,
+            url,
+            title,
+            room,
+        })));
+    }
+    Some(LobbyReturn::Waits)
+}
