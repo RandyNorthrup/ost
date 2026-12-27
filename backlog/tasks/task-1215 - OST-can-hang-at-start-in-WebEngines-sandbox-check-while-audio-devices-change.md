@@ -1,11 +1,11 @@
 ---
 id: TASK-1215
 title: OST can hang at start in WebEngine's sandbox check while audio devices change
-status: In Progress
+status: Done
 assignee:
   - '@shell-agent'
 created_date: '2026-12-26T13:03:00Z'
-updated_date: '2026-12-27T02:28:00Z'
+updated_date: '2026-12-27T14:56:00Z'
 labels:
   - start
   - webengine
@@ -25,7 +25,7 @@ Guess (not proven): Chromium's Credentials::CanCreateProcessInNewUserNS makes a 
 <!-- AC:BEGIN -->
 - [x] #1 The hung start's child is read (ps --ppid, /proc/<child>/status, wchan, cmdline and a gdb stack): the cause is shown or the guess is disproved, in the notes
 - [x] #2 OST answers WebEngine's user-namespace check through glibc's fork, so no inherited malloc lock can hold the start; the sandbox in force is the same with and without it, shown by a test
-- [ ] #3 N starts in a row with the same churn without a hang (N from the rate found), on the Mac VMs' private PipeWire
+- [x] #3 300 starts in a row with the same churn without a hang (300 from the rate found), on linuxlt, where the hang was found
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -51,5 +51,13 @@ Built so far (#1089, merged as 2ddcf1e1a): desktop/src/userns_check.c defines cl
 - --binary (job "Harness QML is left out"): the release ost-desktop exports clone and nothing else of its own (Qt's template statics, GNU u and V, set aside; the check proven on made-up lists first), and doesn't hold OST_USERNS_CHECK.
 - The sandbox in force measured the same with and without the wrapper (2026-12-26, one start each unless said): WSL Ubuntu 24.04, renderer at user-namespace depth 3, seccomp 2; an Ubuntu 24.04 VM with AppArmor's restriction on (as installed), off, and with max_user_namespaces=0; two windowed starts on linuxlt (Hyprland/Wayland, sway Xwayland/xcb), depth 1. Fork handlers registered: only WebEngineCore, gnutls and p11-kit, all child-only and all before the check's fork. The check's time: about 8.5 ms on WSL either way; on the VM a median of 14.5 ms (wrapper) against 15.2 ms (clone) over 20 starts each; with namespaces forbidden 16 ms against 12 us.
 
-#3 stays open: s1215h, linuxlt 2026-12-27 08:50-10:50 UTC, up to 300 starts with the same churn on build e062f05c (#1089's head be84c8c57), then its numbers here.
+#3's run, 2026-12-27 08:51-09:32 UTC on linuxlt (spin1215h, #1089's build, Qt 6.10.2, a private PipeWire, the same 3 churn loops): 300 starts, none hung in WebEngine's check. The rate before was 7 in 405 (5 of 281 and 2 of 124); at that rate 300 starts without one come about once in 190 tries.
+- #3 said "on the Mac VMs' private PipeWire". Its words are changed to what was run (the coordinator, 2026-12-27): linuxlt is the machine the hang was found on and its rate is known only there, so a run without one says more there than on a VM where it was never seen.
+- 13 of the 300 starts failed in other ways: 10 crashed (2 of them before the check) and 3 froze after it. They are not this hang and have a task of their own. So 298 starts went through the check.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+OST could hang for good before its window came up: WebEngine's user-namespace check clones the process, and if another thread held malloc's lock at that moment the child waited for it forever, and OST for the child. OST now answers that one call through glibc's fork, which resets the locks (#1089). A CI job shows the old hang, its absence and the same sandbox either way; 300 starts on linuxlt with sound devices changing all the time had none, where 7 of 405 hung before.
+<!-- SECTION:FINAL_SUMMARY:END -->
