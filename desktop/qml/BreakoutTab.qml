@@ -5,6 +5,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import com.ost.desktop
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
 
 // A meeting chat's Breakout Rooms tab (Teams' pre-meeting room
 // assignment, chattabs.breakoutrooms), for the meeting's organizer.
@@ -37,6 +39,13 @@ import com.ost.desktop
 //   room's Meeting options page in the browser (the backend's
 //   options_url); Rooms settings opens
 //   "Breakout rooms settings" (BreakoutSettingsDialog).
+// By keyboard (TASK-0857): Assign participants, the room actions (one Tab
+// stop, Left and Right along them), then Create rooms and Import from CSV, or
+// the rooms: one stop on a room's menu, the arrows from card to card as they
+// lie. The assignment's three choices are a radio group (Next takes the one
+// chosen, so the arrows choose); Up and Down step the number of rooms in its
+// field. Rooms made, renamed or deleted make the cards anew: the keyboard stays
+// on its room, or on the one in its place, or, with none left, on Create rooms.
 Rectangle {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
@@ -62,6 +71,61 @@ Rectangle {
         while (rooms.some(r => r.name === "Room " + n)) n++
         return "Room " + n
     }
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
+
+    // ── the keyboard's place ────────────────────────────────────────
+    readonly property Item focusedItem: Window.activeFocusItem
+    /// The keyboard is here, or in a menu or dialog over the tab; still so
+    /// while its button (keysItem) is gone or off.
+    property bool keysHere: false
+    property Item keysItem: null
+    /// The room whose menu it was on last, and its place.
+    property string keysRoom: ""
+    property int keysPlace: 0
+    /// The room Tab goes to.
+    readonly property string roomStop: rooms.some(r => r.thread === keysRoom) ? keysRoom : hasRooms ? rooms[Math.min(keysPlace, rooms.length - 1)].thread : ""
+    onFocusedItemChanged: {
+        if (FocusWithin.within(focusedItem, root)) { keysHere = true; keysItem = focusedItem }
+        // (A button that goes leaves the focus to nothing, or to what holds
+        // this tab.)
+        else if (focusedItem && !FocusWithin.within(root, focusedItem) && !inPopup()) keysHere = false
+        else Qt.callLater(keepKeys)
+    }
+    onRoomsChanged: Qt.callLater(keepKeys)
+    /// The keyboard's button went with the change: on to a room's menu, or to
+    /// Create rooms. (Neither does anything at once, as Add room would to an
+    /// Enter pressed again.)
+    function keepKeys() {
+        if (!keysHere || busy || inPopup()) return
+        if (keysItem && keysItem.visible && keysItem.enabled) return
+        if (hasRooms) focusRoom(rooms.findIndex(r => r.thread === roomStop))
+        else if (createButton.visible) createButton.forceActiveFocus(Qt.OtherFocusReason)
+    }
+    function inPopup() { return FocusWithin.within(focusedItem, root.Overlay.overlay) }
+    /// The menu of room `place` takes the focus.
+    signal focusMenu(int place)
+    function focusRoom(i) {
+        cards.forceLayout()
+        focusMenu(i)
+    }
+    /// An arrow, Home or End on room `i`'s menu: as the cards lie, whatever
+    /// the language.
+    function roomArrow(e, i) {
+        if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier | Qt.ShiftModifier)) return false
+        const cols = Math.max(1, Math.floor((cards.width + cards.spacing) / (290 + cards.spacing)))
+        const to = e.key === Qt.Key_Home ? 0 : e.key === Qt.Key_End ? rooms.length - 1
+            : e.key === Qt.Key_Left ? i - 1 : e.key === Qt.Key_Right ? i + 1
+            : e.key === Qt.Key_Up ? i - cols : e.key === Qt.Key_Down ? i + cols : NaN
+        if (isNaN(to)) return false
+        if (to >= 0 && to < rooms.length) focusRoom(to)
+        return true
+    }
     component ToolButton32: Rectangle {
         id: tb
         property string icon
@@ -73,7 +137,9 @@ Rectangle {
         HoverHandler { id: tbh; cursorShape: tb.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: tb.enabled; onTapped: tb.clicked() }
         ToolTip.visible: tbh.hovered && !!tip; ToolTip.delay: 500; ToolTip.text: tip
+        FocusOutline {}
         Accessible.role: Accessible.Button; Accessible.name: tip
+        Accessible.onPressAction: if (tb.enabled) tb.clicked()
     }
     component Button31: Rectangle {
         id: b
@@ -92,10 +158,17 @@ Rectangle {
         }
         HoverHandler { id: bh; cursorShape: b.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: b.enabled; onTapped: b.clicked() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e, b.enabled)) b.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e, b.enabled)) b.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e, b.enabled)) b.clicked() }
+        FocusOutline {}
         Accessible.role: Accessible.Button; Accessible.name: label
+        Accessible.onPressAction: if (b.enabled) b.clicked()
     }
 
     Button31 {
+        id: assignButton
         x: 21; y: 14; width: 174
         icon: "breakout-assign-20"; label: qsTr("Assign participants")
         enabled: root.hasRooms && root.people.length > 0 && !root.busy
@@ -131,7 +204,14 @@ Rectangle {
     Popup {
         id: assignType
         property string mode: "automatic"
-        function start() { mode = "automatic"; open() }
+        /// Opened by keyboard, it starts on the choice made (by the mouse, on
+        /// nothing: Tab goes there).
+        property bool byKeys: false
+        function start() { mode = "automatic"; byKeys = assignButton.activeFocus; open() }
+        readonly property var modes: ["automatic", "manual", "selfselect"]
+        onOpened: if (byKeys) focusMode()
+        function focusMode() { const o = modeOptions.itemAt(modes.indexOf(mode)); if (o) o.forceActiveFocus(Qt.TabFocusReason) }
+        function modeStep(by) { mode = modes[(modes.indexOf(mode) + by + modes.length) % modes.length]; focusMode() }
         readonly property int minPer: Math.floor(root.people.length / Math.max(1, root.rooms.length))
         readonly property int maxPer: Math.ceil(root.people.length / Math.max(1, root.rooms.length))
         parent: Overlay.overlay
@@ -150,6 +230,7 @@ Rectangle {
             Accessible.role: Accessible.Heading; Accessible.name: text
         }
         Repeater {
+            id: modeOptions
             model: [
                 { key: "automatic", label: assignType.minPer === assignType.maxPer
                     ? qsTr("Automatically assign %n people to each room", "", assignType.minPer)
@@ -180,6 +261,16 @@ Rectangle {
                 }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: assignType.mode = modeOption.modelData.key }
+                activeFocusOnTab: picked || activeFocus
+                Keys.onDownPressed: assignType.modeStep(1)
+                Keys.onUpPressed: assignType.modeStep(-1)
+                Keys.onRightPressed: assignType.modeStep(Application.layoutDirection === Qt.RightToLeft ? -1 : 1)
+                Keys.onLeftPressed: assignType.modeStep(Application.layoutDirection === Qt.RightToLeft ? 1 : -1)
+                Keys.onReturnPressed: assignType.mode = modeOption.modelData.key
+                Keys.onEnterPressed: assignType.mode = modeOption.modelData.key
+                Keys.onSpacePressed: assignType.mode = modeOption.modelData.key
+                FocusOutline {}
+                Accessible.onPressAction: assignType.mode = modeOption.modelData.key
                 Accessible.role: Accessible.RadioButton
                 Accessible.checked: picked
                 Accessible.name: modelData.label
@@ -215,13 +306,17 @@ Rectangle {
         const p = people.find(x => x.id === id)
         return p ? { mri: p.id, upn: p.upn || undefined, objectId: p.objectId, tenantId: p.tenantId, role: "admin" } : { mri: id }
     }
-    Row {
+    RovingRow {
+        id: tools
+        items: [addTool, importTool, removeTool, settingsTool]
+        // (All of them are off while busy.)
+        activeFocusOnTab: !root.busy || activeFocus
         anchors.right: parent.right; anchors.rightMargin: 20; y: 14; spacing: 5
         Accessible.role: Accessible.ToolBar; Accessible.name: qsTr("Room action buttons")
-        ToolButton32 { icon: "add-20"; tip: qsTr("Add room"); enabled: root.hasRooms && !root.busy; onClicked: root.act("add", { name: root.nextRoomName() }) }
-        ToolButton32 { visible: root.hasRooms; icon: "arrow-upload-20"; tip: qsTr("Import from CSV"); enabled: !root.busy; onClicked: root.importCsv() }
-        ToolButton32 { icon: "delete-20"; tip: qsTr("Remove rooms"); enabled: root.hasRooms && !root.busy; onClicked: removeRoomsAsk.open() }
-        ToolButton32 { icon: "settings-20"; tip: qsTr("Rooms settings"); enabled: !root.busy; onClicked: settingsDialog.show() }
+        ToolButton32 { id: addTool; icon: "add-20"; tip: qsTr("Add room"); enabled: root.hasRooms && !root.busy; onClicked: root.act("add", { name: root.nextRoomName() }) }
+        ToolButton32 { id: importTool; visible: root.hasRooms; icon: "arrow-upload-20"; tip: qsTr("Import from CSV"); enabled: !root.busy; onClicked: root.importCsv() }
+        ToolButton32 { id: removeTool; icon: "delete-20"; tip: qsTr("Remove rooms"); enabled: root.hasRooms && !root.busy; onClicked: removeRoomsAsk.open() }
+        ToolButton32 { id: settingsTool; icon: "settings-20"; tip: qsTr("Rooms settings"); enabled: !root.busy; onClicked: settingsDialog.show() }
     }
     // Import from CSV: with rooms already made, Teams asks before
     // replacing them.
@@ -242,12 +337,14 @@ Rectangle {
         }
         Text { anchors.horizontalCenter: parent.horizontalCenter; y: 312.4; text: qsTr("Create breakout rooms"); font.family: root.th.font; font.pixelSize: 24; font.weight: Font.Bold; lineHeight: 32; lineHeightMode: Text.FixedHeight; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
         Text { anchors.horizontalCenter: parent.horizontalCenter; y: 360.4; text: qsTr("See your rooms and set them up the way you want, all right here."); font.family: root.th.font; font.pixelSize: 16; lineHeight: 22.86; lineHeightMode: Text.FixedHeight; color: root.th.text }
-        Button31 { anchors.horizontalCenter: parent.horizontalCenter; y: 415.3; width: 110.3; primary: true; label: qsTr("Create rooms"); enabled: !root.busy; onClicked: createDialog.start() }
+        Button31 { id: createButton; anchors.horizontalCenter: parent.horizontalCenter; y: 415.3; width: 110.3; primary: true; label: qsTr("Create rooms"); enabled: !root.busy; onClicked: createDialog.start() }
         Button31 { anchors.horizontalCenter: parent.horizontalCenter; y: 462.6; width: 132.9; label: qsTr("Import from CSV"); enabled: !root.busy; onClicked: root.importCsv() }
     }
 
     // The rooms, as cards.
     Flickable {
+        id: cardsFlick
+        FocusFollow { view: cardsFlick }
         visible: root.hasRooms
         x: 22.4; y: 62.73; width: parent.width - x - 20; height: parent.height - y
         clip: true
@@ -264,7 +361,14 @@ Rectangle {
                 Item {
                     id: card
                     required property var modelData
+                    required property int index
                     function openMenu() { roomMenu.open() }
+                    Connections {
+                        target: root
+                        function onFocusMenu(place) { if (place === card.index) menuButton.forceActiveFocus(Qt.TabFocusReason) }
+                    }
+                    // (The menu's own outline shows when a key opened it.)
+                    function menuByKeys() { openMenu(); roomMenu.focusRing = true }
                     readonly property int count: (modelData.participants || []).length
                     width: 290; height: 250
                     // Dark (measured 2026-11-20): the card #292929, the band
@@ -281,8 +385,17 @@ Rectangle {
                         FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.pick("#FFFFFF", "#242424", "#000000") }
                         HoverHandler { id: menuHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: roomMenu.open() }
+                        onActiveFocusChanged: if (activeFocus) { root.keysRoom = card.modelData.thread; root.keysPlace = card.index }
+                        activeFocusOnTab: root.roomStop === card.modelData.thread || activeFocus
+                        Keys.onPressed: e => { e.accepted = root.roomArrow(e, card.index) }
+                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) card.menuByKeys() }
+                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) card.menuByKeys() }
+                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) card.menuByKeys() }
+                        // (High contrast's band is white.)
+                        FocusOutline { border.color: root.th.pick("#000000", "#FFFFFF", "#000000") }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("More options")
+                        Accessible.onPressAction: card.menuByKeys()
                         MenuPopup {
                             id: roomMenu
                             y: parent.height + 4
@@ -336,6 +449,8 @@ Rectangle {
         property bool keepOnMasking: true
         property int count: 2
         function start() { count = 2; countInput.text = "2"; open() }
+        function step(by) { count = Math.max(1, Math.min(50, count + by)); countInput.text = String(count) }
+        onOpened: countInput.forceActiveFocus(Qt.TabFocusReason)
         anchors.centerIn: Overlay.overlay
         modal: true; focus: true; width: 600; padding: 24
         background: FluentSurface { depth: 64; radius: 8 }
@@ -354,6 +469,9 @@ Rectangle {
                     validator: IntValidator { bottom: 1; top: 50 }
                     font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                     selectByMouse: true
+                    activeFocusOnTab: true
+                    Keys.onUpPressed: createDialog.step(1)
+                    Keys.onDownPressed: createDialog.step(-1)
                     onTextEdited: { const n = parseInt(text); if (n >= 1 && n <= 50) createDialog.count = n }
                     Accessible.role: Accessible.SpinBox; Accessible.name: qsTr("How many rooms do you need?")
                 }
@@ -368,7 +486,8 @@ Rectangle {
                             width: 24; height: 16; color: stepHover.hovered ? root.th.menuHover : "transparent"
                             FluentIcon { anchors.centerIn: parent; name: step.modelData.icon; size: 14; color: root.th.onFill(step, root.th.textSecondary) }
                             HoverHandler { id: stepHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { createDialog.count = Math.max(1, Math.min(50, createDialog.count + step.modelData.step)); countInput.text = String(createDialog.count) } }
+                            // keyboard: Up and Down in the field step the number, as Fluent's SpinButton, whose arrows are no Tab stops
+                            TapHandler { onTapped: createDialog.step(step.modelData.step) }
                             Accessible.role: Accessible.Button; Accessible.name: step.modelData.name
                         }
                     }
