@@ -5,7 +5,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
-import "focus_scroll.mjs" as FocusScroll
 import "focus_within.mjs" as FocusWithin
 import "key_press.mjs" as KeyPress
 import "profile_card.mjs" as ProfileCardJs
@@ -193,10 +192,7 @@ Popup {
         sourceComponent: Component {
             Flickable {
                 id: flick
-                readonly property Item focusedItem: Window.activeFocusItem
-                // (A click in a box moves the focus too: nothing moves under a press.)
-                property bool pressed: false
-                onFocusedItemChanged: if (!pressed) FocusScroll.reveal(flick, focusedItem)
+                FocusFollow { view: flick }
                 Binding { target: root; property: "bodyHeight"; value: body.implicitHeight }
                 Binding { target: root; property: "cardHovered"; value: cardHover.hovered }
                 Binding { target: root; property: "below"; value: availBox.y + availBox.height }
@@ -265,7 +261,6 @@ Popup {
                         color: root.th.pick("#F3F2F1", "#3B3A39", "#000000")
                         TextInput {
                             id: quick
-                            PointHandler { onActiveChanged: flick.pressed = active }
                             x: 10; width: parent.width - 20; anchors.verticalCenter: parent.verticalCenter
                             clip: true; font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                             Text { visible: !quick.text; text: qsTr("Send a quick message"); font: quick.font; color: root.th.textSecondary }

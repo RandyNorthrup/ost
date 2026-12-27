@@ -6,7 +6,6 @@ import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
 import "focus_onward.mjs" as FocusOnward
-import "focus_scroll.mjs" as FocusScroll
 import "focus_within.mjs" as FocusWithin
 import "key_press.mjs" as KeyPress
 import "keyed_rows.js" as KeyedRows
@@ -148,10 +147,7 @@ Rectangle {
     Flickable {
         id: flick
         anchors.fill: parent
-        readonly property Item focusedItem: Window.activeFocusItem
-        // (A click in a box moves the focus too: nothing moves under a press.)
-        property bool pressed: false
-        onFocusedItemChanged: if (!pressed) FocusScroll.reveal(flick, focusedItem)
+        FocusFollow { view: flick }
         contentHeight: col.height + 16
         clip: true
         boundsBehavior: Flickable.StopAtBounds
@@ -377,7 +373,6 @@ Rectangle {
                         border.width: 0.67; border.color: commentBox.activeFocus ? root.brand : root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
                         TextInput {
                             id: commentBox
-                            PointHandler { onActiveChanged: flick.pressed = active }
                             x: 8; width: parent.width - 8 - 74; anchors.verticalCenter: parent.verticalCenter
                             font.family: root.th.font; font.pixelSize: 14; color: root.ink; clip: true
                             maximumLength: 2000
@@ -470,7 +465,6 @@ Rectangle {
                                 border.width: 2; border.color: root.brand
                                 TextEdit {
                                     id: editText
-                                    PointHandler { onActiveChanged: flick.pressed = active }
                                     x: 8; y: 6; width: parent.width - 16
                                     wrapMode: TextEdit.Wrap; selectByMouse: true
                                     font.family: root.th.font; font.pixelSize: 14; color: root.ink
@@ -623,7 +617,6 @@ Rectangle {
                                     border.width: 0.67; border.color: replyBox.activeFocus ? root.brand : root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
                                     TextInput {
                                         id: replyBox
-                                        PointHandler { onActiveChanged: flick.pressed = active }
                                         x: 12; width: parent.width - 12 - 72; anchors.verticalCenter: parent.verticalCenter
                                         clip: true; maximumLength: 2000
                                         font.family: root.th.font; font.pixelSize: 14; color: root.ink

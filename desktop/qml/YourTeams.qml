@@ -6,7 +6,6 @@ import QtQuick
 import QtQuick.Controls.Basic
 import com.ost.desktop
 import "cell_rows.mjs" as CellRows
-import "focus_scroll.mjs" as FocusScroll
 import "focus_within.mjs" as FocusWithin
 import "key_press.mjs" as KeyPress
 
@@ -536,8 +535,7 @@ Rectangle {
         // Organization for another org's channel, Expires in).
         Flickable {
             id: inviteFlick
-            readonly property Item focusedItem: Window.activeFocusItem
-            onFocusedItemChanged: FocusScroll.reveal(inviteFlick, focusedItem)
+            FocusFollow { view: inviteFlick }
             visible: page.invitations.length > 0
             anchors.fill: parent; anchors.margins: 8
             contentHeight: invCol.implicitHeight
