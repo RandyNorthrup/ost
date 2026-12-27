@@ -73,7 +73,7 @@ Popup {
                 width: 14.4; height: 14.4; radius: 7.2
                 anchors.verticalCenter: parent.verticalCenter
                 x: sw.checked ? 22.8 : 2.8
-                color: sw.checked ? root.th.hc("white", "#1AEBFF") : root.th.textSecondary
+                color: sw.checked ? root.th.hc("white", "#000000") : root.th.textSecondary
             }
         }
         HoverHandler { id: swHover; cursorShape: Qt.PointingHandCursor }

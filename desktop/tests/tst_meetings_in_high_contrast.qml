@@ -15,7 +15,7 @@ import "../qml" as Ost
 // colour: it turned black on black there.
 Item {
     id: top
-    width: 900
+    width: 1200
     height: 700
 
     Ost.Theme { id: theme; dark: true; highContrast: true }
@@ -145,6 +145,42 @@ Item {
                 survey: { categories: [{ id: "audio", label: "Audio", issues: [{ id: "echo", label: "I heard echo" }], items: [{ id: "echo", label: "I heard echo" }], reasons: [{ id: "echo", label: "I heard echo" }] }] } })
             waitForRendering(s)
             compare(faint(text(s, "I heard echo").parent, ["icon checkmark-12"]), "")
+        }
+
+        // A switch (40 x 20, a round knob in it): its knob against it, and
+        // it against what it lies on, 3 to 1 (WCAG 1.4.11), as Settings' and
+        // Teams' own, on a row the pointer lights as well.
+        function test_switches_data() {
+            const rows = []
+            for (const on of [true, false]) for (const v of [
+                    { file: "AccessibilityPane.qml", props: { width: 700, height: 600, showMutedNotice: on } },
+                    { file: "BreakoutSettingsDialog.qml", props: { autoMove: on, allowSelect: on, allowReturn: on, limitOn: on } },
+                    { file: "CaptionsSettingsMenu.qml", props: { alwaysOn: on, filterProfanity: on } },
+                    { file: "MeetingChatOptions.qml", props: { allowTabs: on } }])
+                rows.push(Object.assign({ tag: v.file + (on ? ", on" : ", off"), on: on }, v))
+            return rows
+        }
+        function test_switches(row) {
+            const v = make(row.file, row.props)
+            const popup = v.contentItem !== undefined
+            if (popup) { v.parent = anchor; v.open(); tryCompare(v, "opened", true) }
+            waitForRendering(top, 200)
+            const all = []
+            const look = i => { if (!i.visible) return; if (i.width === 40 && i.height === 20 && i.radius === 10 && i.children.length === 1) all.push(i); for (const c of i.children) look(c) }
+            look(popup ? v.contentItem : v)
+            verify(all.length > 0, "its switches")
+            for (const s of all) for (const lit of [false, true]) {
+                if (lit) mouseMove(s, 20, 10); else mouseMove(top, top.width - 1, top.height - 1)
+                waitForRendering(top, 200)
+                let win = s
+                while (win.parent) win = win.parent
+                const img = grabImage(win), p = s.mapToItem(win, 0, 0), knob = s.children[0], at = (x, y) => img.pixel(Math.round(p.x + x), Math.round(p.y + y))
+                const inside = at(knob.x > 10 ? 8 : 32, 10), where = lit ? " under the pointer" : " at rest"
+                verify(contrast(at(knob.x + knob.width / 2, 10), inside) >= 3, "its knob" + where)
+                // (Its edge, or its fill, against what is above it.)
+                verify(Math.max(contrast(at(20, 0), at(20, -3)), contrast(inside, at(20, -3))) >= 3, "the switch" + where)
+            }
+            if (popup) shut(v)
         }
 
         // Icons in a slot that stays dark on a lit row.

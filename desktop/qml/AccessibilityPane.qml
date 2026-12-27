@@ -81,7 +81,7 @@ Rectangle {
                 width: 14.4; height: 14.4; radius: 7.2
                 anchors.verticalCenter: parent.verticalCenter
                 x: (tg.checked ? 20.67 : 0.67) + 9 - 7.2
-                color: tg.checked ? root.th.hc("white", "#1AEBFF") : root.th.textSecondary
+                color: tg.checked ? root.th.hc("white", "#000000") : root.th.textSecondary
             }
         }
         HoverHandler { id: toggleHover; cursorShape: Qt.PointingHandCursor }

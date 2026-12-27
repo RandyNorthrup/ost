@@ -413,7 +413,7 @@ Rectangle {
                 width: 14.4; height: 14.4; radius: 7.2
                 anchors.verticalCenter: parent.verticalCenter
                 x: (sr.checked ? 20.67 : 0.67) + 9 - 7.2
-                color: sr.checked ? root.th.hc("white", "#1AEBFF") : sr.usable ? root.th.textSecondary : root.th.disabled
+                color: sr.checked ? root.th.hc("white", "#000000") : sr.usable ? root.th.textSecondary : root.th.disabled
             }
             HoverHandler { id: swHover; enabled: sr.usable; cursorShape: Qt.PointingHandCursor }
             TapHandler { enabled: sr.usable; onTapped: sr.toggled() }

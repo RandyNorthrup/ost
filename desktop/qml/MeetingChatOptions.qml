@@ -127,13 +127,14 @@ Popup {
             anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
             width: 40; height: 20; radius: 10
             color: r.switchOn ? (rh.hovered ? root.th.brandHover : root.th.checkedFill) : "transparent"
-            border.width: r.switchOn ? 0 : 0.67
-            border.color: rh.hovered ? root.th.text : root.th.textStrong
+            // (On in High contrast: an edge, as the row can be as light blue.)
+            border.width: r.switchOn && !root.th.highContrast ? 0 : 0.67
+            border.color: root.th.onFill(r, rh.hovered ? root.th.text : root.th.textStrong)
             Rectangle {
                 width: 14; height: 14; radius: 7
                 anchors.verticalCenter: parent.verticalCenter
                 x: r.switchOn ? parent.width - width - 3 : 3
-                color: r.switchOn ? root.th.hc("white", "#1AEBFF") : (rh.hovered ? root.th.text : root.th.textStrong)
+                color: r.switchOn ? root.th.hc("white", "#000000") : root.th.onFill(r, rh.hovered ? root.th.text : root.th.textStrong)
             }
         }
         FluentIcon {

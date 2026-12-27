@@ -833,13 +833,14 @@ Popup {
                         visible: !!row.modelData.toggle
                         x: 8; y: 8; width: 40; height: 20; radius: 10
                         color: row.modelData.checked ? (mh.hovered ? root.fluentTheme.brandHover : root.fluentTheme.checkedFill) : "transparent"
-                        border.color: row.modelData.checked ? "transparent" : (mh.hovered ? root.fluentTheme.text : root.fluentTheme.textStrong)
+                        // (On in High contrast: an edge, as the row can be as light blue.)
+                        border.color: row.modelData.checked && !root.fluentTheme.highContrast ? "transparent" : root.fluentTheme.onFill(hcFill1, mh.hovered ? root.fluentTheme.text : root.fluentTheme.textStrong)
                         border.width: 0.67
                         Rectangle {
                             width: 14; height: 14; radius: 7
                             anchors.verticalCenter: parent.verticalCenter
                             x: row.modelData.checked ? parent.width - width - 3 : 3
-                            color: row.modelData.checked ? root.fluentTheme.hc("white", "#1AEBFF") : (mh.hovered ? root.fluentTheme.text : root.fluentTheme.textStrong)
+                            color: row.modelData.checked ? root.fluentTheme.hc("white", "#000000") : root.fluentTheme.onFill(hcFill1, mh.hovered ? root.fluentTheme.text : root.fluentTheme.textStrong)
                         }
                     }
                     // A picture in the icon's place: a person's, a chat's or a
