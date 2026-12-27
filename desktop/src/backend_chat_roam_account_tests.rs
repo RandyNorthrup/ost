@@ -370,6 +370,9 @@ fn a_sent_draft_is_kept_from_the_send_and_deleted_after_a_start() {
         assert!(at(resume, pair[0]) < at(resume, pair[1]), "{pair:?}");
     }
     let backend = include_str!("backend.rs");
-    let stems = &backend[at(backend, "const PROFILE_STATE_STEMS")..];
-    assert!(at(stems, "DRAFT_DELETES_STEM,") < at(stems, "];"));
+    at(
+        backend,
+        "const DRAFT_DELETES_STEM: StateFile = StateFile::DraftDeletes;",
+    );
+    assert!(teams_cli::profile_state::File::DraftDeletes.removed_at_sign_out());
 }

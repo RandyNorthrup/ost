@@ -11112,23 +11112,26 @@ mod picture_source_tests {
     }
 }
 
-/// The state files each account keeps (`state_file` stems): a removed
-/// profile's go with it.
-const OUTBOX_STEM: &str = "outbox";
-const DRAFTS_STEM: &str = "drafts";
-const REQUESTS_STEM: &str = "chat-requests";
+use teams_cli::profile_state::File as StateFile;
+
+/// The state files each account keeps (`state_file`s, all on the engine's
+/// one list, `teams_cli::profile_state`, TASK-1222): a removed profile's
+/// go with it.
+const OUTBOX_STEM: StateFile = StateFile::Outbox;
+const DRAFTS_STEM: StateFile = StateFile::Drafts;
+const REQUESTS_STEM: StateFile = StateFile::ChatRequests;
 /// The account (its MRI) whose queued sends, drafts and answered chat
 /// requests this profile keeps, recorded beside them (0.6.1).
-const ACCOUNT_STEM: &str = "account";
+const ACCOUNT_STEM: StateFile = StateFile::Account;
 /// Scheduled messages' cancels still on their way, as earlier versions kept
 /// them (TASK-1178): in user-actions now, which takes this file over once
 /// (TASK-1204). Still one of the state files: a profile not started since
 /// the update has it.
-pub(crate) const CANCELS_STEM: &str = "scheduled-cancels";
+pub(crate) const CANCELS_STEM: StateFile = StateFile::ScheduledCancels;
 /// The drafts sent or cleared here whose delete isn't answered (TASK-1381).
-const DRAFT_DELETES_STEM: &str = "draft-deletes";
+const DRAFT_DELETES_STEM: StateFile = StateFile::DraftDeletes;
 /// Your posts for several channels that didn't reach each of them (TASK-1335).
-const MISSED_CHANNELS_STEM: &str = "missed-channels";
+const MISSED_CHANNELS_STEM: StateFile = StateFile::MissedChannels;
 /// The sign-in's own account (its token's identity, lowercased as my_mri
 /// is), or None while none is known (TASK-1178). Not my_mri: that copy
 /// may lag behind an account change.
@@ -11156,19 +11159,6 @@ pub(crate) async fn cancel_client(account: &str) -> anyhow::Result<TeamsClient> 
     }
     Ok(client)
 }
-
-const PROFILE_STATE_STEMS: &[&str] = &[
-    OUTBOX_STEM,
-    crate::event_forms_kept::STEM,
-    DRAFTS_STEM,
-    HELD_STEM,
-    REQUESTS_STEM,
-    USER_ACTIONS_STEM,
-    ACCOUNT_STEM,
-    CANCELS_STEM,
-    DRAFT_DELETES_STEM,
-    MISSED_CHANNELS_STEM,
-];
 
 /// The chat requests you answered here, by chat id ("Accepted" or
 /// "Blocked"): Teams keeps them as the chat's `interopconversationstatus`
@@ -11222,7 +11212,7 @@ fn request_listed(chat_id: &str, request: bool) -> bool {
 /// another's.
 /// None without a state folder (no HOME): nothing is kept rather than
 /// kept in the shared temp folder.
-fn state_file(stem: &str) -> Option<std::path::PathBuf> {
+fn state_file(stem: StateFile) -> Option<std::path::PathBuf> {
     let dir = teams_cli::private_fs::state_dir()?;
     Some(profile_state_path(
         &dir,
@@ -11233,7 +11223,7 @@ fn state_file(stem: &str) -> Option<std::path::PathBuf> {
 
 /// A person's own actions still waiting out a hold (TASK-1179), and
 /// scheduled messages' cancels on their way (TASK-1204).
-pub(crate) const USER_ACTIONS_STEM: &str = "user-actions";
+pub(crate) const USER_ACTIONS_STEM: StateFile = StateFile::UserActions;
 
 /// The kept actions' file (TASK-1179), for the code outside this module
 /// that opens the store.
@@ -11244,13 +11234,10 @@ pub(crate) fn user_actions_file() -> Option<std::path::PathBuf> {
 /// `dir` is OST's state folder (`private_fs::state_dir`).
 fn profile_state_path(
     dir: &std::path::Path,
-    stem: &str,
+    stem: StateFile,
     profile: Option<&str>,
 ) -> std::path::PathBuf {
-    match profile {
-        Some(p) => dir.join(format!("{stem}-{p}.json")),
-        None => dir.join(format!("{stem}.json")),
-    }
+    teams_cli::profile_state::path(dir, stem, profile)
 }
 
 /// Messages being sent (Teams' send pipeline and offline queue), kept in
@@ -11271,8 +11258,8 @@ fn open_outbox() -> std::sync::Arc<api::outbox::Outbox> {
 
 /// Whether one of this profile's state files (`stems`) names the file `p`
 /// (or can't be read: then nothing is deleted on a guess).
-fn state_names(stems: &[&str], p: &std::path::Path) -> bool {
-    let files: Vec<_> = stems.iter().filter_map(|s| state_file(s)).collect();
+fn state_names(stems: &[StateFile], p: &std::path::Path) -> bool {
+    let files: Vec<_> = stems.iter().filter_map(|s| state_file(*s)).collect();
     crate::account_files::named_in(&files, p)
 }
 
@@ -13351,16 +13338,11 @@ pub(crate) fn clean_up_account_files() -> Option<std::path::PathBuf> {
         .map(|d| d.join(crate::account_files::EDITED_COPIES))
 }
 
-/// `remove_profile_state_files` in the state folder `dir`.
+/// `remove_profile_state_files` in the state folder `dir`: the files on
+/// the engine's list that a sign-out removes, as `teams-cli logout`
+/// removes them (TASK-1222).
 fn remove_state_files_in(dir: &std::path::Path, profile: Option<&str>) {
-    for stem in PROFILE_STATE_STEMS {
-        let f = profile_state_path(dir, stem, profile);
-        match std::fs::remove_file(&f) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => tracing::warn!("couldn't remove {}: {e}", f.display()),
-        }
-    }
+    teams_cli::profile_state::remove_signed_out(dir, profile);
 }
 
 /// What this run holds of its account goes: at its sign-out, and when
@@ -13419,6 +13401,10 @@ pub(crate) fn forget_signed_out_account_state(upn: Option<&str>) {
     // (Its actions still waiting go unsaid: the sign-out's dialog said its
     // offline data goes, TASK-1179.)
     forget_what_is_held(outbox());
+    // (Its meetings' kept masking, with the real names it hides: nothing
+    // of it is written again after the file goes, TASK-1222.)
+    identity_mask::forget_signed_out(&core_user_mri());
+    identity_mask::flush_kept(Some(std::time::Duration::from_secs(5)));
     remove_profile_state_files();
 }
 
@@ -20691,7 +20677,7 @@ fn held_file_opened(id: &str, path: &str) -> anyhow::Result<std::fs::File> {
 
 /// Messages you pressed Send on that hadn't gone when OST closed
 /// (`held`, TASK-1083).
-const HELD_STEM: &str = "held";
+const HELD_STEM: StateFile = StateFile::Held;
 
 /// The account's held messages (TASK-1083), as a JSON list: read from its
 /// held file, without those the outbox already has under their id (handed
@@ -22605,15 +22591,15 @@ mod draft_tests {
     fn each_account_keeps_its_own_outbox_and_drafts() {
         let base = std::path::Path::new("/s/ost");
         assert_eq!(
-            profile_state_path(base, "outbox", None),
+            profile_state_path(base, OUTBOX_STEM, None),
             std::path::Path::new("/s/ost/outbox.json")
         );
         assert_eq!(
-            profile_state_path(base, "outbox", Some("test2")),
+            profile_state_path(base, OUTBOX_STEM, Some("test2")),
             std::path::Path::new("/s/ost/outbox-test2.json")
         );
         assert_eq!(
-            profile_state_path(base, "drafts", Some("test3")),
+            profile_state_path(base, DRAFTS_STEM, Some("test3")),
             std::path::Path::new("/s/ost/drafts-test3.json")
         );
     }

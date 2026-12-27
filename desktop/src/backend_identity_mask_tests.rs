@@ -9288,6 +9288,39 @@ fn a_mask_lifted_for_a_presenter_outlasts_a_restart() {
     forget();
 }
 
+/// TASK-1222: after a sign-out, the signed-out account isn't taken as the
+/// owner again while the views still ask (its file would be read, or
+/// written again with an empty entry); another account is, and a start's
+/// load lets it go.
+#[test]
+fn a_signed_out_account_isnt_taken_as_the_owner_again() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    forget_signed_out("8:orgid:Aaa");
+    let owner = |me: &str| {
+        let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        own(&mut s, canon(me), None);
+        s.owner.clone()
+    };
+    assert_eq!(owner("8:orgid:aaa"), "", "signed out: not taken");
+    assert_eq!(
+        owner("8:orgid:bbb"),
+        canon("8:orgid:bbb"),
+        "another account"
+    );
+    forget();
+    load_for_start_in("8:orgid:aaa", None);
+    assert_eq!(owner("8:orgid:aaa"), canon("8:orgid:aaa"), "a start's load");
+    forget_signed_out("8:orgid:aaa");
+    signed_in();
+    assert_eq!(
+        owner("8:orgid:aaa"),
+        canon("8:orgid:aaa"),
+        "signed in again"
+    );
+    forget();
+}
+
 /// A channel meeting's masking a presenter's pre-join lifted, joined as an
 /// attendee before its post is known (TASK-0901): once the post is, the
 /// call's masking starts from what was held, so someone it hid who left

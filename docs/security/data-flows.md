@@ -194,12 +194,15 @@ model (TB1).
     logout`;
   - the account's web profile, before WebEngine next starts
     (`desktop/src/backend.rs:13356-13416`, `9003-9022`);
-  - the account's `drafts.json`, `outbox.json`, `held.json`,
-    `chat-requests.json` and `draft-deletes.json`, and its kept
-    timelines, also with `teams-cli logout` (`desktop/src/backend.rs`
+  - the account's state files on the one list both sign-outs use
+    (`src/profile_state.rs`: `drafts.json`, `outbox.json`, `held.json`,
+    `user-actions.json`, `chat-requests.json`, `account.json`,
+    `scheduled-cancels.json`, `draft-deletes.json`, `missed-channels.json`,
+    `meeting-masks.json` and `event-forms.json`), and its kept timelines,
+    also with `teams-cli logout` (`desktop/src/backend.rs`
     `forget_signed_out_account_state`, `src/auth/oauth.rs`
-    `remove_desktop_account_files`);
-  - its `event-forms.json`, in the same two ways.
+    `remove_desktop_account_files`). A test fails when the code names a
+    per-profile file that is neither on it nor on its list of exceptions.
 - **Removing an added account** also deletes its profile folder, web
   storage and its own state files (`desktop/src/backend.rs:9031-9059`).
 - **Sign-out leaves:**

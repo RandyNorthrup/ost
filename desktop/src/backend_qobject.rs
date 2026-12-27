@@ -2396,6 +2396,9 @@ impl qobject::Backend {
                         // refusal may restart this process, TASK-1188.)
                         crate::notify_bus::withdraw_sign_in_note();
                         crate::account_restart::load_finished();
+                        // (A sign-out's account may own its meetings' masking
+                        // again, signed in anew in this run: TASK-1222.)
+                        identity_mask::signed_in();
                         // (Sealed at a sign-out, or for another account not
                         // known then: opened now, for this account once it
                         // is known.)

@@ -7,13 +7,13 @@
 //! may restart into the sign-in page (TASK-1188), and given back once to the
 //! same account's next sign-in. The file names its account; a sign-out and
 //! another account's sign-in remove it with the other state files
-//! (`PROFILE_STATE_STEMS`).
+//! (`teams_cli::profile_state`).
 
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-pub(crate) const STEM: &str = "event-forms";
+pub(crate) const STEM: teams_cli::profile_state::File = teams_cli::profile_state::File::EventForms;
 
 /// The file: whose forms, and each by its template key ("webinar",
 /// "townhall") as EventsView wrote it.

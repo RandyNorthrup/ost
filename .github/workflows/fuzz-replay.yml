@@ -243,6 +243,7 @@ on:
       - src/policy.rs
       - src/private_files.rs
       - src/private_fs.rs
+      - src/profile_state.rs
       - src/redact.rs
       - src/test_support.rs
       - src/text.rs
@@ -489,6 +490,7 @@ on:
       - src/policy.rs
       - src/private_files.rs
       - src/private_fs.rs
+      - src/profile_state.rs
       - src/redact.rs
       - src/test_support.rs
       - src/text.rs

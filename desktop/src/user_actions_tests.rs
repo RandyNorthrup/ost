@@ -909,8 +909,10 @@ fn tail(text: &str, n: usize) -> &str {
 #[test]
 fn the_store_goes_with_the_accounts_state() {
     let backend = include_str!("backend.rs");
-    let stems = item(backend, "const PROFILE_STATE_STEMS", "];");
-    assert!(stems.contains("USER_ACTIONS_STEM"), "{stems}");
+    assert!(
+        backend.contains("pub(crate) const USER_ACTIONS_STEM: StateFile = StateFile::UserActions;")
+    );
+    assert!(teams_cli::profile_state::File::UserActions.removed_at_sign_out());
     // (The one list of what goes with an account, for both: TASK-0967.)
     let held = item(backend, "fn forget_what_is_held(", "\n}\n");
     let cancels = held.find("crate::scheduled_cancels::clear();").unwrap();

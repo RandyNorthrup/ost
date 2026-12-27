@@ -2881,7 +2881,7 @@ struct KeptFile {
 
 #[cfg(not(test))]
 fn kept_path() -> Option<std::path::PathBuf> {
-    super::state_file("meeting-masks")
+    super::state_file(teams_cli::profile_state::File::MeetingMasks)
 }
 
 /// Unit tests keep nothing on disk (the file's tests use their own), but
@@ -3117,10 +3117,31 @@ fn load_kept_known(path: &std::path::Path, owner: &str) -> (HashMap<String, Mask
     }
 }
 
+/// The account signed out in this run (canonical): never taken as the
+/// owner again, so nothing reads or writes its kept masks after its file
+/// went (TASK-1222); a start's load ([`load_for_start`]) lets it go.
+static SIGNED_OUT: Mutex<String> = Mutex::new(String::new());
+
+/// Signing out of `me`: its meetings' masking forgotten, and not taken
+/// again for it while the views still ask ([`SIGNED_OUT`]).
+pub(crate) fn forget_signed_out(me: &str) {
+    forget();
+    *SIGNED_OUT.lock().unwrap_or_else(|e| e.into_inner()) = canon(me);
+}
+
+/// Signed in (an overview read for a sign-in): a sign-out's account may
+/// be taken as the owner again ([`SIGNED_OUT`]).
+pub(crate) fn signed_in() {
+    SIGNED_OUT.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
 /// Take `me` as the owner, with its kept masks from `path`, when no owner
 /// is known yet (a mask kept before then stays, beside them).
 fn own(s: &mut State, me: String, path: Option<&std::path::Path>) {
-    if me.is_empty() || !s.owner.is_empty() {
+    if me.is_empty()
+        || !s.owner.is_empty()
+        || *SIGNED_OUT.lock().unwrap_or_else(|e| e.into_inner()) == me
+    {
         return;
     }
     let (kept, known) = path.map_or((HashMap::new(), false), |p| load_kept_known_now(p, &me));
@@ -3163,6 +3184,7 @@ pub(crate) fn load_for_start(me: &str) -> bool {
 
 fn load_for_start_in(me: &str, path: Option<&std::path::Path>) -> bool {
     let me = canon(me);
+    SIGNED_OUT.lock().unwrap_or_else(|e| e.into_inner()).clear();
     let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
     own(&mut s, me.clone(), path);
     !me.is_empty() && s.owner == me && s.known

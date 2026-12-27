@@ -1546,8 +1546,8 @@ fn cancels_file(path: &std::path::Path) -> Option<PathBuf> {
     let rest = path
         .file_name()?
         .to_str()?
-        .strip_prefix(USER_ACTIONS_STEM)?;
-    Some(path.with_file_name(format!("{CANCELS_STEM}{rest}")))
+        .strip_prefix(USER_ACTIONS_STEM.stem())?;
+    Some(path.with_file_name(format!("{}{rest}", CANCELS_STEM.stem())))
 }
 
 /// Where this profile's waiting actions are kept (`None`: memory only).

@@ -1757,9 +1757,9 @@ pub async fn logout() -> Result<()> {
         tracing::warn!("couldn't leave the web storage wipe marker: {e}");
     }
     // And what the desktop keeps of the account on disk goes now, as its
-    // own sign-out removes it: the kept timelines, the queued sends, the
-    // drafts, the answered chat requests, and the changes and cancels still
-    // waiting out a hold (TASK-1179).
+    // own sign-out removes it: the kept timelines and the state files on
+    // the one list (`profile_state`: queued sends, drafts, answered chat
+    // requests, the account marker, scheduled cancels, meetings' masking).
     if let (Some(cache), Some(state)) = (
         crate::api::disk_cache::base(),
         crate::private_fs::state_dir(),
@@ -1772,8 +1772,8 @@ pub async fn logout() -> Result<()> {
 }
 
 /// The desktop app's per-account files (its `timeline_cache` folder and
-/// its `state_file`s: every one of its `PROFILE_STATE_STEMS`, a test of its
-/// own checks), named as the desktop names them: under the cache
+/// its state files, `profile_state`), named as the desktop names them:
+/// under the cache
 /// folder `cache` (`…/ost`) and the state folder `state`, for `profile`
 /// (None: the first account). Another profile's stay.
 fn remove_desktop_account_files(
@@ -1788,26 +1788,8 @@ fn remove_desktop_account_files(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => tracing::warn!("couldn't remove {}: {e}", timelines.display()),
     }
-    for stem in [
-        // (One to a line: branches add theirs side by side.)
-        "outbox",
-        "event-forms",
-        "drafts",
-        "held",
-        "chat-requests",
-        "account",
-        "scheduled-cancels",
-        "user-actions",
-        "draft-deletes",
-        "missed-channels",
-    ] {
-        let f = state.join(format!("{stem}{suffix}.json"));
-        match std::fs::remove_file(&f) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => tracing::warn!("couldn't remove {}: {e}", f.display()),
-        }
-    }
+    // (The same list as the desktop's own sign-out, TASK-1222.)
+    crate::profile_state::remove_signed_out(state, profile);
 }
 
 #[cfg(test)]

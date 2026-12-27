@@ -193,11 +193,12 @@ fn the_list_stays_until_answered_and_a_cancel_waits_out_a_hold() {
             "{kept}"
         );
     }
-    // (Another account's state files go at its sign-in here, this too.)
-    let stems = backend.find("const PROFILE_STATE_STEMS").unwrap();
-    // (To the list's end.)
-    let stems = &backend[stems..stems + backend[stems..].find("];").unwrap()];
-    assert!(stems.contains("CANCELS_STEM"), "{stems}");
+    // (Another account's state files go at its sign-in here, this too:
+    // the engine's one list, which removes this file, TASK-1222.)
+    assert!(
+        backend.contains("pub(crate) const CANCELS_STEM: StateFile = StateFile::ScheduledCancels;")
+    );
+    assert!(teams_cli::profile_state::File::ScheduledCancels.removed_at_sign_out());
 }
 
 // The kept cancels are read before a list read starts, so their rows say

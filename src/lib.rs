@@ -33,6 +33,7 @@ pub mod net;
 pub mod policy;
 pub mod private_files;
 pub mod private_fs;
+pub mod profile_state;
 pub mod redact;
 pub mod svg;
 #[cfg(any(test, feature = "test-support"))]
