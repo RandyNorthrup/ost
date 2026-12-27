@@ -621,7 +621,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn outgoing() -> Outgoing {
+    pub(super) fn outgoing() -> Outgoing {
         Outgoing {
             conversation_id: "19:ef213c7c46cf4036b11608300e96fee4@thread.v2".into(),
             client_message_id: "1604876585425334945".into(),
@@ -1013,3 +1013,7 @@ mod tests {
 #[cfg(test)]
 #[path = "scheduled_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "scheduled_files_tests.rs"]
+mod files_tests;

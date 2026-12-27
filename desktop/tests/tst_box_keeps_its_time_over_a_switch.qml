@@ -12,9 +12,8 @@ import "../qml" as Ost
 // sent them at once. Now the time (and the quote and delivery option) is
 // kept with the files and the card (Conversation's leaveBox, arriveBox;
 // BoxCard.leaveOptions); a draft that held them at leaving and is still
-// there is right about them as a whole. Send refuses files with a time as
-// it does
-// without a switch, a time that passed while away too. A real
+// there is right about them as a whole. Send then schedules the files at
+// that time (TASK-1075), and refuses a time that passed while away. A real
 // Conversation on the mock backends. Offscreen (tools/ci/qml-tests.sh).
 Item {
     id: top
@@ -59,6 +58,17 @@ Item {
             conv.chatId = top.a
             return conv
         }
+        // Send schedules the files: their time is set just before their send.
+        function goesAt(conv, at) {
+            const before = chatBackend.mockCalls.length
+            conv.sendCompose()
+            const sent = top.sends(before)
+            compare(sent.length, 1, JSON.stringify(sent))
+            verify(/^sendFiles/.test(sent[0]), sent[0])
+            const n = chatBackend.mockCalls.slice(before)
+            const i = n.findIndex(c => c[0] === sent[0])
+            compare(n.slice(0, i).filter(c => c[0] === "setNextSchedule").pop(), ["setNextSchedule", String(at)], "at its time")
+        }
         function away(conv) { conv.chatId = top.b; conv.chatId = top.a }
         // The backend's answers every test starts with: a kept quote shown
         // as it was kept (no meeting masking).
@@ -71,7 +81,7 @@ Item {
         }
         function calls(name) { return chatBackend.mockCalls.filter(c => c[0] === name) }
 
-        function test_files_and_a_time_come_back_together_and_send_refuses_them() {
+        function test_files_and_a_time_come_back_together_and_go_at_it() {
             const conv = opened()
             const box = conv.composeForTest()
             const at = Date.now() + 3 * 3600 * 1000
@@ -83,15 +93,11 @@ Item {
             conv.chatId = top.a
             compare(conv.pendingFiles, ["/tmp/ost-time-plan.pdf"])
             compare(box.scheduleAt, at, "the time is back with them")
-            const before = chatBackend.mockCalls.length
-            box.bannerText = ""
-            conv.sendCompose()
-            compare(top.sends(before), [], "nothing goes at once")
-            verify(box.bannerText.indexOf("Files can't go with a scheduled message yet.") === 0, box.bannerText)
+            goesAt(conv, at)
         }
 
         // Set for 2:00, back at 2:10: what a past time does without a
-        // switch (Send refuses files with a time), never "now".
+        // switch (Send refuses it), never "now".
         function test_a_time_that_passed_while_away_doesnt_send_at_once() {
             const conv = opened()
             const box = conv.composeForTest()
@@ -103,9 +109,12 @@ Item {
             conv.chatId = top.a
             compare(box.scheduleAt, at)
             verify(box.scheduleAt < Date.now(), "it has passed")
+            chatBackend.mockReturns = Object.assign(base(), { sendRefusal: (kind, body, media, quote, when) => Number(when) > 0 && Number(when) <= Date.now() ? "in the past" : "" })
             const before = chatBackend.mockCalls.length
             conv.sendCompose()
             compare(top.sends(before), [], "nothing goes at once")
+            verify(box.bannerText.indexOf("in the past") === 0, box.bannerText)
+            compare(conv.pendingFiles, ["/tmp/ost-time-plan.pdf"])
         }
 
         // An app's card picked with a time, and a quote and Urgent with the
@@ -154,7 +163,8 @@ Item {
         // Files and a time with no text: no draft took the time at leaving.
         // Another device's draft that came meanwhile (its text alone, as a
         // roamed draft is) takes nothing away: the time and quote are back
-        // with the files, the text is the draft's, and Send refuses.
+        // with the files, the text is the draft's, and Send
+        // schedules them.
         function test_a_later_draft_without_options_keeps_the_boxs_time() {
             const conv = opened()
             const box = conv.composeForTest()
@@ -169,9 +179,7 @@ Item {
             compare(box.scheduleAt, at, "the time is back with the files")
             compare(conv.quoting, top.quote)
             compare(box.draftState().text, "from the phone")
-            const before = chatBackend.mockCalls.length
-            conv.sendCompose()
-            compare(top.sends(before), [], "nothing goes at once")
+            goesAt(conv, at)
         }
 
         // Text, files and a time: the draft held the time at leaving and is
@@ -193,7 +201,7 @@ Item {
 
         // Text, files and a time, and the draft gone on return (another view
         // sent or discarded it): the time is back with the files, and Send
-        // refuses them; nothing goes early.
+        // schedules them; nothing goes early.
         function test_a_gone_draft_leaves_the_time_with_the_files() {
             const conv = opened()
             const box = conv.composeForTest()
@@ -206,14 +214,12 @@ Item {
             conv.chatId = top.a
             compare(conv.pendingFiles, ["/tmp/ost-time-plan.pdf"])
             compare(box.scheduleAt, at, "the time is back with the files")
-            const before = chatBackend.mockCalls.length
-            conv.sendCompose()
-            compare(top.sends(before), [], "nothing goes at once")
+            goesAt(conv, at)
         }
 
         // Files and a time with no text, back with them, THEN another
         // device's draft (its text alone) arrives while the chat is open:
-        // the box's own time and quote stay, and Send refuses (Codex on
+        // the box's own time and quote stay, and Send schedules (Codex on
         // #1010: they were taken for a draft's and cleared with it).
         function test_a_draft_arriving_after_the_return_keeps_the_boxs_time() {
             const conv = opened()
@@ -229,9 +235,7 @@ Item {
             compare(box.draftState().text, "from the phone", "the draft came in")
             compare(box.scheduleAt, at, "the box's time stays")
             compare(conv.quoting, top.quote, "and its quote")
-            const before = chatBackend.mockCalls.length
-            conv.sendCompose()
-            compare(top.sends(before), [], "nothing goes at once")
+            goesAt(conv, at)
         }
 
         // A text-only draft there on return (the box's options go into it at
@@ -256,9 +260,7 @@ Item {
             compare(box.draftState().text, "from the phone, again")
             compare(box.scheduleAt, at, "the box's time stays")
             compare(conv.quoting, top.quote)
-            const before = chatBackend.mockCalls.length
-            conv.sendCompose()
-            compare(top.sends(before), [], "nothing goes at once")
+            goesAt(conv, at)
         }
 
         // The kept quote comes back as the chat's meeting allows now (the

@@ -94,6 +94,13 @@ impl ChatRust {
     }
 }
 
+/// Whether a window lists `conversation`'s scheduled messages: a channel's
+/// (`is_channel`: thread windows, channel pop-outs), and a chat's in its own
+/// window (TASK-1075).
+pub(super) fn window_lists(conversation: &str, is_channel: impl Fn(&str) -> bool) -> bool {
+    is_channel(conversation) || is_chat_id(conversation)
+}
+
 /// The sign-in changed since a files message's Send: nothing of it goes
 /// under the other account.
 #[derive(Debug)]

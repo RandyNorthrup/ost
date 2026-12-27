@@ -26,6 +26,11 @@ Item {
         property string refuse: ""
         property var calls: []
         property var asked: []
+        // The schedule set for the next send, and what each send that takes
+        // one took (as the backend's: taken by the first).
+        property string nextSchedule: ""
+        property var takes: []
+        function take(name) { takes = takes.concat([[name, nextSchedule]]); nextSchedule = "" }
         function rec(name, args) { calls = calls.concat([[name].concat(Array.from(args))]) }
         function sendRefusal(kind, body, media, quote, schedule, clip) { asked = asked.concat([[kind, body, media, quote, schedule, clip]]); return refuse }
         function editorClose() {}
@@ -34,12 +39,12 @@ Item {
         function setNextAppCard() { rec("setNextAppCard", arguments) }
         function setNextLoop() { rec("setNextLoop", arguments) }
         function setNextImportance() { rec("setNextImportance", arguments) }
-        function setNextSchedule() { rec("setNextSchedule", arguments) }
+        function setNextSchedule(at) { nextSchedule = at; rec("setNextSchedule", arguments) }
         // A thread's sends give back why they can't write to it, or "".
         property string threadSays: ""
         function sendThreadReply() { rec("sendThreadReply", arguments); return threadSays }
-        function sendThreadFilesHtml() { rec("sendThreadFilesHtml", arguments); return threadSays }
-        function sendThreadClip() { rec("sendThreadClip", arguments); return threadSays }
+        function sendThreadFilesHtml() { take("sendThreadFilesHtml"); rec("sendThreadFilesHtml", arguments); return threadSays }
+        function sendThreadClip() { take("sendThreadClip"); rec("sendThreadClip", arguments); return threadSays }
     }
     Ost.ComposeBox {
         id: box
@@ -146,34 +151,39 @@ Item {
             compare(r[1], root.channel)
             compare(box.plainText(), "")
         }
-        // A reply with files can't take a schedule (its files would go at
-        // once): Send says so before anything goes, with a clip too, and
-        // the box keeps it all (0.6.4 sent it at once, without a word).
-        function test_a_scheduled_reply_with_files_is_refused_and_kept() {
-            const at = Date.now() + 3600000
+        // TASK-1075: a reply's files go at its time (0.6.4 sent them at
+        // once, then refused them), with a clip too: its files are a message
+        // of their own after it, at the same time.
+        function test_a_scheduled_reply_takes_its_files() {
+            const at = String(Date.now() + 3600000)
             const clip = { id: "0-wus-d10-0123", url: "https://us-api.asm.skype.com/v1/objects/0-wus-d10-0123/views/video", duration: 3000, width: 1280, height: 720 }
             for (const c of [null, clip]) {
                 init()
+                chatBackend.takes = []
                 box.videoClip = c
-                box.quote = root.quote; box.importance = "urgent"; box.scheduleAt = at
-                compare(box.sendAsReply(root.channel, "1797900000000", ["/tmp/a.txt"], false), false)
-                compare(chatBackend.calls, [])
-                compare(chatBackend.asked, [])
-                kept(at)
-                compare(box.videoClip, c)
-                compare(box.bannerText, "Files can't go with a scheduled message yet. Remove the files or the schedule, then send.")
+                box.quote = root.quote; box.importance = "urgent"; box.scheduleAt = Number(at)
+                compare(box.sendAsReply(root.channel, "1797900000000", ["/tmp/a.txt"], false), true)
+                compare(chatBackend.asked[0][4], at)
+                // Each send as it takes its time, as the backend does.
+                compare(chatBackend.takes, c ? [["sendThreadClip", at], ["sendThreadFilesHtml", at]] : [["sendThreadFilesHtml", at]])
+                compare(box.scheduleAt, 0)
+                compare(chatBackend.nextSchedule, "")
             }
             box.videoClip = null
-            // Without files it goes at its time.
-            init()
-            box.scheduleAt = at
-            compare(box.sendAsReply(root.channel, "1797900000000", [], false), true)
-            compare(chatBackend.asked[0][4], String(Math.round(at)))
-            compare(chatBackend.calls.find(c => c[0] === "setNextSchedule"), ["setNextSchedule", String(Math.round(at))])
-            // Without the schedule the files go.
-            init()
-            compare(box.sendAsReply(root.channel, "1797900000000", ["/tmp/a.txt"], false), true)
-            verify(chatBackend.calls.some(c => c[0] === "sendThreadFilesHtml"))
+        }
+        // A Loop component goes after a reply's files, on its own: at once
+        // beside a schedule. Refused, the box keeps it all.
+        function test_a_loop_beside_a_scheduled_replys_files_is_refused_and_kept() {
+            const at = Date.now() + 3600000
+            box.quote = root.quote; box.importance = "urgent"; box.scheduleAt = at
+            box.loop = { url: "https://contoso.sharepoint.com/:fl:/g/x", title: "Plans" }
+            const loop = box.loop
+            compare(box.sendAsReply(root.channel, "1797900000000", ["/tmp/a.txt"], false), false)
+            compare(chatBackend.calls, [])
+            compare(box.loop, loop)
+            compare(box.scheduleAt, at)
+            verify(box.bannerText.indexOf("Loop component") >= 0, box.bannerText)
+            box.loop = null
         }
         // TASK-1079 (F5): "Send to: thread and channel" with files. The files
         // message reaches the thread only (sendThreadFilesHtml takes no
@@ -206,9 +216,9 @@ Item {
             verify(!!r)
             compare(r[r.length - 1], true)
         }
-        // A box that can't schedule (a chat in its own window) still shows
-        // a schedule it was given (from the chat's draft) and lets you
-        // clear it: Send would refuse it.
+        // A box that can't schedule (a chat with a bot) still shows a
+        // schedule it was given (from the chat's draft) and lets you clear
+        // it.
         function test_a_schedule_where_scheduling_isnt_offered_can_be_cleared() {
             compare(box.scheduleAllowed, false)
             // (Room on the left for the popup, which opens left of the row.)
@@ -299,8 +309,8 @@ Item {
                 if (tk === "schedule") verify(set("setNextSchedule", v => v === String(Math.round(at))), where)
                 if (tk === "appCard") verify(set("setNextAppCard", v => v.indexOf("polls") >= 0), where + " " + JSON.stringify(chatBackend.calls))
             }
-            // Refused, as said: files with a schedule or an app's card.
-            for (const tk of ["schedule", "appCard"]) {
+            // Refused, as said: files with an app's card.
+            for (const tk of ["appCard"]) {
                 init(); things[tk]()
                 compare(box.sendAsReply(root.channel, "1797900000000", ["/tmp/a.txt"], false), false, tk)
             }

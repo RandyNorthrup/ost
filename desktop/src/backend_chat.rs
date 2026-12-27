@@ -2227,7 +2227,7 @@ impl ChatRust {
 
     /// A chat window's message (`chat`, its box's `html`, pictures and
     /// quote) with what that box set just before (its delivery option,
-    /// link preview, app card and Loop component), sent as a rich message
+    /// schedule, link preview, app card and Loop component), sent as a rich message
     /// is: its pasted pictures uploaded first. (Before, they went as empty
     /// pictures: the window built its HTML without uploading them.)
     pub(super) fn window_send(
@@ -2244,6 +2244,7 @@ impl ChatRust {
             url_preview_on_send: std::mem::take(&mut self.next_url_preview_on_send),
             app_card: self.next_app_card.take(),
             loop_component: self.next_loop.take(),
+            schedule_ms: self.next_schedule_ms.take(),
             ..Default::default()
         };
         RichSend {
@@ -9882,7 +9883,7 @@ impl qobject::ChatBackend {
                     .filter(|id| chat_current && *id == this.rust().current_chat_id.to_string());
                 let channels = if windows {
                     chat_logic::window_channels(&this.rust().thread_windows, |c| {
-                        this.is_channel_conversation(c)
+                        this.window_lists_scheduled(c)
                     })
                 } else {
                     Vec::new()
@@ -9961,14 +9962,20 @@ impl qobject::ChatBackend {
         }
     }
 
+    /// Whether a window lists `conversation`'s scheduled messages.
+    fn window_lists_scheduled(&self, conversation: &str) -> bool {
+        window_lists(conversation, |c| self.is_channel_conversation(c))
+    }
+
     /// window_scheduled_json from your scheduled messages: those in the
-    /// channels that thread windows and channel pop-outs show.
+    /// channels that thread windows and channel pop-outs show, and in the
+    /// chats that have windows of their own.
     pub(super) fn show_window_scheduled(
         mut self: Pin<&mut Self>,
         list: &[api::scheduled::Scheduled],
     ) {
         let channels = chat_logic::window_channels(&self.rust().thread_windows, |c| {
-            self.is_channel_conversation(c)
+            self.window_lists_scheduled(c)
         });
         let json =
             chat_logic::scheduled_json(list, None, &channels, self.rust().window_scheduled_stale);
@@ -10369,7 +10376,7 @@ impl qobject::ChatBackend {
                 .set_scheduled_json(QString::from(json.as_str()));
         }
         let channels = chat_logic::window_channels(&self.rust().thread_windows, |c| {
-            self.is_channel_conversation(c)
+            self.window_lists_scheduled(c)
         });
         let json = chat_logic::redecorated(
             &self.rust().window_scheduled_json.to_string(),
@@ -11027,6 +11034,7 @@ impl qobject::ChatBackend {
             .or_insert(0) += 1;
         if !self.rust().thread_windows.contains(&key) {
             self.as_mut().rust_mut().thread_windows.push(key.clone());
+            self.as_mut().load_window_scheduled();
         }
         self.as_mut().refresh_thread_windows();
         self.as_mut().reload_thread_window(key);
@@ -18172,7 +18180,7 @@ mod picture_prefetch_tests {
 
 #[path = "backend_chat_files_post.rs"]
 mod files_post;
-use files_post::{FilesMessage, FilesWith};
+use files_post::{FilesMessage, FilesWith, window_lists};
 #[cfg(test)]
 #[path = "backend_chat_clip_tests.rs"]
 mod clip_tests;

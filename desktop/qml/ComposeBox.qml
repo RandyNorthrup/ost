@@ -3564,11 +3564,11 @@ Item {
             root.showBanner(qsTr("An app's card can't go with files yet. Remove the files or the card, then send."), false, 3000, false)
             return false
         }
-        // Files can't go with a scheduled reply yet (with a clip too: its
-        // files go after it, at once): said before anything goes, the box
-        // keeps it all (0.6.4 sent it at once, without a word).
-        if (files.length && root.scheduleAt > 0) {
-            root.showBanner(qsTr("Files can't go with a scheduled message yet. Remove the files or the schedule, then send."), false, 3000, false)
+        // A Loop component goes after the files, on its own: with a
+        // schedule it would go at once. Said before anything goes, the box
+        // keeps it all. (A clip's message carries the component.)
+        if (files.length && root.scheduleAt > 0 && root.loop && !root.videoClip) {
+            root.showBanner(qsTr("A Loop component can't go with files in a scheduled message yet. Remove the files or the component, then send."), false, 3000, false)
             return false
         }
         // Files can't go to the channel too yet (TASK-1079): their message
@@ -3590,8 +3590,8 @@ Item {
         // clip message carries it; with files it was refused above.)
         Backends.chat.setNextAppCard(plain || (!files.length && root.appCard && root.appCard.fromApp) ? root.appCardForSend() : "")
         Backends.chat.setNextImportance(root.importance)
-        // (Files with one were refused above.)
-        Backends.chat.setNextSchedule(root.scheduleAt > 0 ? String(Math.round(root.scheduleAt)) : "")
+        const at = root.scheduleAt > 0 ? String(Math.round(root.scheduleAt)) : ""
+        Backends.chat.setNextSchedule(at)
         // (Why it can't go to this thread, asked by the send itself: nothing
         // went, and the box keeps it all.)
         let no = ""
@@ -3599,8 +3599,11 @@ Item {
             const c = root.videoClip
             Backends.chat.setNextLoop(loopJson)
             no = Backends.chat.sendThreadClip(channel, rootId, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" }), html, JSON.stringify(media), quote, !!alsoChannel)
-            // (Its files go after it, on their own.)
-            if (!no && files.length) Backends.chat.sendThreadFilesHtml(channel, rootId, files.join("\n"), "", "[]", "")
+            // (Its files go after it, on their own, at the same time.)
+            if (!no && files.length) {
+                Backends.chat.setNextSchedule(at)
+                Backends.chat.sendThreadFilesHtml(channel, rootId, files.join("\n"), "", "[]", "")
+            }
         } else if (files.length) {
             no = Backends.chat.sendThreadFilesHtml(channel, rootId, files.join("\n"), html, JSON.stringify(media), quote)
             // (The file message can't carry it: a Loop component goes after

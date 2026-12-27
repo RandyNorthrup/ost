@@ -7,7 +7,8 @@ import com.ost.desktop
 import "../qml" as Ost
 
 // A real Conversation's box with files and a channel post's fields, other
-// channels or a Threads subject (TASK-1030), on the mock backends: what Send gives the backend,
+// channels or a Threads subject (TASK-1030), and with a schedule in a chat's
+// own window (TASK-1075), on the mock backends: what Send gives the backend,
 // what the box is left with, and what comes back into it when the message
 // couldn't go. Offscreen (tools/ci/qml-tests.sh).
 Item {
@@ -102,5 +103,74 @@ Item {
             compare(conv.pendingFiles, ["/tmp/ost-plan.pdf"])
         }
 
+        // A chat's own window: Schedule message is offered, its message and
+        // its files go at the time, and the next message goes now.
+        function test_a_window_schedules_and_its_box_is_empty_after() {
+            for (const files of [[], ["/tmp/ost-plan.pdf"]]) {
+                init()
+                const conv = opened({ popout: true })
+                conv.chatId = top.chat
+                const box = conv.composeForTest()
+                verify(box.scheduleAllowed)
+                const at = Date.now() + 3600 * 1000
+                box.setHtml("hello")
+                box.richForTest().mockReturns = { exportHtml: () => "<p>hello</p>" }
+                conv.pendingFiles = files
+                box.scheduleAt = at
+                conv.sendCompose()
+                compare(before("setNextSchedule", files.length ? "sendChatWindowFiles" : "sendChatWindowMessage"), String(at))
+                compare(box.scheduleAt, 0, "not the next message's")
+            }
+        }
+        // Not where Teams doesn't offer it: your own chat, a bot's.
+        function test_no_schedule_in_your_own_chat_or_a_bots() {
+            for (const popout of [false, true]) {
+                init()
+                const conv = opened({ popout: popout })
+                conv.chatId = top.chat
+                verify(conv.composeForTest().scheduleAllowed)
+                conv.isSelf = true
+                verify(!conv.composeForTest().scheduleAllowed, "your own")
+                conv.isSelf = false
+                const members = [{ mri: "28:00000000-0000-0000-0000-0000000000b0", name: "Bot" }, { mri: "8:orgid:a", name: "Ay", me: true }]
+                chatBackend.chatMembersJson = JSON.stringify(members)
+                if (popout) conv.windowMembers = members
+                verify(!!conv.oneBot)
+                verify(!conv.composeForTest().scheduleAllowed, "a bot's")
+            }
+        }
+        // The window's draft keeps the time (its text alone would go at
+        // once), gives it back, and lets go of it when it is cleared.
+        function test_a_windows_draft_keeps_its_time() {
+            const conv = opened({ popout: true })
+            conv.chatId = top.chat
+            const box = conv.composeForTest()
+            const at = Date.now() + 3600 * 1000
+            box.scheduleAt = at
+            conv.saveDraft(conv.draftChat)
+            const kept = chatBackend.mockCalls.filter(c => c[0] === "keepDraftOptions").pop()
+            verify(kept, "kept with the draft")
+            compare(kept[1], top.chat)
+            compare(JSON.parse(kept[2]).scheduleAt, at)
+            box.scheduleAt = 0
+            conv.saveDraft(conv.draftChat)
+            compare(JSON.parse(chatBackend.mockCalls.filter(c => c[0] === "setDraftOptions").pop()[2]).scheduleAt, 0)
+            chatBackend.mockReturns = Object.assign(base(), { draftJson: () => JSON.stringify({ text: "later", scheduleAt: at }) })
+            const again = opened({ popout: true })
+            again.chatId = top.chat
+            compare(again.composeForTest().scheduleAt, at, "shown when the window opens again")
+        }
+        // Its scheduled messages show in the window, no other chat's.
+        function test_a_windows_scheduled_messages_show_in_it() {
+            const row = (id, conversation) => ({ id: id, conversation: conversation, send_at_ms: 1900000000000, message: { id: id, text: "later", client_message_id: "c" + id } })
+            chatBackend.windowScheduledJson = JSON.stringify([row("1", top.chat), row("2", top.channel)])
+            const conv = opened({ popout: true })
+            conv.chatId = top.chat
+            compare(conv.scheduledItems.map(s => s.draft_id), ["1"])
+            // (The main window's list is the open chat's own.)
+            const main = opened({ scheduled: [row("3", top.chat)] })
+            main.chatId = top.chat
+            compare(main.scheduledItems.map(s => s.draft_id), ["3"])
+        }
     }
 }

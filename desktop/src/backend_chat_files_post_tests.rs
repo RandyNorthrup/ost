@@ -440,3 +440,39 @@ fn a_files_message_takes_what_its_box_set() {
     let _ = chat.take_files_with();
     assert!(chat.next_post.as_ref().is_some_and(|p| p.threads));
 }
+
+/// A chat's own window sends its message at the time its box set, and no
+/// later message takes it.
+#[test]
+fn a_chat_windows_message_takes_its_schedule() {
+    let mut chat = ChatRust::showing_for_tests(CHANNEL);
+    let at = later();
+    chat.next_schedule_ms = Some(at);
+    let send = chat.window_send(CHAT.into(), "<p>hi</p>".into(), Vec::new(), None);
+    assert!(chat.next_schedule_ms.is_none());
+    let (o, schedule) = chat.finish_rich(send, &[]).unwrap();
+    assert_eq!(schedule, Some(at));
+    assert_eq!(o.conversation_id, CHAT);
+}
+
+/// A chat's own window lists the messages scheduled in its chat, a
+/// channel's windows the channel's, and neither another's.
+#[test]
+fn a_chat_windows_scheduled_messages_are_listed() {
+    let windows = [format!("win:{CHAT}"), format!("{CHANNEL};messageid=1")];
+    let shown = chat_logic::window_channels(&windows, |c| {
+        window_lists(c, |c| c.ends_with("@thread.tacv2"))
+    });
+    for (conversation, listed) in [
+        (CHAT, true),
+        (CHANNEL, true),
+        (OTHER, false),
+        ("19:other@thread.v2", false),
+    ] {
+        assert_eq!(
+            chat_logic::displayed(conversation, None, &shown),
+            listed,
+            "{conversation}"
+        );
+    }
+}

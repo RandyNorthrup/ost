@@ -899,9 +899,10 @@ Rectangle {
     /// {time}", the clock (Scheduled).
     property var scheduled: []
     // (A Threads channel's thread pane: its own thread's, from the open
-    // channel's scheduled list, TASK-0420.)
+    // channel's scheduled list, TASK-0420. A chat's own window: the
+    // windows' list, TASK-1075.)
     readonly property var scheduledItems: (root.threadPane ? (Backends.chat.scheduledJson ? JSON.parse(Backends.chat.scheduledJson) : []).filter(s => s.conversation === root.threadChannel + ";messageid=" + root.threadRoot)
-        : root.pane ? [] : root.scheduled.filter(s => s.conversation === root.chatId)).map(s => Object.assign({}, s.message, { id: "scheduled:" + s.id, draft_id: s.id, scheduled_at: s.send_at_ms, cancel_state: s.cancel || "", list_stale: !!s.stale, mine: true, kind: "message", reactions: [] }))
+        : root.pane ? [] : (root.popout ? JSON.parse(Backends.chat.windowScheduledJson || "[]") : root.scheduled).filter(s => s.conversation === root.chatId)).map(s => Object.assign({}, s.message, { id: "scheduled:" + s.id, draft_id: s.id, scheduled_at: s.send_at_ms, cancel_state: s.cancel || "", list_stale: !!s.stale, mine: true, kind: "message", reactions: [] }))
     /// A channel's scheduled replies, in their posts' threads (TASK-0420).
     readonly property var scheduledReplies: root.pane || !root.isChannel ? [] : root.scheduled.filter(s => String(s.conversation).indexOf(root.chatId + ";messageid=") === 0)
     /// A channel reply's Meet Now: a meeting in that post's thread.
@@ -8095,11 +8096,11 @@ Rectangle {
         // Its delivery option was this message's, in a chat's own window too
         // (it sends it since 0.6.4): the next goes as usual.
         compose.importance = ""
+        compose.scheduleAt = 0
         if (root.popout) return
         // Teams' tracked action: a message sent in a threads channel's main
         // view (it ends the threads-layout banner).
         if (root.threadsLayout && !root.pane) Backends.core.recordEngagementAction("ThreadedChannelInteraction")
-        compose.scheduleAt = 0
         compose.resetPost()
         root.posting = false
         root.composeSent()
@@ -8394,10 +8395,9 @@ Rectangle {
         threadSubject: root.threadsLayout
         tierWidth: root.width
         // Teams offers it in chats and channels and a Threads channel's
-        // thread pane (TASK-0420), not in your own chat. Not in a chat's
-        // own window yet: its sends take no schedule (one from the chat's
-        // draft still shows there, to clear; Send refuses it).
-        scheduleAllowed: !root.isSelf && !root.popout && (root.threadPane || (!root.threadRoot && !root.pane))
+        // thread pane (TASK-0420), a chat's own window too, not in your own
+        // chat nor a bot's (TASK-1075).
+        scheduleAllowed: !root.isSelf && !root.oneBot && (root.threadPane || (!root.threadRoot && !root.pane))
         placeholder: root.composeDisabled ? root.composeDisabledText : root.threadRoot ? qsTr("Reply in thread") : root.threadsLayout ? qsTr("Message in %1").arg(root.chatName) : qsTr("Type a message")
         // Teams' "Replying to external participants." over the box of a
         // chat with someone on Teams free (dismissible), and no files there.
