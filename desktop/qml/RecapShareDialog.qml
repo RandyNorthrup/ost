@@ -7,6 +7,7 @@ import QtQuick.Controls.Basic
 import com.ost.desktop
 import "focus_within.mjs" as FocusWithin
 import "key_press.mjs" as KeyPress
+import "mark_key.mjs" as MarkKey
 import "roving.mjs" as Roving
 
 // Teams' Share recap access (the recap card's and the recap window's
@@ -39,12 +40,11 @@ Popup {
     property string error: ""
     property var suggestions: []
     /// The person found that Up and Down are on, by personKey ("": none), so
-    /// that it stays with them when others come in; `closed`: Esc or Tab
-    /// closed the people found, until more is typed.
+    /// that it stays with them when others come in (mark_key.mjs, TASK-1272);
+    /// `closed`: Esc or Tab closed the people found, until more is typed.
     property string marked: ""
     property bool closed: false
-    readonly property int markedAt: marked === "" ? -1 : suggestions.findIndex(p => personKey(p) === marked)
-    onSuggestionsChanged: if (markedAt < 0) marked = ""
+    readonly property int markedAt: MarkKey.at(suggestions, marked, personKey)
     function personKey(p) { return String(p.object_id || p.email || p.name || p.displayName || "") }
     function pick(p) {
         const oid = p.object_id || ""
@@ -123,7 +123,17 @@ Popup {
                             Keys.onUpPressed: e => step(e)
                             // (Only the one Up and Down are on: the people of
                             // the text before may still be shown.)
-                            function take(e) { if (KeyPress.acts(e, found.visible && root.markedAt >= 0)) root.pick(root.suggestions[root.markedAt]) }
+                            // The one marked gone from a new answer: Enter
+                            // only marks the first (announced), and a second
+                            // Enter adds them (mark_key.mjs).
+                            function take(e) {
+                                const r = MarkKey.enter(root.suggestions, root.marked, root.personKey, false)
+                                if (!KeyPress.acts(e, found.visible && !!r)) return
+                                if (r.take !== undefined) { root.pick(root.suggestions[r.take]); return }
+                                root.marked = root.personKey(root.suggestions[0])
+                                found.positionViewAtIndex(0, ListView.Contain)
+                                query.Accessible.announce(root.suggestions[0].name || root.suggestions[0].displayName || "")
+                            }
                             Keys.onReturnPressed: e => take(e)
                             Keys.onEnterPressed: e => take(e)
                             Keys.onEscapePressed: e => { e.accepted = found.visible; root.closed = true }

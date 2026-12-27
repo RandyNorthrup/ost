@@ -89,7 +89,9 @@ Item {
             onStop("Share access with")
             compare(focused().text, "")
         }
-        // Others come in: the mark stays with its person, and goes with them.
+        // Others come in: the mark stays with its person, and goes with them;
+        // then Enter marks the first, announced, and only a second Enter adds
+        // them (mark_key.mjs, TASK-1272).
         function test_the_mark_follows_its_person() {
             start()
             search([ann, bob])
@@ -101,10 +103,12 @@ Item {
             found([ann, cat])
             marked("")
             keyClick(Qt.Key_Return)
-            compare(names(), [])
-            found([bob, cat])
-            shown(2)
-            marked("", "nor when they are found again")
+            compare(names(), [], "not whoever took their row")
+            marked("Person One", "Enter marks the first")
+            found([cat, ann])
+            marked("Person One", "and the mark follows them too")
+            keyClick(Qt.Key_Return)
+            compare(names(), ["Person One"])
         }
         function test_escape_closes_the_people_found_first() {
             start()
