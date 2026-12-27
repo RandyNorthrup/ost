@@ -3,11 +3,11 @@ id: TASK-1082
 title: >-
   Share this file to a chat or channel: say when its members can't open the
   file, as Teams does
-status: To Do
+status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-24T06:57:00Z'
-updated_date: '2026-12-25T22:31:00Z'
+updated_date: '2026-12-27T01:52:00Z'
 labels:
   - parity
   - desktop
@@ -26,9 +26,9 @@ OST at 14861816f: no such check on a sent file card.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 With a chat or channel picked, or on the file card the share posts there, OST says when members of that chat or channel can't open the file and offers Give access, with Teams' texts
+- [x] #1 With a chat or channel picked, or on the file card the share posts there, OST says when members of that chat or channel can't open the file and offers Give access, with Teams' texts
 - [ ] #2 Give access grants the chat's members (Teams' limit for a big chat, with its info line), and a failed grant says so
-- [ ] #3 Tests: a chat whose members all have access (no prompt), one with a member without access (prompt, Give access), a big chat (the limit line); each red without the change
+- [x] #3 Tests: a chat whose members all have access (no prompt), one with a member without access (prompt, Give access), a big chat (the limit line); each red without the change
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -69,4 +69,31 @@ OST at 14861816f: no such check on a sent file card.
 - The card (583258) passes enableHeadlessPermissionAuthority to the check component (nS.CN, not in the cached chunks). That component's own Give access handler is still to read; the worker's shareFiles is the only invite caller in the worker.
 
 Closing pass 2026-12-25 (origin/main 7aa3952a1, read only): not built: ShareFileDialog.qml:147-152 checks picked people only; no members check for a chat or channel or the posted card, no /invite in sharing.rs, none of Teams' texts. Before building, read the tenant's enableNewPermissionUI on a test PC (the notes say it is off in prod by default), about 10 min.
+
+2026-12-26, built by a Claude cloud agent, read and corrected here:
+- Where: Share this file, not the posted card (criterion 1 allows either). Once a chat or channel is picked, OST asks once per pick which of its members can't open the file (src/api/share_members.rs): the roster as it is now, up to 100 people looked up in Graph ($batch, 20 at a time), then CheckPermissions, 30 at a time. Nothing is asked while scrolling or opening a chat, nor while the chosen link lets the members in.
+- While it runs: "Checking permissions ..."; Share works meanwhile. A check that fails says nothing. People the directory doesn't know (deleted, or of another organization) are left out.
+- Give access acts on the person's press alone, for the members the check named, and lets them view the file, no more, whatever the link allows. No mail is asked for (sendInvitation false). Teams' card opens its permission dialog from Give access instead; criterion 2 asks for the grant itself.
+- The texts are Teams' own, by their ids in the pinned resources.
+
+What proves the criteria:
+- #1: tst_share_file_dialog.qml (the bar, its texts, Give access) and share_members_net_tests.rs (who is asked about, and how).
+- #3: a chat whose members all have access (a_chat_whose_members_all_have_access_names_nobody), one with a member without (members_without_access_are_named_but_nobody_the_directory_lost), a big chat (a_big_chat_is_asked_about_up_to_the_limit_thirty_at_a_time, test_a_big_chat_says_how_many_get_access). The dialog's 8 new tests fail with main's dialog.
+- Red drills on the engine and the backend, 7 of 7 at the predicted assertion: no limit in the check, the limit one too early, a partial success taken as done, no limit in the grant, nobody looked up taken as fine, a guest not told, a channel's own roster ignored. The chat whose members all have access stayed green. Base: 185 tests, none failed.
+
+Open, #2: what the service answers to the grant was never captured. One live grant on a test account's file has to show:
+1. that the invite takes objectId recipients with requireSignIn, sendInvitation false and prefer ReturnSpecificErrorCode,PartialSuccess;
+2. its answer (value[], or 207 with failedRecipientResults), for a success and a refusal;
+3. that the member can view the file and not edit it, and gets no mail;
+4. that CheckPermissions takes 30 people at once, and guests' #EXT# names;
+5. how many members the roster reads give for a chat and a team of more than 100.
+Teams' own flag for its card check (enableNewPermissionUI) is off in its production config; the tenant's value hasn't been read.
+
+Assumed, to be read live (for the slot of #2, with the five points above):
+- the read of a team's or channel's roster takes pageSize 102, and a chat's roster comes whole in one read;
+- the tenant's enableNewPermissionUI, and what Teams' card says and does then: its Give access opens the permission dialog, OST grants at once, view only;
+- that no mail goes out, seen in the member's mailbox.
+Known limits, on purpose: with more than 100 members the rest aren't checked, and only the line after Give access says so; people Graph can't look up are left out.
+
+A request SharePoint refuses is logged as its status and error code only (sharing.rs Refusal, client.rs log_error); its own words go to the dialogs. Tests with planted names: share_members a_refusal_leaves_sharepoints_words_out_of_the_log, files_logic a_failed_share_is_logged_without_sharepoints_words.
 <!-- SECTION:NOTES:END -->
