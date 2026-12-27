@@ -7,7 +7,7 @@ use super::*;
 use serde_json::json;
 
 /// The tests that set the shared masking, one at a time.
-static SHARED: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub(super) static SHARED: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 const ME: &str = "8:orgid:00000000-0000-0000-0000-00000000000a";
 const ANN: &str = "8:orgid:00000000-0000-0000-0000-0000000000a1";
