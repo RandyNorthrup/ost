@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@compose-agent'
 created_date: '2026-12-24T06:23:00Z'
-updated_date: '2026-12-27T19:53:00Z'
+updated_date: '2026-12-27T20:21:00Z'
 labels:
   - compose
   - new-chat
@@ -56,6 +56,8 @@ Evidence: cloud run t1071a (the branch on main 6c2e37b77): 1421 desktop tests pa
 #3: the draft in those tests has a quote and a time.
 
 Found while #1175 was built on this (2026-12-27), before it was pushed: a message waiting beside the box whose clip could not be stored was taken into the box by a binding that still had the chat you had just left. With a clip of its own in that chat's box, the message came into the box of the chat you opened, and Send there would have sent it to the wrong people; one that failed while another chat was open never came back. The box asks by the chat open now. Tests: tst_new_chat_first_message_keeps_the_draft.qml test_one_that_failed_never_comes_into_another_chats_box and test_one_that_failed_elsewhere_is_in_its_box_when_you_return, each red alone in a drill of its own and both red without the fix.
+
+Codex on #1187 (2026-12-27), three findings, all right, each fixed with tests that are red without it: (1) the form's message had lost the box's check for link previews, so the linked page was loaded with Optional connected experiences off or where the messaging policy forbids previews; ComposeSend.go asks now for every message (tst_compose_send.qml test_a_preview_goes_only_where_the_chat_takes_them, tst_new_chat_first_message_keeps_the_draft.qml test_no_preview_where_theyre_off, one row per switch). (2) A message whose clip could not be stored stayed out of sight while the box had a clip of its own, also after that was sent or taken out; it comes into the box then (test_one_that_failed_is_in_the_box_once_your_clip_is_gone). (3) At a quit, a draft from another device lost its formatting, mentions and pictures, and a kept message that could not go brought its document head into the draft; both are read whole (tst_first_message_clip.qml test_quitting_keeps_the_drafts_own_form).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
