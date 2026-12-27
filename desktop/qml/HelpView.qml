@@ -5,6 +5,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import com.ost.desktop
+import "focus_scroll.mjs" as FocusScroll
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
 
 // Help (F1, and the Help app): Teams' Help (measured on winpc 2026-11-10:
 // the Help app header and help.svc.cloud.microsoft's home) with OST's own
@@ -24,6 +27,10 @@ import com.ost.desktop
 // - A category lists its articles; an article shows its text with "Was
 //   this information helpful? Yes / No" (to the feedback forms) and "Edit
 //   on GitHub"; Search help lists the matching articles.
+// By keyboard (TASK-0857), as the web page it stands for: every link and
+// button is a Tab stop, in the order they read, the page scrolling along. A
+// link opened by Enter or Space takes its page away: the keyboard goes on
+// from Previous page, at the top of the new one.
 Rectangle {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
@@ -36,8 +43,17 @@ Rectangle {
     property var library: []
     function load() { try { library = JSON.parse(Backends.core.helpLibrary()) } catch (e) { library = [] } }
     Component.onCompleted: load()
-    function go(p) { history = history.concat([current]); current = p; scroller.contentY = 0 }
-    function back() { if (!history.length) return; current = history[history.length - 1]; history = history.slice(0, -1); scroller.contentY = 0 }
+    function go(p) { history = history.concat([current]); show(p) }
+    function back() { if (!history.length) return; const p = history[history.length - 1]; history = history.slice(0, -1); show(p) }
+    function show(p) {
+        const inside = keysInPage()
+        current = p; scroller.contentY = 0
+        // (A link hidden with its page would keep the focus unseen, and one
+        // made anew loses it.)
+        if (inside && !keysInPage()) previous.forceActiveFocus(Qt.OtherFocusReason)
+    }
+    /// Whether the keyboard is on something shown in the page.
+    function keysInPage() { const f = root.Window.activeFocusItem; return !!f && f.visible && FocusWithin.within(f, page) }
     function home() { if (current.page !== "home") go({ page: "home" }) }
     function category(id) { return library.find(c => c.id === id) || null }
     function article(id) { for (const c of library) { const a = (c.articles || []).find(a => a.id === id); if (a) return a } return null }
@@ -56,6 +72,32 @@ Rectangle {
     readonly property var categoryIcons: ({ "get-started": "rocket-20", chat: "chat-20", meetings: "video-20", "teams-and-channels": "people-team-20",
                                             "notifications-and-settings": "alert-20", "calls-and-devices": "call-20", files: "document-20",
                                             "apps-and-services": "apps-20", troubleshoot: "wrench-20" })
+
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
+    // A link of the page: 14 px brand, underlined on hover.
+    component PageLink: Text {
+        id: link
+        signal opened()
+        textFormat: Text.PlainText
+        font.family: root.th.font; font.pixelSize: 14; color: root.th.brandLink
+        font.underline: linkHover.hovered
+        HoverHandler { id: linkHover; cursorShape: Qt.PointingHandCursor }
+        TapHandler { onTapped: link.opened() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) link.opened() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) link.opened() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) link.opened() }
+        FocusOutline { anchors.margins: -2 }
+        Accessible.role: Accessible.Link
+        Accessible.name: text
+        Accessible.onPressAction: link.opened()
+    }
 
     // The header.
     Item {
@@ -81,6 +123,13 @@ Rectangle {
             FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(moreHelp, helpMenu.opened ? root.th.brand : root.th.textStrong) }
             HoverHandler { id: mhh; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: helpMenu.open() }
+            function openByKeys() { helpMenu.open(); helpMenu.focusRing = true }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) moreHelp.openByKeys() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) moreHelp.openByKeys() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) moreHelp.openByKeys() }
+            FocusOutline {}
+            Accessible.onPressAction: moreHelp.openByKeys()
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("More %1 actions").arg(qsTr("Help"))
             MenuPopup {
@@ -103,6 +152,8 @@ Rectangle {
     Flickable {
         id: scroller
         anchors { top: header.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
+        readonly property Item focusedItem: Window.activeFocusItem
+        onFocusedItemChanged: FocusScroll.reveal(scroller, focusedItem)
         contentHeight: page.height + 40
         clip: true
         boundsBehavior: Flickable.StopAtBounds
@@ -124,10 +175,18 @@ Rectangle {
                     FluentIcon { anchors.centerIn: parent; name: nb.icon; size: 20; color: root.th.onFill(nb, nb.usable ? root.th.brand : root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
                     HoverHandler { id: nbh; cursorShape: nb.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     TapHandler { enabled: nb.usable; onTapped: nb.clicked() }
+                    // (The first page's Previous keeps the focus: Qt can't take
+                    // a focused item out of the Tab order.)
+                    activeFocusOnTab: usable || activeFocus
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e, nb.usable)) nb.clicked() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e, nb.usable)) nb.clicked() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e, nb.usable)) nb.clicked() }
+                    FocusOutline {}
                     Accessible.role: Accessible.Button
                     Accessible.name: nb.label
+                    Accessible.onPressAction: if (nb.usable) nb.clicked()
                 }
-                NavButton { x: 5.5; y: 20; width: 34; height: 34; icon: "chevron-left-20"; label: qsTr("Previous page"); usable: root.history.length > 0; onClicked: root.back() }
+                NavButton { id: previous; x: 5.5; y: 20; width: 34; height: 34; icon: "chevron-left-20"; label: qsTr("Previous page"); usable: root.history.length > 0; onClicked: root.back() }
                 NavButton { x: 39.5; y: 16; width: 42; height: 42; icon: "home-20-filled"; label: qsTr("Home"); onClicked: root.home() }
                 Rectangle {
                     x: 81.5; y: 17; width: Math.min(660, parent.width - 81.5); height: 40; radius: 6
@@ -139,6 +198,7 @@ Rectangle {
                         x: 16; width: parent.width - 16 - 48; anchors.verticalCenter: parent.verticalCenter
                         font.family: root.th.font; font.pixelSize: 16; color: root.th.text
                         clip: true
+                        activeFocusOnTab: true
                         Keys.onReturnPressed: root.search(text)
                         Keys.onEnterPressed: root.search(text)
                         Text { visible: !q.text; text: qsTr("Search help"); font: q.font; color: root.th.textSecondary }
@@ -153,8 +213,14 @@ Rectangle {
                         FluentIcon { anchors.centerIn: parent; name: "search-20"; size: 24; color: root.th.onFill(hcFill1, root.th.brand) }
                         HoverHandler { id: sbh; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.search(q.text) }
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.search(q.text) }
+                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.search(q.text) }
+                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.search(q.text) }
+                        FocusOutline {}
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Search")
+                        Accessible.onPressAction: root.search(q.text)
                     }
                 }
             }
@@ -178,19 +244,16 @@ Rectangle {
                                 width: 229; height: 145.3
                                 source: "../assets/help/" + parent.modelData.image
                                 fillMode: Image.PreserveAspectCrop; smooth: true
+                                // keyboard: the link below it opens the same article
                                 TapHandler { onTapped: root.openArticle(heroCard.modelData.article) }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                             }
                             Item { width: 1; height: 36 }
                             Text { width: 229; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.modelData.title; font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 24; lineHeightMode: Text.FixedHeight; color: root.th.text }
                             Item { width: 1; height: 12.6 }
-                            Text {
-                                textFormat: Text.PlainText
-                                text: parent.modelData.link; font.family: root.th.font; font.pixelSize: 14; color: root.th.brandLink
-                                font.underline: lh.hovered
-                                HoverHandler { id: lh; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: root.openArticle(heroCard.modelData.article) }
-                                Accessible.role: Accessible.Link
+                            PageLink {
+                                text: parent.modelData.link
+                                onOpened: root.openArticle(heroCard.modelData.article)
                                 Accessible.name: parent.modelData.link + ": " + parent.modelData.title
                             }
                         }
@@ -212,15 +275,10 @@ Rectangle {
                                 color: root.th.brandTint
                                 FluentIcon { anchors.centerIn: parent; name: root.categoryIcons[libraryTile.modelData.id] || "question-circle-20"; size: 32; color: root.th.brand }
                             }
-                            Text {
+                            PageLink {
                                 x: 20; y: 82.6
-                                textFormat: Text.PlainText
-                                text: parent.modelData.title; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.brandLink
-                                font.underline: ch.hovered
-                                HoverHandler { id: ch; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: root.go({ page: "category", id: libraryTile.modelData.id }) }
-                                Accessible.role: Accessible.Link
-                                Accessible.name: parent.modelData.title
+                                text: parent.modelData.title; font.weight: Font.DemiBold
+                                onOpened: root.go({ page: "category", id: libraryTile.modelData.id })
                             }
                             Text { x: 20; y: 116; width: 189; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.modelData.description; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                         }
@@ -237,15 +295,10 @@ Rectangle {
                             id: featuredCard
                             required property var modelData
                             width: 229; spacing: 4
-                            Text {
+                            PageLink {
                                 width: 229; wrapMode: Text.Wrap
-                                textFormat: Text.PlainText
-                                text: parent.modelData.title; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.brandLink
-                                font.underline: fh.hovered
-                                HoverHandler { id: fh; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: root.openArticle(featuredCard.modelData.id) }
-                                Accessible.role: Accessible.Link
-                                Accessible.name: parent.modelData.title
+                                text: parent.modelData.title; font.weight: Font.DemiBold
+                                onOpened: root.openArticle(featuredCard.modelData.id)
                             }
                             Text { width: 229; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.modelData.description; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                         }
@@ -292,14 +345,9 @@ Rectangle {
                         id: articleRow
                         required property var modelData
                         width: parent.width; spacing: 4; bottomPadding: 22
-                        Text {
-                            textFormat: Text.PlainText
-                            text: parent.modelData.title; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.brandLink
-                            font.underline: ah.hovered
-                            HoverHandler { id: ah; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: root.openArticle(articleRow.modelData.id) }
-                            Accessible.role: Accessible.Link
-                            Accessible.name: parent.modelData.title
+                        PageLink {
+                            text: parent.modelData.title; font.weight: Font.DemiBold
+                            onOpened: root.openArticle(articleRow.modelData.id)
                         }
                         Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.modelData.description; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     }
@@ -348,9 +396,16 @@ Rectangle {
                             border.color: root.th.stroke; border.width: 0.67
                             Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: parent.modelData.label; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, root.th.text) }
                             HoverHandler { id: yh; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { const a = root.article(root.current.id); Backends.core.requestFeedback(parent.modelData.kind, "Help", a ? "Help article: " + a.title + " (docs/help/" + a.id + ".md)" : "Help") } }
+                            function answer() { const a = root.article(root.current.id); Backends.core.requestFeedback(modelData.kind, "Help", a ? "Help article: " + a.title + " (docs/help/" + a.id + ".md)" : "Help") }
+                            TapHandler { onTapped: hcFill2.answer() }
+                            activeFocusOnTab: true
+                            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) hcFill2.answer() }
+                            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) hcFill2.answer() }
+                            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) hcFill2.answer() }
+                            FocusOutline {}
                             Accessible.role: Accessible.Button
                             Accessible.name: modelData.label
+                            Accessible.onPressAction: hcFill2.answer()
                         }
                     }
                 }
@@ -372,7 +427,8 @@ Rectangle {
         id: about
         anchors.centerIn: parent
         width: 420; padding: 24
-        modal: true
+        modal: true; focus: true
+        onAboutToShow: contentItem.focus = true
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         contentItem: Column {
             spacing: 12
@@ -394,8 +450,14 @@ Rectangle {
                 Text { anchors.centerIn: parent; text: qsTr("Close"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, "#FFFFFF") }
                 HoverHandler { id: abh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: about.close() }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) about.close() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) about.close() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) about.close() }
+                FocusOutline {}
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Close")
+                Accessible.onPressAction: about.close()
             }
         }
     }
