@@ -3313,6 +3313,10 @@ impl qobject::Backend {
         }
     }
 
+    pub fn picture_failed(&self, url: &QString) -> bool {
+        picture_failed_in(emoticon_files(), &url.to_string())
+    }
+
     pub fn app_picture(self: Pin<&mut Self>, url: &QString) -> QString {
         match picture_source(&url.to_string()) {
             // Microsoft's app catalog icons may be SVG (as a bot's icon).
@@ -3357,6 +3361,7 @@ impl qobject::Backend {
                 }
                 Err(e) => {
                     emoticon_files().failed(&key);
+                    emoticon_landed(&qt);
                     tracing::warn!("picture failed: {}", short_error(&e))
                 }
             }

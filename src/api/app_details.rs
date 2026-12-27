@@ -213,6 +213,15 @@ pub struct AppDetails {
     /// Where it can be used, for the Store's quick-start dialog ("Let's
     /// go").
     pub places: Places,
+    /// The details' screenshots carousel (the definition's
+    /// `screenshotUrls`, https only, in order).
+    pub screenshots: Vec<String>,
+    /// It includes an agent: the badge by its name and the stats row's
+    /// "Includes an agent and uses AI" (Teams 26304's 571721 header and
+    /// stats: `metaCapabilities` has `copilotPlugins` or
+    /// `copilotExtensions`; bots count too only with ECS
+    /// extensibility.enableRebrandBotsAsAgents, which is off).
+    pub agent: bool,
 }
 
 /// Where an app can be used (Teams' install scopes, as its contextless
@@ -1494,6 +1503,21 @@ pub fn details_from(
             })
             .unwrap_or_default(),
         places: places(def),
+        screenshots: def
+            .get("screenshotUrls")
+            .and_then(|l| l.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|u| u.as_str())
+            .map(super::tabs::https_only)
+            .filter(|u| !u.is_empty())
+            .collect(),
+        agent: [
+            "/metaCapabilities/copilotPlugins",
+            "/metaCapabilities/copilotExtensions",
+        ]
+        .iter()
+        .any(|p| def.pointer(p).is_some_and(|v| !v.is_null())),
         id,
     }
 }
@@ -2216,6 +2240,87 @@ mod tests {
         assert!(p.personal && p.chat && p.meeting && !p.team && !p.chat_tab);
         assert!(p.meeting_chat && !p.meeting_channel);
         assert_eq!(p.preferred, "meeting");
+    }
+
+    #[test]
+    fn screenshots_and_agent_from_definition() {
+        let base = help();
+        let mut shots = base.clone();
+        shots["screenshotUrls"] = serde_json::json!([
+            "https://res.cdn.office.net/teamsappdata/a/0.png",
+            "http://example.com/1.png",
+            "file:///etc/passwd",
+            "https://res.cdn.office.net/teamsappdata/a/{x}.png",
+            "https://res.cdn.office.net/teamsappdata/a/2.png"
+        ]);
+        let v = serde_json::to_value(details_from(
+            &shots,
+            &serde_json::Value::Null,
+            0,
+            0,
+            "en-us",
+            None,
+        ))
+        .unwrap();
+        assert_eq!(
+            v["screenshots"],
+            serde_json::json!([
+                "https://res.cdn.office.net/teamsappdata/a/0.png",
+                "https://res.cdn.office.net/teamsappdata/a/2.png"
+            ])
+        );
+        let plain = serde_json::to_value(details_from(
+            &base,
+            &serde_json::Value::Null,
+            0,
+            0,
+            "en-us",
+            None,
+        ))
+        .unwrap();
+        assert_eq!(plain["screenshots"], serde_json::json!([]));
+        assert_eq!(plain["agent"], serde_json::json!(false));
+        let agent_of = |meta: serde_json::Value| {
+            let mut a = base.clone();
+            a["metaCapabilities"] = meta;
+            serde_json::to_value(details_from(
+                &a,
+                &serde_json::Value::Null,
+                0,
+                0,
+                "en-us",
+                None,
+            ))
+            .unwrap()["agent"]
+                .clone()
+        };
+        assert_eq!(
+            agent_of(serde_json::json!({
+                "bots": { "scopes": ["Team"] },
+                "copilotExtensions": { "scopes": [] },
+                "copilotPlugins": { "scopes": [] }
+            })),
+            serde_json::json!(true)
+        );
+        assert_eq!(
+            agent_of(serde_json::json!({ "copilotPlugins": { "scopes": [] } })),
+            serde_json::json!(true)
+        );
+        assert_eq!(
+            agent_of(serde_json::json!({ "copilotExtensions": { "scopes": [] } })),
+            serde_json::json!(true)
+        );
+        assert_eq!(
+            agent_of(serde_json::json!({ "bots": { "scopes": ["Team", "Personal"] } })),
+            serde_json::json!(false)
+        );
+        assert_eq!(
+            agent_of(serde_json::json!({
+                "declarativeCopilots": { "scopes": [] },
+                "copilotExtensions": null
+            })),
+            serde_json::json!(false)
+        );
     }
 
     /// Which meetings an app works in (TASK-0393; Teams web's picker as

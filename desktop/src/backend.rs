@@ -1049,6 +1049,12 @@ pub mod qobject {
         #[qinvokable]
         fn picture(self: Pin<&mut Backend>, url: &QString) -> QString;
 
+        /// Whether `picture(url)` failed (download error, refused address,
+        /// size/time cap or non-raster content): false while downloading,
+        /// ready, or for a local source (emoticonsVersion changes on failure).
+        #[qinvokable]
+        fn picture_failed(self: &Backend, url: &QString) -> bool;
+
         /// As picture, for an app catalog icon, which may be an SVG.
         #[qinvokable]
         fn app_picture(self: Pin<&mut Backend>, url: &QString) -> QString;
@@ -9904,10 +9910,21 @@ fn picture_source(url: &str) -> PictureSource {
     }
 }
 
+/// Whether `picture(url)` has failed: true for refused network schemes and
+/// remote fetches recorded as failed in `map`, false while in flight, ready,
+/// or local.
+fn picture_failed_in(map: &api::disk_cache::FetchMap, url: &str) -> bool {
+    match picture_source(url) {
+        PictureSource::Remote(u) => map.is_failed(&u),
+        PictureSource::Refused => true,
+        PictureSource::Local => false,
+    }
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod picture_source_tests {
-    use super::{PictureSource, picture_source};
+    use super::{PictureSource, picture_failed_in, picture_source};
 
     #[test]
     fn only_https_goes_to_the_checked_fetch() {
@@ -9939,6 +9956,29 @@ mod picture_source_tests {
         ] {
             assert_eq!(picture_source(u), PictureSource::Local, "{u}");
         }
+    }
+
+    #[test]
+    fn picture_failed_reports_refused_and_failed_fetches() {
+        let map = teams_cli::api::disk_cache::FetchMap::new();
+        let u = "https://a.example/shot.png";
+        assert!(!picture_failed_in(&map, u), "not started");
+        assert!(!picture_failed_in(&map, "../assets/logo.png"), "local");
+        assert!(picture_failed_in(&map, "http://a.example/shot.png"), "http");
+        assert!(
+            picture_failed_in(&map, "//a.example/shot.png"),
+            "schemeless"
+        );
+        let _ = map.begin(u);
+        assert!(!picture_failed_in(&map, u), "in flight");
+        map.failed(u);
+        assert!(picture_failed_in(&map, u), "failed");
+        assert!(
+            picture_failed_in(&map, "  https://a.example/shot.png  "),
+            "trimmed remote matches key"
+        );
+        map.done(u, "file:///tmp/ok.png".into());
+        assert!(!picture_failed_in(&map, u), "ready");
     }
 }
 
