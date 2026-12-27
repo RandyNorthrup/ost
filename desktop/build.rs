@@ -383,6 +383,8 @@ fn main() {
         "qml/SearchView.qml",
         "qml/SearchCarousel.qml",
         "qml/OneDriveShare.qml",
+        "qml/SharedLinkPage.qml",
+        "qml/LinkScopeBadge.qml",
         "qml/SharePeoplePicker.qml",
         "qml/SharePointPicture.qml",
         "qml/OdspCopilotPane.qml",
