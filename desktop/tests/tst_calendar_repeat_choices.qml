@@ -680,6 +680,51 @@ Item {
             view.formOpen = false
         }
 
+        // The focused item's name, or its nearest named parent's.
+        function focusedName() {
+            for (let p = view.Window.activeFocusItem; p; p = p.parent)
+                if (p.Accessible && String(p.Accessible.name))
+                    return String(p.Accessible.name)
+            return "(none)"
+        }
+
+        // Set recurrence, by Tab from its unit list: the day choices are one
+        // stop, on the picked one; the next Tab goes on to End date, and
+        // Shift+Tab goes the same way back (TASK-1291).
+        function test_set_recurrence_day_choices_are_one_tab_stop_data() {
+            return [
+                { tag: "month", series: fourthThursday, picked: "On the fourth Thursday" },
+                { tag: "month, by date", series: { pattern: { type: "absoluteMonthly", interval: 1, dayOfMonth: 24 }, range: fourthThursday.range }, picked: "On day 24" },
+                { tag: "year", series: fourthThursdayOfDecember, picked: "On the fourth Thursday of December" }
+            ]
+        }
+        function test_set_recurrence_day_choices_are_one_tab_stop(data) {
+            view.formOpen = true
+            const form = open(data.series, "2026-12-24T18:00:00Z")
+            // (Once the form has put the focus on its title, as it opens.)
+            wait(0)
+            form.pickRepeat(6)
+            const dialog = popup(form, it => it.openWith !== undefined && it.draft !== undefined)
+            tryVerify(() => dialog.opened, 2000, "Set recurrence is open")
+            const unit = find(dialog.contentItem, it => it.Accessible && String(it.Accessible.name) === "Repeat unit")
+            unit.forceActiveFocus(Qt.TabFocusReason)
+            compare(focusedName(), "Repeat unit")
+            const there = []
+            for (let i = 0; i < 2; i++) {
+                keyClick(Qt.Key_Tab)
+                there.push(focusedName())
+            }
+            compare(json(there), json([data.picked, "End date"]), "Tab from the unit list")
+            const back = []
+            for (let i = 0; i < 2; i++) {
+                keyClick(Qt.Key_Tab, Qt.ShiftModifier)
+                back.push(focusedName())
+            }
+            compare(json(back), json([data.picked, "Repeat unit"]), "Shift+Tab from End date")
+            dialog.close()
+            view.formOpen = false
+        }
+
         function test_a_new_meeting_offers_no_relative_choice() {
             const form = view.needForm()
             form.openNew(new Date(2026, 11, 24, 10, 0), [], null)
