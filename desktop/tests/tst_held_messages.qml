@@ -271,6 +271,11 @@ Item {
             const box = conv.composeForTest()
             box.richForTest().mockReturns = ({ exportHtml: html, importHtml: h => { box.insertHtmlAt(0, h) } })
         }
+        // (Its importer alone.)
+        function readsHtml(conv) {
+            const box = conv.composeForTest()
+            box.richForTest().mockReturns = ({ importHtml: h => { box.insertHtmlAt(0, h) } })
+        }
 
         // A new chat's first message whose chat was just made: it waits no
         // longer, and its file or picture is still going up. It's held
@@ -414,8 +419,8 @@ Item {
         }
 
         // The backend's drafts, as far as these need them.
-        function realDrafts() {
-            const drafts = {}
+        function realDrafts(kept) {
+            const drafts = kept || {}
             chatBackend.mockReturns = Object.assign({}, chatBackend.mockReturns, {
                 draftJson: c => drafts[c] || "",
                 saveDraft: (c, t, h, m) => { if (t.trim()) drafts[c] = JSON.stringify({ text: t, html: h, media: JSON.parse(m || "[]") }); else delete drafts[c] }
@@ -571,7 +576,9 @@ Item {
         // one, with what you wrote in it, comes back whole after it. (It came
         // back without what you wrote, or was put together with the other.)
         function test_a_message_into_its_box_leaves_the_held_one_whole_data() {
-            return [{ tag: "sent from New chat", back: false }, { tag: "back, it couldn't go", back: true }]
+            return [{ tag: "sent from New chat", how: "sent" }, { tag: "back, it couldn't go", how: "back" },
+                    { tag: "from New chat, refused", how: "refused" }, { tag: "from New chat, refused, the chat just opened", how: "refused", opened: true },
+                    { tag: "from New chat, its clip not stored", how: "clip" }, { tag: "from New chat, its clip not stored, the chat closed", how: "clip", closed: true }]
         }
         function test_a_message_into_its_box_leaves_the_held_one_whole(d) {
             const it = top.item("h1", "held one")
@@ -581,7 +588,37 @@ Item {
             const conv = conversation(held)
             tryCompare(conv, "boxHeldId", "h1")
             conv.composeForTest().setDraftState({ text: "held one and more", html: "", media: [] })
-            if (d.back) {
+            readsHtml(conv)
+            const calls = n => chatBackend.mockCalls.filter(c => c[0] === n).map(c => c.slice(1))
+            const n1 = Object.assign({ heldId: "n1" }, top.m("the other"), { files: ["/home/u/b.pdf"] })
+            if (d.opened) {
+                conv.chatId = "19:elsewhere@thread.v2"
+                wait(100)
+                conv.chatId = top.chat
+            }
+            if (d.how === "refused") {
+                chatBackend.mockReturns = Object.assign({}, chatBackend.mockReturns, { sendRefusal: "Too large" })
+                verify(conv.adoptAndSend(n1))
+                chatBackend.mockReturns = Object.assign({}, chatBackend.mockReturns, { sendRefusal: "" })
+            } else if (d.how === "clip") {
+                verify(conv.adoptAndSend(Object.assign({ heldId: "n1" }, top.m("the other"), { clip: { path: "/rec/a.mp4", spec: null, thumb: "" } })))
+                compare([text(conv), conv.boxHeldId], ["held one and more", "h1"], "not beside the box")
+                if (d.closed) { conv.chatId = "19:elsewhere@thread.v2"; wait(100) }
+                chatBackend.videoClipUploaded("/rec/a.mp4", JSON.stringify({ error: "offline" }))
+                if (d.closed) conv.chatId = top.chat
+                compare(conv.composeForTest().videoClip.path, "/rec/a.mp4")
+            }
+            if (d.how === "refused" || d.how === "clip") {
+                compare(text(conv), "the other")
+                compare(conv.pendingFiles, d.how === "clip" ? [] : ["/home/u/b.pdf"])
+                compare(held.item("h1").message.files, ["/home/u/a.pdf"])
+                compare(sends().length, 0)
+                // (Sent from the box, it goes under its own id.)
+                compare(conv.boxHeldId, "n1")
+                conv.clearFiles()
+                conv.composeForTest().videoClip = null
+                conv.composeForTest().clear()
+            } else if (d.how === "back") {
                 chatBackend.mockReturns = Object.assign({}, chatBackend.mockReturns, { takeReturned: true })
                 chatBackend.composeReturned(top.chat, JSON.stringify({ text: "the other", qtHtml: true, html: "<p>the other</p>", media: [], files: ["/home/u/b.pdf"] }))
                 compare(text(conv), "the other")
@@ -593,13 +630,125 @@ Item {
                 const went = []
                 conv.send.connect(t => went.push([t, conv.pendingFiles.length]))
                 verify(conv.adoptAndSend(Object.assign({ heldId: "n1" }, top.m("the other"))))
-                compare(went, [["the other", 0]])
+                compare(went.map(w => w[0]), ["the other"])
                 compare(sends().length, 0, "the held one's file went")
+                compare(calls("sendNextAs"), [[top.chat, "n1"], [top.chat, ""]], "not under its id")
+                compare([text(conv), conv.boxHeldId], ["held one and more", "h1"], "the held one left its box")
             }
             verify(held.item("h1") !== null, "let go")
             tryCompare(conv, "boxHeldId", "h1", 3000)
             compare(text(conv), "held one and more")
             compare(conv.pendingFiles, ["/home/u/a.pdf"])
+        }
+
+        // One from New chat with a clip and files, the clip's message going
+        // without them: they're in the box for the next message, never
+        // among the held one's.
+        function test_a_first_messages_files_arent_the_held_ones() {
+            const it = top.item("h1", "held one")
+            it.message.files = ["/home/u/a.pdf"]
+            const held = restart([it], "")
+            realDrafts()
+            const conv = conversation(held)
+            tryCompare(conv, "boxHeldId", "h1")
+            conv.adoptAndSend(Object.assign({ heldId: "n1" }, top.m("the other"), { files: ["/home/u/b.pdf"], clip: { path: "/rec/a.mp4", spec: null, thumb: "" } }))
+            compare(conv.pendingFiles, ["/home/u/b.pdf"])
+            compare(held.item("h1").message.files, ["/home/u/a.pdf"])
+            compare(conv.boxHeldId, "")
+        }
+
+        // New chat's first message to somebody whose chat holds a draft of
+        // yours (it goes beside the box, TASK-1071), and OST quits before it
+        // went: after the restart it's there once, held, and the draft is as
+        // you left it. (TASK-1071 alone put it into the draft at the quit:
+        // with the held file it would have been there twice.)
+        function test_a_first_message_and_the_chats_draft_are_each_there_once_data() {
+            return [
+                { tag: "its file going up", files: ["/home/u/a.pdf"], clip: null },
+                { tag: "its clip being stored", files: [], clip: { path: "/rec/a.mp4", spec: null, thumb: "/rec/a.jpg" } },
+                { tag: "its clip being rendered", files: [], clip: { path: "", spec: { segments: [{ path: "/rec/part.mp4" }] }, thumb: "" } },
+                { tag: "its clip not stored, its chat closed", files: [], clip: { path: "/rec/a.mp4", spec: null, thumb: "" }, closed: true },
+            ]
+        }
+        function test_a_first_message_and_the_chats_draft_are_each_there_once(d) {
+            const held = restart([], "")
+            const mine = JSON.stringify({ text: "my own" })
+            const drafts = realDrafts({ [top.chat]: mine })
+            const conv = conversation(held)
+            conv.heldLiveChanged.connect(() => held.setLive(conv.heldLiveItems()))
+            tryVerify(() => text(conv) === "my own")
+            conv.adoptAndSend(Object.assign({ heldId: "n1" }, top.m("the first"), { files: d.files, clip: d.clip }))
+            compare(text(conv), "my own")
+            if (d.closed) {
+                conv.chatId = "19:elsewhere@thread.v2"
+                wait(100)
+                chatBackend.videoClipUploaded("/rec/a.mp4", JSON.stringify({ error: "offline" }))
+            }
+            const kept = file()
+            compare(kept.map(i => [i.id, i.chat]), [["n1", top.chat]])
+            // (The quit, as onAboutToQuit does it.)
+            backend.mockCalls = []
+            held.quitting = true
+            conv.saveDraft(conv.draftChat)
+            conv.discardClips()
+            compare(backend.mockCalls.filter(c => c[0] === "removeRecorderFile"), [], "its recording goes")
+            compare(JSON.parse(drafts[top.chat]).text, "my own", "in the draft too")
+            compare(file(), kept)
+            conv.destroy()
+            // The next start.
+            const next = restart(kept, "")
+            realDrafts(drafts)
+            const after = conversation(next)
+            readsHtml(after)
+            tryVerify(() => text(after) === "my own")
+            wait(300)
+            compare(text(after), "my own")
+            compare([after.boxHeldId, next.count(top.chat), after.waitingLineForTest().visible], ["", 1, true])
+            after.composeForTest().clear()
+            tryCompare(after, "boxHeldId", "n1", 3000)
+            compare(text(after), "the first")
+            compare(after.pendingFiles, d.files)
+            compare(!!after.composeForTest().videoClip, !!d.clip)
+            compare(sends().length, 0)
+        }
+
+        // A draft an earlier version wrote, with a first message that hadn't
+        // gone in it: a draft as any, nothing is held for it.
+        function test_a_draft_from_before_stays_a_draft() {
+            const held = restart([], "")
+            const drafts = realDrafts({ [top.chat]: JSON.stringify({ text: "the first\nmy own" }) })
+            const conv = conversation(held)
+            tryVerify(() => text(conv).indexOf("my own") > 0)
+            wait(300)
+            compare(text(conv).split("the first").length, 2)
+            compare([conv.boxHeldId, held.restored.length, conv.waitingLineForTest().visible], ["", 0, false])
+            conv.saveDraft(top.chat)
+            verify(drafts[top.chat].indexOf("the first") >= 0)
+        }
+
+        // One that waits beside the box for its clip: the line says so (no
+        // box shows it). It goes under its own id and is let go, but with a
+        // picture only once that is up.
+        function test_one_beside_the_box_is_let_go_once_it_went_data() { return [{ tag: "text", media: [] }, { tag: "with a picture", media: [{ kind: "pasted", src: "file:///tmp/ost-test-held.png", path: "/tmp/ost-test-held.png" }] }] }
+        function test_one_beside_the_box_is_let_go_once_it_went(d) {
+            const held = restart([], "")
+            realDrafts({ [top.chat]: JSON.stringify({ text: "my own" }) })
+            chatBackend.mockReturns = Object.assign({}, chatBackend.mockReturns, { sendWithClipTo: true })
+            const conv = conversation(held)
+            conv.heldLiveChanged.connect(() => held.setLive(conv.heldLiveItems()))
+            tryVerify(() => text(conv) === "my own")
+            compare(conv.waitingLineForTest().visible, false)
+            conv.adoptAndSend(Object.assign({ heldId: "n1" }, top.m("the first"), { html: "<p>the first</p>", media: d.media, clip: { path: "/rec/a.mp4", spec: null, thumb: "" } }))
+            compare([conv.waitingLineForTest().visible, conv.waitingLineForTest().text], [true, "A message is waiting to be sent"])
+            chatBackend.mockCalls = []
+            chatBackend.videoClipUploaded("/rec/a.mp4", JSON.stringify({ id: "v1", url: "https://x/v1" }))
+            compare(sends().map(c => [c[0], c[1]]), [["sendWithClipTo", top.chat]])
+            compare(chatBackend.mockCalls.filter(c => c[0] === "sendNextAs").map(c => c.slice(1)), [[top.chat, "n1"], [top.chat, ""]])
+            compare(file().map(i => [i.id, i.chat, i.posting, (i.message.clip || {}).id]), d.media.length ? [["n1", top.chat, true, "v1"]] : [])
+            compare(conv.waitingLineForTest().visible, false)
+            chatBackend.heldFilesSent("n1")
+            compare(file(), [])
+            compare(text(conv), "my own")
         }
 
         // A second one from New chat while the first waits in the box for
