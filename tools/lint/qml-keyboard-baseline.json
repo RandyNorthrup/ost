@@ -207,7 +207,6 @@
  "desktop/qml/RoleChangeDialog.qml": 2,
  "desktop/qml/RoomAutoExit.qml": 1,
  "desktop/qml/RoomNotice.qml": 1,
- "desktop/qml/RoomRemotePane.qml": 6,
  "desktop/qml/ScheduledMeetingCard.qml": 3,
  "desktop/qml/SearchCombobox.qml": 2,
  "desktop/qml/SearchPreview.qml": 2,
