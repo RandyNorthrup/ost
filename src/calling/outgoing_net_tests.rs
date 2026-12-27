@@ -3890,6 +3890,54 @@ fn a_held_meeting_takes_its_capability_updates_and_comes_back_with_them() {
     assert_eq!(c.capability().reactions, Some(false));
 }
 
+/// TASK-1221: after lost updates the meeting's word on hiding names and your
+/// role in it count again only once named: by an update (either way, even
+/// when it changes nothing), or by the conversation's answer to a request
+/// sent since, which an update since that loss outweighs.
+#[test]
+fn after_lost_updates_a_call_knows_what_was_named_since() {
+    use crate::calling::after_loss::{losses, note_loss};
+    let word = |hides: bool| {
+        json!({ "meetingDetails": { "meetingCapability": {
+            "maskIdentitiesForRole": if hides { "Attendee" } else { "" }, "lockMeeting": true } } })
+    };
+    let mut c = call();
+    assert!(c.after_loss().word_known(losses()) && c.after_loss().role_known(losses()));
+    note_loss();
+    let asked = losses();
+    assert!(!c.after_loss().word_known(asked) && !c.after_loss().role_known(asked));
+    // An answer that says nothing of it leaves it open.
+    assert!(!c.apply_answer(&json!({ "links": {} }), asked));
+    assert!(!c.after_loss().word_known(asked));
+    // One that does is taken, its word on hiding names alone.
+    assert!(c.apply_answer(&word(true), asked));
+    assert!(c.after_loss().word_known(asked));
+    assert!(c.capability().mask_identities && !c.capability().locked);
+    // (An older answer than what is known by now undoes nothing.)
+    assert!(!c.apply_answer(&word(false), asked));
+    assert!(c.capability().mask_identities);
+    // Your role, by a roster update.
+    let me = json!({ "callAgentPath": "conversation/rosterUpdate/", "body": { "participants": {
+        me_mri(): { "state": "active", "meetingRole": "presenter", "details": { "displayName": "Me" } } } } });
+    let people = crate::calling::roster::roster_delta(&me.to_string()).unwrap();
+    c.hear_roster(&people);
+    assert!(c.after_loss().role_known(asked));
+    // Lost again: the same word again by an update changes nothing shown,
+    // but is known, and an answer asked for before it is not taken.
+    note_loss();
+    let asked = losses();
+    assert!(!c.after_loss().word_known(asked));
+    c.apply_capability(&word(true));
+    assert!(c.after_loss().word_known(asked));
+    assert!(!c.apply_answer(&word(false), asked));
+    assert!(c.capability().mask_identities);
+    // Admitted from the lobby: the admission's word counts.
+    note_loss();
+    c.admit_from_lobby(&word(false));
+    assert!(c.after_loss().word_known(losses()));
+    assert!(!c.capability().mask_identities);
+}
+
 // --- The participant list as given, the recorder's invitation, re-offers
 // without media (TASK-0657) ------------------------------------------------
 

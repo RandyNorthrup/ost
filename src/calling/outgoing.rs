@@ -122,6 +122,9 @@ pub struct OutgoingCall {
     /// What the join's answer said about hiding names (meeting_options::
     /// masking_named): None when it said nothing (TASK-0901).
     masking_named: Option<bool>,
+    /// When the meeting's word on hiding names and our role in it were last
+    /// named, by the losses of updates up to then (TASK-1221).
+    after_loss: super::after_loss::AfterLoss,
     /// The meeting's call recorder: its command URL (Record and
     /// transcribe) and what it does (transcript, recording, captions,
     /// Copilot).
@@ -1514,6 +1517,7 @@ impl OutgoingCall {
         if let Some(c) = controller_link(&body) {
             self.controller = Some(c);
         }
+        self.after_loss.hear(update, super::after_loss::losses());
         if let Some(c) = super::meeting_options::meeting_capability_after(update, &self.capability)
         {
             self.capability = c;
@@ -3121,7 +3125,42 @@ impl OutgoingCall {
         &self.interpretation
     }
 
+    /// A roster update of the call (`people`): your role, when it gives
+    /// one, is known again after lost updates (after_loss, TASK-1221).
+    pub fn hear_roster(&mut self, people: &[super::roster::Participant]) {
+        let me = self.me.0["id"].as_str().unwrap_or_default();
+        self.after_loss
+            .hear_roster(people, me, super::after_loss::losses());
+    }
+
+    /// What of the meeting's state still counts after lost updates.
+    pub fn after_loss(&self) -> super::after_loss::AfterLoss {
+        self.after_loss
+    }
+
+    /// The conversation's answer (`reply`) to a request sent when updates
+    /// had been lost `asked` times: its word on hiding names, when it says
+    /// one and no update has named it since that loss, is the meeting's
+    /// now. True when that changed it.
+    pub fn apply_answer(&mut self, reply: &serde_json::Value, asked: u64) -> bool {
+        if self.after_loss.word_known(asked) {
+            return false;
+        }
+        let Some(hides) = super::meeting_options::masking_named(reply) else {
+            return false;
+        };
+        self.after_loss.word_named(asked);
+        std::mem::replace(&mut self.capability.mask_identities, hides) != hides
+    }
+
+    /// The asking sent when updates had been lost `asked` times is over
+    /// (after_loss::AfterLoss::asking_over).
+    pub fn asking_over(&mut self, asked: u64) {
+        self.after_loss.asking_over(asked);
+    }
+
     pub fn apply_capability(&mut self, json: &serde_json::Value) -> bool {
+        self.after_loss.hear(json, super::after_loss::losses());
         // (An update that leaves Hide attendee names out keeps it.)
         match super::meeting_options::meeting_capability_after(json, &self.capability) {
             Some(c) if c != self.capability => {
@@ -6951,6 +6990,9 @@ struct Placed<'a> {
     registered: serde_json::Value,
     /// The leg, kept alive since the acceptance.
     leg: super::call_links::Leg,
+    /// How often updates had been lost when the join was begun: one lost
+    /// since may be newer than its answer (TASK-1221).
+    losses_before: u64,
 }
 
 impl Placed<'_> {
@@ -6968,6 +7010,7 @@ impl Placed<'_> {
             links,
             registered,
             leg,
+            losses_before,
         } = self;
         let thread_id = params.thread_id;
         let CallLinks {
@@ -7081,6 +7124,7 @@ impl Placed<'_> {
             masking_named: serde_json::from_str::<serde_json::Value>(response)
                 .ok()
                 .and_then(|v| super::meeting_options::masking_named(&v)),
+            after_loss: super::after_loss::AfterLoss::new(losses_before),
             recorder: serde_json::from_str::<serde_json::Value>(response)
                 .map(|v| super::recorder::Tracker::from_join(&v))
                 .unwrap_or_default(),
@@ -7239,6 +7283,7 @@ async fn start_tagged(
 ) -> Result<OutgoingCall> {
     // (Until it is answered, and then counts itself, or is withdrawn.)
     let _open = super::open_calls::OpenCall::begin();
+    let losses_before = super::after_loss::losses();
     let mut config = Config::of_window()?;
     if config.get_skype_token().is_none_or(|t| t.is_expired())
         || super::consumer::calling_token_stale(&config)
@@ -7654,6 +7699,7 @@ async fn start_tagged(
         links,
         registered: created.registered.clone(),
         leg,
+        losses_before,
     }
     .answered(acceptance, media);
     let _ = call.links_update_here();

@@ -493,6 +493,32 @@ fn a_placed_preheat_notes_its_recorders() {
     assert!(p.early.is_empty(), "kept twice");
 }
 
+/// What the meeting says of itself before Join now (whether it hides names)
+/// is the joined call's too: noted on the call once it is placed, and until
+/// then kept for it (TASK-1221).
+#[test]
+fn a_preheat_keeps_the_meetings_capability_as_it_changes() {
+    let _server = MockServer::start();
+    let hides = conversation(json!({ "meetingDetails": { "meetingCapability": {
+        "maskIdentitiesForRole": "Attendee"
+    } } }));
+    let mut slot = preheated(None);
+    assert!(preheat_event(&mut slot, TAG, &hides));
+    let early = &slot.preheat.as_ref().unwrap().early;
+    assert_eq!(
+        *early,
+        [serde_json::from_str::<Value>(&hides).unwrap()],
+        "kept while it is placed"
+    );
+
+    let mut slot = preheated(Some(test_call::call()));
+    let capability = |slot: &CallSlot| slot.preheat.as_ref()?.call.as_ref().map(|c| c.capability());
+    assert!(!capability(&slot).unwrap().mask_identities);
+    assert!(preheat_event(&mut slot, TAG, &hides));
+    assert!(capability(&slot).unwrap().mask_identities);
+    assert!(slot.preheat.as_ref().unwrap().early.is_empty());
+}
+
 /// The main meeting's kept conversation, over the test server.
 async fn kept(server: &MockServer) -> outgoing::KeptConversation {
     struct NoEndpoint;
@@ -782,6 +808,47 @@ fn only_your_own_role_in_the_held_meeting_is_kept() {
     for other in [conversation(json!({})), "broken".to_string()] {
         assert!(held_main_self(&other, || panic!("asked who you are")).is_empty());
     }
+}
+
+/// Updates were lost while the main meeting is held: your role in it counts
+/// again once a roster update names it, not before, and the room's call
+/// learns nothing from that (TASK-1221).
+#[test]
+fn your_role_in_the_held_meeting_counts_again_once_it_is_named() {
+    use teams_cli::calling::after_loss::{losses, note_loss};
+    let _server = MockServer::start();
+    let mut slot = holding();
+    note_loss();
+    // (The count is the whole process's: another test's loss may follow.)
+    let now = losses();
+    let known = |slot: &CallSlot| {
+        (
+            slot.held_main
+                .as_ref()
+                .unwrap()
+                .0
+                .after_loss()
+                .role_known(now),
+            slot.outgoing.as_ref().unwrap().after_loss().role_known(now),
+        )
+    };
+    let me = test_call::me_mri();
+    let heard = |slot: &mut CallSlot, who: &str, says: Value| {
+        let mine = held_main_self(&roster(json!({ who: says })), || me.clone());
+        held_main_role_heard(slot, &mine);
+    };
+    assert_eq!(known(&slot), (false, false));
+    let presenter = json!({ "state": "active", "meetingRole": "presenter" });
+    heard(&mut slot, "8:orgid:someone", presenter.clone());
+    assert_eq!(known(&slot), (false, false), "somebody else's");
+    heard(&mut slot, &me, json!({ "state": "active" }));
+    assert_eq!(known(&slot), (false, false), "it names no role");
+    heard(&mut slot, &me, presenter);
+    assert_eq!(known(&slot), (true, false));
+    // Gone meanwhile: nothing to keep it with.
+    slot.held_main = None;
+    held_main_role_heard(&mut slot, &[]);
+    assert!(slot.held_main.is_none());
 }
 
 /// The rooms the held meeting lists, open or not; none while it says

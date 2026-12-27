@@ -7,6 +7,7 @@
 
 pub mod abs_send_time;
 pub mod active_speakers;
+pub mod after_loss;
 pub mod agenda;
 pub mod ai_interpreter;
 #[cfg(feature = "audio")]

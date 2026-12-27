@@ -3835,6 +3835,9 @@ async fn breakout_run_at(
 
 /// What the call window shows of a meeting once it's joined (or resumed).
 struct JoinedView {
+    call_id: String,
+    /// What of its state still counts after lost updates (TASK-1221).
+    after_loss: teams_cli::calling::after_loss::AfterLoss,
     invite: String,
     /// The meeting's chat as the join names it (a meeting joined by its ID
     /// learns it here, or on admission).
@@ -4029,6 +4032,8 @@ async fn load_dial_plan() {
 impl JoinedView {
     fn of(call: &OutgoingCall) -> Self {
         Self {
+            call_id: call.call_id().to_string(),
+            after_loss: call.after_loss(),
             invite: call.invite_url().unwrap_or_default().to_string(),
             thread: call.thread().to_string(),
             capability: call.capability(),
@@ -5668,9 +5673,36 @@ async fn preheat_for_prejoin(
     // placed, as a joined call's seed_roster asks, and again when updates
     // were lost).
     let mut asking = None;
+    // After lost updates, while names show by what was known before: the
+    // meeting asked how it stands (calling::ask_prejoin_meeting, with the
+    // losses it was asked at), and when to ask next (TASK-1221).
+    let mut answer: Option<(u64, tokio::sync::oneshot::Receiver<calling::MeetingAnswer>)> = None;
+    let mut askings = teams_cli::calling::after_loss::Askings::default();
     let fallback_at = opened + PSTN_CAPABILITIES_TIMEOUT;
     loop {
+        let ask_at = feed
+            .masking()
+            .filter(|m| answer.is_none() && m.losses() > 0 && m.unanswered(&user_mri_any_thread()))
+            .and_then(|m| Some((m.losses(), askings.next(m.losses())?)));
         tokio::select! {
+            () = tokio::time::sleep_until(ask_at.map_or(opened, |(_, at)| at.into())), if ask_at.is_some() => {
+                let asked = ask_at.map_or(0, |(losses, _)| losses);
+                let asking = calling::ask_prejoin_meeting(tag.clone(), link.clone(), user_mri_any_thread());
+                answer = Some((asked, asking));
+            }
+            said = async {
+                match answer.as_mut() {
+                    Some((asked, said)) => (*asked, said.await.unwrap_or_default()),
+                    None => std::future::pending().await,
+                }
+            }, if answer.is_some() => {
+                answer = None;
+                askings.over();
+                if let Some(m) = feed.masking() {
+                    m.asked_again(said.1, said.0, &user_mri_any_thread());
+                    m.apply(&qt, request.id());
+                }
+            }
             r = &mut start, if !placed => {
                 placed = true;
                 let mut slot = call_slot().lock().await;
@@ -5805,6 +5837,7 @@ async fn preheat_for_prejoin(
                             }
                             for v in &early {
                                 call.note_compliance(v);
+                                call.apply_capability(v);
                             }
                             p.call = Some(call);
                         }
@@ -5862,9 +5895,8 @@ async fn preheat_for_prejoin(
                 // the participant list is read anew (Codex security review).
                 let Some(ev) = ev else {
                     tracing::info!("pre-join: call updates may have been lost");
-                    if feed.lost()
-                        && let Some(m) = feed.masking()
-                    {
+                    feed.lost();
+                    if let Some(m) = feed.masking() {
                         m.apply(&qt, request.id());
                     }
                     let again = call_slot()
@@ -5900,6 +5932,8 @@ async fn preheat_for_prejoin(
                     tracing::info!("pre-join: the preheated call ended");
                     let mut slot = call_slot().lock().await;
                     prejoin_call_logic::ended(&mut slot, request.is_current(), &tag);
+                    drop(slot);
+                    feed.over(&qt, request.id());
                     expires = None;
                     if prejoin_call_logic::watch_over(placed, phone.decided(), expires) {
                         return;
@@ -5943,6 +5977,7 @@ async fn preheat_for_prejoin(
                         dispose_preheat(&mut slot, p);
                     }
                 }
+                feed.over(&qt, request.id());
                 expires = None;
                 if prejoin_call_logic::watch_over(placed, phone.decided(), expires) {
                     return;
@@ -5952,7 +5987,10 @@ async fn preheat_for_prejoin(
             // its request is out: let it finish (the cancel withdraws it,
             // a late answer is left above) rather than drop it, which
             // would leave a preheated endpoint in the meeting.
-            _ = stop.notified(), if placed => return,
+            _ = stop.notified(), if placed => {
+                feed.over(&qt, request.id());
+                return;
+            }
         }
     }
 }
@@ -14689,9 +14727,11 @@ pub(crate) fn note_chats_pushed(ids: &[String]) {
 
 /// Pushes were lost (the push channel's message loss, or falling behind):
 /// no kept copy is current until the chat list is read again.
+/// Nor is what the calls' meetings said (TASK-1221: after_loss).
 pub(crate) fn note_pushes_lost() {
     open_freshness().lock().unwrap().losses += 1;
     api::thread_read::pushes_lost();
+    teams_cli::calling::after_loss::note_loss();
 }
 
 /// The chat list was read in full and its rows are the window's now;
@@ -16296,6 +16336,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             );
             let mine = tagged_call_logic::held_main_self(json, crate::backend::user_mri_any_thread);
             if !mine.is_empty() {
+                tagged_call_logic::held_main_role_heard(&mut slot, &mine);
                 let _ = qt.queue(move |mut this| {
                     teams_cli::calling::roster::apply(
                         &mut this.as_mut().rust_mut().held_self,
@@ -16924,11 +16965,15 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                     }
                 });
             }
-            let changed =
-                conversation_update_logic::capability_changed(&mut *call_slot().lock().await, &v);
-            if let Some(cap) = changed {
-                tracing::info!(?cap, "meeting capability changed");
-                let _ = qt.queue(move |mut this| this.as_mut().show_capability(cap, true));
+            {
+                // (Queued under the lock: an answer on the meeting's state,
+                // links_answered, shows its capability the same way, and the
+                // later one is shown last.)
+                let mut slot = call_slot().lock().await;
+                if let Some(cap) = conversation_update_logic::capability_changed(&mut slot, &v) {
+                    tracing::info!(?cap, "meeting capability changed");
+                    let _ = qt.queue(move |mut this| this.as_mut().show_capability(cap, true));
+                }
             }
             // The meeting turned attendees' mics on or off: it gives or
             // takes away the link that asks it to unmute us (TASK-1152).
@@ -17151,6 +17196,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         tracing::info!(changes = delta.len(), "roster update");
         for p in delta.iter().filter(|p| p.room) {
             tracing::info!(room = %p.id, name = %p.name, active = p.active, "roster: a Teams Rooms device (deviceType room)");
+        }
+        if let Some(call) = call_slot().lock().await.outgoing.as_mut() {
+            call.hear_roster(&delta);
         }
         // Keep each call's merge legs (for a silent merge) up to date.
         let legs = teams_cli::calling::outgoing::roster_legs(json);
@@ -19291,6 +19339,7 @@ fn watch_meeting_pushes(
 /// (never two at once). The notice stays until a push comes.
 async fn resend_call_links(call_id: String) {
     let _turn = links_update::turn().lock().await;
+    let asked = teams_cli::calling::after_loss::losses();
     let update = {
         let slot = call_slot().lock().await;
         slot.outgoing
@@ -19311,15 +19360,166 @@ async fn resend_call_links(call_id: String) {
     // is the one that takes its callbacks to the live session.
     let answered = || update.answered(roster_pushes_of(&tag));
     match links_update::send_recorded(|| update.send(), wanted, answered).await {
-        Ok(reply) => tracing::info!(
-            call = %call_id,
-            answer = ?reply.as_object().map(|o| o.keys().cloned().collect::<Vec<_>>()),
-            "roster: the conversation took the call's callbacks again"
-        ),
+        Ok(reply) => {
+            tracing::info!(
+                call = %call_id,
+                answer = ?reply.as_object().map(|o| o.keys().cloned().collect::<Vec<_>>()),
+                "roster: the conversation took the call's callbacks again"
+            );
+            links_answered(&call_id, Some(&reply), asked).await;
+        }
         Err(e) => {
             tracing::warn!(call = %call_id, "roster: registering the call's callbacks again: {}", short_error(&e))
         }
     }
+}
+
+/// The conversation of call `call_id` answered (`reply`) a request sent
+/// when updates had been lost `asked` times: every such answer
+/// (UpdateConversationLinks, whatever it was sent for) comes through here,
+/// for what it says of the meeting's state after lost updates
+/// (OutgoingCall::apply_answer; TASK-1221).
+async fn links_answered(call_id: &str, reply: Option<&serde_json::Value>, asked: u64) {
+    let Some(qt) = CALL.thread() else {
+        return;
+    };
+    let mut slot = call_slot().lock().await;
+    let slot = &mut *slot;
+    let Some((shown, call)) = links_update::call_now(
+        slot.outgoing.as_mut(),
+        slot.held_main.as_mut().map(|(c, _, _)| c),
+        call_id,
+        |c| c.call_id(),
+    ) else {
+        return;
+    };
+    let changed = reply.is_some_and(|r| call.apply_answer(r, asked));
+    if shown && changed {
+        let cap = call.capability();
+        tracing::info!(
+            hides_names = cap.mask_identities,
+            "calls: the meeting's word on hiding names, asked for after lost updates"
+        );
+        let _ = qt.queue(move |mut this| this.as_mut().show_capability(cap, true));
+    }
+    if shown {
+        queue_after_loss(&qt, call);
+    }
+}
+
+/// What of the call's state still counts after lost updates, told to the
+/// window behind what was queued for it so far (under the slot's lock).
+fn queue_after_loss(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    call: &outgoing::OutgoingCall,
+) {
+    let (id, known) = (call.call_id().to_string(), call.after_loss());
+    let _ = qt.queue(move |_| calling::show_after_loss(&id, known));
+}
+
+/// After an event, or a loss of some ([`note_pushes_lost`]): the call
+/// shown's state as it counts now ([`queue_after_loss`]). Nothing before
+/// the first loss.
+async fn call_after_loss() {
+    if teams_cli::calling::after_loss::losses() == 0 {
+        return;
+    }
+    let Some(qt) = CALL.thread() else {
+        return;
+    };
+    if let Some(call) = call_slot().lock().await.outgoing.as_ref() {
+        queue_after_loss(&qt, call);
+    }
+}
+
+/// The meeting shown (call `id`) asked how it stands, after updates were
+/// lost and while names show by what was known before (TASK-1221): its
+/// conversation, by registering the call's callbacks where they are
+/// (UpdateConversationLinks: one request, nobody sees it; never a second
+/// join), at once, then as after_loss::asked_again_after says until its
+/// word on hiding names is known again, the call is gone or another loss
+/// starts over. Its answer doesn't name your role: that counts again with
+/// the next update that does.
+fn ask_shown_meeting(id: String) {
+    use teams_cli::calling::after_loss;
+    static ASKED: std::sync::Mutex<Option<(String, u64)>> = std::sync::Mutex::new(None);
+    fn asked_last() -> std::sync::MutexGuard<'static, Option<(String, u64)>> {
+        ASKED.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    let this = Some((id.clone(), after_loss::losses()));
+    if std::mem::replace(&mut *asked_last(), this.clone()) == this {
+        return;
+    }
+    runtime().spawn(async move {
+        for n in 1.. {
+            let asked = after_loss::losses();
+            let reply =
+                match tokio::time::timeout(after_loss::ANSWER_WAIT, meeting_state(&id)).await {
+                    Ok(Ok(reply)) => Some(reply),
+                    Ok(Err(e)) => {
+                        tracing::info!("calls: how the meeting stands: {}", short_error(&e));
+                        None
+                    }
+                    Err(_) => {
+                        tracing::info!("calls: how the meeting stands: no answer in time");
+                        None
+                    }
+                };
+            if let Some(call) = call_slot()
+                .lock()
+                .await
+                .outgoing
+                .as_mut()
+                .filter(|c| c.call_id() == id)
+            {
+                // (What the answer doesn't name counts as the strict side.)
+                call.asking_over(asked);
+            }
+            links_answered(&id, reply.as_ref(), asked).await;
+            if meeting_known(&id).await {
+                return;
+            }
+            let Some(wait) = after_loss::asked_again_after(n) else {
+                return;
+            };
+            tokio::time::sleep(wait).await;
+            let newer = *asked_last() != this;
+            if newer || meeting_known(&id).await {
+                return;
+            }
+        }
+    });
+}
+
+/// The conversation of the call shown (`id`) as it answers a registering
+/// of the call's callbacks where they are; in the turn of the other
+/// requests that do (never two at once).
+async fn meeting_state(id: &str) -> anyhow::Result<serde_json::Value> {
+    let _turn = links_update::turn().lock().await;
+    let (update, tag) = {
+        let slot = call_slot().lock().await;
+        slot.outgoing
+            .as_ref()
+            .filter(|c| c.call_id() == id)
+            .and_then(|c| Some((c.links_update_here()?, c.call_tag().to_string())))
+            .ok_or_else(|| anyhow::anyhow!("no conversation to ask"))?
+    };
+    let reply = update.send().await?;
+    update.answered(roster_pushes_of(&tag));
+    Ok(reply)
+}
+
+/// Whether the call shown (`id`)'s word on hiding names is from after the
+/// last loss (true too when the call is gone: nothing to ask).
+async fn meeting_known(id: &str) -> bool {
+    let slot = call_slot().lock().await;
+    slot.outgoing
+        .as_ref()
+        .filter(|c| c.call_id() == id)
+        .is_none_or(|c| {
+            c.after_loss()
+                .word_known(teams_cli::calling::after_loss::losses())
+        })
 }
 
 /// One look at the watched call `call_id` (tagged `tag`).
@@ -19447,6 +19647,7 @@ async fn move_call_links<F: std::future::Future<Output = ()>>(
             "calls: the push address changed; registering the call's callbacks there (UpdateConversationLinks)"
         );
         let started = std::time::Instant::now();
+        let asked = teams_cli::calling::after_loss::losses();
         // The answer recorded with the call as it comes, wherever the call
         // is then, even in neither slot (a breakout room being left:
         // resume_roster reads its list then). The pushes counted then: one
@@ -19471,6 +19672,7 @@ async fn move_call_links<F: std::future::Future<Output = ()>>(
             roster = links_update::answer_roster(&reply).is_some(),
             "calls: the conversation took the call's callbacks at the new push address"
         );
+        links_answered(&call_id, Some(&reply), asked).await;
         let shown = took_new_address(&call_id, |c| c.call_id(), &reply).await;
         if let Some((call_id, processing)) = shown {
             caught_up(call_id, processing).await;

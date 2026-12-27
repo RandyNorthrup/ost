@@ -110,6 +110,7 @@ pub fn call() -> OutgoingCall {
         interpretation: Default::default(),
         capability: Default::default(),
         masking_named: None,
+        after_loss: crate::calling::after_loss::AfterLoss::new(crate::calling::after_loss::losses()),
         recorder: Default::default(),
         ai_indicator: false,
         recording_consent: Default::default(),
