@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@ci-agent'
 created_date: '2026-12-25T05:22:00Z'
-updated_date: '2026-12-27T17:13:00Z'
+updated_date: '2026-12-27T20:46:00Z'
 labels:
   - desktop
   - startup
@@ -52,6 +52,8 @@ A slow start can't set it off: there is no time limit in it (by reading). Tried 
 The exit status when more than one applies: a top-level file that didn't load wins with 7, in every build; else a harness run keeps the status its QML ended it with (TASK-0801). 7 is also a harness run whose own mode file didn't load: the log tells them apart ("didn't load; quitting" or "HARNESS-MODES FAILED"). In a release build 7 has only the one meaning.
 
 Not verified: that the notification stays on a real desktop after OST has quit (a look on linuxlt is written down in the list of next looks); a damaged AppImage or Flatpak (the test needs a build that uses the system's Qt).
+
+A session bus that takes connections and never answers (2026-12-27, the Ubuntu 26.10 package job of #1184, run 52159944448): on a system with PipeWire, OST doesn't get as far as its window's load there. Qt makes its audio devices before that, PipeWire's client asks the session bus for realtime priority, and that wait has no limit: 111 s until the test stopped it, and `pw-cli info` alone was still waiting after 151 s (libpipewire 1.6.8). So the damaged install isn't told then, and an undamaged OST doesn't open either; the wait is older than this task (desktop/src/audio_start.rs starts OST again once, then waits). With QT_AUDIO_BACKEND=pulseaudio Qt's list is there in 0.9 s on the same bus (Qt 6.11.2), so the test uses that for its last part and checks what it is about: the socket is free before OST waits for the bus, and OST quits.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
