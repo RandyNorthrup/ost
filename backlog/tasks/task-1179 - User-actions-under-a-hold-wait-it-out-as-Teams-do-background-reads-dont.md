@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-26T00:10:00Z'
-updated_date: '2026-12-27T15:07:00Z'
+updated_date: '2026-12-27T21:30:00Z'
 labels:
   - chat
 dependencies: []
@@ -20,9 +20,9 @@ Teams 26334's chat-service transport retries every call after a 429: its retry p
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A person's own chat-service actions wait out a hold (up to Teams' 4 tries, each max(Retry-After, backoff)) through the one wait helper, instead of being refused at once; background reads keep being refused as TASK-0728 has them
-- [ ] #2 While an action waits, its place in the UI says so (as Teams shows it, read from the bundle first); a final failure says so where the action was made
-- [ ] #3 A wait ends early at quit, sign-out or an account change, and the action never runs with another account's client
+- [x] #1 A person's own chat-service actions wait out a hold (up to Teams' 4 tries, each max(Retry-After, backoff)) through the one wait helper, instead of being refused at once; background reads keep being refused as TASK-0728 has them
+- [x] #2 While an action waits, its place in the UI says so (as Teams shows it, read from the bundle first); a final failure says so where the action was made
+- [x] #3 A wait ends early at quit, sign-out or an account change, and the action never runs with another account's client
 - [ ] #4 Tests with a 429 then 200 for each action kind (one request reaches the server once), red-drilled
 <!-- AC:END -->
 
@@ -53,4 +53,7 @@ Built so far: the code for all four criteria (desktop/src/user_actions.rs, the c
 - Looked through for the same, nothing to change: pins read the chat's list again at each try; save, follow, mute, rename, a thread's read position, a request's answer, removing someone, leaving, a removed preview and a forward send what was chosen at the press and no time; a reaction and an edit carry the request's own time, which only says when it was made. A delete and an undone delete are told by the message's state, which is what was wanted whoever made it.
 - For criterion 4's live check: read an edited message back from the real service and compare its print with the one kept at the press (shown_print, edited_print). The tests' service gives the sent HTML back unchanged. If the real one rewrites it in a way the view doesn't even out, an edit that was saved always reads as "may not have been saved" and its text comes back: safe, but wrong each time. No recorded read-back of an edit is at hand to tell.
 - Joined with TASK-0883 (#1146): a press adds only its own emoticon to the Recent list the service has, so RecentWrites no longer leaves an earlier press's save out. It keeps each press until its emoticon is in the list and puts in all that are missing, with those pressed after them, in the order of the presses: also when an earlier one's reaction waited, or its save failed (every_emoticon_pressed_gets_into_recent_in_the_order_of_the_presses, a_recent_emoticon_not_saved_goes_with_the_next). Kept in memory, for the same sign-in only: one not saved when OST quits isn't in the list, though its reaction stands.
+
+- At a sign-out and at another account's sign-in the waiting actions go through the one list of TASK-0967 (forget_what_is_held), which hands them back so that the notice counts them; its test has an action and its file (what_a_run_holds_of_its_account_goes_from_memory_and_disk). teams-cli logout names the files itself and had left out user-actions.json, scheduled-cancels.json and account.json: they stayed until OST's next start. All are on its list, and teams_cli_logout_removes_every_state_file_a_sign_out_does ties the two lists together. PRIVACY.md and docs/security/data-flows.md name the three files.
+- Criterion 4 stays open: the 429-then-200 run for the other kinds, and the live check of an edit's print.
 <!-- SECTION:NOTES:END -->
