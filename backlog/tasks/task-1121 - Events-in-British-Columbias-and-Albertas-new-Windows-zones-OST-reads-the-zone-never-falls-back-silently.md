@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-24T21:57:00Z'
-updated_date: '2026-12-27T16:08:00Z'
+updated_date: '2026-12-27T18:08:00Z'
 labels:
   - bug
   - calendar
@@ -51,4 +51,8 @@ Rebased onto main 41c04ae86 on 2026-12-27 (two commits). Solved by hand in calen
 Cloud run 1121 (2026-12-27 14:49-16:04 UTC, the three commits on main 41c04ae86, Rust 1.93.1): check, clippy with and without the harness, and the test set of CI green (teams-cli 1400, ost-vfx 156, ost-desktop 4859 and 10). Red drills, each red where written before the run and nowhere else: zone_named by exact Windows ids only (new_zones_by_key_and_unknown_ones_in_the_log); an unknown zone's changed series time not refused, for Outlook (three tests of calendar_unknown_zone_tests) and for a personal account and a channel (two); the Meetings search with Pacific for Vancouver (the_meetings_tab_asks_in_a_zone_that_keeps_british_columbias_time).
 
 #3: the ids sent for Vancouver and Edmonton come from the list Teams itself uses, so they are names the services already know; the two new Windows names are read, never sent for an IANA zone.
+
+Rebased onto main 761bd0da8 on 2026-12-27, after #1162 (TASK-1039). Its count of the meetings left for "this and all following events" took the series' zone with a fallback of its own to the system's zone, in the save and in the form's words. Solved by hand in calendar.rs: one function, series_zone, gives the zone for a series' times, for that count and for the words; a name nothing knows gives none. The day of the split is then counted from the series' first meeting (split_from_first: whole days between the two starts, on range.startDate), so the save still works; the form has no first meeting, so it names no number and no last day. An all-day occurrence is told by its date in any zone, as before.
+
+Runs for this rebase (GitHub, 2026-12-27 17:41 UTC, on main 761bd0da8): clippy green. Red drills, each red where written before the run and nowhere else: series_zone falling back to another zone (six tests: three of calendar_unknown_zone_tests, a_split_in_a_zone_ost_doesnt_know_counts_from_the_first_meeting, and the desktop's two of the count); three faults in one run, one test each: the last day kept when the number can't be told (this_and_following_says_how_many_meetings_are_left), the first meeting not handed to the save (this_and_following_in_a_zone_ost_doesnt_know_sends_11_meetings), whole days without rounding (a_split_from_the_first_meeting_rounds_a_clock_change).
 <!-- SECTION:NOTES:END -->
