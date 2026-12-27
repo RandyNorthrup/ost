@@ -2618,9 +2618,12 @@ fn a_recorder_back_after_leaving_is_asked_about_anew() {
     let heldev = &heldev[..heldev.find("\n}\n").unwrap()];
     assert!(heldev.contains("tag.unwrap_or_default(),"));
     assert!(heldev.contains("held_compliance_rejoins("));
-    let at = src.find("c.note_reduced_bots(event);").unwrap();
+    assert!(event.contains("tagged_call_logic::note_held_main(&mut slot, event);"));
+    assert!(event.contains("tagged_call_logic::held_main_recorders("));
+    let main = include_str!("tagged_call_logic.rs");
+    let at = main.find("c.note_reduced_bots(event);").unwrap();
     assert!(
-        src[at..at + 2000].contains("held_compliance_rejoins(&tag, &recorders, &reduced, &held)")
+        main[at..at + 2000].contains("held_compliance_rejoins(tag, &recorders, &reduced, &held)")
     );
     let at = src.find("fn held_compliance_rejoins(").unwrap();
     let f = &src[at..];
@@ -2741,7 +2744,9 @@ fn a_held_call_asks_about_its_reduced_recorders_when_back() {
     let restore = back.find("this.restore_held_call(ui)").unwrap();
     assert!(back[restore..].contains("fetch_compliance_of_call(&qt, reduced, None)"));
     let backend = include_str!("backend.rs");
-    assert!(backend.contains("c.note_reduced_bots(event);"));
+    assert!(backend.contains("tagged_call_logic::note_held_main(&mut slot, event);"));
+    let main = include_str!("tagged_call_logic.rs");
+    assert!(main.contains("c.note_reduced_bots(event);"));
     let calling = include_str!("backend_calling.rs");
     let at = calling.find("let reduced = main.reduced_bots();").unwrap();
     let back = &calling[at..];
@@ -6338,9 +6343,13 @@ fn a_held_main_meetings_role_change_is_kept_and_never_overwritten() {
     assert_eq!(resumed_role(&[p(me, "")], me), None);
     assert_eq!(resumed_role(&[p(ANN, "presenter")], me), None);
     let src = include_str!("backend.rs");
-    assert!(src.contains(
-        "let mine = held_main_roster_self(delta, &crate::backend::user_mri_any_thread());"
-    ));
+    assert!(
+        src.contains(
+            "tagged_call_logic::held_main_self(json, crate::backend::user_mri_any_thread)"
+        )
+    );
+    let main = include_str!("tagged_call_logic.rs");
+    assert!(main.contains(".map(|delta| held_main_roster_self(delta, &me()))"));
     assert!(
         src.contains(
             "if listed_role.is_none() {\n                this.as_mut().apply_roster(mine);"
@@ -6352,7 +6361,8 @@ fn a_held_main_meetings_role_change_is_kept_and_never_overwritten() {
     let held = &held[..held
         .find("// A live meeting the Live meetings dialog watches.")
         .unwrap()];
-    assert!(held.contains("if c.apply_capability(event) {"));
+    assert!(held.contains("tagged_call_logic::note_held_main(&mut slot, event);"));
+    assert!(main.contains("if c.apply_capability(event) {"));
     assert!(include_str!("backend_calling.rs").contains("let view = JoinedView::of(&main);"));
 }
 
