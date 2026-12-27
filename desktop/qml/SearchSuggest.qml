@@ -195,6 +195,18 @@ FluentSurface {
     }
     readonly property var metaIcons: ({ attach: "attach-20", image: "image-20", link: "link-16", important: "important-20", mention: "mention-16", urgent: "important-20-filled" })
 
+    // The dropdown keeps what its rows and buttons don't take, so nothing
+    // under it gets it (TASK-1005): right-clicks, clicks and taps on its
+    // empty places, hover and the wheel. The rows and buttons take their
+    // own press (ReleaseWithinBounds): with the default policy it also
+    // reaches the handlers under the dropdown.
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.AllButtons
+        hoverEnabled: true
+        onWheel: w => w.accepted = true
+    }
+
     // Scope pills; with one chosen, it (filled, with ×), its filters and
     // the from:<person> pill (TitleBar's pillList).
     Item {
@@ -244,6 +256,7 @@ FluentSurface {
                     FluentIcon { visible: pill.chosen; x: parent.width - 24; anchors.verticalCenter: parent.verticalCenter; name: "dismiss-12"; size: 12; color: root.th.textOnBrand }
                     HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
+                        gesturePolicy: TapHandler.ReleaseWithinBounds
                         onTapped: {
                             if (root.pillList.length) root.pickPill(pill.modelData)
                             else root.pickScope(pill.chosen ? "" : pill.modelData.key)
@@ -337,7 +350,7 @@ FluentSurface {
         color: on ? root.th.menuHover : "transparent"
         border.width: ringed ? 2 : 0; border.color: root.th.text
         HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: root.activate(rf.it) }
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.activate(rf.it) }
     }
     // Teams' secondary actions for a row (see the top).
     function eventState(e) {
@@ -386,7 +399,7 @@ FluentSurface {
                 color: abh.hovered ? root.th.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : "transparent"
                 FluentIcon { anchors.centerIn: parent; name: ab.modelData.icon; size: 20; color: abh.hovered ? root.th.brand : root.th.onFill(ab, root.th.textStrong) }
                 HoverHandler { id: abh; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.action(ra.it, ab.modelData.act) }
+                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.action(ra.it, ab.modelData.act) }
                 ToolTip.visible: abh.hovered; ToolTip.delay: 500; ToolTip.text: ab.modelData.label
                 Accessible.role: Accessible.Button
                 Accessible.name: ab.modelData.label
@@ -638,7 +651,7 @@ FluentSurface {
             Text { x: 0; y: 41; width: 80; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: pc.first; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
             Text { x: 0; y: 58; width: 80; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: pc.rest; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
             HoverHandler { id: pch; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.activate(pc.it) }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.activate(pc.it) }
             Accessible.role: Accessible.ListItem
             Accessible.name: qsTr("Person") + " " + nm
         }
@@ -660,7 +673,7 @@ FluentSurface {
                 RoundedCorners { anchors.fill: parent; radius: 8; background: root.th.menu }
             }
             HoverHandler { id: ich; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.activate(ic.it) }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.activate(ic.it) }
             Accessible.role: Accessible.ListItem
             Accessible.name: qsTr("Image")
         }
@@ -711,7 +724,7 @@ FluentSurface {
                 Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: (parent.parts[1] || "").trim(); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.brand }
             }
             HoverHandler { id: enterHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.activate({ kind: "enter" }) }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.activate({ kind: "enter" }) }
             Accessible.role: Accessible.Button
             Accessible.name: root.enterLabel.arg(qsTr("Enter"))
         }
@@ -730,7 +743,7 @@ FluentSurface {
                         color: thh.hovered ? root.th.menuHover : "transparent"
                         FluentIcon { anchors.centerIn: parent; size: 16; name: parent.modelData.icon; color: thh.hovered ? root.th.brand : root.th.textStrong }
                         HoverHandler { id: thh; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: root.feedback(parent.modelData.kind) }
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.feedback(parent.modelData.kind) }
                         Accessible.role: Accessible.Button
                         Accessible.name: modelData.name
                     }
