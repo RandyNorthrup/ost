@@ -95,6 +95,7 @@ fn forget_session_tokens() {
     forget_minted();
     crate::api::loop_page::clear();
     forget_account_caches();
+    forget_opened_chats();
 }
 
 /// What the API kept of the account in memory, process-wide: Teams free's
@@ -123,6 +124,16 @@ thread_local! {
     /// ([`forget_account_caches`]).
     pub(crate) static CLEAR_ACCOUNT_CACHES: std::cell::Cell<bool> =
         const { std::cell::Cell::new(false) };
+}
+
+/// What the chats' opens kept of the account in memory: their threads, the
+/// drafts list, the suggested replies. (The same account signing in again
+/// would take them, though it has heard of no change meanwhile. In tests,
+/// this test's server's alone.)
+pub(crate) fn forget_opened_chats() {
+    crate::api::thread_read::forget_account();
+    crate::api::drafts_kept::forget_account();
+    crate::api::smart_replies::forget_account();
 }
 
 /// Who a minted token is for: the profile, how it signed in (the client

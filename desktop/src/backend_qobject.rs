@@ -6991,6 +6991,7 @@ fn forget_shown_account() {
     // and without its timeline a copy from disk shown first would open
     // warm with it; Codex on #824.)
     open_extras().lock().unwrap().clear();
+    super::open_kept::forget();
     read_at_open().lock().unwrap().clear();
     chat::set_current_chat_id(QString::default());
     chat::set_current_chat_name(QString::default());

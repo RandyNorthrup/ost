@@ -114,3 +114,24 @@ fn feedback_categories_follow_the_kinds_shown() {
     let r = feedback_report(&[], "", &k(&["reply"]), None);
     assert_eq!(r.kind, "problem");
 }
+
+/// A sign-in's end takes the kept suggestions from memory, and those whose
+/// conversation's read was on its way aren't kept after it (TASK-1099).
+#[tokio::test]
+async fn kept_suggestions_dont_outlive_the_sign_in() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let (me, chat) = (
+        client.self_mri().unwrap(),
+        "19:signed-out-net1099@thread.v2",
+    );
+    let conversation = json!({ "properties": { "quickReplyAugmentation": "{}" } });
+    note_read(&client, chat, pushes(&client, chat), &conversation);
+    assert!(kept(&me, chat).is_some());
+    crate::auth::oauth::forget_opened_chats();
+    assert!(kept(&me, chat).is_none());
+    let before = pushes(&client, chat);
+    crate::auth::oauth::forget_opened_chats();
+    note_read(&client, chat, before, &conversation);
+    assert!(kept(&me, chat).is_none());
+}

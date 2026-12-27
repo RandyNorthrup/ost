@@ -13773,15 +13773,23 @@ impl qobject::ChatBackend {
                 crate::open_timing::mark("gui: result applied", 0.0, 0);
                 // Another chat was opened since: its load has taken over.
                 let Some(done) = this.as_mut().rust_mut().messages_loads.done(number) else {
+                    super::open_kept::over(&wanted, this.rust().messages_loads.opening());
                     return;
                 };
                 this.as_mut().set_messages_loading(false);
                 // Ignore a late answer for a chat the user has already left.
                 if this.rust().current_chat_id.to_string() != wanted {
+                    super::open_kept::over(&wanted, None);
                     return;
                 }
-                if std::mem::take(&mut this.as_mut().rust_mut().scheduled_after_load) {
+                // (An earlier visit's isn't this one's: the one read anew
+                // below is, and what comes after it.)
+                let scheduled = !done.stale
+                    && std::mem::take(&mut this.as_mut().rust_mut().scheduled_after_load);
+                if scheduled {
                     this.as_mut().load_scheduled();
+                } else {
+                    super::open_kept::over(&wanted, None);
                 }
                 match result {
                     // (An earlier visit's, the chat left and opened again

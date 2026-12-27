@@ -247,6 +247,22 @@ pub fn kept(owner: &str, chat: &str) -> Option<Option<SuggestionSet>> {
     with_set(owner, chat, |s| s.1.clone()).map(|set| set.as_deref().and_then(parse))
 }
 
+/// The sign-in has ended, or another was stored: no set it kept stays in
+/// memory, nor does one whose read is on its way. (In tests, this test's
+/// server's alone.)
+pub(crate) fn forget_account() {
+    let Some(scope) = super::missing::ended_scope() else {
+        return;
+    };
+    if let Some(sets) = SETS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        for (key, set) in sets.iter_mut() {
+            if super::missing::name_in(key, &scope).is_some() {
+                *set = (set.0 + 1, None);
+            }
+        }
+    }
+}
+
 /// A new start, for tests: no set of `owner`'s `chat`.
 #[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(ost_coverage, coverage(off))]

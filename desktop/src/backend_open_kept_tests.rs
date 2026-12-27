@@ -924,6 +924,65 @@ async fn suggested_replies_take_no_read_of_their_own() {
     assert_eq!(sent_since(from), ["read horizons"]);
 }
 
+/// A chat left while it loads (for a channel, say), or a load that tries
+/// again what failed: its open is over, so a later read of its thread (its
+/// tabs, to change one) is the service's. Its newer load goes on with it.
+#[tokio::test]
+async fn an_open_no_load_follows_is_over() {
+    let stage = Stage::new().await;
+    let id = "19:left-net0935@thread.v2";
+    let chat = Chat::on(&stage.server, id);
+    chat.restart();
+    chat.select(M2, "5/7").await;
+    chat.change(|s| s.topic("New"));
+    let client = TeamsClient::new().await.unwrap();
+    let topic = || async {
+        let tabs = api::tab_add::thread_properties(&client, id).await;
+        tabs.unwrap()["topic"].as_str().map(str::to_string)
+    };
+    for running in [Some("19:channel-net0935@thread.tacv2"), None] {
+        read_at_open().lock().unwrap().remove(id);
+        let row = RowNow {
+            last: Some(M2.into()),
+            thread: Some("5/7".into()),
+        };
+        drop(begin(id, &row));
+        assert_eq!(topic().await.as_deref(), Some("Plans"));
+        over(id, Some(id));
+        assert_eq!(topic().await.as_deref(), Some("Plans"));
+        over(id, running);
+        assert_eq!(topic().await.as_deref(), Some("New"));
+    }
+}
+
+/// However a load's answer is taken, its open ends: with load_scheduled's
+/// turn, or by [`over`].
+#[test]
+fn every_answer_of_a_load_ends_its_open() {
+    let src = include_str!("backend_chat.rs");
+    let f = &src[src.find("fn start_messages_load_as(").expect("the load")..];
+    let f = &f[f.find("let _ = qt.queue(").expect("its answer")..];
+    let f = &f[..f.find("match result {").expect("what it shows")];
+    let ways: Vec<_> = f.split("return;").collect();
+    assert_eq!(ways.len(), 3, "taken over, left, shown");
+    for way in ways {
+        assert!(way.contains("open_kept::over(&wanted, "), "{way}");
+    }
+}
+
+/// What was noted of the account's opens goes with its views.
+#[tokio::test]
+async fn nothing_noted_of_an_open_outlives_the_views() {
+    let _turn = KEPT_OPEN_TURN.lock().await;
+    let id = "19:noted-net0935@thread.v2";
+    read_at_open().lock().unwrap().insert(id.into(), None);
+    opened_from_disk(id, true);
+    want_replies(id);
+    assert!(loaded(id));
+    forget();
+    assert!(!loaded(id));
+}
+
 /// The other account's chat of the same id: nothing kept of the first's
 /// shows in it.
 #[tokio::test]

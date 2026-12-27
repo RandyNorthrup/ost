@@ -75,6 +75,21 @@ pub(super) fn loaded(chat: &str) -> bool {
     o.late.contains_key(chat) || o.replies.as_deref() == Some(chat)
 }
 
+/// `chat`'s load has ended, and [`loaded`] doesn't follow: the chat was left,
+/// or the load tried again what failed. Its open is over, so its thread's
+/// next read is a new one; unless `running`, the chat loading now, is this
+/// one again.
+pub(super) fn over(chat: &str, running: Option<&str>) {
+    if running != Some(chat) {
+        thread_read::opened(chat);
+    }
+}
+
+/// Nothing noted of the account's opens stays: its views go.
+pub(super) fn forget() {
+    *opens() = Opens::default();
+}
+
 /// The suggested replies of `chat`, loading now, are wanted with it.
 pub(super) fn want_replies(chat: &str) {
     opens().replies = Some(chat.to_string());
