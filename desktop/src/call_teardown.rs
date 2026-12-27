@@ -30,6 +30,7 @@
 //!   after at most [`LEAVES_WITHIN`].
 
 use super::*;
+use futures::StreamExt;
 use teams_cli::calling::open_calls::{self, OpenCall};
 
 /// The longest an exit waits for its leaves.
@@ -229,9 +230,11 @@ async fn leave_all(leaving: Leaving) {
 }
 
 /// Until no call is left to end: what lands in the slot meanwhile
-/// ([`take_late`]) is left as it comes.
+/// ([`take_late`]) is left as it comes, whatever other leaves still wait
+/// for their answer.
 async fn leave_what_lands_late() {
     let mut open = open_calls::count();
+    let mut leaves = futures::stream::FuturesUnordered::new();
     loop {
         let landed = late_landed().notified();
         tokio::pin!(landed);
@@ -240,18 +243,14 @@ async fn leave_what_lands_late() {
         // there, so none is missed once the count is zero.)
         let idle = *open.borrow_and_update() == 0;
         let calls = std::mem::take(&mut *late());
-        let none = calls.is_empty();
-        for leaving in calls {
-            leave_all(leaving).await;
-        }
-        if idle && none {
+        leaves.extend(calls.into_iter().map(leave_all));
+        if idle && leaves.is_empty() {
             return;
         }
-        if none {
-            tokio::select! {
-                _ = open.changed() => {}
-                _ = &mut landed => {}
-            }
+        tokio::select! {
+            _ = open.changed() => {}
+            _ = &mut landed => {}
+            Some(()) = leaves.next() => {}
         }
     }
 }

@@ -286,6 +286,59 @@ async fn a_call_landing_after_the_exit_took_the_slot_is_left_too() {
     assert!(late().is_empty(), "what landed was left");
 }
 
+/// Until a request to `link` has reached the service.
+async fn sent(server: &MockServer, link: &str) {
+    while server.requests_to(link).is_empty() {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
+/// Two calls land one after the other as OST quits, and the first one's
+/// hang-up isn't answered: the second's leave goes out all the same, within
+/// the limit, and the exit still waits for the first (Codex on #1170).
+#[tokio::test]
+async fn a_late_calls_leave_waits_for_no_other_leaves_answer() {
+    let _turn = EXIT_WAITS.lock().await;
+    let _here = open_calls::count_here();
+    let server = MockServer::start();
+    let (first, second) = (test_call::leg("callLeg"), test_call::l("leave"));
+    // Answered only once the test says so.
+    let (answer, told) = std::sync::mpsc::channel::<()>();
+    let told = std::sync::Mutex::new(told);
+    server.on("DELETE", &first, move |_| {
+        let _ = told.lock().unwrap().recv();
+        Reply::json(200, serde_json::json!({}))
+    });
+    server.json("POST", &second, 200, serde_json::json!({}));
+    take_late(&mut CallSlot {
+        outgoing: Some(test_call::call()),
+        ..CallSlot::default()
+    });
+    let exit = within(leave_everything(Leaving::default()), LEAVES_WITHIN);
+    tokio::pin!(exit);
+    let both_sent = async {
+        sent(&server, &first).await;
+        take_late(&mut CallSlot {
+            preheat: Some(preheat("exit-test-late", Some(test_call::call()))),
+            ..CallSlot::default()
+        });
+        sent(&server, &second).await;
+    };
+    tokio::select! {
+        _ = &mut exit => {
+            // (Kept once for the process: not for the next test to leave.)
+            late().clear();
+            panic!("the exit ended before the second call's leave was sent");
+        }
+        () = both_sent => {}
+    }
+    let early = tokio::time::timeout(std::time::Duration::from_millis(100), &mut exit).await;
+    assert!(early.is_err(), "the exit waits for the first one's answer");
+    answer.send(()).expect("the first hang-up is waiting");
+    assert!(exit.await, "within the limit");
+    assert!(late().is_empty(), "nothing is left to leave");
+}
+
 /// Every placement and answer is waited for: each task holds the exit's
 /// guard until it has finished, its cancel or hang-up included.
 #[test]
