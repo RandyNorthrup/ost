@@ -102,7 +102,7 @@ Window {
         // are relative to where the surface is, which changes only once the
         // compositor has the new margins, so after each move the positions
         // reported in the next 60 ms (still from the old place) are let go.
-        DragHandler {
+        AppDrag {
             target: null
             property point grab
             onActiveChanged: if (active) { if (cw.layered) grab = centroid.position; else cw.startSystemMove() }

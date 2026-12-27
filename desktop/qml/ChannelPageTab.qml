@@ -102,7 +102,7 @@ Rectangle {
             id: locations
             x: parent.width - width - 16; y: parent.height
             padding: 12
-            background: Rectangle { radius: 8; color: root.th.menu; border.color: root.th.dividerSoft }
+            background: Rectangle { radius: 8; color: root.th.menu; border.color: root.th.dividerSoft; PopupShield {} }
             contentItem: Column {
                 spacing: 6
                 Text { text: qsTr("Shared locations"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.text }

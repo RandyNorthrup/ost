@@ -2665,6 +2665,7 @@ Window {
         focus: true
         closePolicy: QC.Popup.CloseOnEscape | QC.Popup.CloseOnPressOutsideParent
         background: Item {
+            PopupShield {}
             FluentSurface { anchors.fill: parent; depth: 16; radius: 4; color: theme.pick("#FFFFFF", "#292929", "#000000") }
             Rectangle {
                 x: 13.14 - width / 2; y: parent.height - 1 - height / 2

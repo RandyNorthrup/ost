@@ -176,7 +176,7 @@ Item {
         width: 12; height: 12; radius: 6
         color: "#FFFFFF"; border.color: "#DDDDDD"; border.width: 1
         HoverHandler { cursorShape: hd.kind === "turn" ? Qt.CrossCursor : hd.kind === "side" ? Qt.SizeHorCursor : Qt.SizeFDiagCursor }
-        DragHandler {
+        AppDrag {
             target: null
             onActiveChanged: if (active) hd.began()
             onCentroidChanged: if (active) {

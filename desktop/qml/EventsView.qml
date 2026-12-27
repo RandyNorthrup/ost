@@ -4510,7 +4510,7 @@ Rectangle {
                             x: (cropBox.width - width) / 2 + dragX; y: (cropBox.height - height) / 2 + dragY
                             property real dragX: 0
                             property real dragY: 0
-                            DragHandler { target: null; onTranslationChanged: { cropImg.dragX += translation.x - (cropImg._lx || 0); cropImg.dragY += translation.y - (cropImg._ly || 0); cropImg._lx = translation.x; cropImg._ly = translation.y }
+                            AppDrag { target: null; onTranslationChanged: { cropImg.dragX += translation.x - (cropImg._lx || 0); cropImg.dragY += translation.y - (cropImg._ly || 0); cropImg._lx = translation.x; cropImg._ly = translation.y }
                                           onActiveChanged: { cropImg._lx = 0; cropImg._ly = 0 } }
                             property real _lx: 0
                             property real _ly: 0

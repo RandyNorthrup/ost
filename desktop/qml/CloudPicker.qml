@@ -963,7 +963,7 @@ Popup {
                     onPointChanged: if (hovered) scrub.point(point.position.y)
                     onHoveredChanged: if (!hovered && !scrub.dragging) scrub.pointY = -1
                 }
-                DragHandler {
+                AppDrag {
                     target: null; xAxis.enabled: false
                     onActiveChanged: { scrub.dragging = active; if (!active && !chHover.hovered) scrub.pointY = -1 }
                     onCentroidChanged: if (active) { scrub.point(centroid.position.y); dlg.scrollToDate(scrub.dateAt(scrub.pointY)) }

@@ -128,6 +128,7 @@ Popup {
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     background: Item {
+        PopupShield {}
         // (The beak: a 16 px square turned 45°, centred on the left edge.)
         Rectangle { x: -8; y: 8; width: 16; height: 16; rotation: 45; color: root.th.menu; border.width: root.th.highContrast ? 1 : 0; border.color: root.th.text }
         FluentSurface { anchors.fill: parent; depth: 16; radius: 8; color: root.th.menu }

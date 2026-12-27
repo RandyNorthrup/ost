@@ -483,7 +483,7 @@ Item {
         padding: 3
         width: implicitWidth
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-        background: Rectangle { color: root.th.hc("#CC292827", "#000000"); radius: 2 }
+        background: Rectangle { color: root.th.hc("#CC292827", "#000000"); radius: 2; PopupShield {} }
         // Placed above the buttons, as tall as the room there allows (the
         // rest scrolls, as in Teams' player).
         property real anchorX: 0

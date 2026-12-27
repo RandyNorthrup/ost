@@ -59,7 +59,7 @@ Item {
             height: area.h0 * area.fit * root.zoom
             x: (area.width - width) / 2
             y: (area.height - height) / 2 - 10.5
-            DragHandler { enabled: root.zoom > 1 }
+            AppDrag { enabled: root.zoom > 1 }
         }
     }
 

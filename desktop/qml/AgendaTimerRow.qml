@@ -324,7 +324,7 @@ Item {
                 HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
                 // A click opens the editor (read-only: marks it discussed);
                 // a drag of 8 px reorders; a right-click opens Move left/right.
-                DragHandler {
+                AppDrag {
                     id: pillDrag
                     enabled: !root.viewOnly && root.newIndex < 0 && !root.dragging
                     target: null
@@ -454,7 +454,7 @@ Item {
                 ToolTip.delay: 500
                 ToolTip.text: qsTr("Drag to resize section")
                 readonly property real msPerPx: root.total / Math.max(1, root.avail)
-                DragHandler {
+                AppDrag {
                     id: handleDrag
                     target: null
                     dragThreshold: 0
@@ -601,6 +601,7 @@ Item {
             index = -1
         }
         background: Item {
+            PopupShield {}
             FluentSurface { anchors.fill: parent; depth: 16; radius: 4; color: root.th.surface }
             // The arrow toward the topic.
             Rectangle {

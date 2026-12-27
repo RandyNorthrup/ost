@@ -1562,7 +1562,7 @@ Rectangle {
         activeFocusOnTab: false
         HoverHandler { cursorShape: Qt.SplitHCursor }
         property real startWidth: 0
-        DragHandler {
+        AppDrag {
             id: resizeDrag
             target: null
             xAxis.enabled: true; yAxis.enabled: false
@@ -2763,7 +2763,7 @@ Rectangle {
         readonly property bool dragged: !!root.drag && root.drag.group === dragGroup && root.drag.key === chat.id && !root.dragCancelled
         opacity: dragged ? 0.5 : 1
         readonly property bool reorderingThis: root.reordering(dragGroup, chat.id)
-        DragHandler {
+        AppDrag {
             target: null
             enabled: !root.filtered && !root.reorderKey && (row.dragGroup !== "" || root.crossDrag)
             dragThreshold: 4
@@ -3389,7 +3389,7 @@ Rectangle {
         onDragGroupChanged: reg()
         opacity: !!root.drag && root.drag.group === dragGroup && root.drag.key === channel.id && !root.dragCancelled ? 0.5 : 1
         readonly property bool reorderingThis: root.reordering(dragGroup, channel.id)
-        DragHandler {
+        AppDrag {
             target: null
             // (A channel a section holds drags from there, not from under
             // its team, where letting go would take it out of the section.)
@@ -3499,7 +3499,7 @@ Rectangle {
             Component.onDestruction: if (key) root.unregisterDrag("teams", key, teamHeader)
             opacity: !!root.drag && root.drag.group === "teams" && root.drag.key === key && !root.dragCancelled ? 0.5 : 1
             readonly property bool reorderingThis: root.reordering("teams", key)
-            DragHandler {
+            AppDrag {
                 target: null
                 enabled: root.teamsReorderable && !root.reorderKey && teamHeader.key !== ""
                 dragThreshold: 4
@@ -3746,7 +3746,7 @@ Rectangle {
         Component.onCompleted: root.sectionHeaderMade(sh, true)
         Component.onDestruction: root.sectionHeaderMade(sh, false)
         opacity: root.sectionDragged(folderId) ? 0.5 : 1
-        DragHandler {
+        AppDrag {
             target: null
             enabled: root.sectionDraggable(sh.folderId)
             dragThreshold: 4

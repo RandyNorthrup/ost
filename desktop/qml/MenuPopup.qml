@@ -1013,6 +1013,7 @@ Popup {
                             color: root.fluentTheme.text
                         }
                         background: Item {
+                            PopupShield {}
                             FluentSurface { anchors.fill: parent; depth: 8; radius: 4; color: root.fluentTheme.surface }
                             Rectangle {
                                 width: 8.48; height: 8.48; rotation: 45

@@ -19,7 +19,7 @@ Popup {
     padding: 0
     property string query: ""
     property var recent: []
-    background: Rectangle { radius: 8; color: root.th.menu; border.color: root.th.dividerSoft }
+    background: Rectangle { radius: 8; color: root.th.menu; border.color: root.th.dividerSoft; PopupShield {} }
 
     // [emoji, search words] by category, in Teams' order.
     readonly property var categories: [

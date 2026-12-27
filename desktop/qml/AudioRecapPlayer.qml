@@ -110,7 +110,7 @@ Window {
             GradientStop { position: 0; color: Qt.rgba(1 - 0.04 * (1 - 140 / 255), 1 - 0.04 * (1 - 91 / 255), 1 - 0.04 * (1 - 210 / 255), 1) }
             GradientStop { position: 1; color: Qt.rgba(1 - 0.04 * (1 - 79 / 255), 1 - 0.04 * (1 - 82 / 255), 1 - 0.04 * (1 - 178 / 255), 1) }
         }
-        DragHandler { target: null; onActiveChanged: if (active) win.startSystemMove() }
+        AppDrag { target: null; onActiveChanged: if (active) win.startSystemMove() }
 
         Image { x: 16; y: 18; width: 16; height: 16; source: "../assets/logo.png"; sourceSize: Qt.size(32, 32) }
         Text {

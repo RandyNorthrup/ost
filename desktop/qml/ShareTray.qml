@@ -112,6 +112,7 @@ Popup {
         return "/evergreen-assets/backgroundimages/" + id + (thumb ? "_thumb" : "") + ".jpg?v=0.1"
     }
     background: Rectangle {
+        PopupShield {}
         radius: 4
         color: tray.th.surface
         border.width: tray.th.highContrast ? 1 : 0; border.color: "#FFFFFF"

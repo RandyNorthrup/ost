@@ -159,7 +159,7 @@ Item {
                 onPressedChanged: if (pressed) canvasLayer.itemPressed(obj.index)
                 onDoubleTapped: canvasLayer.itemDoubleClicked(obj.index)
             }
-            DragHandler {
+            AppDrag {
                 id: drag
                 enabled: canvasLayer.interactive
                 target: null

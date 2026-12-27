@@ -6314,7 +6314,7 @@ Rectangle {
         }
         Text { x: mrPic.x + 40; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mr.personName; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
         TapHandler { enabled: mr.expander; onTapped: mr.toggle() }
-        DragHandler {
+        AppDrag {
             id: mrDrag
             enabled: mr.draggable
             target: null
