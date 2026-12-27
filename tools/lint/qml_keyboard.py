@@ -33,7 +33,14 @@ above it, or in the item itself:
 
     // keyboard: <why it needs no keyboard access>
 
-An exemption without a reason is a finding of its own.
+An exemption without a reason is a finding of its own. (Only a real `//`
+comment exempts, not one inside a string.)
+
+A focus ring bound to `visualFocus` or `focusReason` of an object that isn't
+a Control (a plain Item or Rectangle) is a finding too: only Controls have
+these properties, so the ring never shows. Reading `x.visualFocus` through an
+id of the same file, `parent` or no qualifier is checked; through anything
+else (a property holding an item) it can't be told.
 
 The count per file may only shrink: tools/lint/qml-keyboard-baseline.json
 holds each file's count, and a file above it fails. A file below it only
@@ -85,6 +92,52 @@ CONTROLS = {
     "ToolButton",
 }
 
+# Controls that aren't buttons: with those above they have visualFocus and focusReason.
+OTHER_CONTROLS = {
+    "BusyIndicator",
+    "Container",
+    "Control",
+    "DayOfWeekRow",
+    "Dial",
+    "DialogButtonBox",
+    "DoubleSpinBox",
+    "Frame",
+    "GroupBox",
+    "HeaderViewDelegate",
+    "MenuBar",
+    "MenuSeparator",
+    "MonthGrid",
+    "Page",
+    "PageIndicator",
+    "Pane",
+    "ProgressBar",
+    "RangeSlider",
+    "ScrollBar",
+    "ScrollIndicator",
+    "ScrollView",
+    "SearchField",
+    "SelectionRectangle",
+    "SplitView",
+    "StackView",
+    "SwipeView",
+    "TabBar",
+    "TableViewDelegate",
+    "ToolBar",
+    "ToolSeparator",
+    "TreeViewDelegate",
+    "Tumbler",
+    "WeekNumberColumn",
+}
+# (Text fields derive from TextInput / TextEdit, not Control: Qt gives
+# TextField and TextArea a focusReason of their own, but no visualFocus.)
+FIELDS = {"TextArea", "TextEdit", "TextField", "TextInput"}
+FOCUS_PROPERTIES = {
+    "visualFocus": (CONTROLS | OTHER_CONTROLS) - FIELDS,
+    "focusReason": (CONTROLS | OTHER_CONTROLS) - {"TextEdit", "TextInput"},
+}
+# What makes objects without being their visual parent: `parent` in them is some other item.
+NOT_A_PARENT = {"Component", "Repeater", "Loader", "Instantiator"}
+
 EXEMPT = re.compile(r"//\s*keyboard:(.*)$", re.M)
 
 # Attached properties that can be written as a group (`Keys { onPressed: … }`).
@@ -94,49 +147,75 @@ GROUPED = {"Accessible", "Keys", "KeyNavigation"}
 KEYNAV = r"(?:^|[;{\s])KeyNavigation\.(?:left|right|up|down|tab|backtab)\s*:"
 
 
+# Where a literal or comment may start, and with the brackets.
+QUOTES = re.compile(r"[\"'`/]")
+BRACKETS = re.compile(r"[{}()\[\]]")
+MARKS = re.compile(r"[\"'`/{}()\[\]]")
+
+
+def pieces(text):
+    """`text` in order as (kind, piece): each literal() with its kind, and
+    what stands between them with ""."""
+    i, at = 0, 0
+    while m := QUOTES.search(text, i):
+        lit = literal(text, m.start())
+        i = lit[1] if lit else m.end()
+        if lit:
+            if at < m.start():
+                yield "", text[at : m.start()]
+            yield lit[0], text[m.start() : i]
+            at = i
+    if at < len(text):
+        yield "", text[at:]
+
+
+def literal(text, i):
+    """(kind, end) of the comment ("//" or "/*"), string (`"`) or regular
+    expression ("/") that starts at text[i], or None when none does."""
+    n, c = len(text), text[i]
+    if c in "\"'`":
+        return '"', skip_string(text, i)
+    if c != "/":
+        return None
+    if text.startswith("//", i):
+        j = text.find("\n", i)
+        return "//", n if j < 0 else j
+    if text.startswith("/*", i):
+        j = text.find("*/", i + 2)
+        return "/*", n if j < 0 else j + 2
+    k = i - 1
+    while k >= 0 and text[k] in " \t":
+        k -= 1
+    if k >= 0 and text[k] not in "(,=:[!&|?{};\n+-*%<>~^" and not text[max(0, k - 5) : k + 1].endswith("return"):
+        return None  # (a division)
+    j, cls = i + 1, False
+    while j < n and text[j] != "\n":
+        if text[j] == "\\":
+            j += 2
+            continue
+        if text[j] == "[":
+            cls = True
+        elif text[j] == "]":
+            cls = False
+        elif text[j] == "/" and not cls:
+            break
+        j += 1
+    return "/", min(j + 1, n)
+
+
 def scan(src):
     """The QML objects in `src`: [{type, start, end, parent, children, inline}]
     in source order. An object is `Type {` (a capitalised, possibly dotted name
     before the brace); `component Name: Type {` records Name in `inline`.
     Strings, template literals, comments and regular expressions are skipped,
     and JavaScript braces are not objects."""
-    n, i, stack, objs = len(src), 0, [], []
-    while i < n:
+    i, stack, objs = 0, [], []
+    while mark := MARKS.search(src, i):
+        i = mark.start()
         c = src[i]
-        if src.startswith("//", i):
-            j = src.find("\n", i)
-            i = n if j < 0 else j
-            continue
-        if src.startswith("/*", i):
-            j = src.find("*/", i + 2)
-            i = n if j < 0 else j + 2
-            continue
-        if c == "/":
-            k = i - 1
-            while k >= 0 and src[k] in " \t":
-                k -= 1
-            if k < 0 or src[k] in "(,=:[!&|?{};\n+-*%<>~^" or src[max(0, k - 5) : k + 1].endswith("return"):
-                j, cls = i + 1, False
-                while j < n and src[j] != "\n":
-                    if src[j] == "\\":
-                        j += 2
-                        continue
-                    if src[j] == "[":
-                        cls = True
-                    elif src[j] == "]":
-                        cls = False
-                    elif src[j] == "/" and not cls:
-                        break
-                    j += 1
-                i = j + 1
-                continue
-        if c in "\"'`":
-            i += 1
-            while i < n and src[i] != c:
-                if src[i] == "\\":
-                    i += 1
-                i += 1
-            i += 1
+        lit = literal(src, i)
+        if lit:
+            i = lit[1]
             continue
         if c == "{":
             # (A comment between the type and its brace is whitespace.)
@@ -147,11 +226,13 @@ def scan(src):
             if obj:
                 ic = re.search(r"\bcomponent\s+(\w+)\s*:\s*" + re.escape(m.group(1)) + r"\s*$", pre)
                 inline = ic.group(1) if ic else None
-            stack.append((i, obj, m.group(1) if obj else None, inline))
+            # (`background: Rectangle {`: made as the value of a property.)
+            value = obj and pre[: m.start(1)].rstrip().endswith(":")
+            stack.append((i, obj, m.group(1) if obj else None, inline, value))
         elif c == "}" and stack:
-            start, obj, typ, inline = stack.pop()
+            start, obj, typ, inline, value = stack.pop()
             if obj:
-                objs.append({"type": typ, "start": start, "end": i, "inline": inline})
+                objs.append({"type": typ, "start": start, "end": i, "inline": inline, "value": value})
         i += 1
     objs.sort(key=lambda o: o["start"])
     for k, o in enumerate(objs):
@@ -162,14 +243,16 @@ def scan(src):
                 o["parent"] = j
                 objs[j]["children"].append(k)
                 break
+    comments = only_comments(src)
     for o in objs:
-        own, pos = [], o["start"] + 1
+        own, said, pos = [], [], o["start"] + 1
         for ch in o["children"]:
             own.append(src[pos : objs[ch]["start"]])
+            said.append(comments[pos : objs[ch]["start"]])
             pos = objs[ch]["end"] + 1
-        own.append(src[pos : o["end"]])
-        o["raw"] = "".join(own)
-        o["text"] = strip_comments(o["raw"])
+        # (A child's end ends a statement: `Item {} width: 3`.)
+        o["text"] = strip_comments(";".join([*own, src[pos : o["end"]]]))
+        o["comments"] = "".join([*said, comments[pos : o["end"]]])
     for o in objs:
         # A grouped attached property (`Accessible { role: …; name: … }`) is the
         # parent's own `Accessible.role: …; Accessible.name: …`.
@@ -187,53 +270,86 @@ def skip_string(text, i):
     return i + 1
 
 
+def blank(text):
+    """`text` with everything but its line breaks made spaces."""
+    return "\n".join(" " * len(line) for line in text.split("\n"))
+
+
+def only_comments(text):
+    """`text` with everything but its // comments blanked, each where it was:
+    what looks like a comment inside a string isn't one."""
+    return "".join(piece if kind == "//" else blank(piece) for kind, piece in pieces(text))
+
+
+def no_literals(text):
+    """`text` with its comments, strings and regular expressions blanked, the
+    rest where it was."""
+    return "".join(blank(piece) if kind else piece for kind, piece in pieces(text))
+
+
 def strip_comments(text, strings=True):
     """`text` without // and /* */ comments; strings (with a "//" in a URL,
-    say) are kept as they are, or with `strings` False left out too."""
-    out, i, n = [], 0, len(text)
-    while i < n:
-        c = text[i]
-        if c in "\"'`":
-            j = skip_string(text, i)
-            out.append(text[i:j] if strings else '""')
-            i = j
-        elif text.startswith("//", i):
-            j = text.find("\n", i)
-            i = n if j < 0 else j
-        elif text.startswith("/*", i):
-            j = text.find("*/", i + 2)
-            i = n if j < 0 else j + 2
-        else:
-            out.append(c)
-            i += 1
-    return "".join(out)
+    say) and regular expressions are kept as they are, or with `strings` False
+    left out too."""
+    keep = {"": True, '"': strings, "/": strings}
+    return "".join(piece if keep[kind] else '""' for kind, piece in pieces(text) if kind in keep)
 
 
 def braced(rest):
     """`rest` up to the brace that closes its first `{`, skipping braces in
     strings."""
-    depth, i, n = 0, 0, len(rest)
-    while i < n:
+    depth, i = 0, 0
+    while mark := MARKS.search(rest, i):
+        i = mark.start()
         c = rest[i]
-        if c in "\"'`":
-            i = skip_string(rest, i)
+        lit = literal(rest, i)
+        if lit:
+            i = lit[1]
             continue
         depth += c == "{"
         depth -= c == "}"
         i += 1
         if c == "}" and depth == 0:
-            break
-    return rest[:i]
+            return rest[:i]
+    return rest
+
+
+@functools.cache
+def declarations(text):
+    """An object's own text with all but its own declarations blanked, each
+    where it was: what stands in braces, parentheses or brackets (a function's
+    body, an object literal) or in a string is JavaScript, not a binding of
+    the object's."""
+    code = no_literals(text)
+    out, at, depth = [], 0, 0
+    for m in BRACKETS.finditer(code):
+        if m.group(0) in "{[(":
+            if depth == 0:
+                out.append(code[at : m.end()])
+                at = m.end()
+            depth += 1
+        elif depth:
+            depth -= 1
+            if depth == 0:
+                out.append(blank(code[at : m.start()]))
+                at = m.start()
+    return "".join(out) + (blank(code[at:]) if depth else code[at:])
 
 
 # (Asked of the same objects again and again as the walks go up to their
 # groups: kept, the check of the tree takes a fifth of the time.)
 @functools.cache
 def binding(text, name):
-    """The text of `name: …` in an object's own text (to the end of the line,
-    or of the braced block it opens), or None."""
-    m = re.search(r"(?:^|[;{\s])" + re.escape(name) + r"\s*:", text)
-    if not m:
+    """The text of the object's own declaration `name: …` (to the end of the
+    line, or of the braced block it opens), or None. The same name in a
+    JavaScript body isn't one."""
+    own = declarations(text)
+    for m in re.finditer(r"(?:^|[;}\s])" + re.escape(name) + r"\s*:", own):
+        # (`on ? enabled : other` reads the name, in a statement begun before.)
+        before = own[: m.start() + 1].rstrip(" \t")
+        if "?" not in re.split(r"[;\n]", before)[-1] and not before.rstrip().endswith("?"):
+            break
+    else:
         return None
     rest = text[m.end() :].lstrip(" \t")
     if rest.startswith("\n"):
@@ -267,7 +383,7 @@ def parts(text, keys_on=None):
         (focus is not None and focus.strip().split(";")[0].strip() != "false")
         # (A focus policy counts when it lets Tab in: not NoFocus, ClickFocus or WheelFocus.)
         or (policy is not None and re.search(r"\bQt\.(TabFocus|StrongFocus)\b", policy))
-        or re.search(KEYNAV, text)
+        or re.search(KEYNAV, declarations(text))
     ):
         got.add("focus")
     handlers = " ".join(filter(None, (binding(text, "Keys.onPressed"), binding(text, "Keys.onReleased"))))
@@ -305,7 +421,7 @@ def focus_off(text):
     off = (focus is not None and focus.strip().split(";")[0].strip() == "false") or (
         policy is not None and not re.search(r"\bQt\.(TabFocus|StrongFocus)\b", policy)
     )
-    return off and not re.search(KEYNAV, text)
+    return off and not re.search(KEYNAV, declarations(text))
 
 
 ACTIONS = {"TapHandler": ("onTapped", "onSingleTapped"), "MouseArea": ("onClicked", "onPressed", "onReleased")}
@@ -351,16 +467,21 @@ GROUP_MARKER = re.compile(r"//\s*keyboard-group:\s*\S")
 COMPONENT_USES = ("delegate", "sourceComponent")
 
 
+def id_of(o):
+    """The object's id, or None."""
+    m = re.match(r"\w+", binding(o["text"], "id") or "")
+    return m.group(0) if m else None
+
+
 def component_uses(objs, comp, code):
     """The objects that make the Component `comp` by its id (`delegate: X`,
     `sourceComponent: X`), its own objects' uses left out (a tree's row
     delegate repeating itself for the row's children); None when it has no
     id, isn't used so, or its id is used any other way as well (createObject,
     a property), when where its objects live can't be told."""
-    m = re.search(r"(?:^|[;{\s])id\s*:\s*(\w+)", comp["text"])
-    if not m:
+    name, at = id_of(comp), objs.index(comp)
+    if not name:
         return None
-    name, at = m.group(1), objs.index(comp)
     uses = 0
     outside = []
     for u in objs:
@@ -408,10 +529,10 @@ def owner(objs, o, tree=None, path=None, seen=()):
                 groups = [owner(objs, u, tree, path, (*seen, key)) for u in uses]
                 return groups[0] if all(g is not None for g in groups) else None
         # (A group made into a component, `Toolbar {}`, is a group through its definition.)
-        base, t, raw = (a["type"], a["text"], a["raw"]) if tree is None else tree.group_view(path, a)
+        base, t, said = (a["type"], a["text"], a["comments"]) if tree is None else tree.group_view(path, a)
         if a["type"] in ROVING or base in ROVING:
             return a
-        if GROUP_MARKER.search(raw):
+        if GROUP_MARKER.search(said):
             return a
         handlers = " ".join(filter(None, (binding(t, "Keys.onPressed"), binding(t, "Keys.onReleased"))))
         arrows = ARROW_KEYS.search(handlers) or any(
@@ -484,37 +605,34 @@ class Tree:
         return typ, "\n".join(texts)
 
     def group_view(self, path, o):
-        """(base type, bindings, raw text with comments) of an object and the
-        components it is made from, the object's first."""
+        """(base type, bindings, comments) of an object and the components it
+        is made from, the object's first."""
         base, text = self.base(path, o)
-        raws, p, typ, seen = [o["raw"]], path, o["type"], set()
+        said, p, typ, seen = [o["comments"]], path, o["type"], set()
         d = self.definition(p, typ)
         while d and id(d[1]) not in seen and d[1] is not o:
             seen.add(id(d[1]))
-            raws.append(d[1]["raw"])
+            said.append(d[1]["comments"])
             p, typ = d[0], d[1]["type"]
             d = self.definition(p, typ)
-        return base, text, "\n".join(raws)
+        return base, text, "\n".join(said)
+
+    def acts(self, path, o):
+        """Whether `o` acts on a left click with the bindings of its whole
+        component chain: an action any of them declares, the nearest `enabled`
+        and `acceptedButtons` (a use site can turn it off or right-click only)."""
+        base, text = self.base(path, o)
+        actions = "\n".join(f"{h}: x" for h in ACTIONS.get(base, ()) if binding(text, h) is not None)
+        return is_button_handler(dict(o, text=o["text"] + "\n" + actions), base, text)
 
     def tap_component(self, path, o):
-        """Whether `o` is an instance of a reusable TapHandler (a file or inline
-        component whose root is a TapHandler that acts): its button is the item
-        the instance sits in, so it is checked there, not at the definition."""
-        d = self.definition(path, o["type"])
-        if not d or not (d[1]["parent"] is None or d[1]["inline"]):
-            return False
-        dbase, dtext = self.base(d[0], d[1])
-        if dbase != "TapHandler" or not is_button_handler(d[1], dbase, dtext):
-            return False
-        # The action comes from the component; the instance's own `enabled` and
-        # `acceptedButtons` win (a use site can turn it off or right-click only).
-        text = o["text"] + "\n" + dtext
-        acting = dict(
-            o, text=o["text"] + "\n" + "\n".join(f"{h}: x" for h in ACTIONS["TapHandler"] if binding(dtext, h))
-        )
-        return is_button_handler(acting, "TapHandler", text)
+        """Whether `o` is an instance of a reusable TapHandler (a component
+        that comes down to a TapHandler that acts, through others or not): its
+        button is the item the instance sits in, so it is checked there, not at
+        the definition."""
+        return self.base(path, o)[0] == "TapHandler" and self.acts(path, o)
 
-    def enables_inherited(self, path, o, base, text):
+    def enables_inherited(self, path, o, base):
         """Whether `o` is an instance whose own `enabled` / `acceptedButtons`
         turns on the left-click action its component declares but leaves off
         (`enabled: false` there): then it is a button of its own."""
@@ -523,14 +641,8 @@ class Tree:
         if binding(o["text"], "enabled") is None and binding(o["text"], "acceptedButtons") is None:
             return False
         d = self.definition(path, o["type"])
-        if not d:
-            return False
-        dbase, dtext = self.base(d[0], d[1])
-        if is_button_handler(d[1], dbase, dtext):
-            return False  # (the component is a button already, reported there)
-        # The action comes from the component; this object's own bindings decide the rest.
-        acting = dict(o, text=o["text"] + "\n" + "\n".join(f"{h}: x" for h in ACTIONS[base] if binding(text, h)))
-        return is_button_handler(acting, base, text)
+        # (A component that is a button already is reported there.)
+        return bool(d) and not self.acts(*d) and self.acts(path, o)
 
     def provided(self, path, o, seen=None, keys_on=None):
         """What an object, with the components it is an instance of, provides;
@@ -599,6 +711,7 @@ def findings(tree):
     out, buttons = [], []
     for path, (src, objs) in sorted(tree.files.items()):
         done = set()
+        comments = only_comments(src)
         for h in objs:
             base, text = tree.base(path, h)
             if h["inline"] and base == "TapHandler":
@@ -608,7 +721,7 @@ def findings(tree):
                 continue
             if (
                 not is_button_handler(h, base, text)
-                and not tree.enables_inherited(path, h, base, text)
+                and not tree.enables_inherited(path, h, base)
                 and not tree.tap_component(path, h)
             ):
                 continue
@@ -620,14 +733,14 @@ def findings(tree):
             hline = line_of(src, h["start"])
             line_start = src.rfind("\n", 0, h["start"]) + 1
             line_end = src.find("\n", h["start"])
-            near = src[line_start : line_end if line_end >= 0 else len(src)]
+            near = comments[line_start : line_end if line_end >= 0 else len(src)]
             # (The line above counts only as a comment of its own, not one
             # trailing another button.)
             prev_start = src.rfind("\n", 0, max(0, line_start - 1)) + 1
-            prev = src[prev_start : max(prev_start, line_start - 1)]
-            if prev.strip().startswith("//"):
-                near = prev + "\n" + near
-            exempt = EXEMPT.search(near) or EXEMPT.search(item["raw"]) or EXEMPT.search(h["raw"])
+            prev = slice(prev_start, max(prev_start, line_start - 1))
+            if src[prev].strip().startswith("//"):
+                near = comments[prev] + "\n" + near
+            exempt = EXEMPT.search(near) or EXEMPT.search(item["comments"]) or EXEMPT.search(h["comments"])
             key = item_index
             if key in done:
                 continue
@@ -649,9 +762,9 @@ def findings(tree):
                 # children: the MouseArea's own key handlers count only when
                 # it takes the focus itself; the parent's count either way.
                 # (Or the parent forwards its keys to it: `Keys.forwardTo: [hit]`.)
-                mid = re.search(r"(?:^|[;{\s])id\s*:\s*(\w+)", item["text"])
+                mid = id_of(item)
                 fwd = binding(parent["text"], "Keys.forwardTo") or ""
-                forwarded = bool(mid) and re.search(r"\b" + re.escape(mid.group(1)) + r"\b", fwd) is not None
+                forwarded = bool(mid) and re.search(r"\b" + re.escape(mid) + r"\b", fwd) is not None
                 keys = "keys" in pgot or ("keys" in got and ("focus" in got or forwarded))
                 got = (got | pgot) - {"keys"} | ({"keys"} if keys else set())
             if item["parent"] is None or item["inline"]:
@@ -681,7 +794,93 @@ def findings(tree):
                 out.append(
                     (p, line_of(src, o["start"]), "button", f"{o['type']} (its {handler}): no {', '.join(lost)}")
                 )
-    return sorted(out)
+    return sorted(out + focus_rings(tree))
+
+
+def has_focus_property(tree, path, o, prop):
+    """Whether an object has `prop` (visualFocus, focusReason): from the
+    Control it comes down to, or declared by it or a component it is made from."""
+    base, text = tree.base(path, o)
+    return (
+        base.rsplit(".", 1)[-1] in FOCUS_PROPERTIES[prop]
+        or re.search(r"\bproperty\s+[\w.<>]+\s+" + prop + r"\b", declarations(text)) is not None
+    )
+
+
+def focus_rings(tree):
+    """[(path, line, "focus-ring", detail)]: each read of visualFocus or
+    focusReason from an object that has none (the ring bound to it never
+    shows). Only where the object read is known: by an id of the file (each
+    object with that id lacks it), `parent`, or no qualifier."""
+    out = []
+    read = re.compile(r"(?<![\w.])((?:[\w.\[\]()?]*?)\??\.\s*)?\b(" + "|".join(FOCUS_PROPERTIES) + r")\b")
+    for path, (src, objs) in sorted(tree.files.items()):
+        if not any(prop in src for prop in FOCUS_PROPERTIES):
+            continue
+        code = no_literals(src)
+        ids = {}
+        for o in objs:
+            ids.setdefault(id_of(o), []).append(o)
+        seen = set()
+        for m in read.finditer(code):
+            prop, whole = m.group(2), re.sub(r"[\s?]", "", m.group(1) or "")[:-1]
+            around = [o for o in objs if o["start"] < m.start() < o["end"]]
+            if not around or declares(code, m.start(2), m.end(2)):
+                continue
+            o, up = around[-1], around[-2] if len(around) > 1 else None
+            if whole in ("", "this"):
+                if not whole and is_local(code[o["start"] : o["end"]], prop):
+                    continue
+                read_from = scope(objs, o) if not whole else [o]
+                what = o
+            elif whole == "parent":
+                if up is None or o["inline"] or up["type"] in NOT_A_PARENT:
+                    continue
+                read_from, what = [up], up
+            elif whole in ids:
+                read_from, what = ids[whole], ids[whole][0]
+            else:
+                continue
+            if any(has_focus_property(tree, path, x, prop) for x in read_from):
+                continue
+            name = f"{whole}.{prop}" if whole else prop
+            key = (o["start"], name)
+            if key not in seen:
+                seen.add(key)
+                detail = f"{o['type']} bound to {name}: {what['type']} has none, only a Control does"
+                out.append((path, line_of(src, m.start(2)), "focus-ring", detail))
+    return out
+
+
+def declares(code, start, end):
+    """Whether the name at code[start:end] is declared or set there (`property
+    bool x`, `x: true`, `const x`), not read."""
+    before = code[:start].rstrip()
+    if re.search(r"\b(?:property\s+[\w.<>]+|var|let|const)$", before):
+        return True
+    line = code[code.rfind("\n", 0, start) + 1 : start].rstrip()
+    return re.match(r"\s*:", code[end:]) is not None and not before.endswith("?") and (not line or line[-1] in ";{,}")
+
+
+def is_local(code, name):
+    """Whether JavaScript in `code` has a variable or parameter `name`."""
+    params = r"\([^()]*\b" + name + r"\b[^()]*\)"
+    return (
+        re.search(rf"\b(?:var|let|const)\s+{name}\b|\bfunction\b\s*\w*\s*{params}|{params}\s*=>|\b{name}\s*=>", code)
+        is not None
+    )
+
+
+def scope(objs, o):
+    """The objects an unqualified name in `o` may come from: itself and the
+    roots of the components around it (the file's, an inline component's, a
+    Component's, or a property's value: a delegate is one)."""
+    out, a = [o], o
+    while not a["inline"] and a["parent"] is not None:
+        a = objs[a["parent"]]
+        if a["parent"] is None or a["inline"] or a["value"] or objs[a["parent"]]["type"] == "Component":
+            out.append(a)
+    return out
 
 
 def load_tree(folder=QML):
@@ -743,7 +942,8 @@ def main(argv=None):
         print("qml_keyboard: notice: the baseline can drop for these files (tools/lint/qml_keyboard.py --update)")
     if over:
         print(over)
-        print("qml_keyboard: pointer-only buttons need focus, Enter/Space and an accessible role and name (TASK-0857)")
+        print("qml_keyboard: pointer-only buttons need focus, Enter/Space and an accessible role and name (TASK-0857);")
+        print("  a focus ring bound to visualFocus or focusReason needs a Control (TASK-0870). --report lists each")
         return 1
     print(f"qml_keyboard: {len(found)} pointer-only buttons, none above the baseline")
     return 0
