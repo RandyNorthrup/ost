@@ -673,6 +673,8 @@ impl Kept for LinksUpdate {
     }
 
     fn kept_alive(&self) {
+        // (A leg's says so itself, with its status.)
+        tracing::debug!("calls: keep-alive: UpdateConversationLinks answered");
         self.answered(ROSTER_PUSHES.get().map_or(0, |count| count(&self.tag)));
     }
 }
