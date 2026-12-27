@@ -42,15 +42,20 @@ fn an_indent_goes_out_only_when_there_is_one() {
     }
 }
 
-/// A numbered list keeps a first number past 1, and nothing else a
-/// `start` may say; a bulleted list has none.
+/// A numbered list keeps a first number other than 1, 0 too, which Teams'
+/// editor writes as well (TASK-1171), and nothing else a `start` may say; a
+/// bulleted list has none.
 #[test]
-fn a_lists_first_number_goes_out_only_past_one() {
+fn a_lists_first_number_goes_out_unless_it_is_one() {
     assert_eq!(
         sent("<ol start=\"3\"><li>c</li></ol>"),
         "<ol start=\"3\"><li>c</li></ol>"
     );
-    for start in ["1", "0", "-2", "x"] {
+    assert_eq!(
+        sent("<ol start=\"0\"><li>c</li></ol>"),
+        "<ol start=\"0\"><li>c</li></ol>"
+    );
+    for start in ["1", "-2", "x"] {
         assert_eq!(
             sent(&format!("<ol start=\"{start}\"><li>c</li></ol>")),
             "<ol><li>c</li></ol>",
