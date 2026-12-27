@@ -377,7 +377,7 @@ Item {
         width: Overlay.overlay ? Overlay.overlay.width : 800; height: Overlay.overlay ? Overlay.overlay.height : 600
         modal: true; focus: true
         onAboutToShow: contentItem.focus = true
-        background: Rectangle { color: view.th.surface }
+        background: Rectangle { color: view.th.surface; PopupStart {} }
         Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: view.code; font.family: view.th.font; font.pixelSize: 96; font.weight: Font.Bold; color: view.th.text }
         FluentIcon {
             x: parent.width - 48; y: 16; name: "dismiss-20"; size: 20; color: view.th.textStrong

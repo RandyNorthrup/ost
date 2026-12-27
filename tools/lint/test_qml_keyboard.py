@@ -790,8 +790,37 @@ class Modals(unittest.TestCase):
         plain = "Popup {\n    width: 9\n}\n"
         self.assertEqual(self.modals({"Dlg": plain, "B": "Item { Dlg { modal: true } }\n"}), [("B.qml", 1, "Dlg")])
 
+    def kept(self, files):
+        tree = qk.Tree({f"desktop/qml/{name}.qml": src for name, src in files.items()})
+        return [(os.path.basename(p), line, typ) for p, line, typ in qk.modals_that_keep_their_place(tree)]
+
+    def test_one_that_opens_on_the_button_used_last(self):
+        src = "Item {\n    Popup {\n        modal: true\n        BACK\n        Item { PopupStart {} }\n    }\n}\n"
+        for back in ("", "background: null", "background: Rectangle { radius: 4; FluentSurface { z: -1 } }"):
+            self.assertEqual(self.kept({"A": src.replace("BACK", back)}), [("A.qml", 2, "Popup")], back)
+        for back in (
+            "background: FluentSurface { depth: 64 }",
+            "background: Ost.FluentSurface {}",
+            "background: Rectangle { color: c; PopupStart {} }",
+            "background: Rectangle {\n    Item { }\n    Ost.PopupStart { }\n}",
+        ):
+            self.assertEqual(self.kept({"A": src.replace("BACK", back)}), [], back)
+        self.assertEqual(self.kept({"A": src.replace("BACK", "").replace("true", "false")}), [])
+
+    def test_a_components_background_counts_and_a_uses_own_wins(self):
+        good = "Popup {\n    modal: true\n    background: FluentSurface {}\n}\n"
+        self.assertEqual(self.kept({"Dlg": good, "B": "Item { Dlg { id: a } }\n"}), [])
+        other = "Item { Dlg { background: Rectangle {} } }\n"
+        self.assertEqual(self.kept({"Dlg": good, "B": other}), [("B.qml", 1, "Dlg")])
+        plain = "Popup {\n    background: FluentSurface {}\n}\n"
+        self.assertEqual(self.kept({"Dlg": plain, "B": "Item { Dlg { modal: true } }\n"}), [])
+        bare = "Popup {\n    modal: true\n}\n"
+        self.assertEqual(self.kept({"Dlg": bare, "B": "Item { Dlg { id: a } }\n"}), [("Dlg.qml", 1, "Popup")])
+
     def test_every_one_in_the_tree_takes_it(self):
-        self.assertEqual(qk.modals_without_focus(qk.load_tree()), [])
+        tree = qk.load_tree()
+        self.assertEqual(qk.modals_without_focus(tree), [])
+        self.assertEqual(qk.modals_that_keep_their_place(tree), [])
 
 
 if __name__ == "__main__":

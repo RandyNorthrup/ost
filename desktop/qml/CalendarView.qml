@@ -5199,7 +5199,7 @@ Item {
         anchors.centerIn: Overlay.overlay
         modal: true; focus: true; padding: 0
         width: 340; height: lerCol.implicitHeight + 23.3
-        background: Rectangle { radius: 2; color: theme.menu; border.color: theme.hc("transparent", "#FFFFFF") }
+        background: Rectangle { radius: 2; color: theme.menu; border.color: theme.hc("transparent", "#FFFFFF"); PopupStart {} }
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
         contentItem: Item {
             Column {
@@ -5488,7 +5488,7 @@ Item {
         modal: true; focus: true; padding: 0
         width: 340; height: 208.67
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
-        background: Rectangle { radius: 4; color: theme.menu; border.color: theme.hc("transparent", "#FFFFFF") }
+        background: Rectangle { radius: 4; color: theme.menu; border.color: theme.hc("transparent", "#FFFFFF"); PopupStart {} }
         // What it shows, made when it first opens (TASK-0492).
         contentItem: Loader {
             id: saveViewInside

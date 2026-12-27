@@ -56,6 +56,11 @@ page under the open dialog, Tab doesn't reach its buttons and Esc doesn't
 close it. One that puts the focus on a field of its own as it opens needs it
 too. There is no baseline and no exemption for this.
 
+It must also start at its first place each time it opens (TASK-1271): Qt gives
+the focus back to the button used last, and an Enter typed at that moment
+presses it. Its background does that: a FluentSurface, or another one with a
+PopupStart in it.
+
 Usage: tools/lint/qml_keyboard.py            check against the baseline
        tools/lint/qml_keyboard.py --report   every finding, and the count by file
        tools/lint/qml_keyboard.py --update   write the baseline from the tree
@@ -918,6 +923,46 @@ def modals_without_focus(tree):
     return out
 
 
+def background(tree, path, o):
+    """(path, object) of a popup's `background: Type {`, its own or the one of
+    the component it is made from, or None."""
+    seen = set()
+    while id(o) not in seen:
+        seen.add(id(o))
+        src, objs = tree.files[path]
+        for k in o["children"]:
+            before = src[max(0, objs[k]["start"] - 200) : objs[k]["start"]]
+            if re.search(r"(?:^|[;{\s])background\s*:\s*[\w.]+\s*$", before):
+                return path, objs[k]
+        d = tree.definition(path, o["type"])
+        if not d:
+            break
+        path, o = d
+    return None
+
+
+def modals_that_keep_their_place(tree):
+    """[(path, line, type)]: each modal popup that opens where the keyboard was
+    when it closed, where its `modal:` or its `background:` is written."""
+    out = []
+    for path, (src, objs) in sorted(tree.files.items()):
+        for o in objs:
+            base, text = tree.base(path, o)
+            if base.rsplit(".", 1)[-1] not in POPUPS or not is_set(text, "modal"):
+                continue
+            if binding(o["text"], "modal") is None and binding(o["text"], "background") is None:
+                continue  # (its component's finding)
+            found = background(tree, path, o)
+            if found:
+                bg, others = found[1], tree.files[found[0]][1]
+                kinds = [bg["type"], *(others[k]["type"] for k in bg["children"])]
+                kinds = [k.rsplit(".", 1)[-1] for k in kinds]
+                if kinds[0] == "FluentSurface" or "PopupStart" in kinds[1:]:
+                    continue
+            out.append((path, line_of(src, o["start"]), o["type"]))
+    return out
+
+
 def load_tree(folder=QML):
     files = {}
     for dirpath, _dirs, names in os.walk(folder):
@@ -973,6 +1018,9 @@ def main(argv=None):
     unfocused = modals_without_focus(tree)
     for path, line, typ in unfocused:
         print(f"{path}:{line}: a modal {typ} without `focus: true`: the keyboard stays in the page under it")
+    kept = modals_that_keep_their_place(tree)
+    for path, line, typ in kept:
+        print(f"{path}:{line}: a modal {typ} that opens on the button used last: PopupStart {{}} in its background")
     with open(BASELINE, encoding="utf-8") as f:
         baseline = json.load(f)
     over, under = compare(current, baseline)
@@ -983,7 +1031,7 @@ def main(argv=None):
         print(over)
         print("qml_keyboard: pointer-only buttons need focus, Enter/Space and an accessible role and name (TASK-0857);")
         print("  a focus ring bound to visualFocus or focusReason needs a Control (TASK-0870). --report lists each")
-    if over or unfocused:
+    if over or unfocused or kept:
         return 1
     print(f"qml_keyboard: {len(found)} pointer-only buttons, none above the baseline")
     return 0

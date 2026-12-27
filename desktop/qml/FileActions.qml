@@ -1501,7 +1501,7 @@ Item {
         height: Math.min(720, Overlay.overlay ? Overlay.overlay.height - 32 : 720)
         closePolicy: Popup.CloseOnEscape
         Overlay.modal: Rectangle { color: root.th.dialogScrim }
-        background: Rectangle { color: root.th.pick("#F5F5F5", "#141414", "#000000"); radius: 4 }
+        background: Rectangle { color: root.th.pick("#F5F5F5", "#141414", "#000000"); radius: 4; PopupStart {} }
         function openFor(it, move) {
             target = it; moving = move; place = "mine"; shown = null
             root.jobCount = 1 + root.others.length

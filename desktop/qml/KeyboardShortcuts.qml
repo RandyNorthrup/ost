@@ -32,7 +32,7 @@ Popup {
     height: Math.min(583, parent.height - 32)
     padding: 0
     onOpened: { filter.text = ""; chosen = window.shortcutProfile; filter.forceActiveFocus() }
-    background: Rectangle { radius: 8; color: root.th.menu; border.color: root.th.dividerSoft }
+    background: Rectangle { radius: 8; color: root.th.menu; border.color: root.th.dividerSoft; PopupStart {} }
 
     // Each row: [action, keys, Teams' command id].
     readonly property var sections: [

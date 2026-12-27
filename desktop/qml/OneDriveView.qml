@@ -2711,7 +2711,7 @@ Item {
         anchors.centerIn: parent
         width: 380; padding: 20; modal: true; focus: true
         onOpened: { folderName.text = ""; folderName.forceActiveFocus() }
-        background: Rectangle { radius: 8; color: root.th.menu; border.color: root.th.dividerSoft }
+        background: Rectangle { radius: 8; color: root.th.menu; border.color: root.th.dividerSoft; PopupStart {} }
         contentItem: Column {
             spacing: 14
             Text { text: qsTr("Create a folder"); font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold; color: root.th.text }

@@ -30,7 +30,7 @@ Popup {
     padding: 0
     closePolicy: Popup.CloseOnEscape
     Overlay.modal: Rectangle { color: Qt.rgba(37 / 255, 36 / 255, 36 / 255, 0.75) }
-    background: Rectangle { radius: 8; color: root.th.surface }
+    background: Rectangle { radius: 8; color: root.th.surface; PopupStart {} }
     /// The picked files ({name, web_url, drive_id, id, kind}).
     signal attached(var files)
 

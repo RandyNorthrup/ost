@@ -69,6 +69,7 @@ fn main() {
         "qml/MeetingForm.qml",
         "qml/InviteNotes.qml",
         "qml/PopupCloseButton.qml",
+        "qml/PopupStart.qml",
         "qml/OutlookFormPane.qml",
         "qml/OutlookUploadTo.qml",
         "qml/OutlookAcceptableTimes.qml",

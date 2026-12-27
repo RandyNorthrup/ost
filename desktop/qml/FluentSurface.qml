@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
+import "popup_start.mjs" as PopupStart
 
 // A Fluent surface with its two-layer shadow, as the Teams client's CSS
 // draws it: `depth` 16 for menus (0 0 2px + 0 8px 16px), 64 for dialogs
@@ -18,6 +19,10 @@ Item {
     property color color: root.fluentTheme.menu
     // Fluent's TransparentStroke: white in High contrast.
     property color borderColor: root.fluentTheme.transparentStroke
+    /// As a popup's background: the keyboard starts where it does the first
+    /// time, whenever the popup opens again (popup_start.mjs).
+    property var popupStart: null
+    onVisibleChanged: PopupStart.follow(root, root)
     readonly property real ambientBlur: depth === 64 ? 8 : 2
     RectangularShadow {
         visible: root.depth > 0
