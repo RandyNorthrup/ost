@@ -111,7 +111,9 @@ files in [.github/workflows](.github/workflows) are the source of truth.
 A pull request runs the jobs of `ci.yml` its changed files can affect
 (the "Changed files" job decides, with
 [tools/ci/ci_paths.py](tools/ci/ci_paths.py) as it is on the base
-branch): changes to the backlog, docs and Markdown alone run none of them;
+branch): changes to the backlog, docs and Markdown alone run none of them
+(the documents' own checks, task references, changelog fragments and SPDX
+headers, run in "Changed files");
 QML skips Clippy and the dependency audit; the linters' own tools run only
 Lint. Docs that builds or tests read (the notices, the help, the CBOM,
 README.md and the others it lists) count as code, and a change to

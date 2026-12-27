@@ -212,6 +212,15 @@ jobs:
       # CI installs packages only through tools/ci/apt-install.sh (a time
       # limit per try, three tries, a report of what hung): here, as this
       # job runs for a workflow-only change too.
+      # A documents-only change (code=false: backlog, changelog.d, docs)
+      # runs none of the heavy jobs, Lint included, so the checks those
+      # files have in Lint run here: their SPDX headers (lint.sh spdx;
+      # python3 alone). The task files' check and the changelog
+      # fragments' check run in this job for every pull request already
+      # (the steps above).
+      - name: Documents' SPDX headers (a documents-only change)
+        if: steps.diff.outputs.code == 'false'
+        run: sh tools/lint/lint.sh spdx
       - name: Every apt install goes through tools/ci/apt-install.sh
         run: sh tools/lint/lint.sh apt
       # Every curl takes --retry-all-errors and writes to a file (a reset

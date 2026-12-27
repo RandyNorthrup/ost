@@ -198,6 +198,17 @@ class Workflow(unittest.TestCase):
             ifs = [line.strip() for line in jobs[job] if re.match(r"    if: ", line)]
             self.assertEqual(ifs, [f"if: needs.changes.outputs.{flag} == 'true'"], job)
 
+    def test_documents_keep_their_own_checks(self):
+        # code=false skips Lint, so "Changed files" runs the checks the documents have
+        # there: task references and changelog fragments always, SPDX headers then.
+        steps = "\n".join(self.jobs()["changes"])
+        self.assertIn("run: sh tools/lint/lint.sh tasks\n", steps)
+        self.assertIn("run: sh tools/lint/lint.sh changelog\n", steps)
+        self.assertRegex(
+            steps,
+            r"\n        if: steps\.diff\.outputs\.code == 'false'\n        run: sh tools/lint/lint\.sh spdx\n",
+        )
+
     def test_the_files_each_job_names_get_its_flag(self):
         jobs = self.jobs()
         path = re.compile(
