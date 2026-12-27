@@ -41,6 +41,8 @@ Item {
     signal getMoreApps()
     signal viewDetails(string appId)
     signal toast(var data)
+    /// Emitted when a manageApps read succeeds, with its apps and account MRI.
+    signal appsLoaded(var apps, string account)
     property string sort: "recent"
     property var apps: []
     property bool loading: false
@@ -66,7 +68,7 @@ Item {
                 const r = JSON.parse(json)
                 root.loading = false
                 if (r.error) root.error = r.error
-                else root.apps = r.apps
+                else { root.apps = r.apps; root.appsLoaded(r.apps || [], r.account || "") }
             } else if (id === root.call + ":rm") {
                 const r = JSON.parse(json)
                 if (r.error) root.toast({ text: qsTr("We couldn't remove the app. Please try again."), intent: "error" })

@@ -256,6 +256,11 @@ OST: `api::devices`, `StoreView.qml` (device pages, the band, the filter),
 - At the header's right, 32 x 33.3: "Your agents and apps" (library, 84
   from the right) and "Manage your apps" (gear, 48 from the right). On a page
   the search moves into the header (384 x 32, radius 16, 96 from the right).
+- The gear's update badge (26304, testpc1 2026-12-12; TASK-0722): a 6 px dot
+  while an installed app has an update you haven't seen, until Manage your
+  apps is opened; the gear's tooltip and name are then "App update available"
+  or "n app updates available". Teams keeps "seen" in memory (`appsBadgeRead`);
+  OST keeps which app and version per account (`app_updates_seen.rs`).
 - **Your agents and apps**: a page ("See all the apps and agents you added,
   your org added for you, or people shared with you.") with chips Added by
   you, Created by you, Added by your org, Built for your org, Shared with

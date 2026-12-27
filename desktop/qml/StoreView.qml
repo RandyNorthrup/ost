@@ -7,7 +7,9 @@ import com.ost.desktop
 import QtQuick.Controls.Basic
 import "focus_within.mjs" as FocusWithin
 import "key_press.mjs" as KeyPress
+import "request_ids.mjs" as RequestIds
 import "roving.mjs" as Roving
+import "store_updates.mjs" as StoreUpdates
 
 // Teams' Store (measured on winpc 2026-11-09; docs/spec/store.md §4), built
 // from Teams' own data: the store content doc's collections over the
@@ -145,7 +147,11 @@ Item {
     /// Go in the quick-start dialog: use the app there (Main sets it up).
     signal useAppIn(var app, var place)
 
-    onVisibleChanged: if (visible && !feedCols.length && !busy) load()
+    Component.onCompleted: if (visible) requestUpdates()
+    onVisibleChanged: {
+        if (visible && !feedCols.length && !busy) load()
+        if (visible) requestUpdates()
+    }
     // Teams marks the header tab whose menu lists the collection (Popular
     // on Teams' See all: Featured).
     function openPage(id) {
@@ -259,20 +265,114 @@ Item {
             Rectangle {
                 id: hb
                 required property var modelData
+                readonly property bool badged: hb.modelData.k === "manage" && root.updatesBadge
+                readonly property string tip: hb.badged ? root.updatesLabel : hb.modelData.tip
                 width: 32; height: 33.3; radius: 4
                 color: hbHover.hovered ? root.th.menuHover : "transparent"
                 FluentIcon { anchors.centerIn: parent; name: hb.modelData.k === "yours" && root.page === "yours" ? "library-20-filled" : hb.modelData.icon; size: 20; color: root.th.onFill(hb, hb.modelData.k === "yours" && root.page === "yours" ? root.th.brand : root.th.textStrong) }
+                // Teams 26304's update badge (store-v2-manage-apps-update-badge,
+                // testpc1 2026-12-12, TASK-0722): a 6 px danger dot
+                // (colorPaletteRedBackground3: #D13438 in light/dark, #FFFFFF in
+                // High contrast) at the gear's top right while unseen updates
+                // exist and Manage your apps hasn't been opened since.
+                Rectangle {
+                    objectName: hb.modelData.k === "manage" ? "manageAppsUpdateBadge" : ""
+                    visible: hb.badged
+                    x: 23; y: 3.5; width: 6; height: 6; radius: 3
+                    color: root.th.onFill(hb, root.th.hc("#D13438", "#FFFFFF"))
+                    Accessible.ignored: true
+                }
                 HoverHandler { id: hbHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: hb.press() }
                 function press() { if (hb.modelData.k === "manage") root.openManage(); else root.openYours() }
                 FocusOutline {}
-                ToolTip.visible: hbHover.hovered || hb.activeFocus; ToolTip.delay: 500; ToolTip.text: modelData.tip
-                Accessible.role: Accessible.Button; Accessible.name: modelData.tip
+                ToolTip.visible: hbHover.hovered || hb.activeFocus; ToolTip.delay: 500; ToolTip.text: hb.tip
+                Accessible.role: Accessible.Button; Accessible.name: hb.tip
+                Accessible.description: hb.badged ? hb.modelData.tip : ""
                 Accessible.onPressAction: { hb.press(); if (manage.visible) manage.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason) }
             }
         }
     }
-    function openManage() { menu.close(); manage.visible = true; manage.load() }
+    // Installed apps with an update (Teams' installedAppsForUser:
+    // isUpdateAvailable, updateCount) and those already seen by opening
+    // Manage your apps (appsBadgeRead), scoped per account (TASK-0722).
+    property string updatesAccount: (Backends.core.userMri || "").toLowerCase()
+    property var currentUpdates: []
+    property var seenUpdates: []
+    readonly property int unseenUpdateCount: StoreUpdates.unseenCount(currentUpdates, seenUpdates)
+    readonly property bool updatesBadge: Backends.core.signedIn && unseenUpdateCount > 0
+    // Teams' two strings: k5058esn4 ("App update available") for one,
+    // kbftverka ("{{numberOfUpdates}} app updates available") for several.
+    readonly property string updatesLabel: unseenUpdateCount === 1
+        ? qsTr("App update available", "extensibility:k5058esn4")
+        : unseenUpdateCount > 1
+            ? qsTr("%1 app updates available", "extensibility:kbftverka").arg(unseenUpdateCount)
+            : ""
+    readonly property string updatesSeed: RequestIds.seed("updates")
+    property int updatesSeq: 0
+    property string updatesWaiting: ""
+    readonly property string updatesSeenSeed: RequestIds.seed("updates-seen")
+    property int updatesSeenSeq: 0
+    function resetUpdatesState(nextAccount) {
+        currentUpdates = []
+        seenUpdates = []
+        updatesWaiting = ""
+        updatesAccount = (nextAccount || "").toLowerCase()
+    }
+    function requestUpdates() {
+        if (!root.visible || !Backends.core.signedIn) return
+        updatesSeq += 1
+        updatesWaiting = updatesSeed + updatesSeq
+        Backends.appHost.storeRequest("appUpdates", updatesWaiting, "{}")
+    }
+    function markUpdatesSeen(list, accountOverride) {
+        const acct = (accountOverride || root.updatesAccount || Backends.core.userMri || "").toLowerCase()
+        const norm = StoreUpdates.normalize(list)
+        root.seenUpdates = norm
+        if (!Backends.core.signedIn || !acct) return
+        root.updatesAccount = acct
+        root.updatesSeenSeq += 1
+        Backends.appHost.storeRequest("appUpdatesSeen", root.updatesSeenSeed + root.updatesSeenSeq, JSON.stringify({ account: acct, updates: norm }))
+    }
+    function openManage() {
+        menu.close(); manage.visible = true; manage.load()
+        // Any appUpdates started before opening is superseded.
+        root.updatesWaiting = ""
+        // (None known, its read failed or is under way: what was seen stays,
+        // and the list's own read says which there are.)
+        if (root.currentUpdates.length) markUpdatesSeen(root.currentUpdates, "")
+    }
+    function syncManageAppsLoaded(apps, account) {
+        if (!Backends.core.signedIn) return
+        const curAcct = (Backends.core.userMri || "").toLowerCase()
+        const replyAcct = (account || "").toLowerCase()
+        if (curAcct && replyAcct && curAcct !== replyAcct) return
+        const acct = replyAcct || curAcct || root.updatesAccount
+        if (acct && root.updatesAccount && acct !== root.updatesAccount) root.resetUpdatesState(acct)
+        else if (acct) root.updatesAccount = acct
+        const fresh = StoreUpdates.fromManageApps(apps)
+        root.currentUpdates = fresh
+        if (manage.visible) root.markUpdatesSeen(fresh, acct)
+        else root.seenUpdates = StoreUpdates.pruneSeen(root.seenUpdates, fresh)
+    }
+    Connections {
+        target: Backends.core
+        function onSignedInChanged() {
+            if (!Backends.core.signedIn) {
+                root.resetUpdatesState("")
+                return
+            }
+            const acct = (Backends.core.userMri || "").toLowerCase()
+            if (acct !== root.updatesAccount) root.resetUpdatesState(acct)
+            if (root.visible) root.requestUpdates()
+        }
+        function onUserMriChanged() {
+            const acct = (Backends.core.userMri || "").toLowerCase()
+            if (acct === root.updatesAccount) return
+            root.resetUpdatesState(acct)
+            if (root.visible && Backends.core.signedIn && acct) root.requestUpdates()
+        }
+    }
     // "Your agents and apps": your apps as Store cards, with Teams' chips.
     property var yourApps: []
     property string yourChip: ""
@@ -284,6 +384,24 @@ Item {
     Connections {
         target: Backends.appHost
         function onStoreReply(id, json) {
+            if (RequestIds.isAnswerTo(id, root.updatesWaiting)) {
+                root.updatesWaiting = ""
+                const parsed = StoreUpdates.parseReply(json)
+                if (!parsed.ok) {
+                    // Failed read: show no badge, never wipe seen marks.
+                    root.currentUpdates = []
+                    return
+                }
+                const curAcct = (Backends.core.userMri || "").toLowerCase()
+                if (curAcct && parsed.account && curAcct !== parsed.account) return
+                const acct = parsed.account || curAcct || root.updatesAccount
+                if (acct && root.updatesAccount && acct !== root.updatesAccount) root.resetUpdatesState(acct)
+                else if (acct) root.updatesAccount = acct
+                root.currentUpdates = parsed.updates
+                if (manage.visible) root.markUpdatesSeen(parsed.updates, acct)
+                else root.seenUpdates = StoreUpdates.reconcileSeen(root.seenUpdates, parsed.seen, parsed.updates)
+                return
+            }
             if (id !== root.yoursCall) return
             const r = JSON.parse(json)
             root.yourApps = (r.apps || []).filter(a => a.personal).map(a => ({ id: a.id, name: a.name, developer: a.developer, icon: a.icon, installed: true, source: a.source, short: "" }))
@@ -1138,6 +1256,7 @@ Item {
         onGetMoreApps: { leave(tabs); root.home() }
         onViewDetails: id => details.show(id)
         onToast: d => root.toast(d)
+        onAppsLoaded: (apps, account) => root.syncManageAppsLoaded(apps, account)
     }
 
     // An app's details: Teams' app details dialog.
