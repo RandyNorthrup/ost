@@ -1362,10 +1362,28 @@ Item {
         const to = input.nextItemInFocusChain(forward)
         if (to && to !== input) to.forceActiveFocus(forward ? Qt.TabFocusReason : Qt.BacktabFocusReason)
     }
-    /// Shift+Tab in the message: the cell before in a table, else out.
+    /// Shift+Tab in the message: in a table the cell before, out from its
+    /// first one (a list there too, as Tab goes on to the next cell); a list
+    /// item back a level, out of the list at its top one (TASK-1173); else out.
     function backtabInEditor() {
-        if (root.richState.table && root.richState.prevCell >= 0) { input.cursorPosition = root.richState.prevCell; return }
+        if (root.richState.table) {
+            if (root.richState.prevCell >= 0) input.cursorPosition = root.richState.prevCell
+            else leaveEditor(false)
+            return
+        }
+        if (root.richState.list) { moveListItem("outdent"); return }
         leaveEditor(false)
+    }
+    /// Whether Tab nests here: an item before the caret's (with several
+    /// marked, before the first of them) that it can go under.
+    function canNest() {
+        if (input.selectionStart === input.selectionEnd) return !!root.richState.listPrev
+        return !!JSON.parse(rich.state(input.selectionStart)).listPrev
+    }
+    /// The caret's list item (or the marked ones) a level in or out.
+    function moveListItem(op) {
+        rich.apply(input.selectionStart, input.selectionEnd, op, "")
+        refreshRichState()
     }
     // Teams opens the post composer in its subject.
     function focusSubject() { if (post) subjectField.forceActiveFocus(); else input.forceActiveFocus() }
@@ -2973,6 +2991,9 @@ Item {
                             if (root.richState.nextCell >= 0) input.cursorPosition = root.richState.nextCell
                             return
                         }
+                        // An item with one before it at its level goes under
+                        // that one; a first item lets Tab out, as in Teams.
+                        if (root.canNest()) { root.moveListItem("indent"); return }
                         root.leaveEditor(true)
                     }
                     Keys.onBacktabPressed: event => { if (!(event.modifiers & Qt.ControlModifier)) root.backtabInEditor() }

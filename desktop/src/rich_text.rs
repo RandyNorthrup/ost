@@ -467,6 +467,276 @@ mod tests {
         take(unsafe { ost_rich_test_edit_html(h.as_ptr(), true) }).to_string()
     }
 
+    /// List items moved one by one (TASK-1173): the message, the steps (see
+    /// ost_rich_test_edit_steps), then what goes out, the caret's item's
+    /// depth and whether it can be nested under the one before it.
+    const ITEM_MOVES: &[(&str, &str, &str, i64, bool)] = &[
+        // In: that item alone, under the one before it.
+        (
+            "<ul><li>a</li><li>b</li><li>c</li></ul>",
+            "at:b;indent",
+            "<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>",
+            2,
+            false,
+        ),
+        // (It joins the items already nested there, and takes their kind.)
+        (
+            "<ul><li>a<ul><li>b</li></ul></li><li>c</li><li>d</li></ul>",
+            "at:c;indent",
+            "<ul><li>a<ul><li>b</li><li>c</li></ul></li><li>d</li></ul>",
+            2,
+            true,
+        ),
+        (
+            "<ul><li>a<ol><li>b</li></ol></li><li>c</li></ul>",
+            "at:c;indent",
+            "<ul><li>a<ol><li>b</li><li>c</li></ol></li></ul>",
+            2,
+            true,
+        ),
+        // (What is nested under it goes along.)
+        (
+            "<ol><li>a</li><li>b<ol><li>c</li></ol></li><li>d</li></ol>",
+            "at:b;indent",
+            "<ol><li>a<ol><li>b<ol><li>c</li></ol></li></ol></li><li>d</li></ol>",
+            2,
+            false,
+        ),
+        // A first item has nothing to go under.
+        (
+            "<ul><li>a</li><li>b</li></ul>",
+            "at:a;indent",
+            "<ul><li>a</li><li>b</li></ul>",
+            1,
+            false,
+        ),
+        (
+            "<ul><li>a<ul><li>b</li><li>c</li></ul></li></ul>",
+            "at:b;indent",
+            "<ul><li>a<ul><li>b</li><li>c</li></ul></li></ul>",
+            2,
+            false,
+        ),
+        // Out: back a level; what followed it there is nested under it.
+        (
+            "<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>",
+            "at:b;outdent",
+            "<ul><li>a</li><li>b</li><li>c</li></ul>",
+            1,
+            true,
+        ),
+        (
+            "<ul><li>a<ul><li>b</li><li>c</li></ul></li><li>d</li></ul>",
+            "at:b;outdent",
+            "<ul><li>a</li><li>b<ul><li>c</li></ul></li><li>d</li></ul>",
+            1,
+            true,
+        ),
+        // Out of the top level: a paragraph, the others stay a list.
+        (
+            "<ul><li>a</li><li>b</li><li>c</li></ul>",
+            "at:b;outdent",
+            "<ul><li>a</li></ul><p>b</p><ul><li>c</li></ul>",
+            0,
+            false,
+        ),
+        // (They are a list of their own, numbered from 1.)
+        (
+            "<ol><li>a</li><li>b</li><li>c</li></ol>",
+            "at:b;outdent",
+            "<ol><li>a</li></ol><p>b</p><ol><li>c</li></ol>",
+            0,
+            false,
+        ),
+        (
+            "<ol start=\"3\"><li>a</li><li>b</li></ol>",
+            "at:b;outdent",
+            "<ol start=\"3\"><li>a</li></ol><p>b</p>",
+            0,
+            false,
+        ),
+        (
+            "<ul><li>a<ul><li>b</li></ul></li></ul>",
+            "at:a;outdent",
+            "<p>a</p><ul><li>b</li></ul>",
+            0,
+            false,
+        ),
+        // A list that goes along whole keeps its start, in, out and there and back.
+        (
+            "<ul><li>a</li><li>b<ol start=\"3\"><li>c</li><li>d</li></ol></li></ul>",
+            "at:b;indent",
+            "<ul><li>a<ul><li>b<ol start=\"3\"><li>c</li><li>d</li></ol></li></ul></li></ul>",
+            2,
+            false,
+        ),
+        (
+            "<ul><li>a<ul><li>b<ol start=\"3\"><li>c</li><li>d</li></ol></li></ul></li></ul>",
+            "at:b;outdent",
+            "<ul><li>a</li><li>b<ol start=\"3\"><li>c</li><li>d</li></ol></li></ul>",
+            1,
+            true,
+        ),
+        (
+            "<ul><li>a<ol start=\"0\"><li>b</li></ol></li></ul>",
+            "at:a;outdent",
+            "<p>a</p><ol start=\"0\"><li>b</li></ol>",
+            0,
+            false,
+        ),
+        (
+            "<ol><li>a</li><li>b<ol start=\"3\"><li>c</li></ol></li></ol>",
+            "at:b;indent;outdent",
+            "<ol><li>a</li><li>b<ol start=\"3\"><li>c</li></ol></li></ol>",
+            1,
+            true,
+        ),
+        // Lists side by side under it stay as they are: neither joins the other.
+        (
+            "<ul><li>a</li><li>b<ul><li>c</li></ul><ol start=\"3\"><li>d</li></ol></li></ul>",
+            "at:b;indent",
+            "<ul><li>a<ul><li>b<ul><li>c</li></ul><ol start=\"3\"><li>d</li></ol></li></ul></li></ul>",
+            2,
+            false,
+        ),
+        (
+            "<ul><li>a<ul><li>b<ul><li>c</li></ul><ol start=\"3\"><li>d</li></ol></li></ul></li></ul>",
+            "at:b;outdent",
+            "<ul><li>a</li><li>b<ul><li>c</li></ul><ol start=\"3\"><li>d</li></ol></li></ul>",
+            1,
+            true,
+        ),
+        (
+            "<ul><li>a</li><li>b<ol><li>c</li></ol><ol start=\"5\"><li>d</li></ol></li></ul>",
+            "at:b;indent",
+            "<ul><li>a<ul><li>b<ol><li>c</li></ol><ol start=\"5\"><li>d</li></ol></li></ul></li></ul>",
+            2,
+            false,
+        ),
+        (
+            "<ul><li>a<ul><li>b<ol><li>c</li></ol><ol start=\"5\"><li>d</li></ol></li></ul></li></ul>",
+            "at:b;outdent",
+            "<ul><li>a</li><li>b<ol><li>c</li></ol><ol start=\"5\"><li>d</li></ol></li></ul>",
+            1,
+            true,
+        ),
+        // (Nor does a list after the moved item, unless the move cut it in two.)
+        (
+            "<ul><li>a<ol><li>b<ol><li>c</li></ol></li></ol><ol start=\"5\"><li>d</li></ol></li></ul>",
+            "at:b;outdent",
+            "<ul><li>a</li><li>b<ol><li>c</li></ol><ol start=\"5\"><li>d</li></ol></li></ul>",
+            1,
+            true,
+        ),
+        (
+            "<ol><li>a<ol><li>b<ol><li>c</li></ol></li><li>d</li></ol></li></ol>",
+            "at:b;outdent",
+            "<ol><li>a</li><li>b<ol><li>c</li><li>d</li></ol></li></ol>",
+            1,
+            true,
+        ),
+        // One that is split: the part that goes counts from 1, the rest goes on.
+        (
+            "<ol start=\"3\"><li>a</li><li>b</li><li>c</li></ol>",
+            "at:b;indent",
+            "<ol start=\"3\"><li>a<ol><li>b</li></ol></li><li>c</li></ol>",
+            2,
+            false,
+        ),
+        (
+            "<ol start=\"3\"><li>a</li><li>b</li><li>c</li></ol>",
+            "at:b;outdent",
+            "<ol start=\"3\"><li>a</li></ol><p>b</p><ol><li>c</li></ol>",
+            0,
+            false,
+        ),
+        // Several marked ones together.
+        (
+            "<ul><li>a</li><li>b</li><li>c</li><li>d</li></ul>",
+            "at:b;to:c;indent",
+            "<ul><li>a<ul><li>b</li><li>c</li></ul></li><li>d</li></ul>",
+            2,
+            true,
+        ),
+        // (Each joins the list there; what is under one of them stays its own.)
+        (
+            "<ul><li>a<ol><li>b</li></ol></li><li>c<ul><li>d</li></ul></li><li>e</li></ul>",
+            "at:c;to:e;indent",
+            "<ul><li>a<ol><li>b</li><li>c<ul><li>d</li></ul></li><li>e</li></ol></li></ul>",
+            2,
+            true,
+        ),
+        // (From a first item on: nothing to go under, nothing moves.)
+        (
+            "<ul><li>a</li><li>b</li></ul>",
+            "at:a;to:b;indent",
+            "<ul><li>a</li><li>b</li></ul>",
+            1,
+            true,
+        ),
+        // (Text before the list keeps its own margin.)
+        (
+            "<p>x</p><ul><li>a</li><li>b</li></ul>",
+            "at:x;to:b;outdent",
+            "<p>x</p><p>a</p><p>b</p>",
+            0,
+            false,
+        ),
+        // In and out again, and one step to take back.
+        (
+            "<ul><li>a</li><li>b</li><li>c</li></ul>",
+            "at:b;indent;outdent",
+            "<ul><li>a</li><li>b</li><li>c</li></ul>",
+            1,
+            true,
+        ),
+        (
+            "<ul><li>a</li><li>b</li><li>c</li></ul>",
+            "at:b;indent;undo",
+            "<ul><li>a</li><li>b</li><li>c</li></ul>",
+            1,
+            true,
+        ),
+        (
+            "<ul><li>a<ul><li>b</li><li>c</li></ul></li></ul>",
+            "at:b;outdent;undo",
+            "<ul><li>a<ul><li>b</li><li>c</li></ul></li></ul>",
+            2,
+            false,
+        ),
+        // Typing goes on in the item, and Enter makes the next one there.
+        (
+            "<ul><li>a</li><li>b</li></ul>",
+            "at:b;indent;type:!;enter;type:c",
+            "<ul><li>a<ul><li>b!</li><li>c</li></ul></li></ul>",
+            2,
+            true,
+        ),
+        // A table's cells keep to themselves.
+        (
+            "<p>x</p><table><tbody><tr><td><ul><li>a</li><li>b</li></ul></td><td><ul><li>c</li><li>d</li></ul></td></tr></tbody></table><p>y</p>",
+            "at:c;indent;at:b;indent",
+            "<p>x</p><table><tbody><tr><td><ul><li>a<ul><li>b</li></ul></li></ul></td><td><ul><li>c</li><li>d</li></ul></td></tr></tbody></table><p>y</p>",
+            2,
+            false,
+        ),
+    ];
+
+    /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
+    fn list_items_move_one_by_one() {
+        let mut wrong = Vec::new();
+        for &(html, steps, want, depth, prev) in ITEM_MOVES {
+            let (h, st) = (CString::new(html).unwrap(), CString::new(steps).unwrap());
+            // SAFETY: NUL-terminated strings; the result is freed by `take`.
+            let out = take(unsafe { ost_rich_test_edit_steps(h.as_ptr(), st.as_ptr()) });
+            let v: serde_json::Value = serde_json::from_str(&out.to_string()).unwrap();
+            if v["html"] != want || v["depth"] != depth || v["prev"] != prev {
+                wrong.push(format!("{html}\n   {steps}\n   -> {v}\n   not {want}"));
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
     /// `html` put in the box as an edit does (Qt's import, then RichText's
     /// "imported"), then `steps` done (see ost_rich_test_edit_steps):
     /// (the message's HTML, whether the box is empty).
@@ -1303,6 +1573,7 @@ mod tests {
         a_message_put_in_front_keeps_its_quotes_and_the_typed_text_its_own();
         nested_lists_keep_their_structure_every_way_out();
         nested_lists_come_back_scheduled_quoted_and_forwarded();
+        list_items_move_one_by_one();
         // A code block right before a table: the table follows the code
         // (its first cell isn't also sent as a paragraph).
         let html = blocks_to_html(
