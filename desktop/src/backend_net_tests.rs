@@ -847,6 +847,190 @@ async fn breakout_rooms_are_added_renamed_announced_and_set() {
     assert!(err.to_string().starts_with("We couldn't import this file."));
 }
 
+/// What changed something, oldest first: method, path after the
+/// breakout service's address, version and body.
+fn breakout_changes(
+    server: &MockServer,
+) -> Vec<(String, String, Option<String>, serde_json::Value)> {
+    server
+        .requests_to(BREAKOUT)
+        .into_iter()
+        .filter(|r| r.method != "GET")
+        .map(|r| {
+            let path = r.url[BREAKOUT.len()..]
+                .split('?')
+                .next()
+                .unwrap()
+                .to_string();
+            let body = if r.text().is_empty() {
+                serde_json::Value::Null
+            } else {
+                r.json()
+            };
+            (r.method.clone(), path, r.query("newVersion"), body)
+        })
+        .collect()
+}
+
+/// Rooms made, assigned, renamed and deleted: one change each, for the
+/// rooms it names, with its version.
+#[tokio::test]
+async fn breakout_rooms_are_created_assigned_renamed_and_deleted() {
+    let (server, main) = breakout_server();
+    let run = |action: &'static str, args: serde_json::Value| {
+        let main = main.clone();
+        async move { breakout_run_at(action, &args, &main, "me_v1").await }
+    };
+    let ann = json!({"mri": "8:orgid:ann"});
+    run(
+        "create",
+        json!({"rooms": [{"name": "Red", "participants": [ann]}, {"name": "Blue"}],
+               "settings": {"allow_select": true}}),
+    )
+    .await
+    .unwrap();
+    run(
+        "assign",
+        json!({"total": 5, "rooms": [{"thread": "19:meeting_BR2@thread.v2", "participants": [ann]}]}),
+    )
+    .await
+    .unwrap();
+    run(
+        "rename",
+        json!({"thread": "19:meeting_BR1@thread.v2", "name": "Green"}),
+    )
+    .await
+    .unwrap();
+    run("delete", json!({"thread": "19:meeting_BR2@thread.v2"}))
+        .await
+        .unwrap();
+    run("delete_all", json!({})).await.unwrap();
+
+    let sent = breakout_changes(&server);
+    let room = |n: u32| main.path().replace("BRMAIN", &format!("BR{n}"));
+    let what: Vec<(&str, &str)> = sent.iter().map(|c| (c.0.as_str(), c.1.as_str())).collect();
+    assert_eq!(
+        what,
+        [
+            ("POST", main.path().as_str()),
+            ("PUT", format!("bulk/v2/{}", main.path()).as_str()),
+            ("PUT", room(1).as_str()),
+            ("DELETE", room(2).as_str()),
+            ("DELETE", format!("rooms/all/{}", main.path()).as_str()),
+        ]
+    );
+    assert!(sent.iter().all(|c| c.2.as_deref() == Some("me_v1")));
+    let (create, assign, rename) = (&sent[0].3, &sent[1].3, &sent[2].3);
+    assert_eq!(create["breakoutRoomConfigurations"]["roomCount"], 2);
+    assert_eq!(create["preconfiguration"][0]["name"], "Red");
+    assert_eq!(create["preconfiguration"][0]["participants"], json!([ann]));
+    assert_eq!(create["settings"]["allowUsersToSelectBreakoutRoom"], true);
+    assert_eq!(assign["totalParticipantCount"], 5);
+    let rooms = assign["breakoutRooms"].as_array().unwrap();
+    assert_eq!(rooms.len(), 1, "only the room changed: {assign}");
+    assert_eq!(rooms[0]["participants"], json!([ann]));
+    assert_eq!(rename["name"], "Green");
+    assert_eq!(
+        rename["participants"],
+        json!([{"mri": "8:orgid:0"}]),
+        "its people stay"
+    );
+    assert_eq!(sent[4].3.as_array().unwrap().len(), 2, "both rooms");
+
+    // A room that isn't there: nothing sent.
+    for action in ["assign", "delete"] {
+        let gone = "19:meeting_NONE@thread.v2";
+        let err = run(action, json!({"thread": gone, "rooms": [{"thread": gone}]}))
+            .await
+            .unwrap_err();
+        assert_eq!(err.to_string(), "No such room", "{action}");
+    }
+    assert_eq!(breakout_changes(&server).len(), sent.len());
+}
+
+/// Import from CSV: the rooms already made are deleted first, as a change
+/// of its own, then the file's are created with the invitees it names; who
+/// isn't invited is warned of.
+#[tokio::test]
+async fn a_breakout_csv_replaces_the_rooms_with_its_own() {
+    let (server, main) = breakout_server();
+    server.json(
+        "GET",
+        &format!("{MT}/beta/meetings/v1/options/"),
+        200,
+        json!({"invitees": [{"upn": "ann@x.test", "mri": "8:orgid:ann", "objectId": "ann-oid"}]}),
+    );
+    let dir = std::env::temp_dir().join(format!("ost-breakout-csv-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("rooms.csv");
+    std::fs::write(
+        &file,
+        "Breakout Room Name,Participant Email\nRed,ann@x.test\nRed,who@x.test\n",
+    )
+    .unwrap();
+    let args = json!({ "path": format!("file://{}", file.display()) });
+    let v = breakout_run_at("import_csv", &args, &main, "me_v1").await;
+    let missing = json!({ "path": dir.join("gone.csv") });
+    let err = breakout_run_at("import_csv", &missing, &main, "me_v1").await;
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    assert_eq!(v.unwrap()["warnings"], json!(["UNMATCHED_PARTICIPANTS"]));
+    let sent = breakout_changes(&server);
+    assert_eq!(
+        sent.len(),
+        2,
+        "the unreadable file changed nothing: {sent:?}"
+    );
+    let (deleted, created) = (&sent[0], &sent[1]);
+    assert_eq!(deleted.0, "DELETE");
+    assert_eq!(deleted.1, format!("rooms/all/{}", main.path()));
+    let version = deleted.2.as_deref().unwrap();
+    assert!(
+        version.starts_with("me_") && version != "me_v1",
+        "{version}"
+    );
+    assert_eq!((created.0.as_str(), &created.1), ("POST", &main.path()));
+    assert_eq!(created.2.as_deref(), Some("me_v1"));
+    let rooms = created.3["preconfiguration"].as_array().unwrap();
+    assert_eq!(rooms.len(), 1);
+    assert_eq!(rooms[0]["name"], "Red");
+    assert_eq!(rooms[0]["participants"][0]["objectId"], "ann-oid");
+    assert_eq!(rooms[0]["participants"].as_array().unwrap().len(), 1);
+    assert!(
+        err.unwrap_err()
+            .to_string()
+            .starts_with("We couldn't import this file.")
+    );
+}
+
+/// With no rooms made yet an import deletes nothing: it only creates.
+#[tokio::test]
+async fn a_breakout_csv_with_no_rooms_yet_only_creates() {
+    let server = MockServer::start();
+    server.sign_in();
+    server.mint_tokens();
+    let tenant = teams_cli::test_support::TENANT;
+    server.json("GET", BREAKOUT, 200, json!({"breakoutRoomMeetings": []}));
+    server.json("POST", BREAKOUT, 200, json!({}));
+    server.json(
+        "GET",
+        &format!("{MT}/beta/meetings/v1/options/"),
+        200,
+        json!({"invitees": [{"upn": "ann@x.test", "mri": "8:orgid:ann", "objectId": "ann-oid"}]}),
+    );
+    let main = api::breakout_rooms::Coords::new(tenant, ME_OID, "19:meeting_BRNEW@thread.v2", "0")
+        .unwrap();
+    let file = std::env::temp_dir().join(format!("ost-breakout-new-{}.csv", std::process::id()));
+    std::fs::write(&file, "Red,ann@x.test\n").unwrap();
+    let v = breakout_run_at("import_csv", &json!({ "path": file }), &main, "").await;
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(v.unwrap()["warnings"], json!([]));
+    let sent = breakout_changes(&server);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!((sent[0].0.as_str(), &sent[0].1), ("POST", &main.path()));
+    assert_eq!(sent[0].2, None, "no version before the meeting");
+}
+
 /// The meeting options' people pickers name everyone they offer (the
 /// organizer too, with their sign-in name).
 #[tokio::test]

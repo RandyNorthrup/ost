@@ -185,3 +185,7 @@ pub(super) fn state(
         "warnings": warnings,
     })
 }
+
+#[cfg(test)]
+#[path = "breakout_logic_tests.rs"]
+mod tests;

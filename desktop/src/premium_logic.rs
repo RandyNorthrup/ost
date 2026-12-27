@@ -127,3 +127,7 @@ pub(super) fn shown(
             .unwrap_or_else(|| api::premium::SELF_PURCHASE_LINK.to_string()),
     })
 }
+
+#[cfg(test)]
+#[path = "premium_logic_tests.rs"]
+mod tests;

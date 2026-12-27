@@ -71,3 +71,7 @@ pub(super) fn camera_allowed(
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "media_call_logic_tests.rs"]
+mod tests;
