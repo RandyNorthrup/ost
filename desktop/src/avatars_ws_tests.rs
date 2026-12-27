@@ -8,6 +8,25 @@ use super::*;
 use futures::{SinkExt, StreamExt};
 use tokio_tungstenite::tungstenite::{Error, Message};
 
+/// The tests that connect take turns: one page at a time is served.
+static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Connects as the app's page, once the page of the test before is gone.
+async fn connect_page()
+-> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
+    let end = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        match crate::loopback_ws::connect_as(&socket(), PAGE_ORIGIN).await {
+            Ok(ws) => break ws,
+            Err(Error::Http(r)) if r.status() == 409 => {
+                assert!(std::time::Instant::now() < end, "still taken");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            Err(e) => panic!("{e}"),
+        }
+    }
+}
+
 #[tokio::test]
 async fn only_the_secret_path_is_served() {
     let url = socket();
@@ -27,12 +46,11 @@ async fn only_the_secret_path_is_served() {
 /// which the camera then takes.
 #[tokio::test]
 async fn requests_reach_the_page_and_drawn_frames_reach_the_camera() {
+    let _turn = TURN.lock().await;
     let (w, h) = (6u32, 4u32);
     ost_vfx::avatar::set_active(true);
     assert!(ost_vfx::avatar::tick(w, h).is_none(), "nothing drawn yet");
-    let mut ws = crate::loopback_ws::connect_as(&socket(), PAGE_ORIGIN)
-        .await
-        .unwrap();
+    let mut ws = connect_page().await;
     // One connection at a time (Q25).
     assert_eq!(
         crate::loopback_ws::refused_with(&socket(), PAGE_ORIGIN).await,
@@ -85,4 +103,24 @@ async fn requests_reach_the_page_and_drawn_frames_reach_the_camera() {
 
     ost_vfx::avatar::set_active(false);
     let _ = ws.close(None).await;
+}
+
+/// A page that goes without a goodbye (it crashed) gets its connection
+/// closed all the same, with the avatar off too: the sender kept its half
+/// open and went round for nobody until the camera's next request.
+#[tokio::test]
+async fn a_page_gone_without_a_goodbye_has_its_connection_closed() {
+    let _turn = TURN.lock().await;
+    let mut ws = connect_page().await;
+    // The page's side ends here; the other direction stays, to see OST's go.
+    tokio::io::AsyncWriteExt::shutdown(ws.get_mut())
+        .await
+        .unwrap();
+    let closed = async { while let Some(Ok(_)) = ws.next().await {} };
+    assert!(
+        tokio::time::timeout(Duration::from_secs(10), closed)
+            .await
+            .is_ok(),
+        "the connection is still open"
+    );
 }
