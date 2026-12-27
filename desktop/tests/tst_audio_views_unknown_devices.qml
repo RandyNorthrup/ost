@@ -37,11 +37,11 @@ Item {
         readonly property var none: ({ known: true, inputs: [], outputs: [], groups: [], inputDevices: [] })
         // (Kept in a plain object: the stand-in's answer changes without a
         // property changing, as the real one's does.)
-        readonly property var now: ({ list: "" })
-        function initTestCase() { callBackend.mockReturns = ({ videoDevices: "{}", audioDevices: () => now.list }) }
+        readonly property var now: ({ list: "", spatial: false })
+        function initTestCase() { callBackend.mockReturns = ({ videoDevices: "{}", audioDevices: () => now.list, spatialAudioCapable: () => now.spatial }) }
         function list(d) { now.list = JSON.stringify(d) }
         function answer(d) { list(d); callBackend.audioDevicesRev++ }
-        function init() { list(unknown); settingsBackend.mockCalls = [] }
+        function init() { list(unknown); now.spatial = false; settingsBackend.mockCalls = [] }
         function cleanup() { compare(settingsBackend.mockCalls.filter(c => c[0] === "setSetting"), [], "nothing saved over") }
         function texts(item, out) {
             if (!item || !item.visible) return out
@@ -62,7 +62,10 @@ Item {
             f.open()
             tryVerify(() => f.opened)
             compare(f.mic, "")
+            verify(!f.spatialCapable, "nothing known of the speaker")
+            now.spatial = true
             answer(both)
+            verify(f.spatialCapable, "it can: known with the list")
             compare(f.devices.inputs, both.inputs)
             compare(f.mic, "Test headset")
             compare(f.speaker, "Test headset")
@@ -75,7 +78,10 @@ Item {
             verify(!says(p, missing), "not known isn't none")
             answer(none)
             verify(says(p, missing), "known to be none")
+            verify(!p.spatialCapable)
+            now.spatial = true
             answer(both)
+            verify(p.spatialCapable, "a speaker that can came with the list")
             verify(!says(p, missing))
             verify(says(p, /^Test headset$/))
         }

@@ -133,6 +133,21 @@ fn a_view_that_asks_during_the_starts_question_is_told() {
 }
 
 #[test]
+fn a_list_is_due_before_the_first_and_once_it_is_old() {
+    let hour = Duration::from_secs(3600);
+    let mut server = Server::new();
+    assert!(server.kept.is_due(hour), "none yet");
+    server.ask();
+    server.wait_asked();
+    assert!(!server.kept.is_due(Duration::ZERO), "already asked for");
+    server.answers.send(Some("headset")).unwrap();
+    server.announced();
+    assert!(!server.kept.is_due(hour));
+    std::thread::sleep(Duration::from_millis(5));
+    assert!(server.kept.is_due(Duration::from_millis(1)));
+}
+
+#[test]
 fn a_failed_query_keeps_the_last_list_and_is_asked_again() {
     let mut server = Server::new();
     server.kept.state().last = Some("built-in");

@@ -2987,7 +2987,7 @@ pub struct CallRust {
     audio_test_json: QString,
     audio_devices_rev: i32,
     /// The list as audio_devices_rev last counted it.
-    audio_devices_told: String,
+    audio_devices_told: (String, bool),
     recognition_json: QString,
     ringer_on: bool,
     call_state: QString,
@@ -3887,7 +3887,7 @@ impl qobject::CallBackend {
         let qt = self.qt_thread();
         crate::device_lists::ask(move || {
             let _ = qt.queue(|mut this| {
-                let now = crate::device_lists::current_json();
+                let now = (crate::device_lists::current_json(), spatial_capable());
                 if this.rust().audio_devices_told != now {
                     this.as_mut().rust_mut().audio_devices_told = now;
                     let rev = this.rust().audio_devices_rev.wrapping_add(1);

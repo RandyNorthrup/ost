@@ -336,12 +336,9 @@ pub fn query_device_picture() -> Option<DevicePicture> {
             PIPEWIRE_SEEN.store(true, Ordering::Relaxed);
             let mut picture = picture_of(&graph);
             // (A question of its own: a speaker's bus is among its card's
-            // own properties only. No answer to it is no answer.)
-            let endpoints = super::room_devices::audio_endpoints();
-            if endpoints.is_empty() && !picture.outputs.is_empty() {
-                return None;
-            }
-            picture.spatial = spatial_speakers(&endpoints);
+            // own properties only. Without an answer to it the devices are
+            // known all the same, and no speaker plays spatial audio.)
+            picture.spatial = spatial_speakers(&super::room_devices::audio_endpoints());
             Some(picture)
         }
         GraphAnswer::Unfinished => None,

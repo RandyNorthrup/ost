@@ -12,7 +12,7 @@
 //! unknown (`"known": false`), which is not the same as empty.
 
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 use teams_cli::calling::audio::DevicePicture;
@@ -21,6 +21,11 @@ use teams_cli::calling::audio::DevicePicture;
 /// asks meanwhile). A server that took the question and never answered has
 /// already cost the query's own limit; one that is gone answers at once.
 const PAUSE: Duration = Duration::from_secs(2);
+
+/// How old the list may be for a call that goes by it all the time (its
+/// tiles move): then a fresh one is asked for, so a speaker plugged in or
+/// chosen elsewhere shows.
+const FRESH: Duration = Duration::from_secs(5);
 
 /// The last answer to a question that may take long, and at most one such
 /// question under way.
@@ -32,6 +37,8 @@ pub struct Kept<P> {
 
 struct State<P> {
     last: Option<P>,
+    /// When it came.
+    came: Option<Instant>,
     asking: bool,
     /// Someone asked while the question was under way.
     again: bool,
@@ -44,6 +51,7 @@ impl<P: Clone + Send + 'static> Kept<P> {
         Self {
             state: Mutex::new(State {
                 last: None,
+                came: None,
                 asking: false,
                 again: false,
                 tell: None,
@@ -60,6 +68,13 @@ impl<P: Clone + Send + 'static> Kept<P> {
     /// The last answer; `None` before the first.
     pub fn last(&self) -> Option<P> {
         self.state().last.clone()
+    }
+
+    /// Whether to ask again: the last answer is older than `age`, or there
+    /// is none yet, and no question is under way.
+    pub fn is_due(&self, age: Duration) -> bool {
+        let state = self.state();
+        !state.asking && state.came.is_none_or(|came| came.elapsed() > age)
     }
 
     /// Have `query` asked on a thread of its own, until it answers, then
@@ -93,6 +108,7 @@ impl<P: Clone + Send + 'static> Kept<P> {
                     let mut state = kept.state();
                     if answer.is_some() {
                         state.last = answer;
+                        state.came = Some(Instant::now());
                         state.asking = false;
                         break state.tell.take();
                     }
@@ -136,8 +152,11 @@ fn query() -> Option<DevicePicture> {
 }
 
 /// Teams' isSpatialCapable for the speaker calls use, as last known; not
-/// before the first answer.
+/// before the first answer. An old list is asked for again.
 pub fn spatial_capable() -> bool {
+    if DEVICES.is_due(FRESH) {
+        refresh();
+    }
     let chosen = teams_cli::calling::audio::preferred_devices().1;
     DEVICES
         .last()
