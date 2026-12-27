@@ -139,16 +139,179 @@ fn a_file_gone_is_named() {
     let here = here.to_string_lossy().into_owned();
     let gone = d.join("gone.pdf").to_string_lossy().into_owned();
     assert_eq!(
-        missing(&[here.clone(), format!("file://{gone}"), String::new()]),
+        missing(
+            &mut Leads::new(),
+            "1",
+            &[here.clone(), format!("file://{gone}"), String::new()]
+        ),
         [format!("file://{gone}")]
     );
-    assert!(missing(&[format!("file://{here}")]).is_empty());
+    assert!(missing(&mut Leads::new(), "1", &[format!("file://{here}")]).is_empty());
     let _ = std::fs::remove_dir_all(&d);
 }
 
 // TASK-1083: an unreadable held file is kept as it
 // is and never written over in that sign-in; another account's file read
 // next (none there) is written as usual.
+/// A folder with your files in it (`report.pdf`, `notes.pdf` and `link.pdf`,
+/// a link to `kept/report.pdf`) and one of yours elsewhere (`secret`), and a
+/// held message "1" with the three attached.
+struct Attached {
+    dir: std::path::PathBuf,
+    leads: Leads,
+}
+
+impl Attached {
+    fn new(name: &str) -> Self {
+        let dir = dir(name);
+        std::fs::create_dir_all(dir.join("kept")).unwrap();
+        for f in ["report.pdf", "notes.pdf", "kept/report.pdf", "secret"] {
+            std::fs::write(dir.join(f), f).unwrap();
+        }
+        std::os::unix::fs::symlink(dir.join("kept/report.pdf"), dir.join("link.pdf")).unwrap();
+        let mut me = Self {
+            dir,
+            leads: Leads::new(),
+        };
+        me.write(&["report.pdf", "notes.pdf", "link.pdf"]);
+        me
+    }
+    fn path(&self, f: &str) -> String {
+        self.dir.join(f).to_string_lossy().into_owned()
+    }
+    fn item(&self, files: &[&str]) -> serde_json::Value {
+        let files: Vec<String> = files.iter().map(|f| self.path(f)).collect();
+        json!([{ "id": "1", "message": { "text": "hi", "files": files } }])
+    }
+    /// The held file written with `files`, as set_held writes it.
+    fn write(&mut self, files: &[&str]) {
+        let text = with_leads(&self.item(files).to_string(), &mut self.leads);
+        save(&self.dir.join("held.json"), &parse(&text).unwrap()).unwrap();
+    }
+    /// OST closed and started again.
+    fn restart(&mut self) {
+        let Loaded::Items(items) = load(&self.dir.join("held.json")) else {
+            panic!("not read");
+        };
+        self.leads = read_leads(&items);
+    }
+    /// A link to `secret` in the place of `f`.
+    fn swap(&self, f: &str) {
+        std::fs::remove_file(self.dir.join(f)).unwrap();
+        std::os::unix::fs::symlink(self.dir.join("secret"), self.dir.join(f)).unwrap();
+    }
+    /// A link in the place of the folder `kept`, to another with a file of
+    /// yours of the same name.
+    fn swap_folder(&self) {
+        std::fs::create_dir(self.dir.join("other")).unwrap();
+        std::fs::write(self.dir.join("other/report.pdf"), "secret").unwrap();
+        std::fs::rename(self.dir.join("kept"), self.dir.join("was")).unwrap();
+        std::os::unix::fs::symlink(self.dir.join("other"), self.dir.join("kept")).unwrap();
+    }
+    fn missing(&mut self, files: &[&str]) -> Vec<String> {
+        let paths: Vec<String> = files.iter().map(|f| self.path(f)).collect();
+        missing(&mut self.leads, "1", &paths)
+            .iter()
+            .map(|p| p.rsplit('/').next().unwrap().to_string())
+            .collect()
+    }
+    fn stands(&self, f: &str) -> bool {
+        stands(&self.leads, "1", &self.path(f))
+    }
+}
+
+impl Drop for Attached {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+// Somebody who may write in a held file's folder puts a link to another of
+// your files in its place while OST is closed: at the restart that file
+// counts as gone, a plain one and a link's new target alike. One you edited
+// and a link that still leads where it did are as they were.
+#[test]
+fn a_held_file_that_leads_elsewhere_is_gone_at_the_restart() {
+    let mut a = Attached::new("leads-restart");
+    std::fs::write(a.dir.join("notes.pdf"), "edited").unwrap();
+    a.restart();
+    let all = ["report.pdf", "notes.pdf", "link.pdf"];
+    assert_eq!(a.missing(&all), Vec::<String>::new());
+    a.swap("report.pdf");
+    a.restart();
+    assert_eq!(a.missing(&all), ["report.pdf"]);
+    a.swap("link.pdf");
+    a.restart();
+    assert_eq!(a.missing(&all), ["report.pdf", "link.pdf"]);
+}
+
+// The same between the restart and its upload.
+#[test]
+fn a_held_file_that_leads_elsewhere_doesnt_stand_before_its_upload() {
+    let mut a = Attached::new("leads-send");
+    a.restart();
+    assert_eq!(a.missing(&["report.pdf"]), Vec::<String>::new());
+    assert!(a.stands("report.pdf") && a.stands("link.pdf"));
+    a.swap("report.pdf");
+    assert!(!a.stands("report.pdf"), "a link in its place is sent");
+    assert!(a.stands("link.pdf"));
+    a.swap_folder();
+    assert!(!a.stands("link.pdf"), "its folder is another one now");
+    std::fs::remove_file(a.dir.join("link.pdf")).unwrap();
+    assert!(!a.stands("link.pdf"), "not there");
+    assert!(a.stands("secret"), "not one of its files");
+}
+
+// The held file is written again on every change: where a file led when it
+// was held stays as it was. Taken out and attached again, it's a new one.
+#[test]
+fn a_later_write_keeps_where_a_held_file_led() {
+    let mut a = Attached::new("leads-write");
+    a.restart();
+    a.swap("report.pdf");
+    a.write(&["report.pdf", "notes.pdf"]);
+    assert!(
+        !a.stands("report.pdf"),
+        "taken for the file it was held with"
+    );
+    a.restart();
+    assert_eq!(a.missing(&["report.pdf", "notes.pdf"]), ["report.pdf"]);
+    a.write(&["notes.pdf"]);
+    a.write(&["report.pdf", "notes.pdf"]);
+    assert!(a.stands("report.pdf"), "attached again as it is now");
+}
+
+// Not known where it led (not there when it was held, or written without
+// it): one that's there and no link itself is taken, from then on for that
+// place only; a link isn't.
+#[test]
+fn a_held_file_not_known_where_it_led_is_taken_only_as_no_link() {
+    let mut a = Attached::new("leads-unknown");
+    let all = ["report.pdf", "link.pdf", "kept/report.pdf"];
+    let bare = a.item(&all);
+    a.leads = read_leads(bare.as_array().unwrap());
+    assert!(a.stands("report.pdf") && !a.stands("link.pdf"));
+    assert_eq!(a.missing(&all), ["link.pdf"]);
+    // (Noted by that check, and kept by the next write: its folder's place
+    // taken by a link, the file itself is no link and yet another one.)
+    a.write(&all);
+    a.restart();
+    a.swap_folder();
+    assert_eq!(
+        a.missing(&["report.pdf", "kept/report.pdf"]),
+        ["report.pdf"]
+    );
+    assert!(!a.stands("kept/report.pdf") && a.stands("report.pdf"));
+    // (Not there when it was held.)
+    let mut b = Attached::new("leads-late");
+    std::fs::remove_file(b.dir.join("notes.pdf")).unwrap();
+    b.leads = Leads::new();
+    b.write(&["notes.pdf"]);
+    std::os::unix::fs::symlink(b.dir.join("secret"), b.dir.join("notes.pdf")).unwrap();
+    b.write(&["notes.pdf"]);
+    assert_eq!(b.missing(&["notes.pdf"]), ["notes.pdf"]);
+}
+
 #[test]
 fn an_unreadable_file_stops_its_own_writes_only() {
     use std::sync::atomic::AtomicBool;

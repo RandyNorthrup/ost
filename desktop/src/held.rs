@@ -20,7 +20,14 @@
 //! the outbox under the item's own id as its client message id
 //! (`preset_client_message_id`), and at start an item whose id the outbox
 //! holds is dropped, so it never comes back to go twice.
+//!
+//! A held file is known by its path, and only that is written. Somebody who
+//! may write in its folder could put a link to another of your files there
+//! before you press Send, so the item keeps where the path led when it was
+//! held (`at`: [`Leads`]). At the restore, at Send and before its upload it
+//! has to lead there still ([`stands`]); what's in the file may have changed.
 
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 /// The items in a held file's text, each an object with a non-empty `id`
@@ -57,19 +64,105 @@ pub(crate) fn not_handed_over(
         .collect()
 }
 
-/// Of `paths` (a held message's local files and recording), those no
-/// longer there: a "file://" URL is read as its path; empty ones are left
-/// out.
-pub(crate) fn missing(paths: &[String]) -> Vec<String> {
-    paths
+/// Where each held item's local files led when they were held, by the
+/// item's id and the file's path as the item has it, every link on the way
+/// followed. "" where that isn't known: the file wasn't there then, or the
+/// item was written without it.
+pub(crate) type Leads = BTreeMap<String, BTreeMap<String, String>>;
+
+/// `item`'s local files, as it has them.
+fn files_of(item: &serde_json::Value) -> impl Iterator<Item = &str> {
+    item["message"]["files"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|f| f.as_str())
+        .filter(|f| !f.trim().is_empty())
+}
+
+/// Where `path` leads now ("" when there's nothing).
+fn leads_to(path: &str) -> String {
+    std::fs::canonicalize(crate::link_gate::file_url_to_path(path))
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// What `items`, just read, say of where their files led.
+pub(crate) fn read_leads(items: &[serde_json::Value]) -> Leads {
+    items
         .iter()
-        .filter(|p| !p.trim().is_empty())
-        .filter(|p| {
-            let path = p.strip_prefix("file://").unwrap_or(p);
-            std::fs::symlink_metadata(path).is_err()
+        .filter_map(|i| {
+            let at = |f: &str| i["at"][f].as_str().unwrap_or_default().to_string();
+            Some((
+                id_of(i)?.to_string(),
+                files_of(i).map(|f| (f.to_string(), at(f))).collect(),
+            ))
         })
-        .cloned()
         .collect()
+}
+
+/// `json` (a JSON list of held messages, to be written) with where each
+/// item's files led: as `known` says, and for a file new to its item as it
+/// is now. `known` is that from here on. (An item's own `at` isn't asked:
+/// one taken out and attached again is a new one.)
+pub(crate) fn with_leads(json: &str, known: &mut Leads) -> String {
+    let Some(mut items) = parse(json) else {
+        return json.to_string();
+    };
+    let mut now = Leads::new();
+    for i in &mut items {
+        let id = id_of(i).unwrap_or_default().to_string();
+        let old = known.get(&id);
+        let at: BTreeMap<String, String> = files_of(i)
+            .map(|f| {
+                let led = old.and_then(|o| o.get(f)).cloned();
+                (f.to_string(), led.unwrap_or_else(|| leads_to(f)))
+            })
+            .collect();
+        if let Some(item) = i.as_object_mut() {
+            item.remove("at");
+            if !at.is_empty() {
+                item.insert("at".into(), serde_json::json!(at));
+            }
+        }
+        now.insert(id, at);
+    }
+    *known = now;
+    serde_json::Value::Array(items).to_string()
+}
+
+/// Whether `path`, a file of the held item `id`, still leads where it did
+/// when it was held (the same link to the same place counts). Where that
+/// isn't known, whether it's there and no link itself. True for a path the
+/// item doesn't have.
+pub(crate) fn stands(known: &Leads, id: &str, path: &str) -> bool {
+    match known.get(id).and_then(|files| files.get(path)) {
+        None => true,
+        Some(at) if at.is_empty() => {
+            std::fs::symlink_metadata(crate::link_gate::file_url_to_path(path))
+                .is_ok_and(|m| !m.file_type().is_symlink())
+        }
+        Some(at) => leads_to(path) == *at,
+    }
+}
+
+/// Of `paths` (the held item `id`'s local files and recording), those no
+/// longer there or leading elsewhere now ([`stands`]); empty ones are left
+/// out. Where one led that wasn't known is noted: the next check asks for
+/// the same place.
+pub(crate) fn missing(known: &mut Leads, id: &str, paths: &[String]) -> Vec<String> {
+    let mut gone = Vec::new();
+    for p in paths.iter().filter(|p| !p.trim().is_empty()) {
+        let there = std::fs::symlink_metadata(crate::link_gate::file_url_to_path(p)).is_ok();
+        if !there || !stands(known, id, p) {
+            gone.push(p.clone());
+        } else if let Some(at) = known.get_mut(id).and_then(|files| files.get_mut(p))
+            && at.is_empty()
+        {
+            *at = leads_to(p);
+        }
+    }
+    gone
 }
 
 /// What the account's held file says, read once per sign-in.

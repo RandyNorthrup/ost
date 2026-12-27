@@ -946,10 +946,15 @@ pub mod qobject {
         /// before a held message's Send and cleared right after.
         #[qinvokable]
         fn send_next_as(self: Pin<&mut ChatBackend>, chat_id: &QString, id: &QString);
-        /// Of `paths_json` (a JSON list of local paths, a held message's
-        /// files and recording), those no longer there, as a JSON list.
+        /// Of `paths_json` (a JSON list of local paths, the held message
+        /// `id`'s files and recording), those no longer there, or leading
+        /// to another file than when it was held, as a JSON list.
         #[qinvokable]
-        fn missing_files(self: Pin<&mut ChatBackend>, paths_json: &QString) -> QString;
+        fn missing_files(
+            self: Pin<&mut ChatBackend>,
+            id: &QString,
+            paths_json: &QString,
+        ) -> QString;
         /// Another device's draft for this chat (Teams' "Saved draft"):
         /// `use_it` puts it in place of this one, else it is discarded.
         #[qinvokable]
@@ -14746,9 +14751,10 @@ impl qobject::ChatBackend {
         crate::held::preset_client_message_id(&chat_id.to_string(), &id.to_string());
     }
 
-    pub fn missing_files(self: Pin<&mut Self>, paths_json: &QString) -> QString {
+    pub fn missing_files(self: Pin<&mut Self>, id: &QString, paths_json: &QString) -> QString {
         let paths: Vec<String> = serde_json::from_str(&paths_json.to_string()).unwrap_or_default();
-        QString::from(json!(crate::held::missing(&paths)).to_string().as_str())
+        let gone = held_files_missing(&id.to_string(), &paths);
+        QString::from(json!(gone).to_string().as_str())
     }
 
     pub fn draft_json(mut self: Pin<&mut Self>, chat_id: &QString) -> QString {
@@ -17491,7 +17497,7 @@ impl qobject::ChatBackend {
             let mut posted = false;
             let result = async {
                 let client = TeamsClient::new().await?;
-                for (_, p) in &parts {
+                for (line, p) in &parts {
                     message.still_ours()?;
                     // (A file's size and time as it's uploaded.)
                     stamps.push(match p {
@@ -17502,7 +17508,15 @@ impl qobject::ChatBackend {
                         // (Uploaded as it was attached, as Teams does.)
                         Part::Local(p) => match uploaded.iter().find(|(q, _)| q == p) {
                             Some((_, record)) => record.clone(),
-                            None => api::files::upload_for_chat(&client, &chat_id, p).await?,
+                            None => {
+                                // (A held message's: still the file it was
+                                // held with, asked right before it's read.)
+                                anyhow::ensure!(
+                                    held_id.as_ref().is_none_or(|id| held_file_stands(id, line)),
+                                    "a held message's file is gone"
+                                );
+                                api::files::upload_for_chat(&client, &chat_id, p).await?
+                            }
                         },
                         Part::Uploaded(r) => r.clone(),
                         // (Below: nothing is shared before every upload
@@ -17568,7 +17582,12 @@ impl qobject::ChatBackend {
                 // Back in its box (or its chat's kept draft) with its files,
                 // those uploaded already as their records (TASK-1014).
                 let mut draft = back;
-                let lines = returned_file_lines(&lines, &files, &stamps);
+                // (Not a held one's file that's gone or leads elsewhere now:
+                // it's named, and stays with the held message.)
+                let (lines, gone): (Vec<String>, Vec<String>) =
+                    returned_file_lines(&lines, &files, &stamps)
+                        .into_iter()
+                        .partition(|l| held_id.as_ref().is_none_or(|id| held_file_stands(id, l)));
                 let names = file_line_names(&lines);
                 let reply = is_reply_key(&conversation);
                 // (A reply's draft opens with its post: a threads channel's
@@ -17608,8 +17627,17 @@ impl qobject::ChatBackend {
                     });
                     return;
                 }
-                let said = files_not_sent_text(to, reply, in_drafts, &names, maybe_sent, Some(&e));
-                core_status(QString::from(message.not_sent_words(to, said).as_str()));
+                let why = Some(&e).filter(|_| gone.is_empty());
+                let said = files_not_sent_text(to, reply, in_drafts, &names, maybe_sent, why);
+                let mut told = message.not_sent_words(to, said);
+                if !gone.is_empty() {
+                    let gone = file_line_names(&gone).join(", ");
+                    told = format!(
+                        "{told} {}",
+                        tr("No longer on this device: %1").replace("%1", &gone)
+                    );
+                }
+                core_status(QString::from(told.as_str()));
             });
         });
     }

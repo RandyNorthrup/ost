@@ -20095,6 +20095,24 @@ fn sealed_options_kept() -> bool {
 /// false keeps an unreadable one as it is, never written over (`held`).
 static HELD_WRITABLE: AtomicBool = AtomicBool::new(true);
 
+/// Where the held messages' files led when they were held (`held::Leads`),
+/// this sign-in's.
+static HELD_LEADS: std::sync::Mutex<crate::held::Leads> =
+    std::sync::Mutex::new(crate::held::Leads::new());
+
+/// Of the held message `id`'s local `paths`, those no longer there or
+/// leading to another file now.
+fn held_files_missing(id: &str, paths: &[String]) -> Vec<String> {
+    let mut leads = HELD_LEADS.lock().unwrap_or_else(|e| e.into_inner());
+    crate::held::missing(&mut leads, id, paths)
+}
+
+/// Whether the held message `id`'s file `path` still leads where it did.
+fn held_file_stands(id: &str, path: &str) -> bool {
+    let leads = HELD_LEADS.lock().unwrap_or_else(|e| e.into_inner());
+    crate::held::stands(&leads, id, path)
+}
+
 /// The account's held messages (TASK-1083), as a JSON list: read from its
 /// held file, without those the outbox already has under their id (handed
 /// over before a quit or a crash). "[]" for none, or while signed out.
@@ -20111,6 +20129,7 @@ fn held_json_at(path: &std::path::Path, sent: &[String]) -> String {
         return "[]".into();
     }
     let items = crate::held::read_for_sign_in(path, sent, &HELD_WRITABLE);
+    *HELD_LEADS.lock().unwrap_or_else(|e| e.into_inner()) = crate::held::read_leads(&items);
     serde_json::to_string(&items).unwrap_or_else(|_| "[]".into())
 }
 
@@ -20124,8 +20143,14 @@ fn set_held(json: &str) -> bool {
 
 /// `set_held` to the file at `path`.
 fn set_held_at(path: &std::path::Path, json: &str) -> bool {
-    !DRAFTS_SEALED.load(Ordering::SeqCst)
-        && crate::held::write_for_sign_in(path, json, &HELD_WRITABLE)
+    if DRAFTS_SEALED.load(Ordering::SeqCst) {
+        return false;
+    }
+    let json = {
+        let mut leads = HELD_LEADS.lock().unwrap_or_else(|e| e.into_inner());
+        crate::held::with_leads(json, &mut leads)
+    };
+    crate::held::write_for_sign_in(path, &json, &HELD_WRITABLE)
 }
 
 /// App settings (theme and the like): $XDG_CONFIG_HOME/ost/desktop.json,

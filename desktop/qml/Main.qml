@@ -3567,7 +3567,7 @@ Window {
         // The first goes at once, as the form's message always has (the
         // chat's box takes it); any more wait their turn, behind any still
         // waiting for that chat.
-        if (!(firstMessages.queues[id] || []).length) conversation.adoptAndSend(list.shift())
+        if (!(firstMessages.queues[id] || []).length && conversation.adoptAndSend(list[0])) list.shift()
         if (!list.length) return
         const queues = Object.assign({}, firstMessages.queues)
         queues[id] = (queues[id] || []).concat(list)

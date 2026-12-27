@@ -1281,6 +1281,29 @@ fn a_held_messages_files_say_where_it_went() {
     assert!(went < removed, "its pictures' files stay behind");
 }
 
+// A held message's file that leads elsewhere by then (a link put in its
+// place) is asked for right before it's read, and doesn't come back into the
+// box as one to send again (what held::stands answers: held_tests.rs).
+#[test]
+fn a_held_messages_file_is_asked_for_right_before_its_upload() {
+    let src = include_str!("backend_chat.rs");
+    let at = src.find("fn send_files_in(").unwrap();
+    let body = &src[at..at + src[at..].find("\n    }\n").unwrap()];
+    let asked = body
+        .find("held_file_stands(id, line)")
+        .expect("asked before its upload");
+    let read = body.find("api::files::upload_for_chat(").unwrap();
+    assert!(asked < read, "read before it's asked for");
+    assert!(
+        !body[asked..read].contains(".await"),
+        "something is waited for between the check and the upload"
+    );
+    let left_out = body
+        .find("held_file_stands(id, l)")
+        .expect("left out of what comes back");
+    assert!(left_out < body.find("draft[\"files\"] = json!(lines);").unwrap());
+}
+
 // A held message with pictures (TASK-1083): they go up before it, and until
 // then its held item is its only copy on disk. So it's let go only once the
 // message has gone on (the outbox has it, or it's back in its box or draft),

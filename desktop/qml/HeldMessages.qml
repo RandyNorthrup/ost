@@ -51,9 +51,9 @@ QtObject {
     // a file not there now, files in a chat that doesn't take them): it
     // stays the item's when the box's own change (keepHeldAttachments).
     property var unshown: Object.create(null)
-    // The ids the file had when it was read: held since OST closed. (One
-    // of this run's is among `restored` only while its files go up, or
-    // shown as not sent in the New chat form.)
+    // The ids the file had when it was read, each with its local files:
+    // held since OST closed. (One of this run's is among `restored` only
+    // while its files go up, or shown as not sent in the New chat form.)
     property var sinceStart: Object.create(null)
 
     // A new item's id.
@@ -99,7 +99,7 @@ QtObject {
             .map(i => i.posting ? Object.assign({}, i, { posting: false, inBox: true }) : i)
         const kept = Object.create(null)
         const since = Object.create(null)
-        for (const i of root.restored) { kept[i.id] = i.writtenMs || Date.now(); since[i.id] = true }
+        for (const i of root.restored) { kept[i.id] = i.writtenMs || Date.now(); since[i.id] = (i.message || {}).files || [] }
         root.firstKept = kept
         root.sinceStart = since
         root.loadedFor = root.mine()

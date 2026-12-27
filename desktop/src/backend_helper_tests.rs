@@ -2166,6 +2166,41 @@ fn after_a_sign_out_no_held_message_is_written() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A held message's file whose path leads to another file by then (a link
+/// put in its place) counts as gone at the restart, and doesn't stand right
+/// before its upload when it's swapped later; the item keeps its name.
+#[test]
+fn a_held_messages_swapped_file_is_found_at_the_restart_and_at_its_upload() {
+    let _turn = seal_turn();
+    let dir = std::env::temp_dir().join(format!("ost-held-swapped-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let at = |f: &str| dir.join(f).to_string_lossy().into_owned();
+    for f in ["a.pdf", "b.pdf", "secret"] {
+        std::fs::write(dir.join(f), f).unwrap();
+    }
+    let swap = |f: &str| {
+        std::fs::remove_file(dir.join(f)).unwrap();
+        std::os::unix::fs::symlink(dir.join("secret"), dir.join(f)).unwrap();
+    };
+    let files = [at("a.pdf"), at("b.pdf")];
+    let path = dir.join("held.json");
+    let item = json!([{ "id": "held-swapped", "message": { "text": "hi", "files": files } }]);
+    assert!(set_held_at(&path, &item.to_string()));
+    swap("a.pdf");
+    // OST started again.
+    let read = held_json_at(&path, &[]);
+    assert!(read.contains("a.pdf"), "the item lost its file's name");
+    assert_eq!(held_files_missing("held-swapped", &files), [at("a.pdf")]);
+    // (As the box writes it on a change: a.pdf's own place isn't the new one.)
+    assert!(set_held_at(&path, &read));
+    assert!(!held_file_stands("held-swapped", &at("a.pdf")));
+    assert!(held_file_stands("held-swapped", &at("b.pdf")));
+    swap("b.pdf");
+    assert!(!held_file_stands("held-swapped", &at("b.pdf")));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Codex on #976: another account's load (views_of_another_go) seals the
 /// drafts while A's box leaves its chat, then A's kept state goes and B's
 /// own drafts are opened at once: what B types before its overview is in
