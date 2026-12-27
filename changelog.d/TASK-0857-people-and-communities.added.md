@@ -16,3 +16,7 @@
   the contacts, Left and Right along what a contact has and along the column
   headers, and Enter or Space presses; adding, editing and deleting a contact,
   its categories and Manage column view too (TASK-0857).
+- Keyboard: a meeting's People pane works by keyboard: Up and Down move along
+  its sections and people, Right reaches a person's More options, Admit, Deny,
+  Request to join or Cancel, and Enter or Space presses; the keyboard stays on
+  its person as others mute, join and leave (TASK-0857).

@@ -5,6 +5,12 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls
+import "cell_rows.mjs" as CellRows
+import "focus_onward.mjs" as FocusOnward
+import "focus_scroll.mjs" as FocusScroll
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
+import "keyed_rows.js" as KeyedRows
 import "mark_key.mjs" as MarkKey
 import "people_picker.mjs" as PeoplePicker
 import "raised_hands.mjs" as RaisedHands
@@ -15,6 +21,12 @@ import "roster_sections.mjs" as RosterSections
 // search, then collapsible sections — "Waiting in lobby (n)" (split into
 // "Waiting" and "Suspected threats" when the join shield flagged someone)
 // and "In this meeting (n)". Section headers are 38 tall, rows 48.
+// By keyboard (TASK-0857): the header's buttons, the search box and Share
+// invite are a Tab stop each, the roster one: Up and Down go through its
+// sections and people, Right to a row's buttons (which show then as on hover)
+// and Left back. A person's row does nothing by itself, so that when somebody
+// goes a second Enter admits, denies or rings nobody else. The rows are kept
+// by who they are, and the keyboard with them, as people mute and come and go.
 Rectangle {
     id: root
     /// In the call: [{name, id, you, mutedNow, role, hand}].
@@ -113,6 +125,14 @@ Rectangle {
 
     color: root.th.pane
     Rectangle { width: root.th.tableBorder; height: parent.height; color: root.th.divider }
+
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
 
     property string query: ""
     /// Collapsed sections, by key.
@@ -317,7 +337,11 @@ Rectangle {
     // root panel focuses roster-participants-search-input on open).
     function focusSearch() { if (!root.display && root.drill === "" && root.visible) field.forceActiveFocus() }
     onVisibleChanged: if (visible) { drill = ""; Qt.callLater(focusSearch) }
-    onDrillChanged: if (drill === "") Qt.callLater(focusSearch)
+    onDrillChanged: {
+        if (drill === "") Qt.callLater(focusSearch)
+        // (See more pressed by keyboard: its row goes.)
+        else if (roster.keysIn) Qt.callLater(() => backButton.forceActiveFocus(Qt.TabFocusReason))
+    }
 
     // Header: "Participants" and close (rail-header, 58 tall, from y 3).
     Item {
@@ -338,10 +362,12 @@ Rectangle {
             ToolTip.text: qsTr("Return to main Participants panel")
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Return to main Participants panel")
+            activeFocusOnTab: visible || activeFocus
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.drill = "" }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.drill = "" }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.drill = "" }
+            FocusOutline {}
             Accessible.onPressAction: root.drill = ""
-            activeFocusOnTab: visible
-            Keys.onReturnPressed: root.drill = ""
-            Keys.onSpacePressed: root.drill = ""
         }
         Text {
             x: root.drill !== "" ? 47.67 : 20.7; y: 17.7; height: 22
@@ -370,6 +396,13 @@ Rectangle {
             }
             HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: moreMenu.opened ? moreMenu.close() : moreMenu.openUnder(headerMore) }
+            function openByKeys() { moreMenu.byKeys = true; moreMenu.openUnder(headerMore) }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) headerMore.openByKeys() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) headerMore.openByKeys() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) headerMore.openByKeys() }
+            FocusOutline {}
+            Accessible.onPressAction: headerMore.openByKeys()
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("More actions")
         }
@@ -381,6 +414,17 @@ Rectangle {
             FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.closed() }
+            // (By keyboard it goes on after the pane.)
+            function press() {
+                root.closed()
+                if (activeFocus && !root.visible) FocusOnward.leave(root, hcFill1)
+            }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) hcFill1.press() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) hcFill1.press() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) hcFill1.press() }
+            FocusOutline {}
+            Accessible.onPressAction: hcFill1.press()
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Close participants pane")
         }
@@ -407,6 +451,7 @@ Rectangle {
             color: root.th.text
             clip: true
             selectByMouse: true
+            activeFocusOnTab: true
             onTextChanged: {
                 root.query = text.trim()
                 picker.results = []
@@ -415,10 +460,13 @@ Rectangle {
             }
             Keys.onDownPressed: picker.move(1)
             Keys.onUpPressed: picker.move(-1)
-            Keys.onReturnPressed: if (picker.shown) picker.enter()
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e) && picker.shown) picker.enter() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e) && picker.shown) picker.enter() }
             Keys.onEscapePressed: field.text = ""
             Accessible.role: Accessible.EditableText
             Accessible.name: root.canInvite || root.meeting ? root.invitePlaceholder : qsTr("Type a name")
+            // (Who the arrows are on: the box has the focus.)
+            Accessible.description: picker.shown && picker.keyed ? picker.nameOf(picker.options[picker.highlighted]) : ""
         }
         Text {
             visible: field.text.length === 0
@@ -452,6 +500,12 @@ Rectangle {
         }
         HoverHandler { id: shareHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.shareInvite() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.shareInvite() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.shareInvite() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.shareInvite() }
+        FocusOutline {}
+        Accessible.onPressAction: root.shareInvite()
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Share invite")
     }
@@ -466,20 +520,80 @@ Rectangle {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-        Column {
-            id: column
-            width: list.width
-            Repeater {
-                model: root.rows
-                Loader {
-                    required property var modelData
-                    width: column.width
-                    sourceComponent: modelData.kind === "section" ? sectionRow : modelData.kind === "lobby" ? lobbyRow : modelData.kind === "seeMore" ? seeMoreRow : personRow
-                    onLoaded: item.entry = modelData
+        readonly property Item focusedItem: Window.activeFocusItem
+        onFocusedItemChanged: FocusScroll.reveal(list, focusedItem)
+        // (A scope: it has the focus itself when the row under the keyboard
+        // goes.)
+        FocusScope {
+            id: roster
+            width: list.width; height: column.height
+            // One Tab stop (cell_rows.mjs): the keyboard's row, its place in
+            // the list, and what it is on there.
+            property string at: ""
+            property int atIndex: 0
+            property int col: 0
+            /// The row whose buttons show for the keyboard.
+            property string shownKey: ""
+            readonly property int count: rosterRep.count
+            function keyOf(i) { return i < rosterModel.count ? rosterModel.get(i).rowKey : "" }
+            function rowAt(i) {
+                column.forceLayout()
+                shownKey = keyOf(i)
+                return rosterRep.itemAt(i)
+            }
+            function emptied() { (search.visible ? field : backButton.visible ? backButton : hcFill1).forceActiveFocus(Qt.OtherFocusReason) }
+            function settle() { CellRows.settled(roster, focusedItem) }
+            readonly property Item focusedItem: Window.activeFocusItem
+            onFocusedItemChanged: if (CellRows.unsettled(roster, focusedItem)) Qt.callLater(roster.settle)
+            readonly property bool keysIn: FocusWithin.within(focusedItem, roster)
+            activeFocusOnTab: count > 0 || activeFocus
+            // keyboard-group: the arrows go through the rows' cells, Enter and Space press one
+            Keys.onPressed: e => { e.accepted = CellRows.keyPressed(roster, e, focusedItem, Application.layoutDirection === Qt.RightToLeft, it => it.Accessible.pressAction()) }
+            Column {
+                id: column
+                width: parent.width
+                Repeater {
+                    id: rosterRep
+                    model: rosterModel
+                    RosterRow {
+                        id: rosterRow
+                        width: column.width
+                        cells: root.stopsOf(item)
+                        sourceComponent: modelData.kind === "section" ? sectionRow : modelData.kind === "lobby" ? lobbyRow : modelData.kind === "seeMore" ? seeMoreRow : personRow
+                        onLoaded: item.entry = modelData
+                        onModelDataChanged: if (item) item.entry = modelData
+                    }
                 }
             }
         }
     }
+    // The roster's rows, kept by who they are and changed in place
+    // (keyed_rows.js): anybody muting made every row anew.
+    component RosterRow: Loader {
+        required property string rowKey
+        required property int rowRev
+        readonly property var modelData: root.rosterOf(rowKey, rowRev)
+        /// What the arrows go to in it, in order.
+        property list<Item> cells
+    }
+    property var rosterStore: new Map()
+    property var rosterState: ({})
+    ListModel { id: rosterModel }
+    /// A row's entry (`_rev`: read again when that goes up), and the stops
+    /// of what a Loader made of it.
+    function rosterOf(key, _rev) { return rosterStore.get(key) || { kind: "person", p: {} } }
+    function stopsOf(it) { return it ? it.stops : [] }
+    function rowId(r) {
+        if (r.kind === "section" || r.kind === "seeMore") return r.kind + ":" + r.key
+        return (r.section || r.kind) + ":" + (r.p.id || (r.p.you ? "me" : r.p.name) || "")
+    }
+    function syncRoster() {
+        KeyedRows.sync(rosterModel, rosterStore, rosterState, rows.map(r => Object.assign({}, r, { id: rowId(r) })), drill)
+        // (The keyboard's row may have moved, its place with it.)
+        for (let i = 0; i < rosterModel.count; i++) if (rosterModel.get(i).rowKey === roster.at) roster.atIndex = i
+    }
+    onRowsChanged: syncRoster()
+    Component.onCompleted: syncRoster()
 
     // Teams' roster people picker (people-picker-list): typing in the box
     // lists the directory's people (searchV2) under it, the name with the
@@ -511,6 +625,12 @@ Rectangle {
             if (e.take !== undefined) { choose(options[e.take]); return }
             markedMri = options[0].mri
             field.Accessible.announce(options[0].name || "")
+        }
+        /// (The marked one shows, also when it moved in the list.)
+        onHighlightedChanged: Qt.callLater(showMark)
+        function showMark() { if (highlighted >= 0) suggestions.positionViewAtIndex(highlighted, ListView.Contain) }
+        function nameOf(o) {
+            return !o ? "" : o.kind === "phone" ? (o.name || "") + " " + qsTr("External unfamiliar", "people:kgtydtx") : (o.name || "") + ", " + (o.detail || "")
         }
         readonly property string tag: "callinvite" + Math.floor(Math.random() * 1e9).toString(36)
         /// The number what's typed reads as (pickerPhoneNumber's {mri,
@@ -603,6 +723,7 @@ Rectangle {
         FluentSurface { anchors.fill: parent; depth: 8; radius: 4; color: root.th.surface }
         ListView {
             id: suggestions
+            // keyboard-group: the box above keeps the focus, its Up, Down and Enter go through the rows
             anchors.fill: parent; anchors.margins: 3
             clip: true; model: picker.options
             spacing: 2
@@ -653,8 +774,7 @@ Rectangle {
                 TapHandler { onTapped: picker.choose(opt.modelData) }
                 Accessible.role: Accessible.ListItem
                 // (Teams: "+1 805-555-0100 External unfamiliar".)
-                Accessible.name: opt.phone ? (opt.modelData.name || "") + " " + qsTr("External unfamiliar", "people:kgtydtx")
-                                           : (opt.modelData.name || "") + ", " + (opt.modelData.detail || "")
+                Accessible.name: picker.nameOf(opt.modelData)
             }
         }
     }
@@ -679,9 +799,13 @@ Rectangle {
     // indented 16 per level; the section's action on the right.
     Component {
         id: sectionRow
+        // keyboard-group: a row of the roster, which the arrows go through (Enter and Space press)
         Item {
             id: sectionItem
             property var entry: ({})
+            readonly property list<Item> stops: [sectionItem, hcFill2]
+            FocusOutline { anchors.margins: 2 }
+            Accessible.onPressAction: root.toggle(sectionItem.entry.key)
             height: 38
             readonly property real indent: 16 * (entry.level || 0)
             FluentIcon {
@@ -724,13 +848,17 @@ Rectangle {
                 HoverHandler { id: actionHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler {
                     gesturePolicy: TapHandler.ReleaseWithinBounds
-                    onTapped: {
-                        if (sectionItem.entry.key === "here" || sectionItem.entry.key === "presenters") root.muteAll()
-                        else if (sectionItem.entry.key === "lobby" && sectionItem.entry.action === qsTr("Chat")) root.chatLobby()
-                        else if (sectionItem.entry.key === "lobby") root.admitAll()
-                        else if (sectionItem.entry.key === "waiting") root.admitEach(sectionItem.entry.list.map(p => ({ id: p.id, name: p.name })))
-                        else if (sectionItem.entry.key === "threats") root.denyEach(sectionItem.entry.list.map(p => ({ id: p.id, name: p.name })))
-                    }
+                    onTapped: hcFill2.press()
+                }
+                FocusOutline {}
+                Accessible.description: sectionItem.entry.title || ""
+                Accessible.onPressAction: hcFill2.press()
+                function press() {
+                    if (sectionItem.entry.key === "here" || sectionItem.entry.key === "presenters") root.muteAll()
+                    else if (sectionItem.entry.key === "lobby" && sectionItem.entry.action === qsTr("Chat")) root.chatLobby()
+                    else if (sectionItem.entry.key === "lobby") root.admitAll()
+                    else if (sectionItem.entry.key === "waiting") root.admitEach(sectionItem.entry.list.map(p => ({ id: p.id, name: p.name })))
+                    else if (sectionItem.entry.key === "threats") root.denyEach(sectionItem.entry.list.map(p => ({ id: p.id, name: p.name })))
                 }
                 Accessible.role: Accessible.Button
                 Accessible.name: sectionItem.entry.action || ""
@@ -741,10 +869,13 @@ Rectangle {
     // Someone waiting: avatar, name (and badge), Admit ✓ and Deny ✗.
     Component {
         id: lobbyRow
+        // keyboard-group: a row of the roster, which the arrows go through (Enter and Space press)
         Item {
             id: lobbyItem
             property var entry: ({ p: {} })
             readonly property var p: entry.p || ({})
+            readonly property list<Item> stops: [lobbyItem, admitButton, denyButton]
+            FocusOutline { anchors.margins: 2 }
             height: 48
             readonly property real avatarX: 2.7 + 19 + 17 * ((entry.level || 1) - 1)
             GuestAvatar { visible: !!lobbyItem.p.suspected; x: lobbyItem.avatarX; y: 8; personId: lobbyItem.p.id || "" }
@@ -764,11 +895,15 @@ Rectangle {
                 UnverifiedBadge { id: unv; visible: !!lobbyItem.p.suspected; anchors.verticalCenter: parent.verticalCenter }
             }
             LobbyButton {
+                id: admitButton
+                about: lobbyItem.p.name || ""
                 x: parent.width - 82; y: 12
                 icon: "checkmark-20"; tint: root.th.pick("#107C10", "#54B054"); label: qsTr("Admit participant in lobby")
                 onClicked: lobbyItem.p.suspected ? root.admitSuspected(lobbyItem.p.id, lobbyItem.p.name) : root.admit(lobbyItem.p.id, lobbyItem.p.name)
             }
             LobbyButton {
+                id: denyButton
+                about: lobbyItem.p.name || ""
                 x: parent.width - 50; y: 12
                 icon: "dismiss-20"; tint: root.th.redForeground3; label: qsTr("Deny participant in lobby")
                 onClicked: root.deny(lobbyItem.p.id, lobbyItem.p.name)
@@ -781,10 +916,15 @@ Rectangle {
     // Someone in the call: avatar, name, role, raised hand, mic.
     Component {
         id: personRow
+        // keyboard-group: a row of the roster, which the arrows go through (Enter and Space press)
         Item {
             id: personItem
             property var entry: ({ p: {} })
             readonly property var p: entry.p || ({})
+            readonly property list<Item> stops: [personItem, retryButton, cancelRing, moreButton, requestJoin]
+            /// The keyboard is on the row: its buttons show as on hover.
+            readonly property bool keysHere: roster.keysIn && !!entry.id && roster.shownKey === entry.id
+            FocusOutline { anchors.margins: 2 }
             height: 48
             // Under a Teams Room (measured on winpc 2026-11-23): sub-items
             // 36.3 further in; the room's avatar in a 2 px brand ring 1 px
@@ -944,6 +1084,8 @@ Rectangle {
                     FluentIcon { anchors.centerIn: parent; name: "arrow-clockwise-20"; size: 20; color: root.th.onFill(retryButton, root.th.textStrong) }
                     HoverHandler { id: retryHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.invite(personItem.p.id || "", personItem.p.name || "") }
+                    FocusOutline {}
+                    Accessible.description: personItem.p.name || ""
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Retry", "calling:kacnl7fw9")
                     Accessible.onPressAction: root.invite(personItem.p.id || "", personItem.p.name || "")
@@ -962,7 +1104,7 @@ Rectangle {
             }
             Rectangle {
                 id: cancelRing
-                visible: !!personItem.p.calling && (rowHover.hovered || cancelRing.activeFocus)
+                visible: !!personItem.p.calling && (rowHover.hovered || personItem.keysHere)
                 anchors.right: parent.right; anchors.rightMargin: 22
                 anchors.verticalCenter: parent.verticalCenter
                 height: 24; radius: 4
@@ -979,6 +1121,8 @@ Rectangle {
                 }
                 HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.participantAction("cancelInvite", personItem.p.id || "", personItem.p.name || "", "") }
+                FocusOutline {}
+                Accessible.description: personItem.p.name || ""
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Cancel")
                 Accessible.onPressAction: root.participantAction("cancelInvite", personItem.p.id || "", personItem.p.name || "", "")
@@ -995,13 +1139,16 @@ Rectangle {
             // place opens their menu.
             Rectangle {
                 id: moreButton
-                visible: !personItem.p.chatOnly && !personItem.p.calling && !personItem.p.failed && root.meeting && (rowHover.hovered || participantMenu.forId === (personItem.p.id || ""))
+                visible: !personItem.p.chatOnly && !personItem.p.calling && !personItem.p.failed && root.meeting && (rowHover.hovered || personItem.keysHere || participantMenu.forId === (personItem.p.id || ""))
                 x: parent.width - 42; anchors.verticalCenter: parent.verticalCenter
                 width: 24; height: 23.33; radius: 4
                 color: rowMoreHover.hovered ? root.th.hover : "transparent"
                 FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(moreButton, participantMenu.forId === (personItem.p.id || "") ? root.th.brand : root.th.textStrong) }
                 HoverHandler { id: rowMoreHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: participantMenu.openFor(moreButton, personItem.p) }
+                FocusOutline {}
+                Accessible.description: personItem.p.name || ""
+                Accessible.onPressAction: { participantMenu.byKeys = true; participantMenu.openFor(moreButton, personItem.p) }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("More options")
             }
@@ -1010,7 +1157,7 @@ Rectangle {
             // not for attendees or in a breakout room).
             Rectangle {
                 id: requestJoin
-                visible: !!personItem.p.chatOnly && root.canRequestJoin && (rowHover.hovered || requestJoin.activeFocus)
+                visible: !!personItem.p.chatOnly && root.canRequestJoin && (rowHover.hovered || personItem.keysHere)
                 anchors.right: parent.right; anchors.rightMargin: 22
                 anchors.verticalCenter: parent.verticalCenter
                 height: 24; radius: 4
@@ -1027,6 +1174,8 @@ Rectangle {
                 }
                 HoverHandler { id: requestHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.invite(personItem.p.id || "", personItem.p.name || "") }
+                FocusOutline {}
+                Accessible.description: personItem.p.name || ""
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Request to join", "calling:k5qpguido")
                 Accessible.onPressAction: root.invite(personItem.p.id || "", personItem.p.name || "")
@@ -1040,9 +1189,12 @@ Rectangle {
     // the end of a section of more than 20): opens the section's drill-in.
     Component {
         id: seeMoreRow
+        // keyboard-group: a row of the roster, which the arrows go through (Enter and Space press)
         Rectangle {
             id: seeMoreItem
             property var entry: ({})
+            readonly property list<Item> stops: [seeMoreItem]
+            FocusOutline { anchors.margins: 2 }
             height: 36
             color: seeHover.hovered ? root.th.menuHover : "transparent"
             Text {
@@ -1071,7 +1223,16 @@ Rectangle {
         property string forId: ""
         width: 187.21; padding: 4.67
         background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
-        onClosed: forId = ""
+        // Opened by keyboard it takes the focus, on its first row, and
+        // closing gives it back (to the row, should its button have gone).
+        property bool byKeys: false
+        focus: byKeys
+        onOpened: if (byKeys) { personRows.current = null; personRows.lastIndex = -1; personRows.forceActiveFocus(Qt.TabFocusReason) }
+        onClosed: {
+            forId = ""
+            if (byKeys) roster.forceActiveFocus(Qt.PopupFocusReason)
+            byKeys = false
+        }
         function openFor(button, person) {
             who = person; forId = person.id || ""
             const pt = button.mapToItem(root, button.width - width, button.height)
@@ -1144,13 +1305,25 @@ Rectangle {
             if (root.canReport) out.push({ k: "report", t: qsTr("Report"), icon: "shield-error-20" })
             return out
         }
-        contentItem: Column {
+        contentItem: RovingColumn {
+            id: personRows
             spacing: 2
+            items: [personRep]
+            wrap: true
+            Keys.onTabPressed: participantMenu.close()
+            Keys.onBacktabPressed: participantMenu.close()
             Repeater {
-                model: participantMenu.items
+                id: personRep
+                // (By number: somebody muting would make them anew, and lose
+                // the focus.)
+                model: participantMenu.items.length
                 Item {
                     id: mi
-                    required property var modelData
+                    required property int index
+                    readonly property var modelData: participantMenu.items[index] || ({ sep: true })
+                    /// (The arrows pass a line.)
+                    readonly property bool disabled: sep
+                    onActiveFocusChanged: if (activeFocus) hcFill3.forceActiveFocus(Qt.TabFocusReason)
                     readonly property bool sep: !!modelData.sep
                     readonly property bool off: !!modelData.off
                     width: 177.88; height: sep ? 8.67 : 32
@@ -1170,18 +1343,20 @@ Rectangle {
                         }
                         HoverHandler { id: pmHover; cursorShape: mi.off ? Qt.ArrowCursor : Qt.PointingHandCursor }
                         // Teams' title on a disabled item (why it is).
-                        ToolTip.visible: pmHover.hovered && !!mi.modelData.tip
+                        ToolTip.visible: (pmHover.hovered || hcFill3.activeFocus) && !!mi.modelData.tip
                         ToolTip.text: mi.modelData.tip || ""
-                        TapHandler {
-                            enabled: !mi.sep && !mi.off
-                            onTapped: {
-                                const w = participantMenu.who
-                                participantMenu.close()
-                                const k = mi.modelData.k
-                                if (k === "rename") { renameDialog.show(w.name || ""); return }
-                                root.participantAction(k, w.you ? "me" : (w.id || ""), w.name || "", k === "lowerHand" ? (w.handState || "") : (w.spotlight || ""))
-                            }
+                        function press() {
+                            if (mi.sep || mi.off) return
+                            const w = participantMenu.who
+                            const k = mi.modelData.k
+                            participantMenu.close()
+                            if (k === "rename") { renameDialog.show(w.name || ""); return }
+                            root.participantAction(k, w.you ? "me" : (w.id || ""), w.name || "", k === "lowerHand" ? (w.handState || "") : (w.spotlight || ""))
                         }
+                        TapHandler { enabled: !mi.sep && !mi.off; onTapped: hcFill3.press() }
+                        FocusOutline {}
+                        Accessible.description: mi.modelData.tip || ""
+                        Accessible.onPressAction: hcFill3.press()
                         Accessible.role: Accessible.MenuItem
                         Accessible.name: mi.modelData.t || ""
                     }
@@ -1202,6 +1377,12 @@ Rectangle {
         // it as the menu's width settles.
         property point corner: Qt.point(0, 0)
         x: corner.x - width; y: corner.y
+        // Opened by keyboard it takes the focus, on its first row, and
+        // closing gives it back.
+        property bool byKeys: false
+        focus: byKeys
+        onOpened: if (byKeys) { moreRows.current = null; moreRows.lastIndex = -1; moreRows.forceActiveFocus(Qt.TabFocusReason) }
+        onClosed: byKeys = false
         function openUnder(button) {
             corner = button.mapToItem(root, button.width, button.height)
             open()
@@ -1214,13 +1395,20 @@ Rectangle {
             for (const it of root.moreItems) w = Math.max(w, moreMetrics.advanceWidth(it.t))
             return Math.ceil(w * 100) / 100 + 40
         }
-        contentItem: Column {
+        contentItem: RovingColumn {
+            id: moreRows
             spacing: 2
+            items: [moreRep]
+            wrap: true
+            Keys.onTabPressed: moreMenu.close()
+            Keys.onBacktabPressed: moreMenu.close()
             Repeater {
-                model: root.moreItems
+                id: moreRep
+                model: root.moreItems.length
                 Rectangle {
                     id: mm
-                    required property var modelData
+                    required property int index
+                    readonly property var modelData: root.moreItems[index] || ({ k: "", t: "", icon: "" })
                     width: moreMenu.itemWidth; height: 32; radius: 4
                     color: mmHover.hovered ? root.th.menuHover : "transparent"
                     FluentIcon { x: 6; y: 6; size: 20; name: mm.modelData.icon; color: root.th.onFill(mm, mmHover.hovered ? root.th.text : root.th.textStrong) }
@@ -1232,7 +1420,10 @@ Rectangle {
                         color: root.th.onFill(mm, mmHover.hovered ? root.th.text : root.th.textStrong)
                     }
                     HoverHandler { id: mmHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { moreMenu.close(); root.moreAction(mm.modelData.k) } }
+                    function press() { const k = mm.modelData.k; moreMenu.close(); root.moreAction(k) }
+                    TapHandler { onTapped: mm.press() }
+                    FocusOutline {}
+                    Accessible.onPressAction: mm.press()
                     Accessible.role: Accessible.MenuItem
                     Accessible.name: mm.modelData.t
                 }
@@ -1248,6 +1439,8 @@ Rectangle {
         property string icon
         property color tint
         property string label
+        /// Whom it admits or denies, for a screen reader.
+        property string about: ""
         signal clicked()
         width: 24; height: 24; radius: 4
         color: lbHover.hovered ? lb.th.menuHover : lb.th.surface
@@ -1255,6 +1448,9 @@ Rectangle {
         FluentIcon { anchors.centerIn: parent; name: lb.icon; size: 20; color: lb.th.onFill(lb, lb.tint) }
         HoverHandler { id: lbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: lb.clicked() }
+        FocusOutline {}
+        Accessible.description: lb.about
+        Accessible.onPressAction: lb.clicked()
         Accessible.role: Accessible.Button
         Accessible.name: lb.label
     }
