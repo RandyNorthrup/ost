@@ -2860,7 +2860,7 @@ impl qobject::Backend {
             .unwrap_or_else(std::env::temp_dir)
             .join("ost");
         let path = dir.join("THIRD-PARTY-NOTICES.md");
-        match write_private(&path, NOTICES.as_bytes()) {
+        match teams_cli::private_fs::write_private_cache(&path, NOTICES.as_bytes()) {
             Ok(()) => QString::from(format!("file://{}", path.display()).as_str()),
             Err(e) => {
                 tracing::warn!("third-party notices: {e}");
@@ -6925,7 +6925,9 @@ fn chat_fetch_landed_in(
         return false;
     }
     if ok && let Some(note) = chat_picture_note(chat) {
-        let _ = write_private(
+        // (An avatar's own fetch lands on the Qt thread: no wait for the
+        // disk.)
+        let _ = teams_cli::private_fs::write_private_cache(
             &note,
             api::thread_picture(chat).unwrap_or_default().as_bytes(),
         );

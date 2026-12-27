@@ -199,6 +199,17 @@ pub fn write_private_in_order(path: &Path, bytes: &[u8], order: u64, what: &str)
 /// over `path`, and the folder synced. Missing folders are made 0700.
 /// Two writers at once each replace the file whole; neither tears it.
 pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_whole(path, bytes, true)
+}
+
+/// [`write_private`] that doesn't wait for the disk, for a cache file
+/// written on the Qt thread: owner-only and whole for every reader too,
+/// but a power cut may leave it empty (it's made again).
+pub fn write_private_cache(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_whole(path, bytes, false)
+}
+
+fn write_whole(path: &Path, bytes: &[u8], sync: bool) -> std::io::Result<()> {
     let dir = path
         .parent()
         .filter(|d| !d.as_os_str().is_empty())
@@ -221,13 +232,18 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     }
     let written = opts.open(&tmp).and_then(|mut f| {
         f.write_all(bytes)?;
-        f.sync_all()?;
+        if sync {
+            f.sync_all()?;
+        }
         drop(f);
         std::fs::rename(&tmp, path)
     });
     if written.is_err() {
         let _ = std::fs::remove_file(&tmp);
         return written;
+    }
+    if !sync {
+        return Ok(());
     }
     // (The rename itself survives a crash once the folder is synced.)
     #[cfg(unix)]
@@ -717,8 +733,17 @@ mod tests {
         std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
         make_private(&f);
         assert_eq!(mode(&f), 0o600);
+        // A cache file's write, which doesn't wait for the disk: the same.
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
+        write_private_cache(&f, b"[1]").unwrap();
+        assert_eq!(mode(&f), 0o600);
+        assert_eq!(std::fs::read(&f).unwrap(), b"[1]");
+        let g = d.join("new").join("note");
+        write_private_cache(&g, b"").unwrap();
+        assert_eq!((mode(&g), mode(&d.join("new"))), (0o600, 0o700));
         // No temporary files are left behind.
         assert_eq!(std::fs::read_dir(d.join("sub")).unwrap().count(), 1);
+        assert_eq!(std::fs::read_dir(d.join("new")).unwrap().count(), 1);
         std::fs::remove_dir_all(&d).unwrap();
     }
 
