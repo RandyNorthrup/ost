@@ -15517,7 +15517,8 @@ impl qobject::ChatBackend {
                     }
                     "my-groups" => Ok(serde_json::to_value(api::team_create::my_groups(&client).await?)?),
                     // Join a team: suggestions, search {q, skip}, join
-                    // {groupId}, join with a code {code}.
+                    // {groupId}, join with a code {code}, a team as the
+                    // join dialog shows it {groupId}.
                     "teams-suggested" => Ok(serde_json::to_value(api::team_create::suggested(&client).await?)?),
                     "teams-find" => {
                         let a: serde_json::Value = serde_json::from_str(&arg).unwrap_or_default();
@@ -15530,6 +15531,11 @@ impl qobject::ChatBackend {
                         let g = a["groupId"].as_str().unwrap_or_default();
                         let r = api::team_create::join(&client, g).await?;
                         Ok(json!({ "groupId": g, "reply": r }))
+                    }
+                    "team-join-info" => {
+                        let a: serde_json::Value = serde_json::from_str(&arg).unwrap_or_default();
+                        let g = a["groupId"].as_str().unwrap_or_default();
+                        Ok(serde_json::to_value(api::team_create::join_info(&client, g).await?)?)
                     }
                     "team-join-code" => {
                         let a: serde_json::Value = serde_json::from_str(&arg).unwrap_or_default();
@@ -16900,6 +16906,7 @@ pub(crate) fn channel_action_reaches(op: &str, channel: &str, teams: &serde_json
                 | "teams-find"
                 | "team-join"
                 | "team-join-code"
+                | "team-join-info"
                 | "discover-feed"
                 | "discover-feedback"
                 | "discover-exclude"

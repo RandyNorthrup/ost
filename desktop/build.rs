@@ -195,6 +195,7 @@ fn main() {
         "qml/PersonalRefusedDialog.qml",
         "qml/SignOutDialog.qml",
         "qml/NavHistory.qml",
+        "qml/JoinTeamDialog.qml",
         "qml/MeetingFileShareDialog.qml",
         "qml/LiveMeetingsDialog.qml",
         "qml/AudioFlyout.qml",
