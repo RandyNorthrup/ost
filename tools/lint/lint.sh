@@ -218,7 +218,10 @@ lint_py() {
   python3 -m unittest tools/ci/test_prune_runs.py || return 1
   # A merge-back's check that the release's tests and fixes are on main (TASK-1218); the
   # check itself runs in the merge-back steps, its tests here.
-  python3 -m unittest tools/ci/test_release_on_main.py
+  python3 -m unittest tools/ci/test_release_on_main.py || return 1
+  # Which of CI's jobs a pull request's paths run (TASK-1273): the last 80 merged pull
+  # requests, each heavy job's files, and every file a test reads outside its folder.
+  python3 -m unittest tools/ci/test_ci_paths.py
 }
 
 lint_cov() {

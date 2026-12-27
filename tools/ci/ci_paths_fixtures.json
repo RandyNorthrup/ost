@@ -1,0 +1,1539 @@
+{
+ "_comment": "The last 80 merged pull requests' changed files (2026-12-27) and the flags tools/ci/ci_paths.py gives them; tools/ci/test_ci_paths.py checks both. Changing this file forces every CI job.",
+ "prs": [
+  {
+   "pr": 1020,
+   "files": [
+    "backlog/tasks/task-1106 - Lint-test-strings-a-QML-rename-removes-and-lines-JavaScript-joins-to-the-one-before.md",
+    "tools/lint/qml_text_strings.py",
+    "tools/lint/test_qml_text_strings.py"
+   ],
+   "expect": [
+    "code"
+   ]
+  },
+  {
+   "pr": 1021,
+   "files": [
+    "desktop/packaging/build-deb.sh",
+    "docs/security/reproducible-builds.md"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1022,
+   "files": [
+    ".github/workflows/coverage.yml",
+    "backlog/tasks/task-1178 - A-scheduled-message-still-waiting-never-looks-gone-and-a-cancel-under-a-hold-isnt-lost.md",
+    "changelog.d/TASK-1178.fixed.md",
+    "desktop/qml/ChannelPosts.qml",
+    "desktop/qml/Conversation.qml",
+    "desktop/qml/MessageHost.qml",
+    "desktop/qml/PostThread.qml",
+    "desktop/qml/Theme.qml",
+    "desktop/src/backend.rs",
+    "desktop/src/backend_chat.rs",
+    "desktop/src/backend_chat_logic.rs",
+    "desktop/src/backend_chat_scheduled_tests.rs",
+    "desktop/src/edit_drafts.rs",
+    "desktop/src/edit_drafts_tests.rs",
+    "desktop/src/harness_hold.rs",
+    "desktop/src/main.rs",
+    "desktop/src/scheduled_cancels.rs",
+    "desktop/tests/tst_schedule_line.qml",
+    "desktop/tests/tst_scheduled_row_actions.qml",
+    "src/api/client.rs",
+    "src/api/scheduled.rs",
+    "src/api/scheduled_net_tests.rs"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1023,
+   "files": [
+    "changelog.d/TASK-1186.fixed.md",
+    "desktop/qml/SharingControlBar.qml",
+    "desktop/tests/tst_compact_call_names.qml",
+    "desktop/tests/tst_sharing_control_bar.qml",
+    "docs/spec/call-and-meeting-window.md"
+   ],
+   "expect": [
+    "app",
+    "buildtest",
+    "code"
+   ]
+  },
+  {
+   "pr": 1024,
+   "files": [
+    "backlog/tasks/task-0289 - Work-accounts-chats-with-personal-account-people.md",
+    "backlog/tasks/task-0701 - Message-list-spacing-as-Teams-26304-the-list-ends-31.8-over-the-compose-box-gutter-whole-pixel-36-px-bubbles-38-apart.md",
+    "backlog/tasks/task-0811 - Urgent-messages-notify-again-every-2-minutes-for-20-minutes-until-read-as-Teams.md",
+    "backlog/tasks/task-0988 - An-edit-in-progress-is-kept-with-its-chat-main.md",
+    "backlog/tasks/task-1058 - A-roamed-draft-carries-its-quote-as-Teams-does.md",
+    "backlog/tasks/task-1073 - A-message-with-files-carries-the-app-card-and-quote-it-shows-and-the-link-preview.md",
+    "backlog/tasks/task-1076 - Pasted-pictures-and-captioned-stickers-are-uploaded-before-a-pop-out-in-call-tab-or-channel-window-message-goes.md",
+    "backlog/tasks/task-1077 - A-message-with-files-keeps-its-pictures-formatting-mentions-and-quote-in-the-main-box-and-in-a-pop-out.md",
+    "backlog/tasks/task-1078 - A-picture-pasted-beside-a-recorded-clip-is-uploaded-or-the-box-refuses-it.md",
+    "backlog/tasks/task-1112 - One-unsent-message-lives-in-one-box-a-chats-window-and-the-main-window-never-both-hold-it.md"
+   ],
+   "expect": []
+  },
+  {
+   "pr": 1025,
+   "files": [
+    "backlog/tasks/task-1147 - Calendar-a-new-series-gets-Teams-default-end-date.md",
+    "backlog/tasks/task-1154 - Calendar-Remove-end-date-can-be-reached-with-the-options-pane-open.md",
+    "changelog.d/TASK-1147.changed.md",
+    "changelog.d/TASK-1154.fixed.md",
+    "desktop/qml/MeetingForm.qml",
+    "desktop/qml/series_start.mjs",
+    "desktop/tests/series_start.test.mjs",
+    "desktop/tests/tst_calendar_default_end.qml",
+    "desktop/tests/tst_calendar_repeat_row.qml"
+   ],
+   "expect": [
+    "app",
+    "buildtest",
+    "code"
+   ]
+  },
+  {
+   "pr": 1026,
+   "files": [
+    "changelog.d/TASK-1185.fixed.md",
+    "docs/spec/call-and-meeting-window.md",
+    "src/calling/ubar.rs"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1027,
+   "files": [
+    "backlog/tasks/task-0778 - Decorate-AI-backgrounds-and-organization-meeting-backgrounds-with-Teams-Premium-as-Teams-26334.md",
+    "changelog.d/TASK-0778.added.md",
+    "desktop/qml/HarnessMode_style_my_room_test.qml",
+    "desktop/qml/StyleMyRoomView.qml",
+    "desktop/qml/VideoEffectsPane.qml",
+    "desktop/tests/tst_video_effects_pane_decorate.qml"
+   ],
+   "expect": [
+    "app",
+    "buildtest",
+    "code"
+   ]
+  },
+  {
+   "pr": 1028,
+   "files": [
+    "backlog/tasks/task-1136 - Test-tools-run-the-shipped-QML-no-QML_DISABLE_DISK_CACHE-and-a-QML-test-whose-component-does-not-load-fails-at-once.md",
+    "tools/testinfra/overlap/translucency-sweep.sh"
+   ],
+   "expect": [
+    "code"
+   ]
+  },
+  {
+   "pr": 1029,
+   "files": [
+    "backlog/tasks/task-1197 - Overlap-scan-a-messages-text-under-the-participants-popup-counted-as-text-over-text-picture-and-covered-but-is-it-seen.md"
+   ],
+   "expect": []
+  },
+  {
+   "pr": 1030,
+   "files": [
+    "backlog/tasks/task-1198 - A-list-items-second-paragraph-and-the-text-after-a-nested-list-stay-in-the-item-every-way-out.md"
+   ],
+   "expect": []
+  },
+  {
+   "pr": 1031,
+   "files": [
+    "backlog/tasks/task-1113 - Lint-QML-strings-in-the-tests-plain-regular-expressions-too.md",
+    "tools/lint/qml_text_strings.py",
+    "tools/lint/test_qml_text_strings.py"
+   ],
+   "expect": [
+    "code"
+   ]
+  },
+  {
+   "pr": 1032,
+   "files": [
+    "changelog.d/TASK-1098.added.md"
+   ],
+   "expect": []
+  },
+  {
+   "pr": 1033,
+   "files": [
+    "backlog/tasks/task-1176 - Calls-the-software-encoder-sends-a-keyframe-every-17-frames-on-a-busy-picture.md",
+    "changelog.d/TASK-1176.fixed.md",
+    "src/calling/codec.rs",
+    "src/calling/codec_tests.rs"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1034,
+   "files": [
+    ".github/workflows/fuzz-replay.yml",
+    "backlog/tasks/task-1143 - Calls-the-others-see-an-answered-calls-mute.md",
+    "changelog.d/TASK-1143.fixed.md",
+    "changelog.d/TASK-1149.fixed.md",
+    "desktop/qml/CallWindow.qml",
+    "desktop/qml/MutedNotice.qml",
+    "desktop/src/backend.rs",
+    "desktop/src/backend_calling.rs",
+    "desktop/src/backend_calling_logic.rs",
+    "desktop/src/call_waiting.rs",
+    "desktop/tests/tst_muted_notice_unmute.qml",
+    "src/calling/endpoint_state.rs",
+    "src/calling/incoming.rs",
+    "src/calling/incoming_net_tests.rs",
+    "src/calling/mod.rs",
+    "src/calling/outgoing.rs",
+    "src/calling/outgoing_call_tests.rs",
+    "src/calling/outgoing_net_tests.rs",
+    "src/calling/ubar.rs"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1035,
+   "files": [
+    "backlog/tasks/task-1204 - A-waiting-edit-delete-undelete-or-reaction-survives-quitting-as-Teams-Offline-Actions-Manager.md"
+   ],
+   "expect": []
+  },
+  {
+   "pr": 1036,
+   "files": [
+    "backlog/tasks/task-1153 - Signing-in-as-another-account-in-the-same-window-restarts-OST-before-anything-of-it-is-read-or-shown.md",
+    "changelog.d/TASK-1153.fixed.md",
+    "desktop/src/account_restart.rs",
+    "desktop/src/account_restart_tests.rs",
+    "desktop/src/backend.rs",
+    "desktop/src/backend_kept_start.rs",
+    "desktop/src/backend_qobject.rs",
+    "desktop/src/dropped_push_tests.rs",
+    "desktop/src/main.rs"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1037,
+   "files": [
+    "changelog.d/TASK-1190.fixed.md",
+    "desktop/qml/CallWindow.qml",
+    "docs/spec/call-and-meeting-window.md",
+    "src/calling/ubar.rs"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1038,
+   "files": [
+    "backlog/tasks/task-1205 - No-request-goes-out-with-another-accounts-sign-in-than-the-one-the-window-was-loaded-for.md"
+   ],
+   "expect": []
+  },
+  {
+   "pr": 1039,
+   "files": [
+    "backlog/tasks/task-0627 - Call-window-multitasking-as-Teams-floating-window-prompt-and-Notes-pop-out.md",
+    "changelog.d/TASK-0627.fixed.md",
+    "desktop/qml/CallAlert.qml",
+    "desktop/qml/CallMonitorSuggestion.qml",
+    "desktop/tests/tst_call_monitor_suggestion.qml",
+    "docs/spec/call-and-meeting-window.md"
+   ],
+   "expect": [
+    "app",
+    "buildtest",
+    "code"
+   ]
+  },
+  {
+   "pr": 1041,
+   "files": [
+    "changelog.d/pbjorklund-TASK-1182.fixed.md",
+    "desktop/qml/SettingsParts.qml",
+    "desktop/tests/tst_settings_view_rows.qml",
+    "docs/qa/settings/app-bar-switches.png"
+   ],
+   "expect": [
+    "app",
+    "buildtest",
+    "code"
+   ]
+  },
+  {
+   "pr": 1042,
+   "files": [
+    "changelog.d/TASK-1111.changed.md",
+    "desktop/qml/CalendarView.qml",
+    "desktop/qml/CoreAppWindow.qml",
+    "desktop/qml/Main.qml",
+    "desktop/qml/section_cycle.mjs",
+    "desktop/tests/tst_calendar_sections.qml"
+   ],
+   "expect": [
+    "app",
+    "buildtest",
+    "code"
+   ]
+  },
+  {
+   "pr": 1043,
+   "files": [
+    "changelog.d/TASK-1095.fixed.md",
+    "desktop/qml/DatePickerField.qml",
+    "desktop/qml/MeetingForm.qml",
+    "desktop/qml/MenuPopup.qml",
+    "desktop/qml/key_press.mjs",
+    "desktop/tests/key_press.test.mjs",
+    "desktop/tests/tst_meeting_form_tab_chain.qml",
+    "tools/lint/qml-keyboard-baseline.json"
+   ],
+   "expect": [
+    "app",
+    "buildtest",
+    "code"
+   ]
+  },
+  {
+   "pr": 1044,
+   "files": [
+    ".github/workflows/ci.yml",
+    ".github/workflows/coverage.yml",
+    "backlog/tasks/task-1199 - The-identity-brokers-plugin-lands-beside-ost-desktop-with-cargos-new-build-folders-too.md",
+    "desktop/build.rs",
+    "desktop/src/cargo_profile_dir.rs",
+    "desktop/src/main.rs"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1046,
+   "files": [
+    ".github/workflows/prune-runs.yml",
+    "backlog/tasks/task-1209 - Prune-workflow-runs-a-finished-run-started-by-hand-stays-48-hours.md",
+    "tools/ci/prune_runs.py",
+    "tools/ci/test_prune_runs.py",
+    "tools/lint/lint.sh"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1047,
+   "files": [
+    "backlog/tasks/task-0657 - Coverage-to-OpenSSF-gold-line-coverage-at-least-90-and-branch-coverage-measured-nightly-test_statement_coverage90-test_branch_coverage80.md",
+    "backlog/tasks/task-0666 - QML-type-the-theme-so-~17000-bindings-compile-to-C-start-up-any-Qt.md",
+    "backlog/tasks/task-0673 - App-details-dialog-as-Teams-900-x-720-screenshots-carousel-AI-stat-tile-agent-badge.md",
+    "backlog/tasks/task-0678 - Settings-App-permissions-as-Teams-Teams-app-list-and-each-rows-expand-chevron.md",
+    "backlog/tasks/task-0682 - Settings-card-icons-and-skin-tone-swatches-as-Teams.md",
+    "backlog/tasks/task-0683 - Files-and-links-Unknown-file-open-preference-shows-Browser-as-Teams-Downloads-Change-button.md",
+    "backlog/tasks/task-0687 - Search-box-as-Teams-centered-on-the-window-pills-that-fit-plus-Expand-filters-You-in-People-Send-feedback-footer.md",
+    "backlog/tasks/task-0688 - Settings-Devices-without-a-camera-and-its-device-button-rows-as-Teams.md",
+    "backlog/tasks/task-0689 - Search-result-rows-as-Teams-People-rows-message-card-headers-relative-dates.md",
+    "backlog/tasks/task-0722 - Store-Manage-your-apps-update-badge-as-Teams-installed-apps-with-updates.md",
+    "backlog/tasks/task-0731 - Lines-thinner-than-a-device-pixel-vanish-at-100-scale-Settings-search-cards-and-elsewhere.md",
+    "backlog/tasks/task-0773 - Sign-in-SSO-through-Microsofts-Linux-identity-broker-on-Intune-enrolled-machines.md",
+    "backlog/tasks/task-0775 - Chat-list-no-gap-under-the-Copilot-row-as-Teams-26334.md",
+    "backlog/tasks/task-0778 - Decorate-AI-backgrounds-and-organization-meeting-backgrounds-with-Teams-Premium-as-Teams-26334.md",
+    "backlog/tasks/task-0783 - Sign-in-register-the-device-with-Entra-ID-for-a-PRT-and-in-page-SSO-on-unmanaged-Linux-402.md",
+    "backlog/tasks/task-0784 - Chat-list-community-and-quick-view-names-stop-before-the-hovered-···.md",
+    "backlog/tasks/task-0786 - Web-pages-inner-pages-signed-in-from-OSTs-own-tokens-after-a-sign-in-in-the-browser-402.md",
+    "backlog/tasks/task-0802 - sway-and-Hyprland-CtrlAltT-and-the-quick-reply-give-the-banner-the-keyboard.md",
+    "backlog/tasks/task-0817 - Chat-list-OST-lists-archived-channels-in-the-left-rail-Teams-26334-doesnt.md",
+    "backlog/tasks/task-0820 - Call-window-the-1-1-stage-and-your-own-tile-in-Dark-as-Teams-not-the-light-gradient.md",
+    "backlog/tasks/task-0859 - Dialog-scrims-dim-at-Teams-50-in-High-contrast-92-dialogs-use-a-fixed-40-black.md",
+    "backlog/tasks/task-0896 - Build-take-cc-rs-with-the-longer-ar-batches-cc-rs2188-re-measure-testpc1-lift-its-QML-skip.md",
+    "backlog/tasks/task-0940 - Effects-pane-and-quick-pickers-the-Filters-thumbnails-OST-left-empty-and-Teams-Snap-filters-revisit-TASK-0139s-not-offered-decision.md",
+    "backlog/tasks/task-0943 - Coverage-on_call_events-and-the-call-starts-decisions-out-of-backend.rs-into-tested-call_event_logic.rs-functions.md",
+    "backlog/tasks/task-0947 - Calls-live-check-a-call-placed-before-Trouter-connects-the-call-endpoint-after-TASK-0823-with-a-harness-path-that-can-place-one.md",
+    "backlog/tasks/task-0948 - Reproducible-build-both-builds-install-the-same-Ubuntu-packages-one-archive-snapshot-per-run.md",
+    "backlog/tasks/task-0949 - Calls-Teams-P2P-video-subscription-on-the-1-1-data-channel-both-ways-so-each-side-sends-the-size-the-other-tile-shows.md",
+    "backlog/tasks/task-0950 - Calls-ask-a-1-1-peer-for-OSTs-own-video-tile-size-Teams-P2P-video-subscription-receiving-side.md",
+    "backlog/tasks/task-0970 - Desktop-web-views-draw-blank-under-WSLgs-d3d12-driver-null-texture-notice-it-and-fall-back-by-itself.md",
+    "backlog/tasks/task-0978 - A-message-returned-to-its-open-chat-box-keeps-its-quote-Urgent-and-schedule-in-its-draft.md",
+    "backlog/tasks/task-0983 - Flatpak-a-web-engine-Qt-still-updates-the-BaseApp-6.11-lacks-6.140.1s-fixes.md",
+    "backlog/tasks/task-1001 - Editing-a-scheduled-message-an-edit-Teams-does-not-take-is-kept.md",
+    "backlog/tasks/task-1048 - Organization-meeting-backgrounds-under-a-branding-policy-side-by-side-with-Teams-26334-AllFilters-the-order-a-required-image.md",
+    "backlog/tasks/task-1094 - A-new-Teams-meetings-Options-Teams-whole-Meeting-options-with-every-value.md",
+    "backlog/tasks/task-1095 - New-meeting-can-be-filled-in-and-sent-with-the-keyboard-alone-in-Teams-order.md",
+    "backlog/tasks/task-1098 - New-events-repeat-offers-Teams-day-of-month-choices-On-December-24-On-the-fourth-Thursday-On-the-last-Thursday-for-month-and-year.md",
+    "backlog/tasks/task-1110 - Tab-reaches-every-region-of-the-window-in-the-order-Teams-uses.md",
+    "backlog/tasks/task-1111 - F6-in-the-calendar-moves-between-its-sections-and-the-compose-box-is-an-F6-section.md",
+    "backlog/tasks/task-1125 - Calls-a-new-call-starts-with-an-empty-roster-not-the-last-meetings.md",
+    "backlog/tasks/task-1127 - Calls-give-control-while-nothing-is-shared-opens-no-remote-control-session.md",
+    "backlog/tasks/task-1128 - Activity-a-meeting-update-and-a-missed-meeting-nudge-worded-as-Teams-an-unknown-type-never-shows-raw-text.md",
+    "backlog/tasks/task-1133 - A-new-yearly-series-goes-in-Teams-shape-no-count-with-year.md",
+    "backlog/tasks/task-1140 - A-message-without-text-a-picture-GIF-sticker-file-voice-message-card-gives-no-banner-no-sound-and-no-chat-list-line.md",
+    "backlog/tasks/task-1157 - The-lobbys-mic-switch-shows-on-while-recording-consent-keeps-the-waiting-call-muted.md",
+    "backlog/tasks/task-1158 - A-consult-call-starts-with-the-mic-open-when-the-held-call-has-Dont-use-audio.md",
+    "backlog/tasks/task-1159 - Calendar-Outlooks-time-line-says-a-kept-series-in-its-own-words.md",
+    "backlog/tasks/task-1164 - Calls-a-meetings-late-unmute-shows-the-mic-open-while-the-call-in-the-slot-stays-shut.md",
+    "backlog/tasks/task-1165 - A-scheduled-messages-edit-keeps-the-messages-files-and-adds-none.md",
+    "backlog/tasks/task-1168 - Settings-a-page-picked-in-the-left-pane-opens-at-its-top-as-Teams.md",
+    "backlog/tasks/task-1171 - Tab-in-a-list-item-nests-it-under-the-one-before-ShiftTab-takes-it-back-as-Teams-editor-does-nested-lists-in-the-box-the-message-and-the-draft.md",
+    "backlog/tasks/task-1173 - Tab-in-a-list-item-nests-it-ShiftTab-takes-it-back-and-the-indent-buttons-act-on-the-item-as-in-Teams-editor.md",
+    "backlog/tasks/task-1178 - A-scheduled-message-still-waiting-never-looks-gone-and-a-cancel-under-a-hold-isnt-lost.md",
+    "backlog/tasks/task-1179 - User-actions-under-a-hold-wait-it-out-as-Teams-do-background-reads-dont.md",
+    "backlog/tasks/task-1181 - The-picture-cache-tests-count-the-work-instead-of-timing-it.md",
+    "backlog/tasks/task-1182 - Tests-bound-by-wall-time-within-about-3-times-of-their-bound-count-or-wait-instead.md",
+    "backlog/tasks/task-1184 - Calendar-Outlooks-time-line-in-Teams-words-for-the-repeats-not-yet-read.md",
+    "backlog/tasks/task-1185 - Call-window-a-1-1-calls-More-has-Record-and-transcribe-Language-and-speech-and-Settings-▸-Call-health-as-Teams-26334.md",
+    "backlog/tasks/task-1186 - Call-bar-the-camera-and-mic-buttons-are-named-by-their-action-as-Teams-Turn-camera-on-Unmute-mic.md",
+    "backlog/tasks/task-1187 - Incoming-call-card-Teams-More-options-in-the-cards-header.md",
+    "backlog/tasks/task-1188 - An-answer-asked-for-the-account-before-isnt-shown-to-the-next.md",
+    "backlog/tasks/task-1189 - teams-cli-builds-clean-with-video-and-without-screencast.md",
+    "backlog/tasks/task-1190 - Call-window-record-and-transcribe-in-a-work-1-1-call-as-Teams-26334.md",
+    "backlog/tasks/task-1191 - Call-window-live-captions-and-RTT-in-a-work-1-1-call-as-Teams-26334.md",
+    "backlog/tasks/task-1192 - A-sign-in-renewal-isnt-lost-when-the-request-that-asked-for-it-is-dropped.md",
+    "backlog/tasks/task-1194 - Calls-the-camera-steps-down-a-size-while-its-QP-stays-high-not-by-the-bitrate-alone.md",
+    "backlog/tasks/task-1195 - Calls-a-shared-screen-keeps-its-size-up-to-what-the-other-side-takes-not-1280x720-at-most.md",
+    "backlog/tasks/task-1201 - Calendar-a-series-whose-time-alone-changes-asks-Teams-Edit-series-question-before-its-moved-meetings-are-reset.md",
+    "backlog/tasks/task-1202 - OSTs-start-can-spin-one-core-without-ever-showing-its-window.md",
+    "backlog/tasks/task-1208 - Drafts-a-draft-that-didnt-roam-goes-again-once-the-connection-is-back-not-only-at-its-next-change.md"
+   ],
+   "expect": []
+  },
+  {
+   "pr": 1048,
+   "files": [
+    ".github/workflows/fuzz-replay.yml",
+    "backlog/tasks/task-0925 - Calls-send-the-receive-side-feedback-Chrome-sends-so-a-Teams-web-sender-isnt-held-to-320x180-for-OST.md",
+    "changelog.d/TASK-0925.fixed.md",
+    "fuzz/tests/write_seeds.rs",
+    "src/calling/call_test.rs",
+    "src/calling/mod.rs",
+    "src/calling/recv_report.rs",
+    "src/calling/recv_report_tests.rs",
+    "src/calling/rtcp.rs",
+    "src/calling/rtcp_tests.rs",
+    "src/calling/webrtc_audio.rs",
+    "src/calling/webrtc_audio_tests.rs"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1049,
+   "files": [
+    "desktop/i18n/l10n.py",
+    "desktop/i18n/test_l10n.py",
+    "tools/lint/lint.sh"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1050,
+   "files": [
+    "backlog/tasks/task-1207 - A-switch-or-check-box-inside-a-clickable-row-acts-on-one-click-twice.md",
+    "changelog.d/TASK-1207.fixed.md",
+    "desktop/qml/MeetingForm.qml",
+    "desktop/qml/PersonalFilesTab.qml",
+    "desktop/qml/SettingsParts.qml",
+    "desktop/tests/tst_nested_row_taps.qml"
+   ],
+   "expect": [
+    "app",
+    "buildtest",
+    "code"
+   ]
+  },
+  {
+   "pr": 1051,
+   "files": [
+    "backlog/tasks/task-1153 - Signing-in-as-another-account-in-the-same-window-restarts-OST-before-anything-of-it-is-read-or-shown.md",
+    "changelog.d/TASK-1153-drafts.fixed.md",
+    "desktop/src/backend_chat.rs",
+    "desktop/src/backend_chat_roam_account_tests.rs"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1052,
+   "files": [
+    ".github/workflows/fuzz-replay.yml",
+    "changelog.d/TASK-1172.fixed.md",
+    "desktop/src/backend.rs",
+    "desktop/src/backend_calling.rs",
+    "desktop/src/backend_qobject.rs",
+    "desktop/src/call_waiting.rs",
+    "src/auth/tokens.rs",
+    "src/calling/call_account.rs",
+    "src/calling/call_account_tests.rs",
+    "src/calling/endpoint_state.rs",
+    "src/calling/incoming.rs",
+    "src/calling/incoming_net_tests.rs",
+    "src/calling/incoming_reanswer_tests.rs",
+    "src/calling/mod.rs",
+    "src/calling/outgoing.rs",
+    "src/calling/outgoing_call_tests.rs",
+    "src/calling/outgoing_net_tests.rs",
+    "src/calling/outgoing_start_tests.rs",
+    "src/calling/recorder.rs",
+    "src/calling/relays.rs",
+    "src/calling/relays_tests.rs",
+    "src/calling/transcript.rs",
+    "src/calling/transcript_net_tests.rs",
+    "src/calling/webrtc_audio.rs",
+    "src/calling/webrtc_audio_tests.rs"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1053,
+   "files": [
+    "backlog/tasks/task-1217 - Nested-TapHandlers-that-act-twice-on-one-click-a-lint-rule-with-exact-parent-detection-and-a-shrinking-baseline.md"
+   ],
+   "expect": []
+  },
+  {
+   "pr": 1054,
+   "files": [
+    "backlog/tasks/task-1186 - Call-bar-the-camera-and-mic-buttons-are-named-by-their-action-as-Teams-Turn-camera-on-Unmute-mic.md",
+    "backlog/tasks/task-1187 - Incoming-call-card-Teams-More-options-in-the-cards-header.md"
+   ],
+   "expect": []
+  },
+  {
+   "pr": 1055,
+   "files": [
+    "backlog/tasks/task-0657.30 - Coverage-call_test.rss-and-hid_telephony.rss-parsers-into-measured-files.md",
+    "backlog/tasks/task-0657.31 - Coverage-backend_qobject.rss-backend_app_host.rss-and-backend_settings.rss-pure-helpers-into-measured-files.md",
+    "backlog/tasks/task-0657.32 - Coverage-backend_chat.rss-push-and-list-read-decisions-into-backend_chat_logic.rs.md",
+    "backlog/tasks/task-0657.33 - Coverage-backend_chat.rss-compose-drafts-and-cards-decisions-into-backend_chat_logic.rs.md",
+    "backlog/tasks/task-0657.34 - Coverage-backend_calling.rss-and-call_waiting.rss-pure-helpers-into-measured-files.md",
+    "backlog/tasks/task-0657.35 - Coverage-a-lint-fails-when-a-pure-function-is-added-to-a-file-left-out-of-the-measurement.md"
+   ],
+   "expect": []
+  },
+  {
+   "pr": 1056,
+   "files": [
+    "backlog/tasks/task-1197 - Overlap-scan-a-messages-text-under-the-participants-popup-counted-as-text-over-text-picture-and-covered-but-is-it-seen.md",
+    "desktop/qml/Conversation.qml",
+    "desktop/qml/overlap_check.mjs",
+    "desktop/tests/overlap_check.test.mjs",
+    "tools/testinfra/README.md"
+   ],
+   "expect": [
+    "app",
+    "buildtest",
+    "code"
+   ]
+  },
+  {
+   "pr": 1057,
+   "files": [
+    ".github/workflows/coverage.yml",
+    "CONTRIBUTING.md",
+    "docs/security/openssf-best-practices.md",
+    "docs/testing/coverage.md"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1058,
+   "files": [
+    "changelog.d/TASK-1171.fixed.md",
+    "desktop/src/backend_chat_send_paths_tests.rs",
+    "desktop/src/rich_text.rs",
+    "desktop/src/richtext.cpp",
+    "src/api/compose_blocks.rs",
+    "src/api/messages.rs"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1059,
+   "files": [
+    "backlog/tasks/task-1219 - Overlap-scan-the-reaction-pickers-two-state-category-icons-and-its-Recent-section-read-as-faults-that-nobody-sees.md"
+   ],
+   "expect": []
+  },
+  {
+   "pr": 1060,
+   "files": [
+    "backlog/tasks/task-1206 - Buttons-that-can-be-on-or-off-or-open-a-menu-tell-assistive-tech-so.md",
+    "changelog.d/TASK-1206.fixed.md",
+    "desktop/qml/AdaptiveCard.qml",
+    "desktop/qml/AgendaTimerRow.qml",
+    "desktop/qml/CallQualitySurvey.qml",
+    "desktop/qml/CloudPicker.qml",
+    "desktop/qml/CreateTeamDialog.qml",
+    "desktop/qml/CrossPostDialog.qml",
+    "desktop/qml/EffectTile.qml",
+    "desktop/qml/FileActions.qml",
+    "desktop/qml/FilePreview.qml",
+    "desktop/qml/FormatBar.qml",
+    "desktop/qml/HoverBar.qml",
+    "desktop/qml/ManageTeam.qml",
+    "desktop/qml/MeetingForm.qml",
+    "desktop/qml/MeetingRecapsView.qml",
+    "desktop/qml/MtmaHub.qml",
+    "desktop/qml/OneDriveView.qml",
+    "desktop/qml/PersonalPeopleView.qml",
+    "desktop/qml/PlaylistPicker.qml",
+    "desktop/qml/ReactionSummary.qml",
+    "desktop/qml/SettingsView.qml",
+    "desktop/qml/SharingControlBar.qml",
+    "desktop/tests/tst_format_bar.qml",
+    "docs/spec/messages-and-composer.md",
+    "tools/lint/lint.sh",
+    "tools/lint/qml_checkable.py",
+    "tools/lint/test_qml_checkable.py"
+   ],
+   "expect": [
+    "app",
+    "buildtest",
+    "code"
+   ]
+  },
+  {
+   "pr": 1061,
+   "files": [
+    "backlog/tasks/task-1207 - A-switch-or-check-box-inside-a-clickable-row-acts-on-one-click-twice.md",
+    "changelog.d/TASK-1207-calls.fixed.md",
+    "changelog.d/TASK-1207-joins.fixed.md",
+    "changelog.d/TASK-1207-opens.fixed.md",
+    "changelog.d/TASK-1207-proven.fixed.md",
+    "changelog.d/TASK-1207-recap-player.fixed.md",
+    "changelog.d/TASK-1207-sends.fixed.md",
+    "desktop/qml/Avatar.qml",
+    "desktop/qml/BreakoutRoomsPane.qml",
+    "desktop/qml/CalendarView.qml",
+    "desktop/qml/ChannelCalendarTab.qml",
+    "desktop/qml/ChannelMeetingsPane.qml",
+    "desktop/qml/ChatBubble.qml",
+    "desktop/qml/EventsView.qml",
+    "desktop/qml/FileActions.qml",
+    "desktop/qml/FileCard.qml",
+    "desktop/qml/FindPane.qml",
+    "desktop/qml/HeroCard.qml",
+    "desktop/qml/HoverCard.qml",
+    "desktop/qml/ManageAppsView.qml",
+    "desktop/qml/MeetingForm.qml",
+    "desktop/qml/MeetingRecapsView.qml",
+    "desktop/qml/MeetingReportDialog.qml",
+    "desktop/qml/MentionsView.qml",
+    "desktop/qml/MtmaHub.qml",
+    "desktop/qml/OneDriveShare.qml",
+    "desktop/qml/OneDriveView.qml",
+    "desktop/qml/PeoplePane.qml",
+    "desktop/qml/PinnedPlayerWeb.qml",
+    "desktop/qml/QuickListView.qml",
+    "desktop/qml/QuoteCard.qml",
+    "desktop/qml/RecapWindow.qml",
+    "desktop/qml/ScheduledMeetingCard.qml",
+    "desktop/qml/SearchView.qml",
+    "desktop/qml/TagsView.qml",
+    "desktop/qml/TitleBar.qml",
+    "desktop/qml/YourTeams.qml",
+    "desktop/src/backend_helper_tests.rs",
+    "desktop/tests/tst_nested_taps_calls.qml",
+    "desktop/tests/tst_nested_taps_events.qml",
+    "desktop/tests/tst_nested_taps_joins.qml",
+    "desktop/tests/tst_nested_taps_opens.qml",
+    "desktop/tests/tst_nested_taps_proof.qml",
+    "desktop/tests/tst_nested_taps_proof_form.qml",
+    "desktop/tests/tst_nested_taps_proof_rename.qml",
+    "desktop/tests/tst_nested_taps_recap.qml",
+    "desktop/tests/tst_nested_taps_sends.qml",
+    "docs/qa/nested-taps-review-da5220d81.tsv",
+    "tools/ci/qml-tests.sh"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1062,
+   "files": [
+    "backlog/tasks/task-1031 - A-first-sign-in-waits-minutes-because-OST-counts-each-refused-read-as-a-new-backoff-step-0.6.4.md",
+    "desktop/src/backend_chat.rs",
+    "desktop/src/backend_net_tests.rs",
+    "desktop/src/backend_qobject.rs",
+    "src/api/chat.rs",
+    "src/api/chat_net_tests.rs",
+    "src/api/mod.rs"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1063,
+   "files": [
+    "changelog.d/TASK-1174.fixed.md",
+    "desktop/i18n/ids.json",
+    "desktop/qml/CalendarView.qml",
+    "desktop/src/backend.rs",
+    "desktop/src/backend_calendar.rs",
+    "desktop/src/backend_calendar_logic.rs",
+    "desktop/src/calendar_open_outcome_net_tests.rs",
+    "desktop/tests/tst_new_meeting_options.qml",
+    "src/api/calendar.rs",
+    "src/api/calendar_kept_rule_tests.rs",
+    "src/api/calendar_net_tests.rs",
+    "src/api/event_form.rs"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1064,
+   "files": [
+    "changelog.d/TASK-1186-turning-on.changed.md",
+    "desktop/qml/CallWindow.qml",
+    "desktop/tests/tst_call_bar_names.qml"
+   ],
+   "expect": [
+    "app",
+    "buildtest",
+    "code"
+   ]
+  },
+  {
+   "pr": 1065,
+   "files": [
+    "src/calling/webrtc_video.rs"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1066,
+   "files": [
+    "changelog.d/TASK-1187-call-card-more.fixed.md",
+    "desktop/qml/Main.qml",
+    "desktop/qml/NotificationBanners.qml",
+    "desktop/tests/tst_call_card_more.qml",
+    "desktop/tests/tst_settings_view_rows.qml"
+   ],
+   "expect": [
+    "app",
+    "buildtest",
+    "code"
+   ]
+  },
+  {
+   "pr": 1067,
+   "files": [
+    "backlog/tasks/task-0857 - Every-pointer-only-button-in-the-QML-is-reachable-and-usable-by-keyboard-a-lint-rule-a-shrinking-baseline-fixes-in-batches.md",
+    "desktop/qml/ComposeBox.qml",
+    "desktop/qml/EventsView.qml",
+    "desktop/qml/FormatBar.qml",
+    "desktop/qml/RovingRow.qml",
+    "desktop/qml/ShareFileDialog.qml",
+    "desktop/qml/roving.mjs",
+    "desktop/tests/roving.test.mjs",
+    "desktop/tests/tst_compose_toolbar_keys.qml",
+    "desktop/tests/tst_format_bar_hosts.qml",
+    "desktop/tests/tst_format_bar_keys.qml",
+    "tools/lint/qml-keyboard-baseline.json"
+   ],
+   "expect": [
+    "app",
+    "buildtest",
+    "code"
+   ]
+  },
+  {
+   "pr": 1068,
+   "files": [
+    "backlog/tasks/task-1212 - Sign-out-asks-first-as-Teams-does.md",
+    "changelog.d/TASK-1212.added.md",
+    "desktop/build.rs",
+    "desktop/i18n/ids.json",
+    "desktop/qml/Main.qml",
+    "desktop/qml/SignOutDialog.qml",
+    "desktop/qml/TitleBar.qml",
+    "desktop/src/backend.rs",
+    "desktop/src/backend_qobject.rs",
+    "desktop/src/main.rs",
+    "desktop/src/sign_out_ask_tests.rs",
+    "desktop/tests/qml_rich_text_allow.mjs",
+    "desktop/tests/tst_sign_out_dialog.qml"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1069,
+   "files": [
+    "changelog.d/TASK-0620-press-while-binding.fixed.md",
+    "src/calling/global_shortcuts.rs",
+    "src/calling/global_shortcuts_fixture_tests.rs",
+    "tools/coverage/mock_portal.py"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1070,
+   "files": [
+    ".github/workflows/ci.yml",
+    "changelog.d/TASK-1202.fixed.md",
+    "desktop/qml/HarnessMode_sound_device_test.qml",
+    "desktop/qml/HarnessModes.qml",
+    "desktop/src/audio_start.rs",
+    "desktop/src/backend_qobject.rs",
+    "desktop/src/main.rs",
+    "desktop/src/native.cpp",
+    "desktop/src/notify_bus.rs",
+    "tools/ci/audio-start-test.sh",
+    "tools/ci/quit-signal-guard-test.sh"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1071,
+   "files": [
+    ".github/workflows/reproducible.yml",
+    "backlog/tasks/task-0948 - Reproducible-build-both-builds-install-the-same-Ubuntu-packages-one-archive-snapshot-per-run.md",
+    "docs/security/reproducible-builds.md",
+    "tools/ci/apt-snapshot.sh"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1072,
+   "files": [
+    "desktop/i18n/ids.json",
+    "desktop/qml/CallWindow.qml",
+    "desktop/src/backend.rs",
+    "src/calling/webrtc_video.rs",
+    "src/calling/webrtc_video_tests.rs"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1073,
+   "files": [
+    "backlog/tasks/task-1218 - Merge-backs-every-test-of-the-release-is-on-main-afterwards-or-named-as-replaced.md",
+    "tools/ci/release_on_main.py",
+    "tools/ci/release_on_main.tsv",
+    "tools/ci/test_release_on_main.py",
+    "tools/lint/lint.sh"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1076,
+   "files": [
+    "backlog/tasks/task-1010 - Start-do-not-ask-two-endpoints-that-refuse-us-before-the-chat-list.md",
+    "changelog.d/TASK-1010.changed.md",
+    "src/api/chat.rs",
+    "src/api/chat_direct_titles_tests.rs",
+    "src/api/chat_net_tests.rs",
+    "src/tui/backend_tests.rs",
+    "tools/coverage/flows/chat-cold/routes.json",
+    "tools/coverage/flows/chat-empty/routes.json",
+    "tools/coverage/flows/chat/routes.json",
+    "tools/coverage/flows/chat_push_apply/routes.json",
+    "tools/coverage/flows/files/routes.json"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1077,
+   "files": [
+    ".github/workflows/fuzz-replay.yml",
+    "backlog/tasks/task-0949 - Calls-Teams-P2P-video-subscription-on-the-1-1-data-channel-both-ways-so-each-side-sends-the-size-the-other-tile-shows.md",
+    "changelog.d/TASK-0949.added.md",
+    "docs/fuzzing.md",
+    "docs/security/input-validation.md",
+    "fuzz/Cargo.toml",
+    "fuzz/fuzz_targets/p2p_video_sub.rs",
+    "fuzz/seeds/p2p_video_sub/test-0809d65c5949",
+    "fuzz/seeds/p2p_video_sub/test-0a41fb4d05c9",
+    "fuzz/seeds/p2p_video_sub/test-0f295d7a8d33",
+    "fuzz/seeds/p2p_video_sub/test-194263129e5b",
+    "fuzz/seeds/p2p_video_sub/test-2bd459f5dd55",
+    "fuzz/seeds/p2p_video_sub/test-2f167382c42b",
+    "fuzz/seeds/p2p_video_sub/test-3dc9840d8517",
+    "fuzz/seeds/p2p_video_sub/test-4181f3bfec3e",
+    "fuzz/seeds/p2p_video_sub/test-448bd885c1f9",
+    "fuzz/seeds/p2p_video_sub/test-497b4fb98c69",
+    "fuzz/seeds/p2p_video_sub/test-5da5cbfc55f6",
+    "fuzz/seeds/p2p_video_sub/test-602e41cf6d3f",
+    "fuzz/seeds/p2p_video_sub/test-61ebcca0a2c9",
+    "fuzz/seeds/p2p_video_sub/test-67b325c0da89",
+    "fuzz/seeds/p2p_video_sub/test-6f35dffecbf5",
+    "fuzz/seeds/p2p_video_sub/test-720fa3102c25",
+    "fuzz/seeds/p2p_video_sub/test-82f68103602c",
+    "fuzz/seeds/p2p_video_sub/test-8c14c776068f",
+    "fuzz/seeds/p2p_video_sub/test-97f40405e739",
+    "fuzz/seeds/p2p_video_sub/test-a3048e8c72fb",
+    "fuzz/seeds/p2p_video_sub/test-b020867155a8",
+    "fuzz/seeds/p2p_video_sub/test-b043f1ce8846",
+    "fuzz/seeds/p2p_video_sub/test-b8ef9e8f4ab6",
+    "fuzz/seeds/p2p_video_sub/test-cfa240f3fc5c",
+    "fuzz/seeds/p2p_video_sub/test-da93e173ab5f",
+    "fuzz/seeds/p2p_video_sub/test-fd4c4fe5b8f8",
+    "fuzz/seeds_from_tests.py",
+    "fuzz/src/lib.rs",
+    "src/calling/incoming.rs",
+    "src/calling/mcp.rs",
+    "src/calling/meeting_media.rs",
+    "src/calling/meeting_media_flow_tests.rs",
+    "src/calling/mod.rs",
+    "src/calling/outgoing.rs",
+    "src/calling/p2p_video_sub.rs",
+    "src/calling/p2p_video_sub_tests.rs",
+    "src/calling/webrtc_audio.rs",
+    "src/calling/webrtc_video.rs"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1078,
+   "files": [
+    "backlog/tasks/task-1225 - A-screen-readers-press-works-on-every-button-not-only-on-those-with-their-own-handler.md"
+   ],
+   "expect": []
+  },
+  {
+   "pr": 1079,
+   "files": [
+    "backlog/tasks/task-1226 - What-a-draft-cant-hold-at-a-refused-sign-ins-restart-is-said-on-the-sign-in-page.md"
+   ],
+   "expect": []
+  },
+  {
+   "pr": 1080,
+   "files": [
+    "changelog.d/TASK-1213-same-transaction-id.fixed.md",
+    "desktop/qml/CalendarView.qml",
+    "desktop/qml/MeetingForm.qml",
+    "desktop/src/backend_calendar.rs",
+    "desktop/src/backend_calendar_logic.rs",
+    "desktop/src/calendar_open_outcome_net_tests.rs",
+    "desktop/tests/tst_meeting_form_transaction_id.qml",
+    "src/api/calendar.rs",
+    "src/api/calendar_transaction_tests.rs"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1081,
+   "files": [
+    "backlog/tasks/task-0962 - Teams-a-pending-team-jump-ends-after-its-tries-and-matches-by-id.md",
+    "changelog.d/TASK-0962.fixed.md",
+    "desktop/build.rs",
+    "desktop/qml/Main.qml",
+    "desktop/qml/NewTeamJump.qml",
+    "desktop/tests/tst_new_team_jump.qml"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1082,
+   "files": [
+    "backlog/tasks/task-0957 - Chat-a-threads-bot-mention-suggestion-lands-only-in-the-thread-it-was-made-for.md",
+    "changelog.d/TASK-0957.fixed.md",
+    "desktop/qml/ThreadsPane.qml",
+    "desktop/tests/tst_threads_pane_suggestion.qml"
+   ],
+   "expect": [
+    "app",
+    "buildtest",
+    "code"
+   ]
+  },
+  {
+   "pr": 1083,
+   "files": [
+    "desktop/qml/Main.qml",
+    "desktop/tests/tst_theme_mode.qml",
+    "tools/lint/qmllint-baseline.json"
+   ],
+   "expect": [
+    "app",
+    "buildtest",
+    "code"
+   ]
+  },
+  {
+   "pr": 1084,
+   "files": [
+    "backlog/tasks/task-1224 - A-menu-that-stays-open-keeps-the-keyboard-focus-on-the-row-it-switched.md",
+    "desktop/tests/tst_menu_switch_keeps_focus.qml"
+   ],
+   "expect": [
+    "buildtest",
+    "code"
+   ]
+  },
+  {
+   "pr": 1085,
+   "files": [
+    "backlog/tasks/task-1088 - VA-API-decoder-a-far-frame_num-gap-costs-as-little-as-a-short-one.md",
+    "src/calling/vaapi_h264_dec.rs",
+    "src/calling/vaapi_h264_dec_tests.rs"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1086,
+   "files": [
+    "backlog/tasks/task-1083 - New-chat-a-first-message-still-waiting-to-go-says-so-and-a-quit-keeps-it.md",
+    "changelog.d/TASK-1083.added.md",
+    "desktop/i18n/untranslated.txt",
+    "desktop/qml/Conversation.qml",
+    "desktop/qml/Main.qml",
+    "desktop/tests/tst_first_message_waiting_line.qml"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1087,
+   "files": [
+    "CONTRIBUTING.md",
+    "tools/dev/cloud-setup.sh"
+   ],
+   "expect": [
+    "code"
+   ]
+  },
+  {
+   "pr": 1088,
+   "files": [
+    "backlog/tasks/task-1022 - A-toast-shown-while-OST-starts-hidden-in-the-tray-waits-for-the-window.md",
+    "changelog.d/TASK-1022.fixed.md",
+    "desktop/build.rs",
+    "desktop/qml/Main.qml",
+    "desktop/qml/ToastTimer.qml",
+    "desktop/tests/tst_toast_timer.qml"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1089,
+   "files": [
+    ".github/workflows/ci.yml",
+    "Cargo.lock",
+    "changelog.d/TASK-1215.fixed.md",
+    "desktop/Cargo.toml",
+    "desktop/build.rs",
+    "desktop/src/userns_check.c",
+    "docs/security/unsafe-audit.md",
+    "tools/ci/userns-fork-test.c",
+    "tools/ci/userns-fork-test.sh"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1090,
+   "files": [
+    "backlog/tasks/task-1217 - Nested-TapHandlers-that-act-twice-on-one-click-a-lint-rule-with-exact-parent-detection-and-a-shrinking-baseline.md",
+    "tools/lint/lint.sh",
+    "tools/lint/qml-nested-taps-baseline.json",
+    "tools/lint/qml_nested_taps.py",
+    "tools/lint/test_qml_nested_taps.py"
+   ],
+   "expect": [
+    "code"
+   ]
+  },
+  {
+   "pr": 1091,
+   "files": [
+    "backlog/tasks/task-1232 - Voice-isolation-builds-without-dead-code-when-video-is-off.md",
+    "src/calling/voice_isolation.rs"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1092,
+   "files": [
+    "backlog/tasks/task-1228 - Threads-pane-a-thread-whose-first-message-has-no-text-can-be-answered.md",
+    "changelog.d/TASK-1228.fixed.md",
+    "desktop/i18n/ids.json",
+    "desktop/qml/Conversation.qml",
+    "desktop/qml/ThreadsPane.qml",
+    "desktop/tests/tst_threads_pane.qml",
+    "desktop/tests/tst_threads_pane_no_text.qml",
+    "docs/spec/threads-layout.md"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1093,
+   "files": [
+    "backlog/tasks/task-0959 - Chat-a-late-group-people-result-never-adds-people-to-a-later-New-chat-form.md",
+    "changelog.d/TASK-0959.fixed.md",
+    "desktop/qml/NewChat.qml",
+    "desktop/src/backend.rs",
+    "desktop/tests/tst_new_chat_group_people.qml"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1094,
+   "files": [
+    "backlog/tasks/task-0960 - Chat-a-refused-or-failed-pop-out-new-chat-doesnt-pop-out-the-next-chat-opened.md",
+    "changelog.d/TASK-0960.fixed.md",
+    "desktop/qml/Main.qml",
+    "desktop/qml/NewChatFirstMessages.qml",
+    "desktop/src/backend_identity_mask_tests.rs",
+    "desktop/tests/tst_new_chat_first_messages.qml"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1095,
+   "files": [
+    "backlog/tasks/task-1229 - The-clip-editor-only-takes-OSTs-own-recordings.md",
+    "changelog.d/TASK-1229.security.md",
+    "desktop/src/backend.rs",
+    "desktop/src/backend_calling.rs",
+    "desktop/src/backend_helper_tests.rs",
+    "desktop/src/backend_qobject.rs"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1096,
+   "files": [
+    "backlog/tasks/task-1056 - OneDrive-Shiftclick-selects-a-range-of-files.md",
+    "changelog.d/TASK-1056.added.md",
+    "desktop/qml/OneDriveView.qml",
+    "desktop/tests/tst_onedrive_shift_click.qml"
+   ],
+   "expect": [
+    "app",
+    "buildtest",
+    "code"
+   ]
+  },
+  {
+   "pr": 1097,
+   "files": [
+    "backlog/tasks/task-0961 - Teams-an-added-tabs-new-page-mark-stays-with-its-channel.md",
+    "changelog.d/TASK-0961.fixed.md",
+    "desktop/qml/Conversation.qml",
+    "desktop/tests/tst_conversation_added_tabs.qml"
+   ],
+   "expect": [
+    "app",
+    "buildtest",
+    "code"
+   ]
+  },
+  {
+   "pr": 1100,
+   "files": [
+    "backlog/tasks/task-1231 - Calls-a-camera-or-share-turned-on-in-the-first-~50-s-of-an-answered-1-1-call-with-Teams-desktop-is-lost.md",
+    "backlog/tasks/task-1233 - Calls-a-call-Teams-places-while-its-already-in-another-one-connects.md",
+    "backlog/tasks/task-1238 - Calls-answering-when-youre-called-into-a-running-meeting-ends-the-call-at-once.md"
+   ],
+   "expect": []
+  },
+  {
+   "pr": 1101,
+   "files": [
+    "backlog/tasks/task-0943.11 - Coverage-MediaCall-breakout_run_at-and-premium_view-decisions-into-tested-functions-TASK-0943.md",
+    "desktop/src/backend.rs",
+    "desktop/src/backend_net_tests.rs",
+    "desktop/src/breakout_logic.rs",
+    "desktop/src/breakout_logic_tests.rs",
+    "desktop/src/media_call_logic.rs",
+    "desktop/src/media_call_logic_tests.rs",
+    "desktop/src/premium_logic.rs",
+    "desktop/src/premium_logic_tests.rs"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1102,
+   "files": [
+    "backlog/tasks/task-1005 - OneDrive-a-click-on-a-search-suggestion-also-opens-the-For-you-card-under-it.md",
+    "changelog.d/TASK-1005.fixed.md",
+    "desktop/qml/SearchSuggest.qml",
+    "desktop/tests/tst_search_suggest_click_through.qml"
+   ],
+   "expect": [
+    "app",
+    "buildtest",
+    "code"
+   ]
+  },
+  {
+   "pr": 1104,
+   "files": [
+    "changelog.d/TASK-0859.fixed.md",
+    "desktop/qml/AboutBotDialog.qml",
+    "desktop/qml/AddMembersDialog.qml",
+    "desktop/qml/AdmitSuspectedDialog.qml",
+    "desktop/qml/AgentStore.qml",
+    "desktop/qml/AiInterpreterDialog.qml",
+    "desktop/qml/AiInterpreterModeDialog.qml",
+    "desktop/qml/AppDetailsDialog.qml",
+    "desktop/qml/AppPermissionsDialog.qml",
+    "desktop/qml/AssignRoomsDialog.qml",
+    "desktop/qml/AudioTestDialog.qml",
+    "desktop/qml/AutoLocationDialog.qml",
+    "desktop/qml/BreakoutCsvDialog.qml",
+    "desktop/qml/BreakoutSettingsDialog.qml",
+    "desktop/qml/BreakoutTab.qml",
+    "desktop/qml/BreakoutTextDialog.qml",
+    "desktop/qml/CallsView.qml",
+    "desktop/qml/CameraSettingsDialog.qml",
+    "desktop/qml/CaptchaDialog.qml",
+    "desktop/qml/ChatList.qml",
+    "desktop/qml/CommunitiesView.qml",
+    "desktop/qml/ComposeBox.qml",
+    "desktop/qml/ConfirmDialog.qml",
+    "desktop/qml/ContactSyncQrDialog.qml",
+    "desktop/qml/ContentCameraDialog.qml",
+    "desktop/qml/ContextlessDialog.qml",
+    "desktop/qml/Conversation.qml",
+    "desktop/qml/CreateFiles.qml",
+    "desktop/qml/CreateTeamDialog.qml",
+    "desktop/qml/CreateTeamPage.qml",
+    "desktop/qml/CrossPostDialog.qml",
+    "desktop/qml/CustomEmojiAdd.qml",
+    "desktop/qml/CustomReminderDialog.qml",
+    "desktop/qml/CustomizeReactions.qml",
+    "desktop/qml/DetailsPane.qml",
+    "desktop/qml/DeviceCartDialog.qml",
+    "desktop/qml/DeviceDetailsDialog.qml",
+    "desktop/qml/DiscardEventDialog.qml",
+    "desktop/qml/EditTeamDialog.qml",
+    "desktop/qml/EmojiPanel.qml",
+    "desktop/qml/ExistingPageDialog.qml",
+    "desktop/qml/FaceCaptureDialog.qml",
+    "desktop/qml/FileActions.qml",
+    "desktop/qml/FilePreview.qml",
+    "desktop/qml/ForwardDialog.qml",
+    "desktop/qml/GreetingDialog.qml",
+    "desktop/qml/GroupPictureDialog.qml",
+    "desktop/qml/JoinTeamPage.qml",
+    "desktop/qml/LeaveChatDialog.qml",
+    "desktop/qml/LiveMeetingsDialog.qml",
+    "desktop/qml/LockMeetingDialog.qml",
+    "desktop/qml/ManageAppsView.qml",
+    "desktop/qml/MeetView.qml",
+    "desktop/qml/MeetingFileShareDialog.qml",
+    "desktop/qml/MeetingRecapsView.qml",
+    "desktop/qml/MeetingReportDialog.qml",
+    "desktop/qml/MobileAppDialog.qml",
+    "desktop/qml/ModeratorsDialog.qml",
+    "desktop/qml/OneDriveShare.qml",
+    "desktop/qml/OutlookEmailReminder.qml",
+    "desktop/qml/PauseNotificationsDialog.qml",
+    "desktop/qml/PersonalFilesTab.qml",
+    "desktop/qml/PersonalRefusedDialog.qml",
+    "desktop/qml/PlaylistPicker.qml",
+    "desktop/qml/PreMeetingConsentDialog.qml",
+    "desktop/qml/PremiumDialog.qml",
+    "desktop/qml/ProfileCard.qml",
+    "desktop/qml/ProfilePictureDialog.qml",
+    "desktop/qml/RecapTemplateEditor.qml",
+    "desktop/qml/RecapTemplateNameDialog.qml",
+    "desktop/qml/RecordStartDialog.qml",
+    "desktop/qml/RecordingConsent.qml",
+    "desktop/qml/RenameMyselfDialog.qml",
+    "desktop/qml/ReportDialog.qml",
+    "desktop/qml/ReportUserDialog.qml",
+    "desktop/qml/RingOthersDialog.qml",
+    "desktop/qml/SectionDialog.qml",
+    "desktop/qml/ShareChannelDialog.qml",
+    "desktop/qml/ShareFileDialog.qml",
+    "desktop/qml/ShareForm.qml",
+    "desktop/qml/ShareMeetingInviteDialog.qml",
+    "desktop/qml/SignOutDialog.qml",
+    "desktop/qml/StoreView.qml",
+    "desktop/qml/TabConfigDialog.qml",
+    "desktop/qml/TagDialog.qml",
+    "desktop/qml/TaskModuleDialog.qml",
+    "desktop/qml/TeamActionDialog.qml",
+    "desktop/qml/TeamAppsView.qml",
+    "desktop/qml/TeamPictureDialog.qml",
+    "desktop/qml/Theme.qml",
+    "desktop/qml/TransferDialog.qml",
+    "desktop/qml/VideoClipRecorder.qml",
+    "desktop/qml/VoiceCaptureDialog.qml",
+    "desktop/qml/WebAuthDialog.qml",
+    "desktop/qml/YourTeams.qml",
+    "desktop/tests/dialog_overlay.test.mjs",
+    "desktop/tests/tst_dialog_scrim.qml"
+   ],
+   "expect": [
+    "app",
+    "buildtest",
+    "code"
+   ]
+  },
+  {
+   "pr": 1105,
+   "files": [
+    "backlog/tasks/task-1128 - Activity-a-meeting-update-and-a-missed-meeting-nudge-worded-as-Teams-an-unknown-type-never-shows-raw-text.md",
+    "changelog.d/TASK-1128-places.fixed.md",
+    "changelog.d/TASK-1128.fixed.md",
+    "desktop/i18n/ids.json",
+    "desktop/qml/HarnessMode_activity_check_test.qml",
+    "desktop/qml/NotificationBanners.qml",
+    "desktop/src/backend_chat.rs",
+    "desktop/tests/tst_activity_banner_place.qml",
+    "src/api/activity.rs"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  },
+  {
+   "pr": 1107,
+   "files": [
+    "backlog/tasks/task-1237 - Town-hall-streams-and-recap-audio-play-when-a-proxy-is-set.md",
+    "changelog.d/TASK-1237.fixed.md",
+    "desktop/src/main.rs",
+    "desktop/src/player_proxy.rs",
+    "desktop/src/video_effects.rs"
+   ],
+   "expect": [
+    "app",
+    "audit",
+    "buildtest",
+    "code",
+    "rust"
+   ]
+  }
+ ]
+}

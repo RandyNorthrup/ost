@@ -45,17 +45,28 @@ env:
   OST_QMLCACHEGEN_LIMIT_FAIL: "1"
 
 jobs:
-  # A push to a PR that only touches the backlog, docs or Markdown (an agent
-  # recording a task's status after its code passed) skips the jobs below,
-  # but only when every job it would skip
-  # completed successfully on the previous head: the code is what already passed. GitHub counts skipped
-  # required checks as passing; the coordinator's merge gate also requires the
-  # PR's last code commit to have passed. Pushes to main, new PRs and
-  # force-pushes (rebases) always run everything. The third-party notices'
-  # Markdown counts as code (the audit job checks it against Cargo.lock), and
-  # so do the Help articles in docs/help (build.rs compiles them in), README.md
-  # (the .deb and .rpm install it) and desktop/vendor/fluid-loader/PROVENANCE.md
-  # (a JavaScript test checks the Loop bundle against it).
+  # Which jobs below a pull request runs (TASK-1273): tools/ci/ci_paths.py
+  # classifies the pull request's whole diff against its base into five
+  # flags, and each job runs on its own: code (Lint, Format, JavaScript tests,
+  # the user-namespace check), rust (Clippy), audit (Dependency audit), app
+  # (the release build's check and the Ubuntu 26.10 package) and buildtest
+  # (Build and test). Backlog, docs and Markdown alone run none of them; QML
+  # skips Clippy and the audit; tools/lint skips all but Lint. The BASE's copy
+  # of the classifier decides, never the pull request's, and a change to
+  # .github/ or to the classifier, an unknown path, an empty list or any error
+  # runs everything. Files builds and tests read count as code (the notices,
+  # the help, the CBOM, the VEX, README.md and the others ci_paths.py names).
+  # Pushes (main, tags), dispatches and calls always run everything.
+  #
+  # And a push to a PR that only touches the backlog, docs or Markdown (an
+  # agent recording a task's status after its code passed) skips them all,
+  # but only when every job completed on the previous head as it should: the
+  # code is what already passed. A job counts when it succeeded, or when it
+  # was skipped and the base's classifier, given the previous head's diff,
+  # says it skips: a job skipped for any other reason (a failed `needs`)
+  # doesn't. GitHub counts skipped required checks as passing; the
+  # coordinator's merge gate applies the same rule with main's classifier.
+  # Force-pushes (rebases) and new PRs always run the classifier's set.
   changes:
     name: Changed files
     runs-on: ubuntu-latest
@@ -65,6 +76,10 @@ jobs:
       checks: read
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      rust: ${{ steps.diff.outputs.rust }}
+      audit: ${{ steps.diff.outputs.audit }}
+      app: ${{ steps.diff.outputs.app }}
+      buildtest: ${{ steps.diff.outputs.buildtest }}
       tidy: ${{ steps.tidy.outputs.files }}
       tls: ${{ steps.tls.outputs.tls }}
     steps:
@@ -81,30 +96,55 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          code=true
+          flags="code rust audit app buildtest"
+          every() { for f in $flags; do echo "$f=$1"; done; }
+          # classify <commit>: that commit's ci_paths.py on the NUL-separated paths on stdin;
+          # every flag when it has none, fails or answers anything but the five lines.
+          classify() {
+            if git show "$1:tools/ci/ci_paths.py" > "$RUNNER_TEMP/ci_paths.py" 2>/dev/null \
+               && out=$(python3 -I "$RUNNER_TEMP/ci_paths.py") \
+               && [ "$(printf '%s\n' "$out" | grep -cxE '(code|rust|audit|app|buildtest)=(true|false)')" = 5 ]; then
+              printf '%s\n' "$out"
+            else every true; fi
+          }
+          names() { git -c core.quotePath=false diff -z --no-renames --name-only "$@"; }
+          tested=false
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$ACTION" = synchronize ] \
              && git cat-file -e "$BEFORE^{commit}" 2>/dev/null && git merge-base --is-ancestor "$BEFORE" "$AFTER" \
-             && ! git diff --no-renames --name-only "$BEFORE" "$AFTER" \
-                  | sed -E -e 's#^(desktop/assets/NOTICE|desktop/THIRD-PARTY-NOTICES|THIRD-PARTY-NOTICES-teams-cli|desktop/vendor/fluid-loader/THIRD-PARTY-LICENSES)\.md$#&+notices#' \
-                         -e 's#^docs/help/.*#help:&+code#' \
-                         -e 's#^docs/(security/(cbom\.cdx\.json|policy\.example\.json|keys/.*|vex/.*\.json)|desktop\.md)$#built:&+code#' \
-                         -e 's#^(README|desktop/vendor/fluid-loader/PROVENANCE)\.md$#built:&+code#' \
-                  | grep -qvE '^(backlog|docs)/|\.md$'; then
-            # (Docs files that builds, tests or releases read count as code: the CBOM, the
-            # policy example, the release key, the VEX and its triage, docs/desktop.md,
-            # README.md and the Loop bundle's PROVENANCE.md.)
-            # Only skip when the previous head's required checks finished and succeeded (a run
-            # still going, failed or cancelled by this push's concurrency group runs everything).
-            ok=$(gh api "repos/$REPO/commits/$BEFORE/check-runs?per_page=100" \
-                   --jq '[.check_runs[]|select(.name as $n|["Dependency audit","Format","JavaScript tests","Lint (QML, C++, JavaScript, shell, Python)","Clippy","Build and test","Release build refuses test-harness flags","Ubuntu 26.10 package"]|index($n))
-                          |select(.status=="completed" and .conclusion=="success")|.name]|unique|length')
+             && [ "$(names "$BEFORE" "$AFTER" | classify "$BASE" | grep -c '=true$')" = 0 ]; then
+            # Only skip when every job of the previous head completed as it should (a run
+            # still going, failed or cancelled by this push's concurrency group runs them).
+            prev=$(names "$BASE...$BEFORE" | classify "$BASE")
+            runs=$(gh api "repos/$REPO/commits/$BEFORE/check-runs?per_page=100" \
+                     --jq '.check_runs[]|select(.status=="completed")|"\(.name)\t\(.conclusion)"')
+            has() { printf '%s\n' "$runs" | grep -qxF "$(printf '%s\t%s' "$1" "$2")"; }
+            ok=0
+            while IFS='|' read -r name flag; do
+              if has "$name" success; then ok=$((ok + 1))
+              elif has "$name" skipped && has "Changed files" success && printf '%s\n' "$prev" | grep -qx "$flag=false"; then ok=$((ok + 1))
+              fi
+            done <<'EOF'
+          Dependency audit|audit
+          Format|code
+          JavaScript tests|code
+          Lint (QML, C++, JavaScript, shell, Python)|code
+          Clippy|rust
+          Build and test|buildtest
+          Release build refuses test-harness flags|app
+          Ubuntu 26.10 package|app
+          EOF
             # CI tests the PR merged onto its base: the earlier run must have used the same base commit.
             prev_base=$(gh api "repos/$REPO/actions/runs?head_sha=$BEFORE&event=pull_request&per_page=20" \
                           --jq '[.workflow_runs[]|select(.path|startswith(".github/workflows/ci.yml"))|select(.conclusion=="success")][0].pull_requests[0].base.sha // ""')
-            if [ "$ok" = 8 ] && [ -n "$prev_base" ] && [ "$prev_base" = "$BASE" ]; then code=false
-            else echo "previous head ${BEFORE:0:8}: $ok/8 jobs passed, tested on base ${prev_base:0:8} vs now ${BASE:0:8}; running everything"; fi
+            if [ "$ok" = 8 ] && [ -n "$prev_base" ] && [ "$prev_base" = "$BASE" ]; then tested=true
+            else echo "previous head ${BEFORE:0:8}: $ok/8 jobs as they should be, tested on base ${prev_base:0:8} vs now ${BASE:0:8}; running the classifier's set"; fi
           fi
-          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+          if [ "$tested" = true ]; then every false
+          # (CI checks out the pull request merged onto its base: its first parent is the base.)
+          elif [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$(git rev-list --no-walk --parents HEAD | wc -w)" = 3 ]; then
+            names HEAD^1 HEAD | classify HEAD^1
+          else every true
+          fi | tee -a "$GITHUB_OUTPUT"
       # The .cpp files Lint's clang-tidy checks (tools/lint/lint.sh,
       # TIDY_FILES): on a pull request, those it adds or changes ("none" if
       # none), or all of them when it changes what every file is checked
@@ -189,7 +229,7 @@ jobs:
     # same check on main every day.
     name: Dependency audit
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.audit == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -441,7 +481,7 @@ jobs:
   clippy:
     name: Clippy
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     timeout-minutes: 120
@@ -494,7 +534,7 @@ jobs:
   build-test:
     name: Build and test
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.buildtest == 'true'
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     timeout-minutes: 120
@@ -724,7 +764,7 @@ jobs:
   release-harness-off:
     name: Release build refuses test-harness flags
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     timeout-minutes: 120
@@ -831,7 +871,7 @@ jobs:
   deb-ubuntu-2610:
     name: Ubuntu 26.10 package
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     container: ubuntu:26.10
     timeout-minutes: 120

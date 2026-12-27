@@ -19,8 +19,9 @@ backend, account or network.
 The **Lint (QML, C++, JavaScript, shell, Python)** job of
 [ci.yml](../../.github/workflows/ci.yml) runs
 [tools/ci/qml-tests.sh](../../tools/ci/qml-tests.sh) after qmllint, on every
-pull request and every push to `main`, and whenever QML or a test changed
-(the "Changed files" job counts both as code). It uses the job's Ubuntu
+push to `main` and every pull request that changes anything but the
+backlog, docs or Markdown (the "Changed files" job's `code` flag,
+[tools/ci/ci_paths.py](../../tools/ci/ci_paths.py)). It uses the job's Ubuntu
 26.04 Qt, the one the app builds with, and its QtTest QML module
 (`qml6-module-qttest`: the build dependencies already bring it in, and the
 job names it so it doesn't rely on that). The script:

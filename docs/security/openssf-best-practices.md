@@ -421,8 +421,12 @@ These need the repository owner and can't be changed from a pull request.
    alert. **DCO** is required too.
    **Require branches to be up to date before merging** is still off.
    (CI's `changes` job skips these on a docs-only push after a passing run,
-   and GitHub counts a skipped required check as passing, so this doesn't
-   block documentation commits.)
+   and skips the jobs a pull request's paths can't affect, by
+   [tools/ci/ci_paths.py](../../tools/ci/ci_paths.py) as it is on the
+   base: QML skips Clippy and the audit, docs alone skip all. GitHub counts
+   a skipped required check as passing, so the coordinator's merge gate
+   accepts "skipped" only where main's classifier says the job skips;
+   CodeQL is never skipped.)
 2. **One approval** on the pull request (a pull request is already
    required, with none),
    **Dismiss stale approvals when new commits are pushed**, **Require

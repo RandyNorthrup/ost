@@ -99,7 +99,7 @@ files in [.github/workflows](.github/workflows) are the source of truth.
 
 | When | What runs | Workflow |
 |---|---|---|
-| Every pull request and every push to `main` | Format, Clippy, the build and the Rust unit tests, the JavaScript tests, the linters and the QML unit tests (qmltestrunner, offscreen, in the Lint job; failing when none is found), the dependency audit, the release-build checks and the Ubuntu 26.10 package; CodeQL | `ci.yml`, `codeql.yml` |
+| Every push to `main`, and every pull request whose changes they can be affected by (below) | Format, Clippy, the build and the Rust unit tests, the JavaScript tests, the linters and the QML unit tests (qmltestrunner, offscreen, in the Lint job; failing when none is found), the dependency audit, the release-build checks and the Ubuntu 26.10 package; CodeQL | `ci.yml`, `codeql.yml` |
 | A pull request that changes code a fuzz target reaches, and `main` after one merges | Each fuzz target's seeds and fixed crashes, replayed | `fuzz-replay.yml` |
 | A pull request that changes the packaging, the build settings or the dependencies, and every Monday | The release packages built twice and compared byte for byte | `reproducible.yml` |
 | Every push to `main` and every Monday | The unit tests under coverage, failing below the floor | `coverage.yml` |
@@ -107,6 +107,16 @@ files in [.github/workflows](.github/workflows) are the source of truth.
 | Every day | The dependency audit against the newest advisories | `advisories.yml` |
 | Every Sunday | Fuzzing with new inputs; ASan, UBSan and Miri | `fuzz.yml`, `sanitizers.yml` |
 | A release tag | The whole of `ci.yml` and fuzzing (every target, two minutes) on the tagged commit, before anything is published | `release.yml`, `fuzz.yml` |
+
+A pull request runs the jobs of `ci.yml` its changed files can affect
+(the "Changed files" job decides, with
+[tools/ci/ci_paths.py](tools/ci/ci_paths.py) as it is on the base
+branch): changes to the backlog, docs and Markdown alone run none of them;
+QML skips Clippy and the dependency audit; the linters' own tools run only
+Lint. Docs that builds or tests read (the notices, the help, the CBOM,
+README.md and the others it lists) count as code, and a change to
+`.github/`, to the classifier, or to a path it doesn't know runs
+everything, as does every push to `main`. CodeQL always runs.
 
 Run them locally with the commands above before you open a pull request.
 
