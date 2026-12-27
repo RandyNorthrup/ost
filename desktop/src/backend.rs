@@ -1865,6 +1865,9 @@ mod call_handover_logic;
 mod call_waiting;
 #[path = "content_share.rs"]
 mod content_share;
+/// What a conversation update changes (on_call_event, TASK-0943.01).
+#[path = "conversation_update_logic.rs"]
+mod conversation_update_logic;
 /// What a call's data-channel and speaker events say (TASK-0943).
 #[path = "data_channel_logic.rs"]
 mod data_channel_logic;
@@ -4681,10 +4684,7 @@ mod join_audio_tests {
         assert!(
             links
                 > event
-                    .rfind(concat!(
-                        ".and_then(|call| call.apply_unmute_",
-                        "link(&v).then(|| call.can_ask_unmute()));"
-                    ))
+                    .rfind("conversation_update_logic::answered_unmute_link(")
                     .unwrap(),
             "read again before the answered call's link is"
         );
@@ -15087,10 +15087,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         }
     }
     // The meeting locked or unlocked, or changed what attendees may do.
-    if json.contains("conversationUpdate")
-        || json.contains("meetingCapability")
-        || json.contains("layoutDetails")
-    {
+    // (Decided in conversation_update_logic.rs, TASK-0943.01.)
+    if conversation_update_logic::is_update(json) {
         tracing::debug!(event = %json.chars().take(3000).collect::<String>(), "conversation update");
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(json) {
             // Someone in a 1:1 call with us invited a third person: the
@@ -15098,16 +15096,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             // shows it as a group call.
             // A chat's call we joined names itself a group call (not a
             // Meet now meeting): its People pane invites as Teams' does.
-            if json.contains("conversation/conversationUpdate")
-                && teams_cli::calling::incoming::is_group_call(&v)
-            {
+            if conversation_update_logic::names_group_call(json, &v) {
                 let _ = qt.queue(|_| {
-                    if calling::call_meeting()
-                        && !calling::call_group()
-                        && !calling::call_scheduled()
-                        && !calling::call_adhoc_meeting()
-                        && !calling::call_test()
-                    {
+                    if conversation_update_logic::ShownAs::now().becomes_group_call() {
                         tracing::info!("the call is a group call");
                         calling::set_call_group(true);
                     }
@@ -15115,41 +15106,31 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             }
             if let Some(thread) = teams_cli::calling::incoming::escalated_to(&v) {
                 let _ = qt.queue(move |mut this| {
-                    if !calling::call_meeting() && calling::call_state().to_string() == "connected"
-                    {
+                    if conversation_update_logic::one_to_one_escalates(
+                        calling::call_meeting(),
+                        &calling::call_state().to_string(),
+                    ) {
                         tracing::info!("the 1:1 call became a group call");
                         this.as_mut().call_escalated(&thread, "");
                     }
                 });
             }
-            let changed = call_slot()
-                .lock()
-                .await
-                .outgoing
-                .as_mut()
-                .and_then(|call| call.apply_capability(&v).then(|| call.capability()));
+            let changed =
+                conversation_update_logic::capability_changed(&mut *call_slot().lock().await, &v);
             if let Some(cap) = changed {
                 tracing::info!(?cap, "meeting capability changed");
                 let _ = qt.queue(move |mut this| this.as_mut().show_capability(cap, true));
             }
             // The meeting turned attendees' mics on or off: it gives or
             // takes away the link that asks it to unmute us (TASK-1152).
-            let unmute = call_slot()
-                .lock()
-                .await
-                .outgoing
-                .as_mut()
-                .and_then(|call| call.apply_unmute_link(&v).then(|| call.can_ask_unmute()));
+            let unmute =
+                conversation_update_logic::placed_unmute_link(&mut *call_slot().lock().await, &v);
             if let Some(can_ask) = unmute {
                 tracing::info!(can_ask, "the meeting's unmute link changed");
             }
             // An answered call's, the same way (TASK-1149).
-            let answered = call_slot()
-                .lock()
-                .await
-                .active
-                .as_mut()
-                .and_then(|call| call.apply_unmute_link(&v).then(|| call.can_ask_unmute()));
+            let answered =
+                conversation_update_logic::answered_unmute_link(&mut *call_slot().lock().await, &v);
             if let Some(can_ask) = answered {
                 tracing::info!(can_ask, "the meeting's unmute link changed (answered call)");
             }
@@ -15157,57 +15138,26 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 refresh_cannot_unmute_self(qt).await;
             }
             // Interpreter turned on or off, or its language groups changed.
-            let interp = call_slot().lock().await.outgoing.as_mut().and_then(|call| {
-                call.apply_interpretation(&v)
-                    .then(|| call.interpretation().clone())
-            });
+            let interp = conversation_update_logic::interpretation_changed(
+                &mut *call_slot().lock().await,
+                &v,
+            );
             if let Some(m) = interp {
                 tracing::info!(?m, "interpreter: the meeting's state");
                 interpreter_meeting_changed(qt, m).await;
             }
             // A town hall or webinar started or ended for attendees.
-            let event = call_slot()
-                .lock()
-                .await
-                .outgoing
-                .as_mut()
-                .and_then(|call| call.apply_event(&v).then(|| call.event()));
+            let event =
+                conversation_update_logic::event_changed(&mut *call_slot().lock().await, &v);
             if let Some(e) = event {
                 let text = event_json(&e, "", "");
                 let _ =
                     qt.queue(move |_| calling::set_call_event_json(QString::from(text.as_str())));
             }
             // The meeting's notes were made or claimed.
-            if let Some(d) = [
-                "/body/meetingDetails/collabDetails",
-                "/meetingDetails/collabDetails",
-                "/conversationUpdate/meetingDetails/collabDetails",
-            ]
-            .iter()
-            .find_map(|p| v.pointer(p))
+            if let Some(conversation_update_logic::CollabDetails { resources, leaders }) =
+                conversation_update_logic::collab_details(&v)
             {
-                let resources = d
-                    .get("resources")
-                    .and_then(|r| r.as_array())
-                    .map(|r| r.len())
-                    .unwrap_or(0);
-                // Who the call elected (ids and status only).
-                let leaders: Vec<String> = d
-                    .get("collabLeaders")
-                    .and_then(|l| l.as_array())
-                    .into_iter()
-                    .flatten()
-                    .map(|l| {
-                        format!(
-                            "{}:{}:{}",
-                            l["type"].as_str().unwrap_or(""),
-                            l.pointer("/participant/id")
-                                .and_then(|x| x.as_str())
-                                .unwrap_or(""),
-                            l["status"]
-                        )
-                    })
-                    .collect();
                 tracing::info!(
                     resources,
                     ?leaders,
@@ -15216,10 +15166,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 );
                 tracing::debug!(details = %teams_cli::calling::meeting_notes::debug_summary(&v), "meeting: notes states");
             }
-            let notes = call_slot().lock().await.outgoing.as_mut().and_then(|call| {
-                call.apply_notes(&v)
-                    .then(|| call.notes().resource_uri.clone())
-            });
+            let notes =
+                conversation_update_logic::notes_changed(&mut *call_slot().lock().await, &v);
             if let Some(uri) = notes {
                 tracing::info!(shared = !uri.is_empty(), "meeting notes changed");
                 let _ = qt.queue(move |_| calling::set_call_notes_url(QString::from(uri.as_str())));
@@ -15228,19 +15176,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 // auto-elected (status 0) you acknowledge it, also after
                 // you shared your link.
                 if NOTES_OPEN.load(Ordering::Relaxed) {
-                    let claim = call_slot().lock().await.outgoing.as_ref().and_then(|call| {
-                        let me = call.my_endpoint().0;
-                        let elected = call.notes().leaders.as_ref().is_some_and(|l| {
-                            l.iter()
-                                .any(|x| x.status == 0 && x.id.eq_ignore_ascii_case(&me))
-                        });
-                        elected.then(|| {
-                            call.publish_meeting_states_request(
-                                call.notes().claim(),
-                                "Meeting notes claim",
-                            )
-                        })
-                    });
+                    let claim = conversation_update_logic::notes_claim(&*call_slot().lock().await);
                     if let Some(claim) = claim {
                         match claim.await {
                             Ok(()) => {
@@ -15254,35 +15190,21 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 }
             }
             // The meeting's dial-in or PSTN capability changed.
-            let phone = {
-                let mut slot = call_slot().lock().await;
-                slot.outgoing.as_mut().and_then(|call| {
-                    call.apply_phone_audio(&v).then(|| {
-                        let p = call.phone_audio();
-                        tracing::info!(available = p.available, "phone audio changed");
-                        (p, call.dial_in().map(|d| d.to_json()))
-                    })
-                })
-            };
+            let phone =
+                conversation_update_logic::phone_changed(&mut *call_slot().lock().await, &v);
             if let Some((p, dial)) = phone {
                 let _ = qt.queue(move |_| {
-                    let mut j: serde_json::Value =
-                        serde_json::from_str(&calling::call_phone_json().to_string())
-                            .unwrap_or_else(|_| serde_json::json!({}));
-                    j["available"] = p.available.into();
-                    j["dialIn"] = p.dial_in.into();
-                    j["dialOut"] = p.dial_out.into();
-                    j["dial"] = dial.unwrap_or(serde_json::Value::Null);
-                    calling::set_call_phone_json(QString::from(j.to_string().as_str()));
+                    let text = conversation_update_logic::phone_shown(
+                        &calling::call_phone_json().to_string(),
+                        p,
+                        dial,
+                    );
+                    calling::set_call_phone_json(QString::from(text.as_str()));
                 });
             }
             // The meeting timer changed (someone's start, pause, …).
-            let timers = call_slot()
-                .lock()
-                .await
-                .outgoing
-                .as_mut()
-                .and_then(|call| call.apply_timer(&v).then(|| call.timers().clone()));
+            let timers =
+                conversation_update_logic::timers_changed(&mut *call_slot().lock().await, &v);
             if let Some(t) = timers {
                 tracing::info!(
                     state = t.adhoc.state(),
@@ -15291,8 +15213,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 );
                 let _ = qt.queue(move |mut this| {
                     // Teams' clock skew: measured from live updates.
-                    if let Some(stamp) = t.stamp_ms {
-                        this.as_mut().rust_mut().timer_skew_ms = teams_cli::clock::now_ms() - stamp;
+                    if let Some(skew) =
+                        conversation_update_logic::timer_skew(&t, teams_cli::clock::now_ms)
+                    {
+                        this.as_mut().rust_mut().timer_skew_ms = skew;
                     }
                     this.as_mut().show_timers(t, true);
                 });
@@ -16483,13 +16407,22 @@ mod meeting_mute_turn_tests {
             .find(concat!("\nasync fn on_call_", "event("))
             .unwrap()..];
         let event = &event[..event.find("\n}\n").unwrap()];
-        assert!(
-            event.contains(concat!(
-                ".and_then(|call| call.apply_unmute_",
-                "link(&v).then(|| call.can_ask_unmute()));"
-            )),
-            "a conversation update refreshes the unmute link"
+        let update = include_str!("conversation_update_logic.rs");
+        assert_eq!(
+            update
+                .matches(
+                    ".and_then(|call| call.apply_unmute_link(v).then(|| call.can_ask_unmute()))"
+                )
+                .count(),
+            2,
+            "the unmute link is read for a placed and an answered call"
         );
+        for refresh in ["placed_unmute_link(", "answered_unmute_link("] {
+            assert!(
+                event.contains(&format!("conversation_update_logic::{refresh}")),
+                "a conversation update refreshes the unmute link: {refresh}"
+            );
+        }
     }
 
     /// The meeting's unmute is decided under the slot's lock and the window
