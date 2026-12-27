@@ -1,0 +1,28 @@
+# A new profile's first start (TASK-0893): what it asks the chat service is
+# asked once. The account has no saved properties and no mentions, followed
+# threads or reminders yet (404), and two apps with a bot, one with a chat.
+# Every reader of the start is waited for by what it shows, then the app
+# quits and the requests are counted.
+timeout 100
+log teams_cli::api::chat_sync=info
+expect 40 chatList.chats.length == 5
+expect 40 JSON.parse(settingsBackend.settingsJson || "{}").loaded == true
+wait 20 chat sync read \(after a message loss\)
+expect 20 rail.barApps.length == 2
+expect 20 rail.barApps.filter(a => a.bot_chat).length == 1
+# The Activity feed, each stream and the chat list (the unread states are a
+# view of their own).
+request GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:notifications/messages
+request GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:saved/messages
+request GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:threads/messages
+request GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:mentions/messages
+request GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:reminders/messages
+once GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats == 1
+# A bot's chat: the listed one's thread, and nothing for the bot with none.
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3A11111111-2222-3333-4444-555555555555_77777777-0000-4000-8000-000000000001 == 1
+norequest GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3A77777777-0000-4000-8000-000000000001
+norequest GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3A11111111-2222-3333-4444-555555555555_77777777-0000-4000-8000-000000000002
+norequest GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3A77777777-0000-4000-8000-000000000002
+# The settings, loaded once (the window and its chat list each asked).
+requests GET https://teams.microsoft.com/api/mt/amer/beta/users/automaticRepliesSetting == 1

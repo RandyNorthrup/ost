@@ -2662,7 +2662,6 @@ Rectangle {
         if (at === "0" || Date.now() - new Date(at).getTime() > 7 * 864e5) return false
         return collab.hasUserVisitedSettings !== true
     }
-    Connections { target: Backends.core; function onSignedInChanged() { if (root.appBackend.signedIn) Backends.settings.loadSettings() } }
     function stamp(t) {
         if (!t) return ""
         const d = new Date(t), n = new Date()

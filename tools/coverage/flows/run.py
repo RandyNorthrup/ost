@@ -52,6 +52,9 @@ Each flow is a directory with:
                  restart                quit the app through the harness (its profile written)
                                         and start it again on the same profile and mock
                                         services, as a user reopening it
+                 once <METHOD> <url prefix>
+                                        checked once the app has quit: no such request was
+                                        sent twice (the same address, query and all)
                  samequery <METHOD> <url prefix> <query name>
                                         checked once the app has quit: such requests were sent
                                         more than once, all with the same value for that name
@@ -128,6 +131,7 @@ class Flow:
         self.spaced = []
         self.unlogged = list(ALWAYS_UNLOGGED)
         self.same = []
+        self.once = []
         self.pushes = 0
         self.steps = self.read_steps()
         first = self.steps[0][1].split() if self.steps else []
@@ -420,6 +424,8 @@ class Flow:
                     open(os.path.join(self.state, f"phase-{rest.strip()}"), "w").close()
                 elif word == "restart":
                     self.restart()
+                elif word == "once":
+                    self.once.append(rest.split(" "))
                 elif word == "samequery":
                     self.same.append(rest.split(" ", 2))
                 else:
@@ -461,6 +467,11 @@ class Flow:
             hit = next((r for r in sent if r["method"] == method and r["url"].startswith(prefix)), None)
             if hit:
                 raise FlowFailed(f"norequest: {method} {hit['url'][:200]} was sent")
+        for method, prefix in self.once:
+            urls = [r["url"] for r in sent if r["method"] == method and r["url"].startswith(prefix)]
+            again = sorted({f"{urls.count(u)} {u[:200]}" for u in urls if urls.count(u) > 1})
+            if again:
+                raise FlowFailed(f"once: {method} sent more than once: {'; '.join(again)}")
         for method, prefix, name in self.same:
             values = [
                 urllib.parse.parse_qs(urllib.parse.urlsplit(r["url"]).query).get(name, [""])[0]

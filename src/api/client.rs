@@ -1091,6 +1091,7 @@ impl TeamsClient {
         super::user_props::wrote(self, method, url);
         super::thread_read::wrote(self, method, url);
         super::quick_views::wrote(self, method, url);
+        super::activity::feed_read::wrote(self, method, url);
         super::missing::wrote(self, method, url);
         super::messages::wrote(self, method, url);
     }

@@ -160,9 +160,15 @@ pub async fn feed_page(
             limit
         )
     };
-    let resp = if personal {
+    // (The newest page, shared with its other readers: TASK-0893.)
+    let read = if sync.is_none() {
+        feed_read::newest(client, &url).await
+    } else {
+        feed_read::read(client, &url).await
+    };
+    let text = if personal {
         // (no stream yet: nothing has happened to you)
-        match client.chat_get(&url).await {
+        match read {
             Ok(r) => r,
             Err(e)
                 if e.chain().any(|c| {
@@ -175,9 +181,8 @@ pub async fn feed_page(
             Err(e) => return Err(e),
         }
     } else {
-        client.chat_get(&url).await?
+        read?
     };
-    let text = resp.text().await.context("Activity reply")?;
     if personal && let Some(id) = stream_of(&text) {
         note_personal_stream(&id);
     }
@@ -198,6 +203,144 @@ pub async fn feed_page(
     resolve(client, &mut items).await;
     // (An empty page, or one that reached past the 30 days, is the end.)
     Ok((items, more.filter(|_| raw_count > 0 && !older)))
+}
+
+/// The feed's newest page as the service answers it, read once for everyone
+/// asking and used for a minute (TASK-0893): a start read the same page for
+/// Activity and for Settings' apps. A push that names the feed ([`changed`])
+/// or a write in it here ([`wrote`]) makes the next read ask again, also
+/// when one was on its way. A 404 (nothing has happened to you yet) is an
+/// answer too; another failure only answers the readers that waited for it.
+pub mod feed_read {
+    use super::super::client::{HttpError, TeamsClient};
+    use anyhow::{Context, Result};
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    /// How long the page is used.
+    const KEPT_FOR: Duration = Duration::from_secs(60);
+
+    #[derive(Clone)]
+    enum Answer {
+        Page(Arc<String>),
+        /// The service's refusal: status, URL, body, the wait it asked for.
+        Refused(u16, String, String, Option<Duration>),
+    }
+
+    struct Kept {
+        at: Instant,
+        changes: u64,
+        /// The sign-in it was read in.
+        session: u64,
+        answer: Answer,
+    }
+
+    /// Each account's page by its address (its lock held while a read is on
+    /// its way, so the readers asking meanwhile wait for it).
+    type Slots = HashMap<String, Arc<tokio::sync::Mutex<Option<Kept>>>>;
+    static SLOTS: Mutex<Option<Slots>> = Mutex::new(None);
+    /// How often the feed changed (in tests, by test server: tests at once
+    /// don't change each other's).
+    static CHANGES: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
+
+    fn scope() -> String {
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some((addr, id)) = crate::auth::token_hosts::test_route::id() {
+            return format!("{addr}#{id}");
+        }
+        String::new()
+    }
+
+    fn changes() -> u64 {
+        let changes = CHANGES.lock().unwrap_or_else(|e| e.into_inner());
+        changes
+            .as_ref()
+            .and_then(|c| c.get(&scope()).copied())
+            .unwrap_or(0)
+    }
+
+    /// Something new in the feed (a push named it): the next read asks.
+    pub fn changed() {
+        *CHANGES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert_with(Default::default)
+            .entry(scope())
+            .or_default() += 1;
+    }
+
+    /// `client` is sending a request other than a read of `url`, or its
+    /// answer came: one that writes in the feed (an item read or removed)
+    /// changes it.
+    pub fn wrote(client: &TeamsClient, method: &reqwest::Method, url: &str) {
+        if method == reqwest::Method::GET {
+            return;
+        }
+        let path = url.split('?').next().unwrap_or_default();
+        let conv = path.split("/conversations/").nth(1).unwrap_or_default();
+        let conv = crate::text::percent_decode(conv.split('/').next().unwrap_or_default());
+        if !conv.is_empty() && super::feed_conversation(client).as_deref() == Some(conv.as_str()) {
+            changed();
+        }
+    }
+
+    /// The page at `url`, asked now.
+    pub async fn read(client: &TeamsClient, url: &str) -> Result<Arc<String>> {
+        let text = client.chat_get(url).await?.text().await;
+        Ok(Arc::new(text.context("Activity reply")?))
+    }
+
+    /// The feed's newest page at `url`, shared and kept as above.
+    pub async fn newest(client: &TeamsClient, url: &str) -> Result<Arc<String>> {
+        let key = format!("{} {url}", super::super::user_props::whose(client));
+        let slot = SLOTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert_with(Default::default)
+            .entry(key)
+            .or_default()
+            .clone();
+        let asked = Instant::now();
+        let mut kept = slot.lock().await;
+        let changes = changes();
+        if let Some(k) = kept.as_ref()
+            && k.changes == changes
+            && k.session == client.session()
+            && k.at.elapsed() < KEPT_FOR
+        {
+            let lasts = matches!(k.answer, Answer::Page(_) | Answer::Refused(404, ..));
+            if k.at >= asked || (lasts && super::super::user_props::keeping()) {
+                tracing::debug!("activity feed page shared");
+                return match k.answer.clone() {
+                    Answer::Page(text) => Ok(text),
+                    Answer::Refused(status, url, body, retry_after) => {
+                        Err(anyhow::Error::new(HttpError {
+                            status,
+                            url,
+                            body,
+                            retry_after,
+                        }))
+                    }
+                };
+            }
+        }
+        let page = read(client, url).await;
+        let answer = match &page {
+            Ok(text) => Some(Answer::Page(text.clone())),
+            Err(e) => e
+                .chain()
+                .find_map(|c| c.downcast_ref::<HttpError>())
+                .map(|h| Answer::Refused(h.status, h.url.clone(), h.body.clone(), h.retry_after)),
+        };
+        *kept = answer.map(|answer| Kept {
+            at: Instant::now(),
+            changes,
+            session: client.session(),
+            answer,
+        });
+        page
+    }
 }
 
 /// The oldest time Teams' feed shows: `RETENTION_DAYS` before `now` (ISO).
@@ -2910,3 +3053,7 @@ mod net_tests;
 #[cfg(test)]
 #[path = "activity_kinds_tests.rs"]
 mod kinds_tests;
+
+#[cfg(test)]
+#[path = "activity_feed_read_tests.rs"]
+mod feed_read_tests;

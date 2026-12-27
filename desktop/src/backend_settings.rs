@@ -631,8 +631,9 @@ impl qobject::SettingsBackend {
                     use api::app_notifications as an;
                     let custom = an::effective_customizations();
                     let url = format!("{}/v1/users/ME/conversations/48:notifications/messages?pageSize=200&view=msnp24Equivalent", client.chat_service_url());
-                    let feed: serde_json::Value = match client.chat_get(&url).await {
-                        Ok(r) => r.json().await.unwrap_or_default(),
+                    // (The page Activity reads at start too: TASK-0893.)
+                    let feed: serde_json::Value = match api::activity::feed_read::newest(&client, &url).await {
+                        Ok(text) => serde_json::from_str(&text).unwrap_or_default(),
                         Err(_) => json!({}),
                     };
                     let ids = an::app_ids(&feed["messages"], props.get("userGraphSettings").unwrap_or(&serde_json::Value::Null), &custom);

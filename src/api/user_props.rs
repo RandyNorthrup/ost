@@ -85,7 +85,12 @@ static SLOTS: Mutex<Option<HashMap<String, Arc<Slot>>>> = Mutex::new(None);
 /// Whose properties: the account and the URL (and, in tests, the test
 /// server, so tests at once don't share an answer).
 fn key(client: &TeamsClient, url: &str) -> String {
-    let k = format!("{} {url}", client.self_mri().unwrap_or_default());
+    format!("{url} {}", whose(client))
+}
+
+/// Whose reads are shared: the account (and, in tests, the test server).
+pub(super) fn whose(client: &TeamsClient) -> String {
+    let k = client.self_mri().unwrap_or_default();
     #[cfg(any(test, feature = "test-support"))]
     if let Some((addr, id)) = crate::auth::token_hosts::test_route::id() {
         return format!("{k}@{addr}#{id}");
@@ -116,7 +121,7 @@ thread_local! {
 
 /// Whether an answer is used again: always, but in a test with its own mock
 /// server that didn't ask for it (readers asking at once still share one).
-fn keeping() -> bool {
+pub(super) fn keeping() -> bool {
     #[cfg(any(test, feature = "test-support"))]
     if crate::auth::token_hosts::test_route::id().is_some() {
         return KEEP_IN_TEST.with(|k| k.get());

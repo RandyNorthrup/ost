@@ -9263,6 +9263,7 @@ impl qobject::ChatBackend {
         let mut list_changed = !applied.is_empty() || settled_rows;
         // New notifications: refresh Activity (and its badge).
         if ids.iter().any(|i| api::activity::is_feed_conversation(i)) {
+            api::activity::feed_read::changed();
             self.as_mut().load_activity_soon();
         }
         // (A stream a push names exists now: read it again, TASK-0893.)

@@ -4152,6 +4152,9 @@ pub async fn bot_chat(client: &TeamsClient, bot_id: &str) -> Option<(String, boo
     // a bot with no chat listed has none: a fresh account read both ids of
     // every bot in its app bar, each answered 404; TASK-0893. The block
     // itself is read from that chat's thread alone.)
+    // (The start's list on its way: waited for, not both ids asked meanwhile.
+    // The app bar can ask before it's in.)
+    first_list_read(client, FIRST_LIST_WAIT).await;
     let ids: Vec<String> = if listed(client, &ids[0]).is_some() {
         ids.into_iter()
             .filter(|id| listed(client, id).flatten().is_some())
@@ -4664,6 +4667,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         client.chat_service_url(),
         limit
     );
+    let _listing = ListReading::start(client);
     let resp = client.chat_get(&url).await?;
 
     let mut raw: serde_json::Value = resp
@@ -5458,6 +5462,67 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
 /// list was read.
 type Listed = std::collections::HashMap<String, std::collections::HashMap<String, bool>>;
 static LISTED: std::sync::RwLock<Option<Listed>> = std::sync::RwLock::new(None);
+
+/// The chat list reads under way, by whose list ([`lister`]), and their ends.
+static LISTS_READING: std::sync::Mutex<Option<std::collections::HashMap<String, usize>>> =
+    std::sync::Mutex::new(None);
+static LIST_READ_NOW: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// How long a bot's chat waits for the start's chat list.
+const FIRST_LIST_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// A chat list read under way (until dropped).
+struct ListReading(String);
+
+impl ListReading {
+    fn start(client: &TeamsClient) -> Self {
+        let who = lister(client);
+        *LISTS_READING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert_with(Default::default)
+            .entry(who.clone())
+            .or_default() += 1;
+        ListReading(who)
+    }
+
+    fn under_way(who: &str) -> bool {
+        LISTS_READING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .is_some_and(|m| m.contains_key(who))
+    }
+}
+
+impl Drop for ListReading {
+    fn drop(&mut self) {
+        if let Some(m) = LISTS_READING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_mut()
+            && let Some(n) = m.get_mut(&self.0)
+        {
+            *n -= 1;
+            if *n == 0 {
+                m.remove(&self.0);
+            }
+        }
+        LIST_READ_NOW.notify_waiters();
+    }
+}
+
+/// No chat list known yet and one being read: wait for it (at most `max`).
+async fn first_list_read(client: &TeamsClient, max: std::time::Duration) {
+    let who = lister(client);
+    let end = tokio::time::Instant::now() + max;
+    while listed(client, "").is_none() && ListReading::under_way(&who) {
+        let ended = LIST_READ_NOW.notified();
+        if !ListReading::under_way(&who) || tokio::time::timeout_at(end, ended).await.is_err() {
+            break;
+        }
+    }
+}
 
 /// Whose list: the account (and, in tests, the test server).
 fn lister(client: &TeamsClient) -> String {
@@ -7404,3 +7469,7 @@ mod header_flag_tests {
 #[cfg(test)]
 #[path = "chat_call_log_tests.rs"]
 mod call_log_edge_tests;
+
+#[cfg(test)]
+#[path = "chat_first_list_tests.rs"]
+mod first_list_tests;
