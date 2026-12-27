@@ -21,7 +21,10 @@
 # - (these two need python3) the desktop is told, with the log's place, and
 #   the notification outlives OST, however slowly the server answers;
 # - with a session bus that never answers, OST still quits, and a start made
-#   while it waits for the bus runs by itself.
+#   while it waits for the bus runs by itself. (Qt's audio devices come from
+#   PulseAudio for these two. PipeWire's client asks that bus for realtime
+#   priority and waits with no limit, so OST wouldn't get to its window's load:
+#   audio_start.rs, TASK-1202.)
 set -eu
 bin=$(command -v "${1:-ost-desktop}") || { echo "::error::no ${1:-ost-desktop}"; exit 1; }
 T=$(mktemp -d)
@@ -34,6 +37,7 @@ printf 'module QtQuick.Dialogs\nFileDialog 6.0 FileDialog.qml\n' > "$T/qml/QtQui
 printf 'import QtQuick\nItem {\n' > "$T/qml/QtQuick/Dialogs/FileDialog.qml"
 link='https://teams.microsoft.com/l/meetup-join/19%3ameeting_loadfailure%40thread.v2/0'
 address="unix:path=$T/no-bus"
+audio=""  # (Qt's own choice; its QT_AUDIO_BACKEND, Qt 6.10 and later, otherwise.)
 # (A start that works as it should ends by itself long before.)
 limit=${OST_LOAD_SECONDS:-120}
 
@@ -50,6 +54,7 @@ ost() {  # ost <name> [args]: a start; its output in <name>.out, its status in <
   env -u DISPLAY -u WAYLAND_DISPLAY HOME="$T" XDG_RUNTIME_DIR="$T/run" XDG_CONFIG_HOME="$T/config" \
     XDG_STATE_HOME="$T/state" XDG_CACHE_HOME="$T/cache" XDG_DATA_HOME="$T/data" BROWSER=/bin/true \
     OST_NO_KEYRING=1 DBUS_SESSION_BUS_ADDRESS="$address" QML_IMPORT_PATH="$T/qml" \
+    ${audio:+QT_AUDIO_BACKEND=$audio} \
     QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 \
     timeout -k 5 "$limit" "$bin" "$@" > "$T/$name.out" 2>&1 || rc=$?
   echo "$rc" > "$T/$name.status"
@@ -102,18 +107,24 @@ until grep -qx answered "$T/notified" || [ "$n" = 50 ]; do n=$((n + 1)); sleep 0
 answered" ] || { cat "$T/notified" >&2; fail "not the one notification, answered before OST ended and left there"; }
 echo "== the desktop is told, once, and the notification stays"
 
+# What the "waiting" start wrote once its window hadn't loaded: a notification
+# that failed before that isn't the one about the damaged install.
+after_load() { sed -n "/Main.qml didn't load/,\$p" "$T/waiting.out"; }
 start_bus silent-bus silent
+audio=pulseaudio
 ost waiting &
 waiting=$!
 until grep -q "Main.qml didn't load" "$T/waiting.out" 2>/dev/null && [ -z "$(find "$T/run" -type s)" ]; do
   kill -0 "$waiting" 2>/dev/null || break
   sleep 0.1
 done
-if grep -q "notification failed" "$T/waiting.out"; then
+[ -n "$(after_load)" ] || fail "a start whose session bus never answers: it never got to its window's load"
+if after_load | grep -q "notification failed"; then
   fail "a start whose session bus never answers: kept the single-instance socket while it waited"
 fi
 ost meanwhile
 wait "$waiting"
 quit_with_7 waiting "a start whose session bus never answers"
+after_load | grep -q "notification failed: no answer" || fail "a start whose session bus never answers: it didn't wait for that bus"
 quit_with_7 meanwhile "a start made while the one before was quitting"
 echo "== a session bus that never answers: exit 7, and a start made meanwhile by itself"

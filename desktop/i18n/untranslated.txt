@@ -313,6 +313,7 @@
 "Lime"		OutlookNewCategory.qml:39	
 "List of search result folders"		FileActions.qml:1903	
 "Live event video"		LiveStreamPlayer.qml:128	
+"Log: %1"		load_failure.rs:84	
 "Luggage"		CalendarView.qml:264	
 "Manage access (%1 people) Select to manage access."		OneDriveShare.qml:413	
 "Manage languages..."		EditorCard.qml:101	
@@ -357,6 +358,7 @@
 "OST Legal Information"		SettingsView.qml:4960	
 "OST Privacy Statement"		SettingsView.qml:4964	
 "OST asks after some calls. If a call had issues, Report a problem opens with its technical details (no one's name) for you to post as a public issue on GitHub."		SettingsView.qml:2398	
+"OST could not start: part of its installation is missing or damaged. Reinstall OST."		load_failure.rs:81	
 "OST notifications"		NotificationBanners.qml:36	
 "Objects"		EmojiPicker.qml:57 OutlookFormPane.qml:119	
 "Occurs day %1 of every month"		MeetingForm.qml:3609	
