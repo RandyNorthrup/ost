@@ -367,12 +367,14 @@ pub struct Hit {
     pub file_type: String,
     pub url: String,
     pub file_url: String,
-    /// The search page's line for a file: what its person did ("Shared
-    /// by", "Created by", "Modified by"; empty when only its author is
-    /// known, shown alone), who, and when.
+    /// The search page's line for a file: what its person did ("Shared",
+    /// "Created", "Modified"; empty when only its author is known, shown
+    /// alone), who, and when. `file_dated`: the service named no activity,
+    /// so Teams' list gives the day ("on 11/5/2026"), not how long ago.
     pub file_action: String,
     pub file_by: String,
     pub file_when: String,
+    pub file_dated: bool,
     /// The file's folder (its link), for the search page's place line.
     pub file_folder: String,
     /// The file's site and list, for SharePoint's sharing methods.
@@ -425,28 +427,30 @@ pub fn plain(html: &str) -> String {
 
 /// A file result's line as Teams builds it: its first annotation's action,
 /// person and time ("Shared by OST Test 1", 6 days ago); else who last
-/// modified it and when; else just its author ("System Account").
-fn file_context(r: &serde_json::Value) -> (String, String, String) {
+/// modified it and the day it was; else just its author ("System Account").
+/// The last is whether it's the day.
+fn file_context(r: &serde_json::Value) -> (&'static str, String, String, bool) {
     let src = &r["Source"];
     let note = &r["Annotations"][0];
     let action = match note["Type"].as_str().unwrap_or_default() {
-        "Shared" => "Shared by",
-        "Created" => "Created by",
+        "Shared" => "Shared",
+        "Created" => "Created",
         "" => "",
-        _ => "Modified by",
+        _ => "Modified",
     };
     if !action.is_empty() {
         return (
-            action.into(),
+            action,
             s(&note["User"]["DisplayName"]),
             s(&note["Timestamp"]),
+            false,
         );
     }
     let by = s(&src["ModifiedBy"]);
     if !by.is_empty() {
-        return ("Modified by".into(), by, s(&src["LastModifiedTime"]));
+        return ("Modified", by, s(&src["LastModifiedTime"]), true);
     }
-    (String::new(), s(&src["Author"]), String::new())
+    ("", s(&src["Author"]), String::new(), false)
 }
 
 fn s(v: &serde_json::Value) -> String {
@@ -472,14 +476,15 @@ pub fn found_from(reply: &serde_json::Value) -> Found {
     for r in rs["Results"].as_array().into_iter().flatten() {
         let src = &r["Source"];
         let hit = if r["Type"] == "File" || src.get("FileName").is_some() {
-            let (file_action, file_by, file_when) = file_context(r);
+            let (file_action, file_by, file_when, file_dated) = file_context(r);
             Hit {
                 id: s(&src["UniqueId"]),
                 sender_name: s(&src["ModifiedBy"]),
                 time: s(&src["LastModifiedTime"]),
-                file_action,
+                file_action: file_action.into(),
                 file_by,
                 file_when,
+                file_dated,
                 file_folder: s(&src["ParentLink"]),
                 file_site: [&src["SpWebUrl"], &src["SiteName"]]
                     .iter()
@@ -951,7 +956,8 @@ mod tests {
              "Source": {"FileName": "ost-attachment-test.txt", "ModifiedBy": "OST Test 1", "LastModifiedTime": "2026-11-05T17:45:45Z"}},
             {"Type": "File", "Annotations": [{"Type": "Modified", "Timestamp": "2026-11-07T02:12:12.0000000Z", "User": {"DisplayName": "OST Test 1"}}],
              "Source": {"FileName": "Untitled", "ModifiedBy": "OST Test 1"}},
-            {"Type": "File", "Source": {"FileName": "All.aspx", "Author": "System Account", "LastModifiedTime": "2026-11-08T23:41:49Z"}}
+            {"Type": "File", "Source": {"FileName": "All.aspx", "Author": "System Account", "LastModifiedTime": "2026-11-08T23:41:49Z"}},
+            {"Type": "File", "Source": {"FileName": "Plan.docx", "ModifiedBy": "OST Test 1", "LastModifiedTime": "2026-11-05T17:45:45Z"}}
         ]}]}]});
         let f = found_from(&reply);
         let line = |i: usize| {
@@ -959,17 +965,33 @@ mod tests {
                 f.hits[i].file_action.as_str(),
                 f.hits[i].file_by.as_str(),
                 f.hits[i].file_when.as_str(),
+                f.hits[i].file_dated,
             )
         };
         assert_eq!(
             line(0),
-            ("Shared by", "OST Test 1", "2026-11-05T17:46:04.0000000Z")
+            (
+                "Shared",
+                "OST Test 1",
+                "2026-11-05T17:46:04.0000000Z",
+                false
+            )
         );
         assert_eq!(
             line(1),
-            ("Modified by", "OST Test 1", "2026-11-07T02:12:12.0000000Z")
+            (
+                "Modified",
+                "OST Test 1",
+                "2026-11-07T02:12:12.0000000Z",
+                false
+            )
         );
-        assert_eq!(line(2), ("", "System Account", ""));
+        assert_eq!(line(2), ("", "System Account", "", false));
+        assert_eq!(
+            line(3),
+            ("Modified", "OST Test 1", "2026-11-05T17:45:45Z", true),
+            "no activity: who changed it last, and the day"
+        );
         assert_eq!(
             f.hits[0].sender_name, "OST Test 1",
             "Find in chat keeps the modifier"

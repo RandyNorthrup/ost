@@ -6,6 +6,7 @@ import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtQuick.Window
+import "file_age.mjs" as FileAge
 import "search_layout.mjs" as SearchLayout
 
 // Teams' search results page (Enter in the title bar's search; measured on
@@ -251,7 +252,35 @@ Rectangle {
     function bold(t) { return root.th.escMarked(t, root.th.termPattern(terms), "$1<b>$2</b>") }
     function marked(t) { return root.th.markText(t, terms) }
     function isMe(mri) { return (mri || "").toLowerCase() === (Backends.core.userMri || "").toLowerCase() }
-    function presenceOf(mri) { const m = members.find(m => (m.mri || "").toLowerCase() === (mri || "").toLowerCase()); return m ? m.presence || "" : "" }
+    function presenceOf(mri) {
+        const k = (mri || "").toLowerCase()
+        const m = members.find(m => (m.mri || "").toLowerCase() === k)
+        return m && m.presence ? m.presence : (peoplePresence[k] || "")
+    }
+    // The presence of everyone a results page shows (Teams 26304's people
+    // rows, carousel cards and message authors carry a badge; TASK-0689),
+    // asked for once per page.
+    readonly property var peoplePresence: {
+        try {
+            const m = JSON.parse(Backends.chat.peoplePresenceJson || "{}")
+            const out = {}
+            for (const k in m) out[k.toLowerCase()] = m[k]
+            return out
+        } catch (e) { return {} }
+    }
+    onPageChanged: {
+        if (!page) return
+        const want = {}
+        const mris = (page.people || []).map(p => p.mri).concat(((page.messages ? page.messages.hits : []) || []).map(h => h.sender_mri))
+        for (let i = 0; i < mris.length; i++) {
+            const m = mris[i]
+            if (!m) continue
+            const s = String(m), k = s.toLowerCase()
+            if (k.indexOf("8:orgid:") === 0 && !(k in peoplePresence) && !(k in want)) want[k] = s
+        }
+        const ask = Object.keys(want).map(k => want[k])
+        if (ask.length) Backends.chat.loadPresences(JSON.stringify(ask))
+    }
     function feedback(kind) {
         Backends.core.requestFeedback(kind, "Search", "Search: “" + query + "” (" + Backends.core.englishText(tabNames[tab]) + (hasFilters ? ", filtered" : "") + ")")
     }
@@ -1023,6 +1052,18 @@ Rectangle {
             readonly property var place: root.channelOf(h.thread)
             readonly property bool notes: String(h.thread).startsWith("48:")
             readonly property bool posted: !!place && (!h.parent_id || h.parent_id === h.id)
+            // A group chat's place is its picture, its title when it has one
+            // of its own, a bar and who is in it ("You and OST"); a
+            // meeting's the same with the calendar picture; a 1:1 chat's the
+            // other person (Teams 26304 on testpc1 2026-12-12 and 26334's
+            // code, TASK-0689).
+            readonly property var chat: root.chats.find(c => c.id === h.thread) || null
+            readonly property bool meetingChat: !place && String(h.thread).indexOf("meeting_") >= 0
+            readonly property bool groupChat: !place && !notes && !meetingChat && (chat ? chat.isGroup === true : String(h.thread).indexOf("@thread") > 0)
+            readonly property string people: chat && (groupChat || meetingChat) ? root.chatPeople(chat) : ""
+            // (A chat that isn't in the list goes by the message's sender.)
+            readonly property string title: place || notes ? "" : people && chat.named !== true ? ""
+                : root.chatName(h.thread) || h.sender_name || ""
             height: card.height + 16
             HoverHandler { id: mch2 }
             Card {
@@ -1032,16 +1073,40 @@ Rectangle {
                 // Its place.
                 Avatar {
                     x: 20; y: 16; size: 20
-                    name: mc.place ? mc.place.team.name : mc.notes ? Backends.core.userName : (root.chatName(mc.h.thread) || mc.h.sender_name || "")
+                    name: mc.place ? mc.place.team.name : mc.notes ? Backends.core.userName : mc.title
                     square: !!mc.place; squareRadius: 4
-                    photoId: mc.place ? "team:" + mc.place.team.id : mc.notes ? (Backends.core.userMri || "") : ""
-                    group: !mc.place && !mc.notes && String(mc.h.thread).indexOf("@thread") > 0
+                    photoId: mc.place ? "team:" + mc.place.team.id
+                        : mc.notes ? (Backends.core.userMri || "")
+                        : mc.meetingChat ? ""
+                        : mc.groupChat ? "chat:" + mc.h.thread
+                        : mc.chat && mc.chat.peerMri ? mc.chat.peerMri
+                        : root.isMe(mc.h.sender_mri) ? "" : (mc.h.sender_mri || "")
+                    group: mc.groupChat
+                    meeting: mc.meetingChat
                 }
                 Text {
-                    x: 52; y: 17; width: parent.width - 52 - 16 - (mch2.hovered ? 220 : 0); height: 17.1
+                    id: placeText
+                    readonly property real room: parent.width - 52 - 16 - (mch2.hovered ? 220 : 0)
+                    x: 52; y: 17; height: 17.1
+                    // (A chat's own title takes at most 304 before its people.)
+                    width: Math.min(peopleText.text ? Math.min(room, 304) : room, Math.ceil(implicitWidth))
+                    visible: text.length > 0
                     textFormat: Text.StyledText; elide: Text.ElideRight
                     text: mc.place ? root.bold(mc.place.team.name) + " &nbsp;›&nbsp; " + root.bold(mc.place.channel.name)
-                        : mc.notes ? qsTr("%1 (You)", "messaging:kdq26mx1z").arg(root.th.esc(Backends.core.userName)) : root.bold(root.chatName(mc.h.thread) || mc.h.sender_name || "")
+                        : mc.notes ? qsTr("%1 (You)", "messaging:kdq26mx1z").arg(root.th.esc(Backends.core.userName)) : root.bold(mc.title)
+                    font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
+                }
+                // (Teams' bar: 8 either side, 70% of the line's height.)
+                Rectangle {
+                    visible: placeText.visible && peopleText.visible
+                    x: peopleText.x - 9; y: placeText.y + 2.5; width: 1; height: 12; color: root.th.stroke
+                }
+                Text {
+                    id: peopleText
+                    x: placeText.visible ? placeText.x + placeText.width + 17 : 52; y: 17; height: 17.1
+                    width: placeText.room - (x - placeText.x)
+                    visible: text.length > 0 && width > 0
+                    textFormat: Text.PlainText; elide: Text.ElideRight; text: mc.people
                     font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
                 }
                 Row {
@@ -1098,7 +1163,7 @@ Rectangle {
             height: 70.6 + 16
             Card {
                 height: 70.6
-                Avatar { x: 16; y: 16; size: 32; name: chatCardItem.c.name; group: true; meeting: String(chatCardItem.c.thread).indexOf("meeting_") >= 0 }
+                Avatar { x: 16; y: 16; size: 32; name: chatCardItem.c.name; photoId: String(chatCardItem.c.thread).indexOf("meeting_") >= 0 ? "" : "chat:" + chatCardItem.c.thread; group: true; meeting: String(chatCardItem.c.thread).indexOf("meeting_") >= 0 }
                 Text { x: 60; y: 15; width: parent.width - 60 - 120; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(chatCardItem.c.name); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                 Text { x: 60; y: 38.3; width: parent.width - 60 - 120; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.membersLine(chatCardItem.c); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
                 Text { anchors.right: parent.right; anchors.rightMargin: 17; y: 16; textFormat: Text.PlainText; text: root.chatDate(chatCardItem.c.last_message); font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong }
@@ -1113,12 +1178,26 @@ Rectangle {
         const t = teams.find(t => t.id === thread || (t.channels || []).some(c => c.id === thread))
         return t && t.group_id ? "team:" + t.group_id : t ? "team:" + t.id : ""
     }
+    // Who is in a chat, on a message's card (youAnd); "" while the names
+    // it takes aren't known.
+    function chatPeople(c) {
+        const others = (c.memberNames || []).filter(n => n !== Backends.core.userName)
+            .map(n => n.indexOf(",") >= 0 ? n : n.trim().split(" ")[0])
+        const n = c.memberCount > 1 ? c.memberCount - 1 : others.length
+        if (others.length < Math.min(n, 2)) return ""
+        return youAnd(others, n)
+    }
+    // Teams' groupChatContext_mf for you and `n` others, `first` naming two:
+    // "Meeting chat", "You and Ann", "You, Ann and Bob", "You, Ann, Bob, +3"
+    // (each form filled with just the names it has).
+    function youAnd(first, n) {
+        return [first[0], first[1], ", +" + (n - 2)].slice(0, n).reduce((text, name) => text.arg(name), qsTr("You, %1, %2%3", "search:kbs4wjktu_mf", n))
+    }
     function membersLine(c) {
         const others = (c.members || []).filter(n => n !== Backends.core.userName)
         if (!others.length) return qsTr("You")
         const first = others.map(n => n.split(" ")[0])
-        // Teams' groupChatContext_mf for one or two others (its =1 and =2 forms).
-        if (first.length <= 2) return qsTr("You, %1, %2%3", "search:kbs4wjktu_mf", first.length).arg(first[0]).arg(first[1] || "").arg("")
+        if (first.length <= 2) return youAnd(first, first.length)
         return qsTr("You, %1 and %2").arg(first.slice(0, -1).join(", ")).arg(first[first.length - 1])
     }
     // A channel row (Channels tab: 64 tall).
@@ -1239,11 +1318,18 @@ Rectangle {
             Accessible.name: f.file_name
         }
     }
-    // Teams' "Shared by OST Test 1 6 days ago" (or Created / Modified by;
-    // just the author when that's all there is).
+    // Teams' "Shared by OST Test 1 6 days ago" (or Created / Modified by);
+    // "Modified by OST Test 1 on 11/5/2026" for a file the service names no
+    // activity of (file_dated); just the author when that's all there is.
     function fileLine(f) {
-        if (!f.file_action) return f.file_by || ""
-        return f.file_action + " " + f.file_by + (f.file_when ? " " + ago(f.file_when) : "")
+        const did = f.file_action === "Shared" ? qsTr("Shared", "search:k26sf7zhj")
+            : f.file_action === "Created" ? qsTr("Created", "search:k8u5psk7u")
+            : f.file_action ? qsTr("Modified", "search:kb4qr6ojr") : ""
+        if (!did) return f.file_by || ""
+        const at = new Date(f.file_when)
+        if (f.file_dated && !isNaN(at.getTime()))
+            return qsTr("%1 by %2 on %3/%4/%5", "search:kbhepohnv").arg(did).arg(f.file_by).arg(at.getMonth() + 1).arg(at.getDate()).arg(at.getFullYear())
+        return qsTr("%1 by %2 %3", "search:k8ahmcbt5").arg(did).arg(f.file_by).arg(ago(f.file_when)).trim()
     }
     // The grid's "OST T." (the first word and the second's initial).
     function gridName(n) { const p = String(n || "").split(" "); return p[0] + " " + (p[1] ? p[1][0] + "." : "") }
@@ -1298,9 +1384,19 @@ Rectangle {
             }
         }
     }
+    // How long ago a file was shared or changed, in Teams' words
+    // (file_age.mjs, TASK-0689).
     function ago(iso) {
-        const d = new Date(iso), days = Math.round((dayStart(new Date()) - dayStart(d)) / 86400000)
-        return days <= 0 ? qsTr("today") : days === 1 ? qsTr("yesterday") : days < 30 ? qsTr("%1 days ago").arg(days) : root.th.date(d)
+        const age = FileAge.fileAge(iso, new Date())
+        switch (age.unit) {
+        case "moment": return qsTr("a few seconds ago", "search:kbmgq9uyw")
+        case "minute": return qsTr("%1 minutes ago", "search:k4a83m0kk").arg(age.count)
+        case "hour": return qsTr("%1 hours ago", "search:k9cg4p5do").arg(age.count)
+        case "yesterday": return qsTr("Yesterday", "search:kd4t3tzrw")
+        case "day": return qsTr("%1 days ago", "search:kbc9u4efs").arg(age.count)
+        case "date": return qsTr("on %1", "search:kgqci0qv").arg(root.th.fmtDate(new Date(iso), age.thisYear ? "MMMM d" : "MMMM d, yyyy"))
+        }
+        return ""
     }
     function fileIcon(type, name) {
         const t = String(type || String(name || "").split(".").pop()).toLowerCase()
@@ -1310,7 +1406,53 @@ Rectangle {
                    : ["mp4", "mov", "wmv", "avi", "mkv", "webm", "m4v"].indexOf(t) >= 0 ? "video" : "genericfile"
         return "ft-" + kind + "-32"
     }
-    // A person.
+    // One line of a person's card: its parts with Teams' bar between them
+    // (1 px in NeutralStroke1, 10 either side), the last that has room cut
+    // short; `mark` marks the terms.
+    component CardLine: Row {
+        id: line
+        property var parts: []
+        property real room: 0
+        property bool mark: false
+        readonly property var shown: {
+            const out = []
+            let left = room
+            for (const part of parts.filter(x => !!x)) {
+                const bar = out.length ? 21 : 0
+                if (left - bar < 12) break
+                const t = lineMetrics.elidedText(part, Text.ElideRight, left - bar)
+                out.push(t)
+                left -= bar + Math.ceil(lineMetrics.advanceWidth(t))
+            }
+            return out
+        }
+        height: 16
+        FontMetrics { id: lineMetrics; font.family: root.th.font; font.pixelSize: 12 }
+        Repeater {
+            model: line.shown
+            Row {
+                id: linePart
+                required property int index
+                required property string modelData
+                Item {
+                    visible: linePart.index > 0; width: 21; height: 16
+                    Rectangle { x: 10; width: 1; height: 16; color: root.th.stroke }
+                }
+                Text {
+                    textFormat: Text.RichText
+                    text: line.mark ? root.marked(linePart.modelData) : root.th.esc(linePart.modelData)
+                    font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
+                }
+            }
+        }
+    }
+    // A person, as Teams' People results: the picture 32 at 16, 16 with
+    // presence; the name at 60, 16 with a guest's mark; then the title and
+    // department, the alias, address and phone (terms marked), and the
+    // office, each on a line of its own when there is one. The card is 79.6
+    // tall with the address alone and 99.6 with an office (Teams 26304 on
+    // testpc1 2026-12-12); the title's line takes 19.6 (12/15.6 and 4 under
+    // it, 26334's styles). TASK-0689.
     Component {
         id: personCard
         Item {
@@ -1318,18 +1460,35 @@ Rectangle {
             // (Its row, from the ResultRow that loads it.)
             readonly property var row: (parent as ResultRow)?.row ?? ({})
             readonly property var p: row.p
-            height: 64 + 16
+            readonly property var facts: [p.title, p.department].filter(x => !!x)
+            readonly property real contactY: 43 + (facts.length ? 19.6 : 0)
+            height: card.height + 16
             Card {
-                height: 64
+                id: card
+                height: personCardItem.contactY + 36.6 + (personCardItem.p.office ? 20 : 0)
                 // Teams: hovering the picture opens the person's card.
                 Avatar { x: 16; y: 16; size: 32; name: personCardItem.p.name; photoId: personCardItem.p.mri; presence: root.presenceOf(personCardItem.p.mri); opensProfile: true }
-                Text { x: 60; y: 11.3; width: parent.width - 76; elide: Text.ElideRight; textFormat: Text.StyledText; text: (root.isMe(personCardItem.p.mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y7y2")) : "%1").arg(root.bold(personCardItem.p.name)); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
-                Text { x: 60; y: 32; width: parent.width - 76; elide: Text.ElideRight; textFormat: Text.PlainText; text: [personCardItem.p.title, personCardItem.p.department, personCardItem.p.mail].filter(x => !!x).join(" · "); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
+                Text {
+                    id: personName
+                    x: 60; y: 16; width: Math.min(Math.ceil(implicitWidth), parent.width - 76 - (guestMark.visible ? 22 : 0)); height: 20
+                    verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.StyledText
+                    text: (root.isMe(personCardItem.p.mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y7y2")) : "%1").arg(root.bold(personCardItem.p.name))
+                    font.family: root.th.font; font.pixelSize: 14; color: root.th.text
+                }
+                FluentIcon { id: guestMark; visible: !!personCardItem.p.guest; x: personName.x + personName.width + 6; y: 18; name: "guest-16-filled"; size: 16; color: root.th.textSecondary }
+                CardLine { x: 60; y: 43; room: parent.width - 76; parts: personCardItem.facts }
+                CardLine { x: 60; y: personCardItem.contactY; room: parent.width - 76; mark: true; parts: [personCardItem.p.alias, personCardItem.p.mail, personCardItem.p.phone] }
+                Text {
+                    visible: !!personCardItem.p.office; x: 60; y: personCardItem.contactY + 20; width: parent.width - 76; height: 16
+                    elide: Text.ElideRight; textFormat: Text.PlainText; text: personCardItem.p.office || ""
+                    font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
+                }
                 TapHandler { onTapped: root.openPerson(personCardItem.p.mri, personCardItem.p.name) }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
             }
             Accessible.role: Accessible.ListItem
             Accessible.name: p.name
+            Accessible.description: [p.guest ? qsTr("Guest", "search:k3zcwtsy") : "", p.title, p.department, p.mail, p.phone, p.office].filter(x => !!x).join(", ")
         }
     }
     // A meeting (75.3 tall): the date box, subject, times, Chat or Edit.

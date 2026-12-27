@@ -113,7 +113,7 @@ Item {
                     required property var modelData
                     onActivated: cr.view.openChat(modelData.thread, modelData.name, "", [])
                     Accessible.name: qsTr("Group chat %1").arg(modelData.name)
-                    Avatar { x: 16; y: 20; size: 40; name: ct.modelData.name; group: true; meeting: String(ct.modelData.thread).indexOf("meeting_") >= 0 }
+                    Avatar { x: 16; y: 20; size: 40; name: ct.modelData.name; photoId: String(ct.modelData.thread).indexOf("meeting_") >= 0 ? "" : "chat:" + ct.modelData.thread; group: true; meeting: String(ct.modelData.thread).indexOf("meeting_") >= 0 }
                     Text { x: 68; y: 18; width: ct.width - 84; height: 20; elide: Text.ElideRight; textFormat: Text.StyledText; text: cr.view.bold(ct.modelData.name); font.family: cr.th.font; font.pixelSize: 14; color: cr.th.text }
                     Text { x: 68; y: 43; width: ct.width - 84 - dateText.implicitWidth - 8; height: 16; elide: Text.ElideRight; textFormat: Text.PlainText; text: cr.view.membersLine(ct.modelData); font.family: cr.th.font; font.pixelSize: 12; color: cr.th.textSecondary }
                     Text { id: dateText; x: ct.width - 16 - implicitWidth; y: 43; height: 16; textFormat: Text.PlainText; text: cr.view.chatDate(ct.modelData.last_message); font.family: cr.th.font; font.pixelSize: 12; color: cr.th.textSecondary }
