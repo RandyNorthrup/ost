@@ -9660,6 +9660,8 @@ const REQUESTS_STEM: &str = "chat-requests";
 const ACCOUNT_STEM: &str = "account";
 /// Scheduled messages' cancels still on their way (TASK-1178).
 pub(crate) const CANCELS_STEM: &str = "scheduled-cancels";
+/// A person's own actions still waiting out a hold (TASK-1179).
+pub(crate) const USER_ACTIONS_STEM: &str = "user-actions";
 /// The sign-in's own account (its token's identity, lowercased as my_mri
 /// is), or None while none is known (TASK-1178). Not my_mri: that copy
 /// may lag behind an account change.
@@ -9695,6 +9697,7 @@ const PROFILE_STATE_STEMS: &[&str] = &[
     REQUESTS_STEM,
     ACCOUNT_STEM,
     CANCELS_STEM,
+    USER_ACTIONS_STEM,
 ];
 
 /// The chat requests you answered here, by chat id ("Accepted" or
@@ -9749,6 +9752,12 @@ fn request_listed(chat_id: &str, request: bool) -> bool {
 /// another's.
 /// None without a state folder (no HOME): nothing is kept rather than
 /// kept in the shared temp folder.
+/// The kept actions' file (TASK-1179), for the code outside this module
+/// that opens the store.
+pub(crate) fn user_actions_file() -> Option<std::path::PathBuf> {
+    state_file(USER_ACTIONS_STEM)
+}
+
 fn state_file(stem: &str) -> Option<std::path::PathBuf> {
     let dir = teams_cli::private_fs::state_dir()?;
     Some(profile_state_path(
@@ -11674,6 +11683,22 @@ fn remove_account_files() {
     }
 }
 
+/// Another account's sign-in ended the account before's actions still
+/// waiting (TASK-1179): said at the next start, as the sign-out notices are
+/// (OST restarts in the same turn).
+fn keep_ended_actions_notice(ws: &[crate::user_actions::Waiting]) {
+    let Some(count) = crate::user_actions::ended(ws) else {
+        return;
+    };
+    let Some(state) = teams_cli::private_fs::state_dir() else {
+        return;
+    };
+    crate::account_files::keep_sign_out_notice(
+        &state,
+        crate::account_files::SignOutNotice::UnsavedActions { count },
+    );
+}
+
 /// The texts of what sign-outs did with edited documents since this was
 /// last called (each once), as toasts: (text, intent).
 pub(crate) fn take_sign_out_notices() -> Vec<(String, &'static str)> {
@@ -11694,8 +11719,67 @@ pub(crate) fn take_sign_out_notices() -> Vec<(String, &'static str)> {
                     .replace("%1", &kept.display().to_string()),
                 "error",
             ),
+            SignOutNotice::UnsavedActions { count } => {
+                (crate::user_actions::ended_line(count), "error")
+            }
         })
         .collect()
+}
+
+/// What an earlier run of the account signed in now left waiting out a
+/// hold (TASK-1179), said once at this start: an action never sent wasn't
+/// saved; one sent without an answer is judged by its message as read now
+/// (as wanted: nothing said; not: wasn't saved; can't tell: may not have
+/// been). An edit that wasn't saved, or may not have been, is back as its
+/// message's edit draft, and the note says so. On the Qt thread, once the
+/// account is settled (another account's state already gone); it runs at
+/// every refresh, so nothing left reads nothing more, and one reading goes
+/// at a time. The left ones stay on disk while they're read: drafts, note
+/// and their removal are one step, in this sign-in only (`told`), and the
+/// toast checks the sign-in again.
+pub(crate) fn tell_left_actions() {
+    crate::user_actions::open(state_file(USER_ACTIONS_STEM));
+    if !crate::user_actions::any_left() {
+        return;
+    }
+    let Some(me) = crate::user_actions::me() else {
+        return;
+    };
+    let session = teams_cli::auth::session();
+    let Some(left) = crate::user_actions::to_tell(&me, session) else {
+        return;
+    };
+    runtime().spawn(async move {
+        use crate::user_actions::readable;
+        let client = if left.iter().any(readable) {
+            cancel_client(&me).await.ok()
+        } else {
+            None
+        };
+        let mut read = Vec::new();
+        for w in left {
+            let m = match &client {
+                Some(c) if readable(&w) => api::messages::read_message(c, &w.chat, &w.message)
+                    .await
+                    .ok(),
+                _ => None,
+            };
+            read.push((w, m));
+        }
+        let line = crate::user_actions::told(read, session);
+        if line.is_empty() {
+            return;
+        }
+        tracing::info!("an earlier run's waiting changes: told");
+        if let Some(qt) = QT_THREAD.get() {
+            let _ = qt.queue(move |this| {
+                if teams_cli::auth::session() != session {
+                    return;
+                }
+                this.toast_for(&line, "error", FOLDER_TOAST_MS);
+            });
+        }
+    });
 }
 
 /// [`take_sign_out_notices`] shown now, on the Qt thread, as one toast.
@@ -11783,7 +11867,8 @@ fn remove_state_files_in(dir: &std::path::Path, profile: Option<&str>) {
 /// of them clears the other can't leave (TASK-0967). The listings, the
 /// timelines, the queued sends and the cancels go from the disk with it.
 /// (The drafts are each caller's: they live in the chat's object.)
-fn forget_what_is_held(outbox: &api::outbox::Outbox) {
+/// Its actions that were still waiting, to say so (TASK-1179).
+fn forget_what_is_held(outbox: &api::outbox::Outbox) -> Vec<crate::user_actions::Waiting> {
     // The kept OneDrive and channel Files listings (TASK-0511).
     forget_kept_listings_everywhere();
     // The timelines (TASK-0493).
@@ -11796,6 +11881,9 @@ fn forget_what_is_held(outbox: &api::outbox::Outbox) {
     // (Cancels of its scheduled messages still on their way: never sent
     // with another sign-in, TASK-1178.)
     crate::scheduled_cancels::clear();
+    // (Its own actions still waiting out a hold: forgotten, the file too, and
+    // a worker on its way writes nothing again, TASK-1179.)
+    let ended = crate::user_actions::forget();
     if let Ok(mut m) = answered_requests().lock() {
         m.clear();
     }
@@ -11805,6 +11893,7 @@ fn forget_what_is_held(outbox: &api::outbox::Outbox) {
         s.clear();
     }
     teams_cli::calling::outgoing::forget_call_tags();
+    ended
 }
 
 /// Signing out of this profile's account (the first account's too, whose
@@ -11821,6 +11910,8 @@ pub(crate) fn forget_signed_out_account_state(upn: Option<&str>) {
     {
         tracing::warn!("pinned org not removed: {e}");
     }
+    // (Its actions still waiting go unsaid: the sign-out's dialog said its
+    // offline data goes, TASK-1179.)
     forget_what_is_held(outbox());
     remove_profile_state_files();
 }
@@ -11908,11 +11999,17 @@ pub(crate) fn forget_another_accounts_state() {
         return;
     };
     let profile = teams_cli::config::profile();
+    // (What an earlier run left waiting is read before its file may go:
+    // the account before's is told at the next start, TASK-1179.)
+    crate::user_actions::open(state_file(USER_ACTIONS_STEM));
     if !forget_another_accounts_files_in(&dir, profile.as_deref(), &me, &outbox().senders()) {
         return;
     }
     tracing::info!("signed in as another account than the kept sends and drafts are: they went");
-    forget_what_is_held(outbox());
+    let ended = forget_what_is_held(outbox());
+    // (Its actions still waiting: said once at the next start, by count and
+    // chats, never their words, TASK-1179.)
+    keep_ended_actions_notice(&ended);
     api::emoticons::forget_fun_media(&cache_base());
     remove_account_files();
     crate::launcher_badge::clear_own_up_next();

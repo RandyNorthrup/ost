@@ -370,6 +370,10 @@ pub(crate) enum SignOutNotice {
     Moved(PathBuf),
     /// Kept in this owner-only `kept-<id>` folder: they couldn't be moved.
     Kept(PathBuf),
+    /// Another account's sign-in ended this many of the account before's
+    /// own actions still waiting out a hold (TASK-1179): a count only,
+    /// never whose, nor their chats or words.
+    UnsavedActions { count: usize },
 }
 
 /// The notices kept in `path` (none when it's missing or unreadable).

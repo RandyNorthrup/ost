@@ -3436,6 +3436,12 @@ const NAME_FIELDS: &[(&str, Name)] = &[
     ),
     ("channelOrganizationName", NotPeople("an organization")),
     (
+        "chat_name",
+        NotPeople(
+            "a waiting change's chat as the chat list names it, kept on this device for the next start's notice; never in a meeting's views (TASK-1179)",
+        ),
+    ),
+    (
         "chatName",
         NotPeople("a chat's name (its topic: text, scrubbed)"),
     ),

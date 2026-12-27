@@ -365,6 +365,9 @@ impl qobject::Backend {
                             return;
                         }
                         show_sign_out_notices();
+                        // (This account's changes an earlier run left
+                        // waiting, TASK-1179.)
+                        tell_left_actions();
                         this.as_mut().set_has_credentials(true);
                         this.as_mut().refresh();
                     }
@@ -570,6 +573,9 @@ impl qobject::Backend {
                             return;
                         }
                         show_sign_out_notices();
+                        // (This account's changes an earlier run left
+                        // waiting, TASK-1179.)
+                        tell_left_actions();
                         this.as_mut().set_has_credentials(true);
                         // The start's load still reading: it carries on (and
                         // is done again should it fail on the old tokens).
@@ -2231,6 +2237,9 @@ impl qobject::Backend {
         // (Whether it is a personal account, for a refusal's words once its
         // sign-in is gone, TASK-1188.)
         crate::account_restart::shown_personal(teams_cli::auth::personal_session());
+        // (This account's changes an earlier run left waiting: said once,
+        // TASK-1179.)
+        tell_left_actions();
         self.as_mut().set_busy(true);
         self.as_mut().set_status_text(QString::from(tr("Loading…")));
         // The chat list as last shown, until the overview's is in, and the

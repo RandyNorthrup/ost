@@ -80,6 +80,7 @@ mod style_my_room;
 mod teams_link;
 mod timeline_cache;
 mod tray;
+mod user_actions;
 mod video_effects;
 mod video_item;
 #[cfg(feature = "test-harness")]

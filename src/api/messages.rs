@@ -6848,7 +6848,7 @@ pub async fn edit_message(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or_default();
-    let content = format!("<p>{}</p>", html_escape(text));
+    let content = plain_content(text);
     let body = edit_body(&original, &content, quote.as_ref(), now);
     client
         .chat_request(reqwest::Method::PUT, &url, &body)
@@ -6888,6 +6888,23 @@ pub async fn undelete_message(client: &TeamsClient, chat_id: &str, message_id: &
         )
         .await?;
     Ok(())
+}
+
+/// A plain edit's content as [`edit_message`] sends it: the text, escaped,
+/// as one paragraph.
+pub fn plain_content(text: &str) -> String {
+    format!("<p>{}</p>", html_escape(text))
+}
+
+/// The text the view shows for a message of this `content`: what
+/// [`read_message`] reads back as its `text`, by the view's own path (a
+/// quote and a forward taken off, emoticons as their character, custom
+/// emoji as their name, mentions as the name). An edit left waiting is
+/// judged by comparing this of what it sent with the text read
+/// (TASK-1179).
+pub fn shown_text(content: &str) -> String {
+    let m = serde_json::json!({ "messagetype": "RichText/Html", "content": content });
+    view_of(&m, "", "").map(|v| v.text).unwrap_or_default()
 }
 
 /// Escape plain text for a message body (line breaks become <br>).
