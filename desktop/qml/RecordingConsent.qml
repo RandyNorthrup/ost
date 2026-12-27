@@ -48,6 +48,20 @@ Item {
     property string pendingAction: ""
     /// What runs once the starter continues.
     property var afterContinue: null
+    /// The call (its thread) the question was asked in.
+    property string askedThread: ""
+
+    /// The questions belong to the call that asked them: when it ends, or
+    /// another call takes its place, they close and what waited on the
+    /// answer is dropped (nothing is sent: closing isn't an answer), so a
+    /// question from the last call is never still open in the next one.
+    function dropQuestions() {
+        dialog.close()
+        starterDialog.close()
+        root.pendingAction = ""
+        root.afterContinue = null
+        root.askedThread = ""
+    }
 
     /// The tenant's privacy statement, else Teams' default for recording.
     readonly property string privacyUrl: !Backends.call.callPrivacyUrl || Backends.call.callPrivacyUrl === "https://go.microsoft.com/fwlink/p/?linkid=857875"
@@ -58,6 +72,7 @@ Item {
     function beforeStart(start) {
         if (!Backends.call.callRecordingConsentEnabled) { start(); return }
         root.afterContinue = start
+        root.askedThread = Backends.call.callThreadId
         starterDialog.open()
     }
 
@@ -231,8 +246,19 @@ Item {
         target: Backends.call
         function onRecordingConsentAsked(action) {
             root.pendingAction = action
+            root.askedThread = Backends.call.callThreadId
             root.failure = null
             if (!dialog.opened) dialog.open()
+        }
+        // The call ended (or none is left). Its other states (connecting,
+        // connected) are the same call: they keep the question.
+        function onCallStateChanged() {
+            const s = Backends.call.callState
+            if (s === "" || s === "ended") root.dropQuestions()
+        }
+        // Another call took this one's place (a held or waiting call).
+        function onCallThreadIdChanged() {
+            if (root.askedThread !== "" && Backends.call.callThreadId !== root.askedThread) root.dropQuestions()
         }
         function onRecordingConsentFailed(agree) {
             root.failure = { title: qsTr("Something went wrong"), text: qsTr("We couldn't process your request. Try again.") }
@@ -244,6 +270,7 @@ Item {
                  starter: starterDialog.opened, pending: root.pendingAction, required: Backends.call.callRecordingConsentRequired,
                  w: card.width, h: card.height, dialogH: dialog.height }
     }
-    function answerForTest(agree) { if (agree) { dialog.close(); dialog.confirmed() } else { dialog.close(); dialog.cancelled() } }
+    // As a press: nothing to answer once the question is closed.
+    function answerForTest(agree) { if (!dialog.opened) return; if (agree) { dialog.close(); dialog.confirmed() } else { dialog.close(); dialog.cancelled() } }
     function continueForTest(go) { starterDialog.close(); if (go) starterDialog.confirmed(); else starterDialog.cancelled() }
 }
