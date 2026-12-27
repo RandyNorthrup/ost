@@ -8543,7 +8543,17 @@ Rectangle {
     readonly property bool loadWaiting: root.chatOpen && root.tab === "" && root.loadBusy && (root.postsLayout ? root.messages.length === 0 : list.count === 0) && root.loadError.length === 0
     property bool loadSpinnerDue: false
     onLoadWaitingChanged: if (!loadWaiting) loadSpinnerDue = false
+    // Another chat opened, loading too: its own 300 ms, not the last one's.
+    Connections {
+        target: root
+        function onChatIdChanged() {
+            root.loadSpinnerDue = false
+            if (root.loadWaiting) loadSpinnerDelay.restart()
+        }
+    }
     Timer {
+        id: loadSpinnerDelay
+        objectName: "messagesLoadingDelay"
         interval: 300
         running: root.loadWaiting && !root.loadSpinnerDue
         onTriggered: root.loadSpinnerDue = true

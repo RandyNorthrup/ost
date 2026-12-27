@@ -1955,14 +1955,10 @@ pub struct ChatRust {
     /// the automatic retry's number (a newer one, or a load, replaces it).
     pub(super) messages_failures: u32,
     pub(super) messages_retry_seq: u64,
-    /// The open chat's messages load in progress (its chat and number),
-    /// and whether another was asked for meanwhile: loads of one chat run
-    /// one at a time, a burst of pushes folding into one more (TASK-0457).
-    pub(super) messages_load: Option<(String, u64)>,
-    pub(super) messages_load_again: bool,
-    /// The one asked for meanwhile was a full read (not the page alone).
-    pub(super) messages_load_again_full: bool,
-    pub(super) messages_load_seq: u64,
+    /// The chats' messages loads in progress, the open chat's among them:
+    /// loads of one chat run one at a time, a burst of pushes folding into
+    /// one more (TASK-0457).
+    pub(super) messages_loads: super::messages_loads::Loads,
     /// The open chat's scheduled messages are asked for once its messages
     /// are in: off the open's critical path (TASK-0493).
     pub(super) scheduled_after_load: bool,
@@ -9593,7 +9589,7 @@ impl qobject::ChatBackend {
         // and what it set up for the open (its read position, its kept
         // page) stays. TASK-0849's ten opens read three chats twice from a
         // second select during the load; TASK-0916, Codex on #800.)
-        let opening = self.rust().messages_load.as_ref().map(|(c, _)| c.as_str());
+        let opening = self.rust().messages_loads.opening();
         if !chat_id.is_empty()
             && self.rust().current_chat_id == *chat_id
             && !select_loads(&chat_id.to_string(), opening)
@@ -9610,15 +9606,21 @@ impl qobject::ChatBackend {
         }
         // Its messages start loading first: the views' own work for the
         // switch (hundreds of ms) then overlaps the requests (TASK-0457).
-        read_at_open().lock().unwrap().remove(&chat_id.to_string());
+        // (Unless the load of its last visit is still on its way: it serves
+        // this one, so what it set up stays; TASK-1029.)
+        let served = self
+            .rust()
+            .messages_loads
+            .runs(&chat_id.to_string(), teams_cli::auth::session());
+        if !served {
+            read_at_open().lock().unwrap().remove(&chat_id.to_string());
+        }
         // Opening a chat marks it read again, even after Mark as unread.
         self.as_mut()
             .rust_mut()
             .marked_read
             .reopened(&chat_id.to_string());
-        if !chat_id.is_empty() {
-            self.as_mut().start_messages_load(chat_id.to_string());
-        }
+        self.as_mut().open_messages_load(chat_id.to_string());
         let watch = Watch::start();
         if self.as_mut().rust_mut().unread.remove(&chat_id.to_string()) {
             self.as_mut().publish_chats();
@@ -9647,7 +9649,9 @@ impl qobject::ChatBackend {
         // (This visit hasn't loaded the chat yet: until it has, a pushed
         // message is shown by that load, not added to what is kept from
         // the last visit, TASK-0546.)
-        kept_pages().lock().unwrap().remove(&chat_id.to_string());
+        if !served {
+            kept_pages().lock().unwrap().remove(&chat_id.to_string());
+        }
         let watch = Watch::start();
         // (A chat opened without its name takes the chat list's: the
         // conversation's header and compose box go by it, TASK-0785.)
@@ -13032,6 +13036,14 @@ impl qobject::ChatBackend {
         self.reload_messages();
     }
 
+    /// The open chat's waiting retry goes no more: a load of it starts.
+    fn cancel_messages_retry(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().drop_messages_retry();
+        if self.rust().messages_retry_at != 0 {
+            self.as_mut().set_messages_retry_at(0);
+        }
+    }
+
     #[track_caller]
     pub(super) fn reload_messages(self: Pin<&mut Self>) {
         let chat_id = self.rust().current_chat_id.to_string();
@@ -13050,14 +13062,14 @@ impl qobject::ChatBackend {
         if chat_id.is_empty() {
             return;
         }
-        self.start_messages_load_as(chat_id, true);
+        self.ask_messages_load(chat_id, true);
     }
 
     /// Load a chat's messages into the open chat's (applied only while it
     /// is the open one).
     #[track_caller]
     pub(super) fn start_messages_load(self: Pin<&mut Self>, chat_id: String) {
-        self.start_messages_load_as(chat_id, false);
+        self.ask_messages_load(chat_id, false);
     }
 
     fn recover_direct_title(mut self: Pin<&mut Self>, chat: &str) {
@@ -13081,15 +13093,37 @@ impl qobject::ChatBackend {
         }
     }
 
+    /// The chat opened (empty: none is): its messages' load, unless the one
+    /// of its last visit is still on its way, which serves this one too
+    /// (opened, left and opened again while the chat service holds calls,
+    /// it was asked for twice at once: TASK-1029).
+    fn open_messages_load(mut self: Pin<&mut Self>, chat_id: String) {
+        let mark = super::load_mark(&chat_id);
+        let start = self.as_mut().rust_mut().messages_loads.open(
+            &chat_id,
+            teams_cli::auth::session(),
+            mark,
+            |since| super::missed_since(&chat_id, since),
+        );
+        self.as_mut().set_messages_loading(!chat_id.is_empty());
+        if let Some(start) = start {
+            self.start_messages_load_as(chat_id, false, start);
+        } else if !chat_id.is_empty() {
+            crate::open_timing::mark("reload: served by the load running", 0.0, 0);
+        }
+    }
+
     /// [`start_messages_load`], `page_only` reading the newest page alone.
     #[track_caller]
-    fn start_messages_load_as(mut self: Pin<&mut Self>, chat_id: String, page_only: bool) {
-        if self
-            .rust()
-            .messages_load
-            .as_ref()
-            .is_some_and(|(c, _)| *c == chat_id)
-        {
+    fn ask_messages_load(mut self: Pin<&mut Self>, chat_id: String, page_only: bool) {
+        let mark = super::load_mark(&chat_id);
+        let start = self.as_mut().rust_mut().messages_loads.again(
+            &chat_id,
+            teams_cli::auth::session(),
+            !page_only,
+            mark,
+        );
+        let Some(start) = start else {
             // (Who asked: TASK-0849's ten opens ran three chats' open round
             // twice, from a load asked for while theirs ran; TASK-0916.)
             tracing::debug!(
@@ -13097,19 +13131,25 @@ impl qobject::ChatBackend {
                 at = %std::panic::Location::caller(),
                 "messages load asked again while one runs"
             );
-            self.as_mut().rust_mut().messages_load_again = true;
-            if !page_only {
-                self.as_mut().rust_mut().messages_load_again_full = true;
-            }
             crate::open_timing::mark("reload: folded into the load running", 0.0, 0);
             return;
-        }
-        let seq = self.rust().messages_load_seq + 1;
-        self.as_mut().rust_mut().messages_load_seq = seq;
-        self.as_mut().rust_mut().messages_load = Some((chat_id.clone(), seq));
+        };
+        // (It serves the waiting retry too, and asks for its own if it
+        // fails: the retry would only ask once more after it.)
+        self.as_mut().cancel_messages_retry();
         self.as_mut().set_messages_loading(true);
-        self.as_mut().rust_mut().messages_load_again = false;
-        self.as_mut().rust_mut().messages_load_again_full = false;
+        self.start_messages_load_as(chat_id, page_only, start);
+    }
+
+    /// Run the load `start`, and show what it brings while its chat is
+    /// still the open one.
+    fn start_messages_load_as(
+        self: Pin<&mut Self>,
+        chat_id: String,
+        page_only: bool,
+        start: super::messages_loads::Start,
+    ) {
+        let super::messages_loads::Start { number, leave } = start;
         let tombstones = channel_keeps_tombstones(&chat_id, self.channel_is_threads(&chat_id));
         let qt = self.qt_thread();
         // (Its row's newest message and thread version: whether its kept
@@ -13130,28 +13170,20 @@ impl qobject::ChatBackend {
         let forgets = api::messages::seen_forgets(&chat_id);
         runtime().spawn(async move {
             let wanted = chat_id.clone();
-            let result = load_messages(chat_id, tombstones, page_only, row).await;
+            let load = load_messages(chat_id, tombstones, page_only, row);
+            let result = super::messages_loads::run(leave, teams_cli::auth::session, load).await;
             tracing::info!(ok = result.is_ok(), "messages loaded");
             crate::open_timing::mark("load: done", 0.0, 0);
             let _ = qt.queue(move |mut this| {
                 crate::open_timing::mark("gui: result applied", 0.0, 0);
-                // A later load (of another chat) has taken over.
-                if this.rust().messages_load.as_ref().map(|(_, n)| *n) != Some(seq) {
+                // Another chat was opened since: its load has taken over.
+                let Some(done) = this.as_mut().rust_mut().messages_loads.done(number) else {
                     return;
-                }
-                this.as_mut().rust_mut().messages_load = None;
+                };
                 this.as_mut().set_messages_loading(false);
-                let again = std::mem::take(&mut this.as_mut().rust_mut().messages_load_again);
-                let again_full =
-                    std::mem::take(&mut this.as_mut().rust_mut().messages_load_again_full);
                 // Ignore a late answer for a chat the user has already left.
                 if this.rust().current_chat_id.to_string() != wanted {
                     return;
-                }
-                if again_full {
-                    this.as_mut().reload_messages();
-                } else if again {
-                    this.as_mut().reload_messages_page();
                 }
                 if std::mem::take(&mut this.as_mut().rust_mut().scheduled_after_load) {
                     this.as_mut().load_scheduled();
@@ -13208,6 +13240,9 @@ impl qobject::ChatBackend {
                             kept_newest_ids(&wanted).or(last_id);
                         this.as_mut().mark_current_read();
                     }
+                    // (Left while it waited, opened again since: it asked
+                    // no more, and is asked for again below.)
+                    Err(_) if done.gave_up => {}
                     Err(e) => {
                         // (The pane keeps what it shows, the cached
                         // timeline when there is one, says why, offers
@@ -13225,6 +13260,12 @@ impl qobject::ChatBackend {
                             this.as_mut().schedule_messages_retry(wanted.clone(), wait);
                         }
                     }
+                }
+                // (Last: it takes the place of a retry asked for above.)
+                if done.again_full {
+                    this.as_mut().reload_messages();
+                } else if done.again {
+                    this.as_mut().reload_messages_page();
                 }
             });
         });
@@ -17708,6 +17749,10 @@ fn new_chat_steps(answer: &NewChatAnswer) -> &'static [NewChatStep] {
 #[cfg(test)]
 #[path = "backend_chat_new_chat_tests.rs"]
 mod new_chat_tests;
+
+#[cfg(test)]
+#[path = "backend_chat_held_open_tests.rs"]
+mod held_open_tests;
 
 #[cfg(test)]
 #[path = "backend_chat_scheduled_tests.rs"]

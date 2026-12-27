@@ -17,10 +17,7 @@ use anyhow::Context;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use serde_json::{Value, json};
-use teams_cli::api::{
-    self,
-    client::{TeamsClient, retry_throttled},
-};
+use teams_cli::api::{self, client::TeamsClient};
 
 /// A folder from the user's XDG user dirs (`xdg-user-dir DESKTOP`).
 fn xdg_user_dir(name: &str) -> Option<std::path::PathBuf> {
@@ -1893,6 +1890,9 @@ fn is_new_call(json: &str) -> bool {
 /// A call's callbacks registered again at a new push address (TASK-0914).
 #[path = "links_update.rs"]
 mod links_update;
+#[path = "messages_loads.rs"]
+mod messages_loads;
+use messages_loads::retry_throttled;
 #[path = "other_device.rs"]
 mod other_device;
 #[path = "presenting.rs"]
@@ -13190,6 +13190,29 @@ fn note_loaded(chat_id: &str, seq: u64, losses: u64, writes: u64, row_last: Opti
         Some(r) => f.row_at_load.insert(chat_id.to_string(), r.to_string()),
         None => f.row_at_load.remove(chat_id),
     };
+}
+
+/// Where the pushes, their losses and our writes to `chat_id` are now, for
+/// a load of it that begins.
+fn load_mark(chat_id: &str) -> messages_loads::Mark {
+    messages_loads::Mark {
+        seq: push_seq(),
+        losses: losses_now(),
+        writes: api::messages::writes_to(chat_id),
+    }
+}
+
+/// Whether a load of `chat_id` begun at `mark` may miss something: a push
+/// named the chat since, one was lost, or we wrote to it.
+fn missed_since(chat_id: &str, mark: messages_loads::Mark) -> bool {
+    let now = load_mark(chat_id);
+    let pushed = open_freshness()
+        .lock()
+        .unwrap()
+        .pushed
+        .get(chat_id)
+        .copied();
+    pushed.is_some_and(|s| s > mark.seq) || now.losses != mark.losses || now.writes != mark.writes
 }
 
 fn push_seq() -> u64 {
