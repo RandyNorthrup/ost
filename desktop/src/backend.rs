@@ -17270,10 +17270,6 @@ where
     }
 }
 
-/// Ask the call's participant list about `bots` (named only in reduced
-/// form) and publish the recording state it gives (AC #6). Once per bot
-/// per call; the list's own answer is logged as keys only. False when no
-/// call is in the slot to ask now (fetch_compliance_of_call tries again).
 /// How long to wait before asking the participant list again after try
 /// `attempt` (from 0) failed (a timeout, a 503): a few times, then not
 /// (Codex).
@@ -17335,6 +17331,10 @@ fn retry_compliance_of(
     });
 }
 
+/// Ask the call's participant list about `bots` (named only in reduced
+/// form) and publish the recording state it gives (AC #6). Once per bot
+/// per call; the list's own answer is logged as keys only. False when no
+/// call is in the slot to ask now (fetch_compliance_of_call tries again).
 /// (`attempt`: how many lookups for these bots failed before this one.)
 async fn fetch_compliance_of(
     qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
