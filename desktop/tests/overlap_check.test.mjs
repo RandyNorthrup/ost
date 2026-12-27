@@ -705,3 +705,73 @@ test("an outlined popup with no background still lets the chat through (Codex re
     // and its outline is masked as edges only, so the pixel check still measures inside it
     assert.deepEqual(surfaces.find(s => s.kind === "popup").own.filter(o => !o.edge).length, 1); // (its own text)
 });
+
+// The reaction picker's tabs (EmojiPanel.qml): each icon a 20 x 40 sprite of two states, one over
+// the other, in a 20 x 20 clip that shows the top one (TASK-1219).
+function categoryTab(img = {}, clip = {}) {
+    const sprite = item("QQuickImage", Object.assign({ width: 20, height: 40, status: 1 }, img));
+    const icon = item("CategoryIcon_QMLTYPE_40", Object.assign({ x: 3.6, y: 11.7, width: 20, height: 20, clip: true }, clip), [sprite]);
+    return item("EmojiPanel_QMLTYPE_41", { x: 800, y: 40, width: 317, height: 372 },
+        [item("QQuickRectangle", { x: 8.7, y: 324.3, width: 27.3, height: 43.3, color: { a: 0 } }, [icon])]);
+}
+const cutsOf = (panel, extra) => findOverlaps(item("Main_QMLTYPE_1", { width: 1268, height: 758 }, [panel]), 1268, T, 80, scanOpts(extra)).map(f => [f.kind, f.cut]);
+
+test("a two-state icon clipped to its top state isn't a picture cut off (TASK-1219)", () => {
+    const allowed = [];
+    assert.deepEqual(cutsOf(categoryTab(), { allowed }), []);
+    assert.match(allowed[0].reason, /two-state icon/);
+    // under an app zoom too
+    const tab = categoryTab();
+    tab.x = 100; tab.y = -20;
+    assert.deepEqual(cutsOf(item("QQuickItem", { width: 634, height: 379, scale: 2 }, [tab])), []);
+});
+
+test("an image cut anywhere else is still a picture cut off (TASK-1219)", () => {
+    const cut = (img, clip) => cutsOf(categoryTab(img, clip));
+    // its lower state on show, or a part of each
+    assert.deepEqual(cut({ y: -20 }), [["picture cut off", "y"]]);
+    assert.deepEqual(cut({ y: -10 }), [["picture cut off", "y"]]);
+    // not exactly two states tall: an icon whose foot is cut
+    assert.deepEqual(cut({ height: 24 }), [["picture cut off", "y"]]);
+    assert.deepEqual(cut({ height: 39 }), [["picture cut off", "y"]]);
+    // a clip that also shows a strip of the state below, or cuts the top one
+    assert.deepEqual(cut({}, { height: 24 }), [["picture cut off", "y"]]);
+    assert.deepEqual(cut({}, { height: 16 }), [["picture cut off", "y"]]);
+    // cut at its side as well
+    assert.deepEqual(cut({ x: 4 }), [["picture cut off", "xy"]]);
+    assert.deepEqual(cut({ width: 30 }), [["picture cut off", "xy"]]);
+    // a square photo in a clip half its height: no two states
+    assert.deepEqual(cut({ width: 40 }, { width: 40 }), [["picture cut off", "y"]]);
+    // the tab itself cut by the panel: the state on show isn't whole
+    const tab = categoryTab();
+    tab.height = 345; tab.clip = true;
+    assert.deepEqual(cutsOf(tab), [["picture cut off", "y"]]);
+});
+
+test("a section of a popup's list on the popup's opaque background isn't bare over the window's content (TASK-1219)", () => {
+    // The chat header's Audio call, More call options, Start a group chat and Find in chat, where
+    // the scan found them: under the reaction picker's Recent section, hidden by its background.
+    const header = [[1071, 105, 20], [1097, 107, 16], [1121, 105, 20], [1167, 105, 20]]
+        .map(([x, y, w]) => item("FluentIcon_QMLTYPE_7", { x, y, width: w, height: w }));
+    const conv = item("Conversation_QMLTYPE_12", { width: 1268, height: 758 }, header);
+    // Recent: its heading and the skin-tone dots, no fill of its own, crossing a section painted before it
+    const dot = x => fill({ x, y: 48, width: 5, height: 5 }, 1);
+    const people = item("QQuickItem", { y: 60, width: 317, height: 200 }, []);
+    const recent = item("QQuickItem", { width: 317, height: 113 }, [text("Recent", { x: 16, y: 10, width: 48, height: 20 }), dot(56.3), dot(148.3), dot(286.3)]);
+    const sections = list({ y: 56, width: 317, height: 264 }, [people, recent]);
+    const back = fill({ width: 317, height: 372 }, 1);
+    const picker = item("QQuickPopupItem", { x: 900, y: 40, width: 317, height: 372 },
+        [item("FluentSurface_QMLTYPE_50", { width: 317, height: 372 }, [back]), item("EmojiPanel_QMLTYPE_41", { width: 317, height: 372 }, [sections])]);
+    const root = popupOver(conv, picker);
+    const found = () => findOverlaps(root, 1268, T, 80, opacityOpts()).map(f => [f.kind, f.surface, f.under]);
+    assert.deepEqual(found(), []);
+    // The background see-through: the header does show, under the section as well.
+    back.color = { a: 0.9 };
+    assert.deepEqual(found().find(k => k[1] === "in-list"), ["surface without a background over picture", "in-list", 4]);
+    // Opaque again, but the section over a heading of its own list: that shows through it.
+    back.color = { a: 1 };
+    const heading = text("People", { x: 200, y: 2, width: 60, height: 20 });
+    people.children.push(heading); heading.parent = people;
+    recent.children[2].y = 90;
+    assert.deepEqual(found(), [["surface without a background over text", "in-list", 1]]);
+});
