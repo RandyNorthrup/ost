@@ -669,6 +669,10 @@ fn every_send_way_checks_for_a_lost_picture() {
             "rich_text.rs",
             "a_table_gains_no_empty_line_however_often_it_is_edited",
         ),
+        (
+            "rich_text.rs",
+            "a_quote_stays_a_quote_however_often_it_is_edited",
+        ),
     ];
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut seen = 0;

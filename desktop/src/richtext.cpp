@@ -1293,19 +1293,27 @@ void dropTableGaps(QTextCursor &c, QTextDocument *doc, int a, int b)
     }
 }
 
-// Qt's HTML import keeps a <blockquote> as each of its blocks' quote level
-// (QTextFormat::BlockQuoteLevel), but the box's quote is its own mark,
-// which its export and its quote look go by: an edited message went out
-// without its quotes (TASK-1255). Each block put in at a..b with a quote
-// level becomes the box's quote, as the Quote button makes one. True if
-// there was one.
+// Qt's HTML import keeps a <blockquote> as its first block's quote level
+// (QTextFormat::BlockQuoteLevel) and as the margins of every block in it
+// (40 px each side a level; the level isn't on the second paragraph on), but
+// the box's quote is its own mark, which its export and its quote look go
+// by: an edited message went out without its quotes (TASK-1255). Each block
+// put in at a..b with a quote level becomes the box's quote, as the Quote
+// button makes one, and so do the blocks right after it with its margins
+// (both sides, as no other block Qt makes has them). True if there was one.
 bool markImportedQuotes(QTextCursor &c, QTextDocument *doc, int a, int b)
 {
     bool any = false;
+    qreal left = 0, right = 0;
     for (QTextBlock blk = doc->findBlock(a); blk.isValid() && blk.position() < b; blk = blk.next()) {
         QTextBlockFormat bf = blk.blockFormat();
-        if (bf.intProperty(QTextFormat::BlockQuoteLevel) <= 0)
+        if (bf.intProperty(QTextFormat::BlockQuoteLevel) > 0) {
+            left = bf.leftMargin();
+            right = bf.rightMargin();
+        } else if (left <= 0 || right <= 0 || bf.leftMargin() != left || bf.rightMargin() != right) {
+            left = right = 0;
             continue;
+        }
         bf.clearProperty(QTextFormat::BlockQuoteLevel);
         bf.setProperty(QuoteBlock, true);
         c.setPosition(blk.position());

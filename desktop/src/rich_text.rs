@@ -625,6 +625,9 @@ mod tests {
         "<p>before</p><blockquote><p>quoted line</p></blockquote>",
         "<blockquote><p><b>bold</b> and <i>it</i> and <a href=\"https://example.com/\">a link</a></p></blockquote><p>after</p>",
         "<blockquote><p>q1</p><p>q2</p></blockquote><p>then text</p>",
+        // (Qt's import puts the quote level on a quote's first paragraph
+        // only: the others are known by its margins.)
+        "<p>before</p><blockquote><p>q1</p><p>q2</p><p>q3</p></blockquote>",
         "<p>a</p><blockquote><p>q</p></blockquote><p>b</p><blockquote><p>r</p></blockquote><p>c</p>",
     ];
 
