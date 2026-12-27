@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-27T02:51:00Z'
-updated_date: '2026-12-27T16:04:00Z'
+updated_date: '2026-12-27T17:52:00Z'
 labels:
   - compose
   - rich-text
@@ -58,4 +58,6 @@ Evidence, cloud run t1255f (the branch on main cd1ef789a): 33 tests of the box's
 #3 in part: one undo takes the import back (an_edited_quote_behaves_as_a_typed_one); its look next to a typed quote isn't checked yet. #6 in part: both ways end in the same import (a_message_put_in_front_keeps_its_quotes_and_the_typed_text_its_own and the draft rounds); a scheduled message and a draft from another device haven't been tried live. Both are in the slot of 2026-12-28, 10:15 UTC.
 
 Two quotes right after each other and a quote inside a quote come back as one quote: the box has one quote level. Keeping them apart is a task of its own.
+
+Built so far (#1167): #1, #2, #4 and #5, with their tests: an edited message keeps its quotes, in the box and as it is sent. Missing: #3 and #6, the live looks, in the next booked slot.
 <!-- SECTION:NOTES:END -->
