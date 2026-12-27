@@ -31,6 +31,10 @@ Item {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
+    /// The window's content item and height, typed: what both flyouts
+    /// are placed in.
+    readonly property Item winContent: Window.contentItem
+    readonly property real winHeight: Window.height
     width: 68; height: 48 * (1 + pinned.length)
     /// [{profile, upn, name, org, objectId, running, missed, items, pinned}]
     property var accounts: []
@@ -247,10 +251,10 @@ Item {
     Popup {
         id: simpleFlyout
         onAboutToShow: simpleInside.active = true
-        parent: root.Window.contentItem
+        parent: root.winContent
         width: 340; padding: 0
         // At most ~0.7 of the window, as the work flyout; more scrolls.
-        readonly property real maxHeight: Math.max(200, root.Window.height * 0.702)
+        readonly property real maxHeight: Math.max(200, root.winHeight * 0.702)
         height: Math.min(simpleHeight, maxHeight)
         // Its column's height, once what it shows is made.
         property real simpleHeight: 0
@@ -258,12 +262,12 @@ Item {
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         function openBeside() {
             root.refresh()
-            const p = root.mapToItem(root.Window.contentItem, 0, 0)
+            const p = root.mapToItem(root.winContent, 0, 0)
             x = p.x + root.width + 2
             open()
             y = Math.max(0, p.y + root.height - height)
         }
-        onHeightChanged: if (opened) { const p = root.mapToItem(root.Window.contentItem, 0, 0); y = Math.max(0, p.y + root.height - height) }
+        onHeightChanged: if (opened) { const p = root.mapToItem(root.winContent, 0, 0); y = Math.max(0, p.y + root.height - height) }
         background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
         // What it shows, made when it first opens (TASK-0492).
         contentItem: Loader {
@@ -366,10 +370,10 @@ Item {
         // NeutralStroke1 rule); the pills 16 under it, the list 40 under those.
         readonly property real top: tenant ? 72.67 : 56.67
         readonly property real listTop: top + 56.67
-        parent: root.Window.contentItem
+        parent: root.winContent
         width: 380; padding: 0
         // At most ~0.7 of the window; taller content scrolls over a footer.
-        readonly property real maxHeight: Math.max(200, root.Window.height * 0.702)
+        readonly property real maxHeight: Math.max(200, root.winHeight * 0.702)
         // The list's height (or the empty state's), once what it shows is
         // made, and its parts (parts.list, …).
         property real contentH: 0
@@ -385,12 +389,12 @@ Item {
         function openBeside() {
             flyoutInside.active = true
             if (!built) { built = true; parts.list.forceLayout() }
-            const p = root.mapToItem(root.Window.contentItem, 0, 0)
+            const p = root.mapToItem(root.winContent, 0, 0)
             x = p.x + root.width + 2
             open()
             y = Math.max(0, p.y + root.height - height)
         }
-        onHeightChanged: if (opened) { const p = root.mapToItem(root.Window.contentItem, 0, 0); y = Math.max(0, p.y + root.height - height) }
+        onHeightChanged: if (opened) { const p = root.mapToItem(root.winContent, 0, 0); y = Math.max(0, p.y + root.height - height) }
         background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
         // What it shows, made when it first opens (TASK-0492).
         contentItem: Loader {
