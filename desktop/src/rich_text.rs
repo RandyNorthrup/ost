@@ -428,6 +428,7 @@ mod tests {
         ) -> RichOwned;
         fn ost_rich_test_autoformat(text: *const core::ffi::c_char, pos: i32) -> RichOwned;
         fn ost_rich_test_edit_html(html: *const core::ffi::c_char, undone: bool) -> RichOwned;
+        fn ost_rich_test_prepend_html(html: *const core::ffi::c_char) -> RichOwned;
     }
 
     /// Teams' own list shapes (TASK-1171), each the same structure out of
@@ -533,6 +534,39 @@ mod tests {
             "<p>a</p><table><tbody><tr><td><p>x</p><p>&nbsp;</p><p>y</p></td><td><ul><li>l</li></ul></td></tr></tbody></table><p>b</p>",
         ),
     ];
+
+    /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
+    /// A message given back in front of what was typed (prependHtml with
+    /// Qt's HTML) loses its tables' extra lines, and only those: the typed
+    /// text after it keeps its own empty line after its own table, however
+    /// many lines went before it.
+    fn a_message_put_in_front_leaves_the_typed_text_alone() {
+        const T: &str = "<table><tbody><tr><td><p>x</p></td></tr></tbody></table>";
+        const OWN: &str = "T<p>&nbsp;</p><p>mine</p>";
+        let mut wrong = Vec::new();
+        for gaps in [1, 2, 6] {
+            let given: String = (0..gaps)
+                .map(|i| format!("<p>p{i}</p>T"))
+                .collect::<String>()
+                + "<p>end</p>";
+            let h = CString::new(given.replace('T', T)).unwrap();
+            // SAFETY: a NUL-terminated string; the result is freed by `take`.
+            let got = take(unsafe { ost_rich_test_prepend_html(h.as_ptr()) })
+                .to_string()
+                .replace(T, "T");
+            let kept = got.ends_with(OWN);
+            // (The empty paragraph Qt keeps before a table at the start of
+            // what was typed may stay between the two.)
+            let given_part = got.strip_suffix(OWN).unwrap_or(&got);
+            let given_part = given_part
+                .strip_suffix("<p>&nbsp;</p>")
+                .unwrap_or(given_part);
+            if !kept || given_part.contains("<p>&nbsp;</p>") {
+                wrong.push(format!("{gaps} given tables: {got}"));
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
 
     /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
     fn a_table_gains_no_empty_line_however_often_it_is_edited() {
@@ -790,6 +824,7 @@ mod tests {
         formatting_commands();
         markdown_autoformat();
         a_table_gains_no_empty_line_however_often_it_is_edited();
+        a_message_put_in_front_leaves_the_typed_text_alone();
         nested_lists_keep_their_structure_every_way_out();
         // A code block right before a table: the table follows the code
         // (its first cell isn't also sent as a paragraph).

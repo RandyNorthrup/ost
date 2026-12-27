@@ -1288,6 +1288,10 @@ void dropTableGaps(QTextDocument *doc, int a, int b)
             continue;
         c.setPosition(at);
         c.deleteChar();
+        // What follows moved back by the deleted block; so does the end of
+        // what was put in, or the loop would go on into the text after it
+        // (a message given back in front of what was typed).
+        --b;
         blk = c.block();
     }
     c.endEditBlock();
@@ -2252,6 +2256,26 @@ extern "C" char *ost_rich_test_edit_html(const char *html_utf8, bool undone) noe
             return dup(QString());
         doc.redo();
     }
+    return dup(documentHtml(&doc));
+}
+
+// For src/rich_text.rs's tests: what was typed in the box (a one-cell table
+// holding "x", an empty line after it, then "mine"), with `html` put in front
+// of it as ComposeBox's insertHtmlAt(0, html) does (Qt's HTML import, then
+// "imported" over what it put in), exported as the message's HTML.
+extern "C" char *ost_rich_test_prepend_html(const char *html_utf8) noexcept
+{
+    ensureTestApp();
+    QTextDocument doc;
+    QTextCursor c(&doc);
+    c.insertTable(1, 1);
+    c.insertText(QStringLiteral("x"));
+    c.movePosition(QTextCursor::End);
+    c.insertBlock();
+    c.insertText(QStringLiteral("mine"));
+    const int before = doc.characterCount();
+    QTextCursor(&doc).insertHtml(QString::fromUtf8(html_utf8));
+    applyOp(&doc, 0, doc.characterCount() - before, QStringLiteral("imported"), QString());
     return dup(documentHtml(&doc));
 }
 
