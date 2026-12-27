@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
-//! A scheduled message's files through its edit: OST's own, as it schedules
-//! them (TASK-1075).
+//! A scheduled message's files through its edit, each form with its own
+//! assert (TASK-1165): held as an array, none at all, and OST's own, as it
+//! schedules them (TASK-1075).
 
 use super::*;
 use crate::test_support::{MockServer, Reply};
@@ -24,6 +25,29 @@ async fn files_after_an_edit(draft: serde_json::Value) -> serde_json::Value {
     let sent = server.requests_to(&url);
     assert_eq!(sent.len(), 1);
     sent[0].json()["message"]["properties"]["files"].clone()
+}
+
+#[tokio::test]
+async fn an_edit_keeps_files_held_as_an_array() {
+    let held = json!([{"title": "plan.txt", "objectUrl": "https://contoso.sharepoint.com/plan.txt", "fileInfo": {"itemId": null}}]);
+    let draft = json!({"id": ID, "content": "<p>x</p>", "properties": {"files": held}});
+    assert_eq!(
+        files_after_an_edit(draft).await,
+        held,
+        "files held as an array"
+    );
+}
+
+#[tokio::test]
+async fn an_edit_of_a_draft_without_files_sends_none() {
+    for properties in [json!({}), json!({"files": null})] {
+        let draft = json!({"id": ID, "content": "<p>x</p>", "properties": properties});
+        assert_eq!(
+            files_after_an_edit(draft).await,
+            "[]",
+            "an edit without files"
+        );
+    }
 }
 
 /// Scheduled by OST with files, then edited: the files' string is the very
