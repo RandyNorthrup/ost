@@ -666,7 +666,8 @@ mod tests {
 
     /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
     /// A mention inside a quote stays a mention of the same person, inside
-    /// the quote, however often it is edited and sent.
+    /// the quote, however often it is edited and sent; from its first edit
+    /// on, every edit sends the same HTML.
     fn a_mention_in_a_quote_stays_a_mention_of_the_same_person() {
         const MRI: &str = "8:orgid:00000000-0000-0000-0000-0000000000a1";
         let mut edit = format!(
@@ -695,11 +696,16 @@ mod tests {
                 (MRI, "Ann Lee", "person"),
                 "round {round}"
             );
-            assert_eq!(
-                first.get_or_insert_with(|| html.clone()),
-                &html,
-                "round {round}"
-            );
+            // (The first send has the mention as typed in the box; an
+            // edited one goes in Teams' editor's read-only wrapper, as Teams
+            // posts it. From then on every edit sends the same.)
+            if round >= 2 {
+                assert_eq!(
+                    first.get_or_insert_with(|| html.clone()),
+                    &html,
+                    "round {round}"
+                );
+            }
             edit = received(&html, &mentions).edit_html;
             assert!(
                 edit.contains(&format!("href=\"mention:{MRI}")),
