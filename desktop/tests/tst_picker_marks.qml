@@ -42,6 +42,7 @@ Item {
         when: windowShown
         property var saved: []
         property var rung: []
+        function cleanup() { mouseMove(vmBox(), 1, 1) }
         function init() {
             failOnWarning(/TypeError|ReferenceError|is not a function/)
             saved = []
@@ -82,6 +83,43 @@ Item {
             compare(marked(), "Dev", "the mark went along")
             keyClick(Qt.Key_Return)
             compare(saved, ["Dev"], "the one marked is saved")
+        }
+
+        // A new answer remakes the rows: the row that comes under a pointer
+        // that didn't move doesn't take the mark (Qt sends it a hover).
+        function vmRow(name) { return find(vm.Window.window.contentItem, it => it.modelData !== undefined && it.modelData !== null && it.modelData.name === name && it.modelData.kind === "person") }
+        function test_a_still_pointer_takes_no_mark() {
+            typeDe()
+            answer(["Dee", "Dev", "Dot"])
+            // (Laid out: each row in its place.)
+            tryVerify(() => vmRow("Dot") && vmRow("Dot").mapToItem(null, 0, 0).y > vmRow("Dee").mapToItem(null, 0, 0).y, 2000)
+            mouseMove(vmRow("Dee"), 30, 25); mouseMove(vmRow("Dee"), 32, 25)
+            compare(marked(), "Dee", "a moved pointer marks")
+            keyClick(Qt.Key_Down)
+            compare(marked(), "Dev")
+            answer(["Dot", "Dee", "Dev"])
+            tryVerify(() => vmRow("Dee") && vmRow("Dee").mapToItem(null, 0, 0).y > vmRow("Dot").mapToItem(null, 0, 0).y, 2000)
+            wait(100)
+            compare(marked(), "Dev", "the still pointer took no mark")
+            keyClick(Qt.Key_Return)
+            compare(saved, ["Dev"])
+        }
+        // The list opens again under a pointer that lies on its first row.
+        function test_a_list_opening_under_a_still_pointer_takes_no_mark() {
+            typeDe()
+            answer(["Dee", "Dev", "Dot"])
+            tryVerify(() => vmRow("Dot") && vmRow("Dot").mapToItem(null, 0, 0).y > vmRow("Dee").mapToItem(null, 0, 0).y, 2000)
+            mouseMove(vmRow("Dee"), 30, 25); mouseMove(vmRow("Dee"), 32, 25)
+            keyClick(Qt.Key_Escape)
+            tryVerify(() => !vmRow("Dee") || !vmRow("Dee").visible, 2000)
+            typeDe()
+            tryVerify(() => vmRow("Dot") && vmRow("Dot").mapToItem(null, 0, 0).y > vmRow("Dee").mapToItem(null, 0, 0).y, 2000)
+            wait(100)
+            compare(vm.markedMri, "", "no arrows, no move: no mark")
+            keyClick(Qt.Key_Down)
+            compare(marked(), "Dev")
+            keyClick(Qt.Key_Return)
+            compare(saved, ["Dev"])
         }
 
         function test_gone_enter_only_marks_the_first() {

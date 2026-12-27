@@ -4,7 +4,7 @@
 // A list's mark kept by its item's key (TASK-1272).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { at, enter } from "../qml/mark_key.mjs";
+import { at, enter, moved } from "../qml/mark_key.mjs";
 
 const mri = (p) => p.mri;
 const rows = (...names) => names.map((n) => ({ mri: "8:orgid:" + n, name: n }));
@@ -31,4 +31,10 @@ test("no rows: nothing to act on", () => {
     assert.equal(enter([], "", mri), null);
     assert.equal(enter(undefined, "", mri), null);
     assert.equal(at(undefined, "x", mri), -1);
+});
+
+test("a hover marks only when the pointer moved", () => {
+    assert.equal(moved(null, { x: 5, y: 5 }), false, "the first point is only seen");
+    assert.equal(moved({ x: 5, y: 5 }, { x: 5, y: 5 }), false, "a row made under a still pointer");
+    assert.equal(moved({ x: 5, y: 5 }, { x: 5, y: 6 }), true);
 });

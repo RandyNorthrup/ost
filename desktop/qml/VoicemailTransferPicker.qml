@@ -95,6 +95,8 @@ Item {
     /// The suggestions are asked for: they show once there are some. (The
     /// list's `visible` bound to its own `opened` ran in a loop.)
     property bool wanted: false
+    /// The pointer's place the list saw last (MarkKey.moved).
+    property var hoverSeen: null
     onTargetMriChanged: { wanted = false; field.text = "" }
     function typeForTest(q) { field.forceActiveFocus(); field.text = q; root.markedMri = ""; root.search(q.trim()); wanted = !!q.trim() }
     function rowsForTest() { return { open: list.opened, rows: rows.map(r => [r.kind, r.name, r.sub || "", r.mri]), list: list.opened ? [list.x, list.y, list.width, list.height] : null } }
@@ -191,7 +193,16 @@ Item {
                             font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
                             color: root.th.onFill(row, root.th.textSecondary)
                         }
-                        HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) root.markedMri = row.modelData.mri }
+                        HoverHandler {
+                            id: rowHover; cursorShape: Qt.PointingHandCursor
+                            // (Only the pointer's own move marks: not a row
+                            // made or shown under it.)
+                            onPointChanged: {
+                                const p = point.scenePosition
+                                if (hovered && MarkKey.moved(root.hoverSeen, p)) root.markedMri = row.modelData.mri
+                                root.hoverSeen = p
+                            }
+                        }
                         TapHandler { onTapped: root.choose(row.modelData) }
                         Accessible.role: Accessible.ListItem
                         Accessible.name: row.modelData.name + (row.modelData.kind === "pstn" ? ", " + qsTr("External") : "")
