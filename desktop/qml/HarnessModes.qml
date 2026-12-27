@@ -143,6 +143,7 @@ QtObject {
         ["HarnessMode_discover_poll_test.qml", ["--discover-poll-test", "--discover-reply"]],
         ["HarnessMode_discover_test.qml", ["--discover-test"]],
         ["HarnessMode_draft_format_test.qml", ["--draft-format-test"]],
+        ["HarnessMode_draft_picture_test.qml", ["--draft-picture-test"]],
         ["HarnessMode_draft_reply_test.qml", ["--draft-reply-test"]],
         ["HarnessMode_draft_roam_test.qml", ["--draft-roam-test"]],
         ["HarnessMode_draft_test.qml", ["--draft-test"]],
