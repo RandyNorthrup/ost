@@ -91,8 +91,12 @@ pub(super) struct Mark {
 struct Load {
     chat: String,
     number: u64,
-    /// Everything, not the newest page alone.
-    full: bool,
+    /// The one its chat's opening began, not one asked for later in that
+    /// visit.
+    opens: bool,
+    /// Its chat was opened again since, and it doesn't serve that opening
+    /// ([`Loads::serves`]).
+    stale: bool,
     /// Another was asked for meanwhile (a burst of pushes, a page of older
     /// messages): one more runs when it's done (TASK-0457).
     again: bool,
@@ -113,9 +117,11 @@ pub(super) struct Start {
 pub(super) struct Done {
     pub again: bool,
     pub again_full: bool,
-    /// It stopped asking while its chat was left (opened again since):
-    /// what it brought isn't everything, and its error isn't the chat's.
-    pub gave_up: bool,
+    /// It is of an earlier visit's (its chat was left and opened again
+    /// since): it stopped asking meanwhile, or has that visit's read
+    /// position. What it brought isn't shown, nor its error: the chat is
+    /// read anew.
+    pub stale: bool,
 }
 
 #[derive(Default)]
@@ -136,16 +142,33 @@ impl Loads {
     }
 
     /// Whether a load of `chat` runs, asked for under this sign-in.
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
     pub(super) fn runs(&self, chat: &str, session: u64) -> bool {
         self.running
             .iter()
             .any(|l| l.chat == chat && l.leave.session == session)
     }
 
+    /// Whether the load of `chat`'s last opening is still on its way and
+    /// serves the next one too: what that opening set up (its read
+    /// position, its kept page) then stays. A load asked for later in that
+    /// visit (a push, a retry) doesn't: the visit's "Last read" line would
+    /// come back. Nor does one that gave up.
+    pub(super) fn serves(&self, chat: &str, session: u64) -> bool {
+        self.running.iter().any(|l| {
+            l.chat == chat
+                && l.leave.session == session
+                && l.opens
+                && !l.stale
+                && !l.leave.has_given_up()
+        })
+    }
+
     /// `chat` is opened (empty: none is): the load to start for it. None
-    /// when one on its way from its last visit serves this one too; one
-    /// more follows it only if it doesn't read everything or `missed` what
-    /// came since it began.
+    /// while one of its last visit's runs, never two at once: it serves
+    /// this one too ([`Self::serves`]), and one more follows it only if it
+    /// `missed` what came since it began; or else one more follows it.
     pub(super) fn open(
         &mut self,
         chat: &str,
@@ -160,9 +183,11 @@ impl Loads {
         if chat.is_empty() {
             return None;
         }
+        let serves = self.serves(chat, session);
         if let Some(l) = self.find(chat, session) {
             l.leave.open.store(true, Ordering::SeqCst);
-            l.again_full |= !l.full || missed(l.mark);
+            l.stale = !serves;
+            l.again_full |= missed(l.mark);
             self.shown = Some(l.number);
             return None;
         }
@@ -184,7 +209,7 @@ impl Loads {
             l.again_full |= full;
             return None;
         }
-        Some(self.start(chat, session, full, mark))
+        Some(self.start(chat, session, false, mark))
     }
 
     /// Load `number` is done. None when it isn't the open chat's (another
@@ -196,11 +221,11 @@ impl Loads {
             return None;
         }
         self.shown = None;
-        let gave_up = l.leave.has_given_up();
+        let stale = l.stale || l.leave.has_given_up();
         Some(Done {
             again: l.again,
-            again_full: l.again_full || gave_up,
-            gave_up,
+            again_full: l.again_full || stale,
+            stale,
         })
     }
 
@@ -210,13 +235,14 @@ impl Loads {
             .find(|l| l.chat == chat && l.leave.session == session)
     }
 
-    fn start(&mut self, chat: &str, session: u64, full: bool, mark: Mark) -> Start {
+    fn start(&mut self, chat: &str, session: u64, opens: bool, mark: Mark) -> Start {
         self.last += 1;
         let leave = Arc::new(Leave::new(session));
         self.running.push(Load {
             chat: chat.to_string(),
             number: self.last,
-            full,
+            opens,
+            stale: false,
             again: false,
             again_full: false,
             mark,

@@ -151,12 +151,12 @@ impl Window {
                     return;
                 }
                 match result {
+                    _ if done.stale => {}
                     Ok(()) => {
                         self.shown.push(chat);
                         self.rust.messages_failures = 0;
                         self.rust.drop_messages_retry();
                     }
-                    Err(_) if done.gave_up => {}
                     Err(e) => {
                         self.rust.messages_failures += 1;
                         if let Some(wait) = messages_retry_wait(&e, self.rust.messages_failures) {
@@ -551,6 +551,55 @@ async fn a_load_that_gave_up_reads_nothing_more() {
     assert_eq!(asked.get(), 4, "outside a load: three more times");
 }
 
+/// Only the load a chat's opening began serves its next opening. One asked
+/// for later in that visit (a push), or one that gave up while the chat was
+/// left, has the last visit's read position: opened again, nothing it brings
+/// is shown and the chat is read anew, after it and never beside it.
+#[test]
+fn an_earlier_visits_load_doesnt_stand_in_for_a_new_opening() {
+    let (chat, other) = ("19:visit@thread.v2", "19:visit-between@thread.v2");
+    let mark = messages_loads::Mark::default();
+    let done = |again_full, stale| {
+        Some(messages_loads::Done {
+            again: false,
+            again_full,
+            stale,
+        })
+    };
+    let nothing = |_| false;
+    let mut loads = messages_loads::Loads::default();
+    let opening = loads.open(chat, 1, mark, nothing).unwrap();
+    loads.open(other, 1, mark, nothing).unwrap();
+    assert!(loads.serves(chat, 1));
+    assert!(!loads.serves(chat, 2), "another sign-in's");
+    assert!(loads.open(chat, 1, mark, nothing).is_none());
+    assert_eq!(loads.done(opening.number), done(false, false));
+
+    // A push's, on its way when the chat is left and opened again, twice.
+    let push = loads.again(chat, 1, false, mark).unwrap();
+    for _ in 0..2 {
+        loads.open("", 1, mark, nothing);
+        assert!(!loads.serves(chat, 1));
+        assert!(loads.open(chat, 1, mark, nothing).is_none(), "two at once");
+    }
+    assert_eq!(loads.done(push.number), done(true, true));
+
+    // One that gave up before the chat was opened again.
+    let opening = loads.open(chat, 1, mark, nothing).unwrap();
+    loads.open("", 1, mark, nothing);
+    assert!(!opening.leave.asks_again(1));
+    assert!(!loads.serves(chat, 1));
+    assert!(loads.open(chat, 1, mark, nothing).is_none());
+    assert!(!opening.leave.asks_again(1), "nor does it ask again now");
+    assert_eq!(loads.done(opening.number), done(true, true));
+
+    // Another sign-in has its own, beside the last one's.
+    let last = loads.open(chat, 1, mark, nothing).unwrap();
+    let own = loads.open(chat, 2, mark, nothing).unwrap();
+    assert_eq!(loads.done(last.number), None);
+    assert_eq!(loads.done(own.number), done(false, false));
+}
+
 /// The chat backend's own part is the one tested here: every load it runs
 /// was given by the loads' list, runs under its leave, and a load that
 /// starts takes the waiting retry's place.
@@ -568,9 +617,12 @@ fn the_backend_runs_only_the_loads_the_list_gives() {
     let run = body("fn start_messages_load_as(");
     assert!(run.contains("messages_loads::run(leave, teams_cli::auth::session, load)"));
     assert!(run.contains(".messages_loads.done(number)"));
-    assert!(run.contains("Err(_) if done.gave_up => {}"));
+    assert!(run.contains("_ if done.stale =>"));
     assert!(body("fn open_messages_load(").contains(".messages_loads.open("));
-    assert!(body("pub fn select_chat(").contains(".open_messages_load(chat_id.to_string());"));
+    let select = body("pub fn select_chat(");
+    assert!(select.contains(".open_messages_load(chat_id.to_string());"));
+    assert_eq!(select.matches("if !served {").count(), 2);
+    assert!(select.contains(".serves(&chat_id.to_string(), teams_cli::auth::session())"));
     let again = body("fn ask_messages_load(");
     assert!(again.contains(".messages_loads.again("));
     assert!(again.contains(".cancel_messages_retry();"));

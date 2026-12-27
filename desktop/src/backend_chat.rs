@@ -9606,12 +9606,12 @@ impl qobject::ChatBackend {
         }
         // Its messages start loading first: the views' own work for the
         // switch (hundreds of ms) then overlaps the requests (TASK-0457).
-        // (Unless the load of its last visit is still on its way: it serves
-        // this one, so what it set up stays; TASK-1029.)
+        // (Unless the load of its last opening is still on its way: it
+        // serves this one, so what it set up stays; TASK-1029.)
         let served = self
             .rust()
             .messages_loads
-            .runs(&chat_id.to_string(), teams_cli::auth::session());
+            .serves(&chat_id.to_string(), teams_cli::auth::session());
         if !served {
             read_at_open().lock().unwrap().remove(&chat_id.to_string());
         }
@@ -13093,10 +13093,10 @@ impl qobject::ChatBackend {
         }
     }
 
-    /// The chat opened (empty: none is): its messages' load, unless the one
-    /// of its last visit is still on its way, which serves this one too
-    /// (opened, left and opened again while the chat service holds calls,
-    /// it was asked for twice at once: TASK-1029).
+    /// The chat opened (empty: none is): its messages' load, unless one of
+    /// its last visit is still on its way (opened, left and opened again
+    /// while the chat service holds calls, it was asked for twice at once:
+    /// TASK-1029).
     fn open_messages_load(mut self: Pin<&mut Self>, chat_id: String) {
         let mark = super::load_mark(&chat_id);
         let start = self.as_mut().rust_mut().messages_loads.open(
@@ -13109,7 +13109,7 @@ impl qobject::ChatBackend {
         if let Some(start) = start {
             self.start_messages_load_as(chat_id, false, start);
         } else if !chat_id.is_empty() {
-            crate::open_timing::mark("reload: served by the load running", 0.0, 0);
+            crate::open_timing::mark("reload: a load of it runs", 0.0, 0);
         }
     }
 
@@ -13189,6 +13189,13 @@ impl qobject::ChatBackend {
                     this.as_mut().load_scheduled();
                 }
                 match result {
+                    // (An earlier visit's, the chat left and opened again
+                    // since: read anew below, with this one's read
+                    // position.)
+                    _ if done.stale => {
+                        read_at_open().lock().unwrap().remove(&wanted);
+                        kept_pages().lock().unwrap().remove(&wanted);
+                    }
                     Ok((json, last_id, has_older)) => {
                         // Someone changed the group's picture since: the
                         // chat's picture is read again (TASK-0611).
@@ -13240,9 +13247,6 @@ impl qobject::ChatBackend {
                             kept_newest_ids(&wanted).or(last_id);
                         this.as_mut().mark_current_read();
                     }
-                    // (Left while it waited, opened again since: it asked
-                    // no more, and is asked for again below.)
-                    Err(_) if done.gave_up => {}
                     Err(e) => {
                         // (The pane keeps what it shows, the cached
                         // timeline when there is one, says why, offers
