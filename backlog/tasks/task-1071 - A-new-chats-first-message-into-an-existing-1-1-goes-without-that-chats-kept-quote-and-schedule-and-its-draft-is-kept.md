@@ -3,10 +3,10 @@ id: TASK-1071
 title: >-
   A new chat's first message into an existing 1:1 goes without that chat's kept
   quote and schedule, and its draft is kept
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-24T06:23:00Z'
-updated_date: '2026-12-25T19:37:00Z'
+updated_date: '2026-12-27T15:07:00Z'
 labels:
   - compose
   - new-chat
