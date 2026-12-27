@@ -2317,3 +2317,31 @@ async fn a_changed_receipts_policy_is_told_once() {
     assert_eq!(of(&me()), ReceiptsPolicy::UserPreference);
     assert!(take_changed(&client) && !hides_seen());
 }
+
+/// With your own switch off, receipts are off under "UserPreference" and
+/// under "None" alike; going into "None" and back is still told once each,
+/// so the open chat drops a Read by list or a kept Seen drawn before, and
+/// shows them again after (Codex on #1124).
+#[tokio::test]
+async fn going_into_none_is_told_with_your_own_switch_off() {
+    use crate::api::receipts_policy::{hides_seen, take_changed};
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    crate::api::user_props::note_saved(&client, "readReceiptsEnabled", "false");
+    receipts_policy(&server, Some("UserPreference"));
+    read_policy(&client).await;
+    assert!(
+        !take_changed(&client),
+        "off before, off now, nothing hidden"
+    );
+    receipts_policy(&server, Some("None"));
+    read_policy(&client).await;
+    assert!(take_changed(&client), "into None");
+    assert!(hides_seen());
+    assert!(!take_changed(&client), "told twice");
+    receipts_policy(&server, Some("UserPreference"));
+    read_policy(&client).await;
+    assert!(take_changed(&client), "out of None");
+    assert!(!hides_seen());
+}

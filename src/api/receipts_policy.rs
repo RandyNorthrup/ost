@@ -53,7 +53,7 @@ impl ReceiptsPolicy {
 }
 
 /// An account's policy as last read, and whether that turned its receipts
-/// on or off since [`take_changed`] last asked.
+/// on or off, or into or out of "None", since [`take_changed`] last asked.
 #[derive(Clone, Copy, Default)]
 struct Kept {
     policy: ReceiptsPolicy,
@@ -99,9 +99,14 @@ pub(super) fn note(client: &TeamsClient, reply: &Value) {
         return;
     };
     let own = super::messages::own_receipts_on(client);
+    // (What the open chat shows: whether receipts are on, and whether
+    // "None" hides everything. With your own switch off, a Read by list or
+    // a kept Seen can be drawn under "UserPreference" and must go when
+    // "None" comes, though receipts were off before and after.)
+    let shown = |p: ReceiptsPolicy| (p.on(own), p == ReceiptsPolicy::Nobody);
     with(|kept| {
         let k = kept.entry(key(&mri)).or_default();
-        k.changed |= k.policy.on(own) != policy.on(own);
+        k.changed |= shown(k.policy) != shown(policy);
         k.policy = policy;
     });
 }
