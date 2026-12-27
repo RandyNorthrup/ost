@@ -54,6 +54,11 @@ Item {
             tryVerify(() => !d.visible)
             tryVerify(() => opener.activeFocus, 1000, "the focus is back where it was")
         }
+        function says(d, words) {
+            verify(d.contentItem.activeFocus)
+            compare(d.contentItem.Accessible.role, Accessible.Dialog)
+            compare(d.contentItem.Accessible.name, words)
+        }
         function enters() { for (const k of [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space]) keyClick(k) }
         function cleanup() { guarded(); theme.highContrast = false; for (const d of [ask, full, leads, leave]) d.close() }
 
@@ -72,6 +77,25 @@ Item {
             verify(ask.opened, "opened again")
             compare(said, [])
             tabs(["Cancel"])
+        }
+
+        // What has the focus as it comes up is what a screen reader says.
+        function test_the_question_is_said_as_it_opens() {
+            for (let i = 0; i < 2; i++) {
+                start(ask)
+                says(ask, "Remove Polls? It goes.")
+                ask.close()
+                closed(ask)
+            }
+            // (A text that changes while it is open; a question without one.)
+            ask.body = "It went."
+            start(ask)
+            says(ask, "Remove Polls? It went.")
+            ask.body = "It goes."
+            says(ask, "Remove Polls? It goes.")
+            ask.bodyless = true
+            says(ask, "Remove Polls?")
+            ask.bodyless = false
         }
 
         function test_cancel_and_esc() {

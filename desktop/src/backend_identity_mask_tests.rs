@@ -5335,6 +5335,11 @@ const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
         NotMeeting("a bot's commands"),
     ),
     (
+        "ConfirmDialog.qml",
+        &["contentItem.Accessible.name"],
+        InPopup("its own title and text, bound, for a screen reader"),
+    ),
+    (
         "ContextlessDialog.qml",
         &["fresh"],
         NotMeeting("the directory's people and your chats"),

@@ -37,7 +37,14 @@ Popup {
     /// again"; `checked` holds it.
     property string checkText: ""
     property bool checked: false
-    onAboutToShow: { checked = false; inside.active = true; contentItem.focus = true }
+    onAboutToShow: {
+        checked = false; inside.active = true; contentItem.focus = true
+        // What has the focus is the question: a screen reader says it as it
+        // comes up (without a name only "dialog"). All of it is the name: as
+        // a description Orca says the text twice.
+        contentItem.Accessible.role = Accessible.Dialog
+        contentItem.Accessible.name = Qt.binding(() => root.bodyless || !root.body ? root.title : root.title + " " + root.body)
+    }
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: root.fluentTheme.surface }
