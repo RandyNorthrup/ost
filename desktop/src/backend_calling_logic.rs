@@ -901,16 +901,22 @@ mod tests {
             shown.contains("self.outgoing.as_ref().map(|c| c.mic_shut(hold))"),
             "a transfer from a placed call: {shown}"
         );
-        let carry = &backend[backend.find("let hold = slot.own_hold_counts();").unwrap()..];
-        let carry = &carry[..carry.find(".then(").unwrap()];
+        let handover = include_str!("call_handover_logic.rs");
+        let carry = &handover[handover.find("let hold = slot.own_hold_counts();").unwrap()..];
+        let carry = &carry[..carry.find("\n}\n").unwrap()];
         assert!(
-            carry.contains("replaced_active.as_ref().map(|c| c.mic_shut(hold))"),
+            carry.contains("replaced.active.as_ref().map(|c| c.mic_shut(hold))"),
             "a replacement of an answered call: {carry}"
         );
         assert!(
-            carry.contains("replaced_outgoing.as_ref().map(|c| c.mic_shut(hold))"),
+            carry.contains("replaced.outgoing.as_ref().map(|c| c.mic_shut(hold))"),
             "a replacement of a placed call: {carry}"
         );
+        // on_call_event applies it, before the replacement rings.
+        let at = backend
+            .find("call_handover_logic::carry_over(&mut slot, &replaced, &call);")
+            .expect("the replacement carries the mic over");
+        assert!(backend[at..].contains("call_handover_logic::ring_replacement(&mut slot, call);"));
         let own = &backend[backend
             .find("    fn own_hold_counts(&self) -> bool {")
             .unwrap()..];
