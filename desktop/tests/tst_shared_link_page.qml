@@ -21,6 +21,7 @@ Item {
     Component.onCompleted: { Backends.core = backend; Backends.files = filesBackend }
 
     Ost.OneDriveShare { id: dlg }
+    SignalSpy { id: heard; target: dlg; signalName: "announced" }
 
     TestCase {
         name: "SharedLinkPage"
@@ -208,6 +209,115 @@ Item {
             compare(sent()[0][1].share_id, "noload")
             done(change())
             compare(dlg.view, "manage", "its own answer closes it")
+        }
+
+        // The late refusal shows (and is heard) once Manage Access does.
+        function test_a_late_refusal_is_said_on_the_way_back() {
+            gear(0)
+            press(part("link-expiration-clear"))
+            press(part("link-apply"))
+            answer("Change")
+            const first = change()
+            press(part("link-back"))
+            gear(3)
+            heard.clear()
+            done(first, undefined, "Links must end sooner")
+            compare(heard.count, 0)
+            press(part("link-back"))
+            compare([dlg.view, part("manage-error").text, heard.count], ["manage", "Links must end sooner", 1])
+        }
+
+        // What SharePoint refuses in Manage Access is said on the page that is
+        // open, over what it is about, and heard; the next action ends it.
+        function refused(op, name) {
+            compare(sent().length, 1)
+            compare(sent()[0][0], op)
+            heard.clear()
+            done(op, undefined, "The owner doesn't allow this")
+            compare(part(name).text, "The owner doesn't allow this")
+            compare([part(name).Accessible.role, part(name).Accessible.name], [Accessible.AlertMessage, "The owner doesn't allow this"])
+            compare([heard.count, heard.count ? heard.signalArguments[0][0] : ""], [1, "The owner doesn't allow this"])
+            verify(!shows(name === "manage-error" ? "access-error" : "manage-error"))
+        }
+        function test_a_refused_link_removal_is_said() {
+            press(named("Remove link")[2])
+            answer("Remove")
+            const before = named("Remove link")[0].mapToItem(top, 0, 0).y
+            refused("unlink", "manage-error")
+            const said = part("manage-error")
+            waitForRendering(top)
+            const under = said.mapToItem(top, 0, said.height).y
+            verify(named("Stop sharing")[0].mapToItem(top, 0, 0).y >= under, "nothing lies under it")
+            fuzzyCompare(named("Remove link")[0].mapToItem(top, 0, 0).y - before, said.height + 12, 0.5)
+            press(named("Remove link")[2])
+            answer("Remove")
+            verify(!shows("manage-error"), "gone with the next try")
+            done("unlink")
+            verify(!shows("manage-error"))
+        }
+        function test_a_refused_stop_sharing_is_said() {
+            press(named("Stop sharing")[0])
+            answer("Stop sharing")
+            refused("stop", "manage-error")
+            press(named("Grant Access")[0])
+            compare([dlg.view, dlg.error], ["main", ""], "the share form starts without it")
+            dlg.view = "manage"
+            press(named("Stop sharing")[0])
+            answer("Stop sharing")
+            done("stop", undefined, "Not now")
+            compare(part("manage-error").text, "Not now")
+            dlg.close()
+            tryVerify(() => !dlg.visible)
+            dlg.openManage({ site: "s", list: "l", item: "j" }, "other.pdf", "pdf")
+            tryVerify(() => dlg.opened)
+            verify(!shows("manage-error"), "another file starts without it")
+        }
+        function test_sharing_that_cant_be_read_is_said_on_both_pages() {
+            dlg.close()
+            tryVerify(() => !dlg.visible)
+            dlg.openManage({ site: "s", list: "l", item: "j" }, "other.pdf", "pdf")
+            tryVerify(() => dlg.opened)
+            done("info", undefined, "Not found")
+            compare(part("manage-error").text, "Not found")
+            press(named("Back")[0])
+            compare([dlg.view, dlg.error], ["main", "Not found"])
+        }
+        function roleRow(name) { return walk(dlg.contentItem, c => c.visible && c.Accessible.role === Accessible.RadioButton && c.Accessible.name === name, [])[0] }
+        /// Bob's Access summary, with a role of his own, and "Can edit" chosen.
+        function bobCanEdit() {
+            const v = info()
+            v.links = []
+            v.people[1].direct = true
+            done("info", v)
+            dlg.showForTest("access")
+            waitForRendering(top)
+            press(named("Direct Access")[0])
+            press(roleRow("Can edit"))
+            press(named("Apply")[0])
+            compare(sent(), [["role", { login: "bob", role: 2 }]])
+            compare([dlg.person.role, named("Apply")[0].enabled2, named("Cancel")[0].enabled2], [1, false, false], "not so yet, and on its way once")
+        }
+        function test_a_refused_role_is_said() {
+            bobCanEdit()
+            refused("role", "access-error")
+            compare([dlg.view, dlg.person.role, dlg.personRole], ["access", 1, 2], "he still can view, with the choice kept")
+            press(named("Apply")[0])
+            verify(!shows("access-error"), "gone with the next try")
+            compare(sent().length, 2)
+            done("role")
+            compare([dlg.person.role, dlg.person.direct, dlg.roleSent, named("Apply")[0].enabled2], [2, true, null, false])
+            verify(!shows("access-error"))
+        }
+        // Taking a person's access away goes back to the list: it is said there.
+        function test_a_refused_removal_of_a_person_is_said_in_the_list() {
+            bobCanEdit()
+            done("role")
+            press(roleRow("No direct access"))
+            filesBackend.mockCalls = []
+            press(named("Apply")[0])
+            answer("Remove")
+            compare(dlg.view, "manage")
+            refused("role", "manage-error")
         }
 
         function test_the_same_link_again_while_its_change_is_on_its_way() {
