@@ -13851,6 +13851,15 @@ impl qobject::ChatBackend {
                     }
                     arrived.push(chat);
                 }
+                RoamStep::Quote(i) => {
+                    let Some(rd) = view(&roamed[i]) else { continue };
+                    if let Some(d) = local {
+                        let d = with_their_quote(d, &rd, now);
+                        self.as_mut().drafts_mut().insert(chat.clone(), d);
+                    }
+                    tracing::info!("DRAFT quote changed on another device: {chat}");
+                    arrived.push(chat);
+                }
                 RoamStep::Conflict(i) => {
                     let Some(rd) = view(&roamed[i]) else { continue };
                     if let Some(d) = self.as_mut().drafts_mut().get_mut(&chat) {

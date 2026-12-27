@@ -216,6 +216,20 @@ fn another_devices_drafts_are_taken_offered_or_marked() {
             Some(shared("mine", 40, None, None)),
             Some("7"),
             vec![roamed("7", 60, &carded(Q))],
+            Quote(0),
+        ),
+        (
+            "shared, quoted there with another text",
+            Some(shared("mine", 40, None, None)),
+            Some("7"),
+            vec![roamed("7", 60, &(teams_card(Q) + "<p>new</p>"))],
+            Adopt(0),
+        ),
+        (
+            "shared, quoted there, gone here",
+            None,
+            Some("7"),
+            vec![roamed("7", 60, &carded(Q))],
             Adopt(0),
         ),
         (
@@ -223,7 +237,7 @@ fn another_devices_drafts_are_taken_offered_or_marked() {
             Some(shared("mine", 40, Some(Q), Some(Q))),
             Some("7"),
             vec![roamed("7", 60, words)],
-            Adopt(0),
+            Quote(0),
         ),
         (
             "shared, saved by an older OST, quoted here",
@@ -480,6 +494,64 @@ fn a_taken_drafts_quote_comes_and_goes_with_it() {
     // Theirs wins where it has one.
     let both = taken_draft(&theirs(70, Some(Q)), Some(&own), 70, 71);
     assert_eq!(id(&both).as_deref(), Some(Q));
+}
+
+/// A quote set, then dismissed on another device with the text as it is:
+/// the draft takes that alone. Its own form stays, with a pasted picture
+/// that isn't uploaded yet (its file doesn't roam, so theirs shows none),
+/// and so do its delivery option and schedule.
+#[test]
+fn a_quote_changed_there_leaves_the_drafts_own_pictures() {
+    let src = "file:///home/x/pasted.png";
+    let mine = Draft {
+        text: "mine\u{fffc}".into(),
+        html: format!("<p>mine<img src=\"{src}\" /></p>"),
+        media: vec![json!({
+            "kind": "pasted", "src": src, "path": src, "title": "image", "width": 60, "height": 40,
+        })],
+        importance: "urgent".into(),
+        schedule_ms: 1_900_000_000_000,
+        ..shared("mine", 40, None, None)
+    };
+    let (bare, _) = draft_teams_form(&mine);
+    assert!(
+        bare.contains("<img") && !bare.contains("pasted.png"),
+        "its file doesn't roam: {bare}"
+    );
+    let theirs = |r: &api::drafts::Roamed| RemoteDraft {
+        id: r.id.clone(),
+        client_message_id: r.client_message_id.clone(),
+        text: "mine".into(),
+        edit_html: "<p>mine</p>".into(),
+        time: r.time_ms as u64,
+        quote: api::messages::split_quote(&r.content).0,
+        ..Default::default()
+    };
+    let mut d = mine.clone();
+    for (r, at, quotes) in [
+        (roamed("7", 60, &(teams_card(Q) + &bare)), 61, Some(Q)),
+        (roamed("7", 70, &bare), 71, None),
+    ] {
+        let list = [r];
+        let step = |d: &Draft| roam_step(Some(d), Some("7"), CHAT, &list, |_| true);
+        assert_eq!(step(&d), Quote(0), "{quotes:?}");
+        d = with_their_quote(d, &theirs(&list[0]), at);
+        assert_eq!(quoted_id(d.quote.as_ref()), quotes);
+        // In step with it now: nothing more to take.
+        assert_eq!(step(&d), Leave, "{quotes:?}");
+        let place = d.roam.clone();
+        assert_eq!(place.as_ref().map(|p| p.synced), Some(at));
+        assert_eq!(
+            Draft {
+                quote: None,
+                time: mine.time,
+                roam: mine.roam.clone(),
+                ..d.clone()
+            },
+            mine,
+            "all but the quote as it was"
+        );
+    }
 }
 
 /// A quote set, changed or dismissed with the text as it was roams the

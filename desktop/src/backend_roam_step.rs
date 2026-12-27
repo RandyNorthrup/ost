@@ -6,7 +6,9 @@
 //! change of its quote roams this device's ([`roaming_its_quote`]). Teams' rules
 //! for the text; a draft's quote is part of it since TASK-1058.
 
-use super::{Draft, HashMap, RemoteDraft, api, draft_teams_form, quoted_id, same_draft_html};
+use super::{
+    Draft, HashMap, RemoteDraft, RoamState, api, draft_teams_form, quoted_id, same_draft_html,
+};
 use api::drafts::Roamed;
 
 /// `r` as this device shows it, from the message `raw` the list has for it
@@ -45,6 +47,9 @@ pub(super) enum RoamStep {
     Cleared { remove: bool },
     /// That draft becomes this chat's (`taken_draft`).
     Adopt(usize),
+    /// That draft is this one but for its quote, changed there: this one
+    /// takes the quote alone ([`with_their_quote`]).
+    Quote(usize),
     /// This one stays, and that one is offered (Teams' "Saved draft").
     Conflict(usize),
     /// That draft is this one: this one takes its place.
@@ -56,8 +61,8 @@ pub(super) enum RoamStep {
 /// whether one can be shown (`readable`).
 ///
 /// First the draft this device shares: deleted elsewhere, or changed there
-/// since they were in step (taken when this one hasn't changed since, else
-/// a conflict). Then another device's own: taken when there's none here,
+/// since they were in step (taken when this one hasn't changed since, its
+/// quote alone when only that did, else a conflict). Then another device's own: taken when there's none here,
 /// marked when it's the same, else a conflict, once for each version.
 ///
 /// The same text with no quote there is no other draft, whatever this one
@@ -95,10 +100,10 @@ pub(super) fn roam_step(
                 }
         });
         if r.time_ms.max(0) as u64 > synced && differs && readable(r) {
-            return if local.is_none() || untouched {
-                RoamStep::Adopt(i)
-            } else {
-                RoamStep::Conflict(i)
+            return match local {
+                Some(_) if !untouched => RoamStep::Conflict(i),
+                Some(d) if quote_beside_same_text(d, r).is_some() => RoamStep::Quote(i),
+                _ => RoamStep::Adopt(i),
             };
         }
     }
@@ -138,6 +143,23 @@ fn quote_beside_same_text(d: &Draft, r: &Roamed) -> Option<Option<String>> {
     let (quote, text) = api::messages::split_quote(&r.content);
     let (_, ours) = api::messages::split_quote(&draft_teams_form(d).0);
     same_draft_html(&ours, &text).then(|| quote.map(|q| q.message_id))
+}
+
+/// `d` with what `rd` quotes, in step with it at `now`: the rest of it is
+/// the same, and stays as this device has it. A picture that isn't uploaded
+/// yet roams without its file, so `rd` has none to show in its place.
+pub(super) fn with_their_quote(d: Draft, rd: &RemoteDraft, now: u64) -> Draft {
+    Draft {
+        time: rd.time.min(now),
+        quote: rd.quote.clone(),
+        roam: Some(RoamState {
+            id: rd.id.clone(),
+            client_message_id: rd.client_message_id.clone(),
+            synced: now,
+            roamed_quote: rd.quote.clone(),
+        }),
+        ..d
+    }
 }
 
 /// `change` (the box's options saved) made to the drafts, and whether
