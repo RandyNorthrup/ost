@@ -3,9 +3,11 @@ id: TASK-1261
 title: >-
   Sign out: Learn more's keyboard stop covers the whole link when it wraps, not
   only its last word
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@shell-agent'
 created_date: '2026-12-27T03:35:00Z'
+updated_date: '2026-12-27T06:07:00Z'
 labels:
   - bug
   - a11y
@@ -25,6 +27,22 @@ It is this one dialog, no shared part. SignOutDialog.qml writes the text and the
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 When Learn more wraps onto a second line, its focus ring and its accessible place cover all of the link's words
-- [ ] #2 The dialog's test shows the wrapped and the unwrapped case whatever fonts the machine has, and the wrapped one fails without the fix
+- [x] #1 When Learn more wraps onto a second line, its focus ring and its accessible place cover all of the link's words
+- [x] #2 The dialog's test shows the wrapped and the unwrapped case whatever fonts the machine has, and the wrapped one fails without the fix
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built on task-1261-signout-link (0bb08a761). SignOutDialog.qml keeps where the line before the last ends and splits the link's text where the last line can hold no more of it (FontMetrics); when part of it is on the line above, the stop is the box round both parts, with a ring round each.
+
+AC #1: test_learn_more_s_stop_covers_the_link_wrapped_or_not (desktop/tests/tst_sign_out_dialog.qml) finds every pixel where the Text itself lays the link (linkAt) and checks each is inside the stop and inside a ring, on one line and wrapped onto two.
+
+AC #2: the test chooses the dialog's width for one line and for two from where the Text lays the link, so both cases run whatever fonts the machine has; 11 passed on Qt 6.11.2 and 6.10.2. With main's SignOutDialog.qml it fails: 'link at line 0 x 484 outside the stop 0,20 34.9375x20'.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+When the Sign out dialog's Learn more link wraps onto a second line, its keyboard stop, focus rings and the place a screen reader is given cover all of the link, not only its last word. The dialog's test runs the wrapped and the unwrapped case whatever fonts the machine has.
+<!-- SECTION:FINAL_SUMMARY:END -->
