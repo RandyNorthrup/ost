@@ -1191,7 +1191,7 @@ Item {
                             color: frow.sel ? root.accent : root.th.surface
                             border.width: frow.sel ? 0 : 1; border.color: root.strong
                             FluentIcon { visible: frow.sel; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.onFill(circle, "white") }
-                            TapHandler { onTapped: root.clickCircle(frow.modelData, point.modifiers) }
+                            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.clickCircle(frow.modelData, point.modifiers) }
                             Accessible.role: Accessible.CheckBox
                             Accessible.name: frow.modelData.name
                             Accessible.checked: frow.sel
@@ -1222,7 +1222,7 @@ Item {
                                 font.family: root.th.font; font.pixelSize: 14; font.weight: frow.sel ? Font.DemiBold : Font.Normal
                                 color: root.th.onFill([hcFill6, card], root.ink)
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: frow.activate() }
+                                Item { anchors.fill: parent; TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: frow.activate() } }
                                 Accessible.role: Accessible.Link
                                 Accessible.name: frow.modelData.title || frow.modelData.name
                             }
@@ -2091,7 +2091,7 @@ Item {
                     text: sr.modelData.title || sr.modelData.name
                     font.family: root.th.font; font.pixelSize: 14; font.weight: sr.sel ? Font.DemiBold : Font.Normal; color: root.ink
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: root.openSharedFile(sr.modelData) }
+                    Item { anchors.fill: parent; TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.openSharedFile(sr.modelData) } }
                     Accessible.role: Accessible.Link
                     Accessible.name: text
                 }
@@ -2304,7 +2304,7 @@ Item {
             width: 32; height: 41.33
             Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: qsTr("+%1").arg(chips.plan.extra); font.family: root.th.font; font.pixelSize: 12; color: root.ink }
             HoverHandler { id: mh2; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: chips.more() }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: chips.more() }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("See %1 more items").arg(chips.plan.extra)
         }
@@ -2623,7 +2623,7 @@ Item {
         color: rth2.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : "transparent"
         FluentIcon { anchors.centerIn: parent; name: rtool.icon; size: 16; color: root.th.onFill(rtool, root.th.pick("#605E5C", "#D6D6D6", "#FFFFFF")) }
         HoverHandler { id: rth2; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: rtool.clicked() }
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: rtool.clicked() }
         ToolTip.visible: rth2.hovered
         ToolTip.text: tip
         ToolTip.delay: 500

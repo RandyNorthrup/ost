@@ -2220,7 +2220,7 @@ Item {
                                     }
                                 }
                                 HoverHandler { id: loch; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: pk.openLocation(frow.modelData) }
+                                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: pk.openLocation(frow.modelData) }
                                 ToolTip.visible: loch.hovered; ToolTip.delay: 500; ToolTip.text: (frow.modelData.location || []).join("/")
                                 Accessible.role: Accessible.Link
                                 Accessible.name: (frow.modelData.location || [])[0] || ""

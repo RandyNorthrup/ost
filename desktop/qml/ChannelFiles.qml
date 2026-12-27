@@ -209,7 +209,7 @@ Item {
                     color: mh.hovered ? root.ui.hc(root.ui.pane, root.ui.hcHighlight) : "transparent"
                     FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.ui.onFill(moreButton, root.ui.textStrong) }
                     HoverHandler { id: mh; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: actions.popup(frow.modelData, moreButton, 0, moreButton.height) }
+                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: actions.popup(frow.modelData, moreButton, 0, moreButton.height) }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("More options for %1").arg(frow.modelData.name)
                 }
