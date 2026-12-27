@@ -394,6 +394,11 @@ Item {
         }
         selectOnly(it)
     }
+    /// A click on an item's selection circle: Shift selects a range here too.
+    function clickCircle(it, modifiers) {
+        if (modifiers & Qt.ShiftModifier) selectRange(it, !!(modifiers & Qt.ControlModifier))
+        else toggle(it)
+    }
     // The Details pane follows the selected item.
     onSelectionChanged: if (details.item && selection.length === 1 && selection[0].id !== details.item.id) details.item = selection[0]
 
@@ -1186,7 +1191,7 @@ Item {
                             color: frow.sel ? root.accent : root.th.surface
                             border.width: frow.sel ? 0 : 1; border.color: root.strong
                             FluentIcon { visible: frow.sel; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.onFill(circle, "white") }
-                            TapHandler { onTapped: root.toggle(frow.modelData) }
+                            TapHandler { onTapped: root.clickCircle(frow.modelData, point.modifiers) }
                             Accessible.role: Accessible.CheckBox
                             Accessible.name: frow.modelData.name
                             Accessible.checked: frow.sel
@@ -2066,7 +2071,7 @@ Item {
                     color: sr.sel ? root.accent : root.th.surface
                     border.width: sr.sel ? 0 : 1; border.color: root.strong
                     FluentIcon { visible: sr.sel; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.onFill(srCircle, "white") }
-                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.toggle(sr.modelData) }
+                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.clickCircle(sr.modelData, point.modifiers) }
                     Accessible.role: Accessible.CheckBox
                     Accessible.name: sr.modelData.title || sr.modelData.name
                     Accessible.checked: sr.sel
@@ -2421,7 +2426,7 @@ Item {
             color: tile.sel ? root.accent : root.th.surface
             border.width: tile.sel ? 0 : 1; border.color: root.strong
             FluentIcon { visible: tile.sel; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.onFill(hcFill7, "white") }
-            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.toggle(tile.modelData) }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.clickCircle(tile.modelData, point.modifiers) }
             Accessible.role: Accessible.CheckBox
             Accessible.name: tile.modelData.name
             Accessible.checked: tile.sel

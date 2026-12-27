@@ -75,6 +75,17 @@ Item {
             mouseClick(it, x, y, Qt.LeftButton, mods || Qt.NoModifier)
         }
 
+        // The item's selection circle, which has its own handler.
+        function clickCircle(v, name, mods) {
+            let it = null
+            tryVerify(() => !!(it = item(v, name)), 2000, name + " drawn")
+            mouseMove(it, it.width / 2, it.height / 2)
+            const box = Array.from(it.children).find(c => c.Accessible.role === Accessible.CheckBox)
+            verify(box, name + " has a selection circle")
+            tryVerify(() => box.visible, 1000, name + "'s circle shown")
+            mouseClick(box, box.width / 2, box.height / 2, Qt.LeftButton, mods || Qt.NoModifier)
+        }
+
         function inFolder(v) { v.open("myfiles"); v.openFolder("Work", "d1", "w") }
         function sortedIds(v) { return v.selectedIds.slice().sort() }
 
@@ -219,6 +230,35 @@ Item {
             click(v, "Plans", Qt.ControlModifier | Qt.ShiftModifier)
             compare(sortedIds(v), ["d2", "d4", "f1", "f5"])
             compare(v.trail.length, 2, "Ctrl+Shift+click on folder tile did not open it")
+        }
+
+        // Shift and Ctrl+Shift do the same on an item's selection circle as on
+        // the item, on all three kinds of lists.
+        function test_selection_circles_data() {
+            const folder = { view: "folder", drive_id: "d1", item_id: "w", items: mixedItems }
+            const list = { tiles: false, range: ["f1", "d2", "f3", "d4", "f5"], add: ["Budget.xlsx", "Notes.docx", "Slides.pptx"], both: ["d4", "f1", "f3", "f5"] }
+            return [
+                Object.assign({ tag: "folder", open: inFolder, data: folder }, list),
+                Object.assign({ tag: "home", open: v => v.open("recent"), data: { view: "recent", items: mixedItems } }, list),
+                { tag: "tiles", open: inFolder, data: folder, tiles: true, range: ["f1", "f3", "f5"], add: ["Slides.pptx", "Plans", "Budget.xlsx"], both: ["d2", "d4", "f1", "f5"] }
+            ]
+        }
+        function test_selection_circles(row) {
+            const v = view(row.open, row.data)
+            if (row.tiles) {
+                v.setViewForTest("tiles")
+                tryVerify(() => v.tilesShown, 1000)
+                waitForRendering(v)
+            }
+            click(v, "Budget.xlsx")
+            clickCircle(v, "Slides.pptx", Qt.ShiftModifier)
+            compare(v.selectedIds, row.range)
+
+            // One item picked, a second added, then the range from the second.
+            click(v, row.add[0])
+            click(v, row.add[1], Qt.ControlModifier)
+            clickCircle(v, row.add[2], Qt.ControlModifier | Qt.ShiftModifier)
+            compare(sortedIds(v), row.both)
         }
 
         // Shift+click when nothing has been clicked yet selects just the
