@@ -3,11 +3,11 @@ id: TASK-0960
 title: >-
   Chat: a refused or failed pop-out new chat doesn't pop out the next chat
   opened
-status: Done
+status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-22T01:11:00Z'
-updated_date: '2026-12-27T00:18:00Z'
+updated_date: '2026-12-27T00:53:00Z'
 labels:
   - chat
   - bug
@@ -25,6 +25,7 @@ Found in the TASK-0946 sweep (2026-12-22) of window- and backend-wide values the
 <!-- AC:BEGIN -->
 - [x] #1 popOutChatName is cleared on every refusal, failure and early return
 - [x] #2 Test
+- [ ] #3 Seen live: a pop-out new chat with a person whose chat is open gets its own window, and the next chat opened stays in the main window
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -44,12 +45,9 @@ AC #2: desktop/tests/tst_new_chat_first_messages.qml, 5 new tests. With main's l
 Not checked live in OST.
 
 Live look (with the compose slot):
-1. Ctrl+Shift+N, a chat that is refused (a person who can't be reached, or the network off when you send): no chat window opens. Then click any chat in the list: it opens in the main window, not in one of its own.
-2. Ctrl+Shift+N to a person whose chat is open in the main window already, send: that chat gets its own window, titled with its own name.
+1. Ctrl+Shift+N to a person whose chat is open in the main window already, send: that chat gets its own window, titled with its own name. Then click another chat in the list: it opens in the main window. (Without the fix it is the other way round.)
+2. If one can be had: a chat Teams refuses. No chat window opens, and the next chat clicked opens in the main window.
+
+Built so far: Only the chat started from a New message window opens in a window of its own; one that was refused or failed no longer sends the next chat you open into a window.
+Open: the live look.
 <!-- SECTION:NOTES:END -->
-
-## Final Summary
-
-<!-- SECTION:FINAL_SUMMARY:BEGIN -->
-Only the chat started from a New message window opens in a window of its own; one that was refused or failed no longer sends the next chat you open into a window.
-<!-- SECTION:FINAL_SUMMARY:END -->
