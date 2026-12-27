@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-14T03:39:00Z'
-updated_date: '2026-12-27T02:19:00Z'
+updated_date: '2026-12-27T03:53:00Z'
 labels:
   - desktop
   - notifications
@@ -32,7 +32,7 @@ Live on linuxlt 2026-12-14 (KDE Plasma 6, KWin 6.6, #456 c9aa3f38): under XWayla
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Built on claude/task-0801 (Claude cloud), read and landed here. desktop/src/work_area.rs decides the area (pure, 18 tests); native.cpp reads the X properties through Qt's own libxcb each time a banner is placed (shown, resized or its corner changed) and falls back to Qt's area when it can't.
+Built so far: desktop/src/work_area.rs (coded by a Claude cloud agent, reviewed here) decides the area (pure, 18 tests); native.cpp reads the X properties through Qt's own libxcb each time a banner is placed (shown, resized or its corner changed) and falls back to Qt's area when it can't.
 
 Cause: with several monitors Qt 6.10.2's availableGeometry() under X11 is the whole monitor (it applies _NET_WORKAREA only with one), so every panel on the primary monitor was missed, not only one at an inner edge.
 
@@ -44,5 +44,7 @@ Cause: with several monitors Qt 6.10.2's availableGeometry() under X11 is the wh
 
 Known limits: a margin a window manager keeps without a dock is missed with several monitors, more than one X screen (:0.1) keeps Qt's area, and a panel that appears while a banner is up doesn't move it; all three as before.
 
-Along with it: a harness run exits with the status its QML ended it with. main.rs passed it on for two flags and the load failure only, so a run the picture timer cut short exited 0 instead of 3.
+Checked on a Claude cloud machine at 6214c597f (branch commit before the merge), 2026-12-27: 1214 desktop tests passed and 1 ignored, clippy clean with and without the test harness, QML and C++ lint clean, clang-tidy 14 of 14 files. Ten faults put in on purpose, in three builds, turned exactly the predicted tests red (4, 4 and 3), each at its compare.
+
+Along with it: a harness run exits with the status its QML ended it with. main.rs passed it on for two flags and the load failure only, so a run the picture timer cut short exited 0 instead of 3. Read back in the same run: 0 for a good check, 1 for a broken file, 3 for a run cut short, 7 for a mode whose own file is broken; with the old condition put back, the run cut short gave 0.
 <!-- SECTION:NOTES:END -->
