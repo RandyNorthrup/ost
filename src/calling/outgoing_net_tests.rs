@@ -3887,6 +3887,20 @@ async fn a_moved_leg_is_told_when_the_old_one_wasnt() {
     assert!(server.requests_to(&leg("callLeg")).is_empty());
 }
 
+/// A request that got no answer says so without its link (the retry at a
+/// new push address logs the whole error).
+#[tokio::test]
+async fn a_conversation_request_without_an_answer_doesnt_name_its_link() {
+    let server = server();
+    server.on("POST", &l("notificationLinks"), |_| Reply::hang_up());
+    let c = call();
+    let update = c.links_update_here().expect("an update");
+    let e = update.send().await.unwrap_err();
+    let text = format!("{e:#}");
+    assert!(text.contains("failed to send"), "{text}");
+    assert!(!text.contains("https:"), "{text}");
+}
+
 /// Let in from the lobby: the keep-alive goes to the meeting's conversation.
 #[tokio::test]
 async fn the_keep_alive_follows_the_conversation_out_of_the_lobby() {

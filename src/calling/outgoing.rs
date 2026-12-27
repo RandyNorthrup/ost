@@ -4482,6 +4482,8 @@ async fn cc_send_in_call(
         None => send(None, &key.token_or_err().await?),
     }
     .await
+    // (Its link names the conversation: not in an error that is logged.)
+    .map_err(reqwest::Error::without_url)
     .with_context(|| format!("{what} failed to send"))?;
     // A conversation that doesn't take the user's token yet (Teams asks
     // the service's WWW-Authenticate for the token types it takes): the
@@ -4490,6 +4492,7 @@ async fn cc_send_in_call(
         tracing::info!("{what}: the call refused the IC3 token, sending the Skype token");
         resp = send(None, &key.token_or_err().await?)
             .await
+            .map_err(reqwest::Error::without_url)
             .with_context(|| format!("{what} failed to send"))?;
     }
     let status = resp.status();
