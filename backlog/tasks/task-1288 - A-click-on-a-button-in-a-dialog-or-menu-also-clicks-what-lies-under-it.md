@@ -4,6 +4,7 @@ title: A click on a button in a dialog or menu also clicks what lies under it
 status: To Do
 assignee: []
 created_date: '2026-12-27T06:08:00Z'
+updated_date: '2026-12-27T15:32:00Z'
 labels:
   - bug
   - qml
@@ -25,3 +26,9 @@ Close in the Create team dialog also opens the template card that lies under it 
 - [ ] #4 The lint finds a popup without the shared part (red drill)
 - [ ] #5 Whether v0.6.9 has it is read with the same matrix on its own files
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Known and left (2026-12-27): a popup that closes on the press itself, not on letting go. No popup of the app does that today (every mouse handler that closes one acts on letting go). If one ever does, and the app hangs for a moment just then while the person already starts to drag something on the page, that one drag does nothing: the chat or the window stays where it is, and dragging again works. Without the hang the drag works at once. Why: the popup's shield never hears that such a press ended, so the page's drags come back only with the next turn of the event loop (popup_press.mjs, release).
+<!-- SECTION:NOTES:END -->
