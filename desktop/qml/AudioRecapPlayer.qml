@@ -234,7 +234,7 @@ Window {
         FluentIcon { anchors.centerIn: parent; name: sb.icon; size: sb.iconSize; color: win.th.textStrong }
         HoverHandler { id: sbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: sb.clicked() }
-        activeFocusOnTab: stop
+        activeFocusOnTab: stop  // focus-stop: fixed per button
         Keys.onReturnPressed: e => { if (KeyPress.acts(e)) sb.clicked() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e)) sb.clicked() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e)) sb.clicked() }

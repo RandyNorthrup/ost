@@ -1302,7 +1302,7 @@ Window {
         FluentIcon { anchors.centerIn: parent; name: ib.icon; size: 20; color: win.th.onFill(ib, win.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
         HoverHandler { id: ibh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ib.clicked() }
-        activeFocusOnTab: stop
+        activeFocusOnTab: stop  // focus-stop: fixed per button
         Keys.onReturnPressed: e => { if (KeyPress.acts(e)) ib.pressByKeys() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e)) ib.pressByKeys() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e)) ib.pressByKeys() }
