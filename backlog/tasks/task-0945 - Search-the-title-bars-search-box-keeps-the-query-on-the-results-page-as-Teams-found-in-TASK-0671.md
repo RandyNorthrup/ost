@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-22T00:11:00Z'
-updated_date: '2026-12-25T19:37:00Z'
+updated_date: '2026-12-27T02:02:00Z'
 labels:
   - search
   - parity
@@ -46,4 +46,11 @@ Slot s0945a, testpc2, 2026-12-23 20:30–20:43 UTC (OST Test 2; Teams 26334 read
 - Pictures of each state in each theme are kept with the slot's output. 0 QML errors. OST stopped, its tokens and folders removed, testpc2 muted.
 
 Backlog collection 2026-12-25 (status checked against origin/main 5a02ebc4d): In Progress, not To Do: the box's behaviour is on main (74280254b). Slot s0945a (2026-12-23) read the kept query in Light, Dark and High contrast and the box emptied on leaving; not read yet: the clear button, the box after Back (AC #2's second half), and clearing (AC #3). No criterion is ticked until those are read.
+
+Built so far on task-0945-search-box (2026-12-27; written with Gemini Neon, reviewed and reduced):
+- Leaving the results page empties the box with the keyboard in it too (before, Ctrl+E on the page and then Chat left the words there). Main.qml: the results page's onShownChanged; TitleBar.qml: leaveResults.
+- High contrast: the clear button's glyph turns black on the light hover fill. Below 720 px Ctrl+E unfolds the box, and words in it keep it unfolded.
+- Tests: tst_title_bar_search_box.qml (the query and its clear button in Light, Dark and High contrast; leaving with the keyboard in the box and elsewhere; Back; clearing by button, by hand and with Escape; a narrow window) and search_box_results.test.mjs (Main.qml's two handlers). A cloud run at 3d05a5f2f in CI's image: all 171 QML test files, 824 Node tests and ost-desktop's 1196 Rust tests pass, qmllint is at its baseline. On main's old files 7 of the 11 QML cases and 2 of the 3 Node tests fail; each of seven drills turned its own tests red.
+
+Still open for the ticks: one look at the running app, about 5 minutes on a test PC, signed in: --search-box-test now logs `clear` (the clear button shows) next to the box's text, at the results, in Chat and after Back, in each theme. Clearing (#3) is proven by the tests alone.
 <!-- SECTION:NOTES:END -->
