@@ -6,6 +6,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import QtQuick.Shapes
+import "key_press.mjs" as KeyPress
 
 // Add a background image (the announcement banner's Upload an image;
 // Teams' dialog, measured on winpc 2026-11-09): 918 wide, padding 27 32 32,
@@ -71,6 +72,18 @@ Popup {
     }
     Image { id: preview; visible: false; source: dlg.source; asynchronous: true }
 
+    // Fluent's keyboard outline (strokeFocus2, 2 px), `out` round what has
+    // the focus: only the keyboard gives it to a button or a link here. A
+    // `filled` button's is #1AEBFF in High contrast, where its fill is white.
+    component Ring: Rectangle {
+        property real corner: 4
+        property real out: 0
+        property bool filled: false
+        visible: parent.activeFocus
+        anchors.fill: parent; anchors.margins: -out
+        radius: corner + out; color: "transparent"
+        border.width: 2; border.color: dlg.th.pick("#000000", "#FFFFFF", filled ? "#1AEBFF" : "#FFFFFF")
+    }
     component OutlineButton: Rectangle {
         id: ob
         property string icon
@@ -87,6 +100,12 @@ Popup {
         }
         HoverHandler { id: obHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ob.clicked() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) ob.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) ob.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) ob.clicked() }
+        Accessible.onPressAction: ob.clicked()
+        Ring {}
         Accessible.role: Accessible.Button
         Accessible.name: label
     }
@@ -112,6 +131,12 @@ Popup {
                     FluentIcon { anchors.centerIn: parent; size: 16; name: "dismiss-16"; color: dlg.th.onFill(hcFill1, dlg.th.text) }
                     HoverHandler { id: xHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: dlg.close() }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) dlg.close() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) dlg.close() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) dlg.close() }
+                    Accessible.onPressAction: dlg.close()
+                    Ring {}
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Cancel")
                 }
@@ -143,11 +168,6 @@ Popup {
                         text: qsTr("To get the best result, choose an image that's at least %1x%2 px.").arg(848).arg(244)
                         font.family: dlg.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
                         color: dlg.th.pick("#0F0F0F", "#FFFFFF", "#FFFFFF")
-                    }
-                    OutlineButton {
-                        x: parent.width - 14.3 - width; y: 314
-                        icon: "arrow-upload-20"; label: qsTr("Upload an image")
-                        onClicked: dlg.pickFile()
                     }
                 }
 
@@ -184,11 +204,13 @@ Popup {
                     WheelHandler {
                         onWheel: event => { dlg.zoom = Math.max(1, Math.min(4, dlg.zoom + event.angleDelta.y / 120 * 0.05 * 2)) }
                     }
-                    OutlineButton {
-                        x: 712.4; y: 251.8
-                        icon: "arrow-upload-20"; label: qsTr("Upload an image")
-                        onClicked: dlg.pickFile()
-                    }
+                }
+                // In the drop area's corner, or on the picture: one button,
+                // so it keeps the keyboard's focus when a picture is picked.
+                OutlineButton {
+                    x: dlg.hasPicture ? area.x + 712.4 : 32 + 854 - 14.3 - width; y: dlg.hasPicture ? area.y + 251.8 : 60.7 + 314
+                    icon: "arrow-upload-20"; label: qsTr("Upload an image")
+                    onClicked: dlg.pickFile()
                 }
                 // Zoom.
                 Slider {
@@ -208,6 +230,11 @@ Popup {
                         y: (zoomSlider.height - 10) / 2
                         width: 10; height: 10; radius: 5
                         color: dlg.th.textSecondary
+                        Rectangle {
+                            visible: zoomSlider.visualFocus
+                            anchors.fill: parent; anchors.margins: -4; radius: 9; color: "transparent"
+                            border.width: 2; border.color: dlg.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+                        }
                     }
                     Accessible.name: qsTr("Image Crop slider. The number value represents amplifying multiplier.")
                 }
@@ -231,6 +258,12 @@ Popup {
                     Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(hcFill2, dlg.th.text) }
                     HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: dlg.close() }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) dlg.close() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) dlg.close() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) dlg.close() }
+                    Accessible.onPressAction: dlg.close()
+                    Ring {}
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Cancel")
                 }
                 Rectangle {
@@ -242,6 +275,12 @@ Popup {
                     Text { anchors.centerIn: parent; text: qsTr("Done"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(hcFill3, "white") }
                     HoverHandler { id: doneHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: dlg.finish() }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) dlg.finish() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) dlg.finish() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) dlg.finish() }
+                    Accessible.onPressAction: dlg.finish()
+                    Ring { filled: true; out: 2 }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Done")
                 }
             }
