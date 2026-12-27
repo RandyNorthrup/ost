@@ -897,7 +897,7 @@ impl qobject::AppHostBackend {
         // Only a channel has a channel's tabs (Posts, Shared, its own): a
         // load asked for a chat (the conversation switching from a channel
         // to a chat) would give the chat those.
-        if !(channel.ends_with("@thread.tacv2") || channel.ends_with("@thread.skype")) {
+        if !api::is_channel_thread(&channel) {
             return;
         }
         self.as_mut().rust_mut().channel_tabs_name = name.clone();

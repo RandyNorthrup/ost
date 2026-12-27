@@ -225,6 +225,51 @@ pub fn known_one_on_one_thread(chat_id: &str) -> bool {
         .is_some_and(|s| s.contains(chat_id))
 }
 
+/// Whether a conversation of the chat list with an old `@thread.skype` id is
+/// a group chat (one made in Skype, which Teams for personal use goes on
+/// listing) and not a team's old channel, as Teams 26334 tells them apart:
+/// a team's thread is a "space" and a channel's a "topic"; one of any other
+/// type, or of none, is a chat (TASK-1317).
+fn is_skype_group(
+    id: &str,
+    thread: Option<&std::collections::HashMap<String, serde_json::Value>>,
+) -> bool {
+    id.ends_with("@thread.skype")
+        && thread.is_some_and(|t| {
+            let kind = t.get("threadType").and_then(|v| v.as_str());
+            !matches!(
+                kind.unwrap_or_default().to_ascii_lowercase().as_str(),
+                "space" | "topic"
+            )
+        })
+}
+
+/// The group chats made in Skype ([`is_skype_group`]), as the chat list last
+/// named them: their id alone reads as a team's old channel's.
+static SKYPE_GROUPS: std::sync::RwLock<Option<std::collections::HashSet<String>>> =
+    std::sync::RwLock::new(None);
+
+pub(crate) fn note_skype_group(id: &str) {
+    SKYPE_GROUPS
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .insert(id.to_string());
+}
+
+/// Whether a conversation id is a team's or a channel's: a `@thread.tacv2`
+/// one, or an old `@thread.skype` one the chat list doesn't know as a group
+/// chat.
+pub fn is_channel_thread(id: &str) -> bool {
+    id.ends_with("@thread.tacv2")
+        || (id.ends_with("@thread.skype")
+            && !SKYPE_GROUPS
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .is_some_and(|s| s.contains(id)))
+}
+
 /// One-on-one chats the chat list knows as a bot's ([`ChatInfo::bot`]):
 /// their id has the same shape as a person's 1:1 (`19:{you}_{bot's app
 /// id}@unq.gbl.spaces`), so a call can't take its callee from the id.
@@ -4448,11 +4493,7 @@ pub fn listed_chats(chats: Vec<ChatInfo>, my_name: &str) -> Vec<ChatInfo> {
         if c.id == "48:notes" {
             c.name = notes_name(my_name);
             notes = Some(c);
-        } else if !c.id.starts_with("48:")
-            && !c.id.ends_with("@thread.tacv2")
-            && !c.id.ends_with("@thread.skype")
-            && !c.unlisted
-            && !c.hidden
+        } else if !c.id.starts_with("48:") && !is_channel_thread(&c.id) && !c.unlisted && !c.hidden
         {
             rest.push(c);
         }
@@ -4927,11 +4968,9 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
             let id = c.id.as_deref()?;
             let p = c.thread_properties.as_ref()?;
             let chat = p.extra.get("threadType").and_then(|t| t.as_str()) == Some("chat");
-            (chat
-                && id.starts_with("19:")
-                && id.ends_with("@thread.v2")
-                && !id.starts_with("19:meeting_"))
-            .then(|| {
+            let group = (chat && id.starts_with("19:") && id.ends_with("@thread.v2"))
+                || is_skype_group(id, Some(&p.extra));
+            (group && !id.starts_with("19:meeting_")).then(|| {
                 let roster = p
                     .extra
                     .get("rosterVersion")
@@ -4951,11 +4990,9 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
             let id = c.id.as_deref()?;
             let p = c.thread_properties.as_ref()?;
             let chat = p.extra.get("threadType").and_then(|t| t.as_str()) == Some("chat");
-            (chat
-                && id.starts_with("19:")
-                && id.ends_with("@thread.v2")
-                && !id.starts_with("19:meeting_"))
-            .then(|| {
+            let group = (chat && id.starts_with("19:") && id.ends_with("@thread.v2"))
+                || is_skype_group(id, Some(&p.extra));
+            (group && !id.starts_with("19:meeting_")).then(|| {
                 let roster = p
                     .extra
                     .get("rosterVersion")
@@ -4983,6 +5020,9 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         // Teams free's call log stream is a system stream, not a chat.
         if is_system_stream(&id, conv.thread_properties.as_ref().map(|p| &p.extra)) {
             continue;
+        }
+        if is_skype_group(&id, conv.thread_properties.as_ref().map(|p| &p.extra)) {
+            note_skype_group(&id);
         }
         remember_listed_topics([(
             id.clone(),
@@ -7314,6 +7354,9 @@ mod list_members_tests;
 #[cfg(test)]
 #[path = "chat_net_tests.rs"]
 mod net_tests;
+#[cfg(test)]
+#[path = "chat_skype_groups_tests.rs"]
+mod skype_groups_tests;
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]

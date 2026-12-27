@@ -42,6 +42,11 @@ pub fn loopback_client() -> reqwest::ClientBuilder {
     reqwest::Client::builder().no_proxy()
 }
 
+/// The chat list names `id` as a group chat made in Skype.
+pub fn chat_list_names_skype_group(id: &str) {
+    crate::api::note_skype_group(id);
+}
+
 /// One request the server received.
 #[derive(Debug, Clone)]
 pub struct Request {

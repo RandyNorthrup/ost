@@ -2403,7 +2403,7 @@ pub fn messages_url(
     sync_state: Option<&str>,
 ) -> String {
     let enc = |v: &str| url::form_urlencoded::byte_serialize(v.as_bytes()).collect::<String>();
-    let channel = chat_id.ends_with("@thread.tacv2") || chat_id.ends_with("@thread.skype");
+    let channel = super::chat::is_channel_thread(chat_id);
     let mut url = format!(
         "{base}/v1/users/ME/conversations/{}/messages?view=msnp24Equivalent{}&pageSize={page_size}",
         enc(chat_id),
@@ -2661,9 +2661,7 @@ pub fn undoable(m: &MessageView, deleted_for: Option<std::time::Duration>) -> bo
 /// tombstones: a channel (its thread) and a post's reply chain
 /// (`<channel>;messageid=<post>`), not a chat.
 pub fn keeps_tombstones(chat_id: &str) -> bool {
-    chat_id.contains(";messageid=")
-        || chat_id.ends_with("@thread.tacv2")
-        || chat_id.ends_with("@thread.skype")
+    chat_id.contains(";messageid=") || super::chat::is_channel_thread(chat_id)
 }
 
 /// Someone else's deleted message as its tombstone: the view its sender

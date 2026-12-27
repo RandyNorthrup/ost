@@ -8238,8 +8238,7 @@ const TYPING_MAX_MEMBERS: usize = 20;
 pub(crate) fn typing_goes_to(chat_id: &str, members: usize) -> bool {
     !(chat_id.is_empty()
         || chat_id.contains(";messageid=")
-        || chat_id.ends_with("@thread.tacv2")
-        || chat_id.ends_with("@thread.skype")
+        || api::is_channel_thread(chat_id)
         || chat_id.contains("preview-")
         || chat_id == "newchat"
         || members <= 1
@@ -8869,6 +8868,13 @@ fn apply_woken(rows: &mut [serde_json::Value], w: &api::meeting_wake::Woken) -> 
     w.wake.any()
 }
 
+/// Whether the chat list has a row for this conversation. 48:… threads are
+/// system streams (call logs, notifications, mentions), not chats; Teams
+/// doesn't list them. A channel is listed under its team.
+fn has_chat_row(id: &str) -> bool {
+    !id.starts_with("48:") && !api::is_channel_thread(id)
+}
+
 async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
     let client = TeamsClient::new().await?;
     // (This account's kept ECS settings before the list is decided: its
@@ -8946,12 +8952,7 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
     })];
     let rest: Vec<_> = chats
         .iter()
-        // 48:… threads are system streams (call logs, notifications,
-        // mentions), not chats; Teams does not list them.
-        .filter(|c| !c.id.starts_with("48:"))
-        // Channels (…@thread.tacv2 / @thread.skype) are listed under their
-        // team, not with the chats.
-        .filter(|c| !c.id.ends_with("@thread.tacv2") && !c.id.ends_with("@thread.skype"))
+        .filter(|c| has_chat_row(&c.id))
         .map(|c| {
             let mut row = json!({
                 "id": c.id,
@@ -12529,7 +12530,7 @@ const THREAD_OLDER_PAGES: usize = 4;
 /// tombstones: a posts channel does (TASK-0410); a threads channel is
 /// shown as a chat, which keeps only yours deleted here, and so is a chat.
 fn channel_keeps_tombstones(channel: &str, threads: bool) -> bool {
-    !threads && (channel.ends_with("@thread.tacv2") || channel.ends_with("@thread.skype"))
+    !threads && api::is_channel_thread(channel)
 }
 
 fn is_post_thread(key: &str) -> bool {

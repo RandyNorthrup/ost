@@ -371,7 +371,7 @@ pub fn listed_facts(id: &str) -> Option<ThreadFacts> {
     }
     // (A channel the chat list also had is named only from the teams list:
     // its topic alone isn't its team and channel.)
-    if id.ends_with("@thread.tacv2") || id.ends_with("@thread.skype") {
+    if super::chat::is_channel_thread(id) {
         return None;
     }
     let topic = super::chat::listed_chat_topic(id)?;
@@ -620,10 +620,10 @@ async fn resolve(client: &TeamsClient, items: &mut Vec<ActivityItem>) {
     // A channel the teams list will name: the start reads it alongside
     // Activity (TASK-0873), so its first read is waited for (8 s at most)
     // rather than each channel's thread read.
-    if threads.iter().any(|t| {
-        (t.ends_with("@thread.tacv2") || t.ends_with("@thread.skype"))
-            && super::teams::listed_channel(t).is_none()
-    }) {
+    if threads
+        .iter()
+        .any(|t| super::chat::is_channel_thread(t) && super::teams::listed_channel(t).is_none())
+    {
         super::teams::teams_list_read(TEAMS_LIST_WAIT).await;
     }
     // (two at a time: the chat service throttles a burst, and once it has,

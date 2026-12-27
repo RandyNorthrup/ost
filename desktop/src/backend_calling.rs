@@ -8010,7 +8010,7 @@ impl qobject::CallBackend {
                 anyhow::Ok(teams_cli::calling::roster::invitees_json(&list, &users))
             };
             let suggestions = async {
-                if !thread.ends_with("@thread.tacv2") && !thread.ends_with("@thread.skype") {
+                if !api::is_channel_thread(&thread) {
                     return Ok(Vec::new());
                 }
                 let people = api::channels::channel_people_first(&client, &thread, 5).await?;

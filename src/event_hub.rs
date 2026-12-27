@@ -682,8 +682,7 @@ fn is_whole_new_message(ev: &Value, types: &[&str]) -> bool {
 fn is_chat_conversation(id: &str) -> bool {
     (id.starts_with("19:") || id.starts_with("8:"))
         && !id.contains(';')
-        && !id.ends_with("@thread.tacv2")
-        && !id.ends_with("@thread.skype")
+        && !crate::api::is_channel_thread(id)
 }
 
 /// [`ChatPush::whole_messages`].
