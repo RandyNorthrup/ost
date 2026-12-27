@@ -455,6 +455,34 @@ mod tests {
         assert!(r.context.contains("Last message: Can you do it?"));
         assert!(r.context.contains("Suggestions: Yes"));
     }
+
+    /// A set pushed while the conversation was being read stands: the
+    /// read's may be from before it. Each account has its own.
+    #[test]
+    fn a_set_pushed_during_a_read_stands() {
+        let server = crate::test_support::MockServer::start();
+        let client = server.sign_in();
+        let me = client.self_mri().unwrap();
+        let chat = "19:pushed-unit1099@thread.v2";
+        let set = |text: &str| {
+            serde_json::json!({ "suggestedActivities": [{ "timestamp": "1", "replyToId": "7",
+                "suggestedActions": { "actions": [{ "title": text, "value": text,
+                    "channelData": { "type": "reply", "utcTime": "1" } }] } }] })
+            .to_string()
+        };
+        let read = |text: &str| serde_json::json!({ "properties": { "quickReplyAugmentation": set(text) } });
+        let shown = |owner: &str| kept(owner, chat).map(|s| s.map(|s| s.replies[0].title.clone()));
+        assert_eq!(shown(&me), None, "not known: a read tells");
+        let asked = pushes(&client, chat);
+        note_read(&client, chat, asked, &read("old"));
+        assert_eq!(shown(&me), Some(Some("old".into())));
+        note_pushed(&me, chat, &set("pushed"));
+        note_read(&client, chat, asked, &read("old"));
+        assert_eq!(shown(&me), Some(Some("pushed".into())));
+        note_read(&client, chat, pushes(&client, chat), &serde_json::json!({}));
+        assert_eq!(shown(&me), Some(None), "read since: none any more");
+        assert_eq!(shown("8:orgid:someone-else"), None);
+    }
 }
 
 #[cfg(test)]
