@@ -653,6 +653,107 @@ mod tests {
         ),
     ];
 
+    /// A sent message read back as its sender's app reads it (Teams'
+    /// HTML and its mentions, from this account).
+    fn received(
+        content: &str,
+        mentions: &[teams_cli::api::messages::OutMention],
+    ) -> teams_cli::api::messages::MessageView {
+        let m = serde_json::json!({
+            "id": "1797000000010", "messagetype": "RichText/Html", "content": content,
+            "from": "https://x/contacts/8:orgid:me", "imdisplayname": "Me",
+            "properties": { "mentions": serde_json::to_string(mentions).unwrap() },
+        });
+        teams_cli::api::messages::message_view(&m, "8:orgid:me", "Me").expect("a message")
+    }
+
+    /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
+    /// A mention inside a quote stays a mention of the same person, inside
+    /// the quote, however often it is edited and sent.
+    fn a_mention_in_a_quote_stays_a_mention_of_the_same_person() {
+        const MRI: &str = "8:orgid:00000000-0000-0000-0000-0000000000a1";
+        let mut edit = format!(
+            "<blockquote><p>hi <a href=\"mention:{MRI}\">Ann Lee</a></p></blockquote><p>end</p>"
+        );
+        let mut first = None;
+        for round in 1..=3 {
+            let (html, mentions) =
+                teams_cli::api::messages::teams_html_with_media(&edit_html(&edit), &[]);
+            let (open, mention, close) = (
+                html.find("<blockquote>"),
+                html.find("schema.skype.com/Mention"),
+                html.find("</blockquote>"),
+            );
+            assert!(
+                open < mention && mention < close && open.is_some(),
+                "round {round}: the mention isn't inside the quote: {html}"
+            );
+            assert_eq!(mentions.len(), 1, "round {round}: {html}");
+            assert_eq!(
+                (
+                    mentions[0].mri.as_str(),
+                    mentions[0].display_name.as_str(),
+                    mentions[0].mention_type
+                ),
+                (MRI, "Ann Lee", "person"),
+                "round {round}"
+            );
+            assert_eq!(
+                first.get_or_insert_with(|| html.clone()),
+                &html,
+                "round {round}"
+            );
+            edit = received(&html, &mentions).edit_html;
+            assert!(
+                edit.contains(&format!("href=\"mention:{MRI}")),
+                "round {round}: {edit}"
+            );
+        }
+    }
+
+    /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
+    /// An edited reply keeps its reply quote as it was sent: that quote is
+    /// never in the box (the app splits it off), so the import step leaves
+    /// it alone, while a quote typed in the reply stays the box's.
+    fn an_edited_reply_keeps_its_reply_quote_as_sent() {
+        use teams_cli::api::messages::{
+            Quote, edit_body, quote_html, split_quote, teams_html_with_media,
+        };
+        let q = Quote {
+            message_id: "1797000000004".into(),
+            sender_mri: "8:orgid:00000000-0000-0000-0000-0000000000a1".into(),
+            sender_name: "Ann Lee".into(),
+            preview: "the plan".into(),
+        };
+        let sent = format!(
+            "{}<p>my answer</p><blockquote><p>q</p></blockquote>",
+            quote_html(&q)
+        );
+        let view = received(&sent, &[]);
+        assert_eq!(view.quote.as_ref(), Some(&q));
+        assert!(
+            !view.edit_html.contains("schema.skype.com/Reply"),
+            "{}",
+            view.edit_html
+        );
+        let (boxed, _) = edit_steps(&view.edit_html, "start;type:so ");
+        let content = teams_html_with_media(&boxed, &[]).0;
+        let body = edit_body(
+            &serde_json::json!({ "content": sent }),
+            &content,
+            view.quote.as_ref(),
+            1,
+        );
+        let put = body["content"].as_str().unwrap();
+        assert!(put.starts_with(&quote_html(&q)), "{put}");
+        let (back, text) = split_quote(put);
+        assert_eq!(back, Some(q));
+        assert_eq!(
+            text,
+            teams_html_with_media("<p>so my answer</p><blockquote><p>q</p></blockquote>", &[]).0
+        );
+    }
+
     /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
     fn a_quote_stays_a_quote_however_often_it_is_edited() {
         let send = |h: &str| teams_cli::api::messages::teams_html_with_media(h, &[]).0;
@@ -1019,6 +1120,8 @@ mod tests {
         a_message_put_in_front_leaves_the_typed_text_alone();
         a_quote_stays_a_quote_however_often_it_is_edited();
         an_edited_quote_behaves_as_a_typed_one();
+        a_mention_in_a_quote_stays_a_mention_of_the_same_person();
+        an_edited_reply_keeps_its_reply_quote_as_sent();
         a_message_put_in_front_keeps_its_quotes_and_the_typed_text_its_own();
         nested_lists_keep_their_structure_every_way_out();
         // A code block right before a table: the table follows the code
