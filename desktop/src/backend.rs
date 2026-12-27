@@ -12558,11 +12558,12 @@ struct NextPost {
 
 impl NextPost {
     /// The post composer's fields as the box gives them (postFields), for
-    /// a post that comes back to its box; None for a Threads-layout
-    /// channel's message, which has no post composer (TASK-1024).
+    /// a post that comes back to its box (TASK-1024). A Threads-layout
+    /// channel's message has no post composer: its subject, None without.
     pub(crate) fn to_json(&self) -> Option<serde_json::Value> {
         if self.threads {
-            return None;
+            return (!self.subject.trim().is_empty())
+                .then(|| serde_json::json!({ "threads": true, "subject": self.subject }));
         }
         Some(serde_json::json!({
             "subject": self.subject,

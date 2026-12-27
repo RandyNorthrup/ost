@@ -4378,9 +4378,12 @@ async fn a_channel_post_that_comes_back_keeps_its_post_fields() {
     // The box's postFields, as setNextPost takes them, come back the same.
     let post = NextPost::from_json(&fields.to_string()).unwrap();
     assert_eq!(post.to_json(), Some(fields.clone()));
-    // A Threads-layout channel's message has no post composer: none.
-    let threads = NextPost::from_json(r#"{"threads":true,"subject":"x"}"#).unwrap();
+    // A Threads-layout channel's message has no post composer: its subject.
+    let threads = NextPost::from_json(r#"{"threads":true,"subject":" "}"#).unwrap();
     assert_eq!(threads.to_json(), None);
+    let subject = json!({ "threads": true, "subject": "Plans" });
+    let threads = NextPost::from_json(&subject.to_string()).unwrap();
+    assert_eq!(threads.to_json(), Some(subject));
 
     // The picture path (rich_back): a refused scheduled post or one whose
     // pictures couldn't upload.

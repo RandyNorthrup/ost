@@ -41,27 +41,18 @@ impl FilesWith {
 
     /// Whether the composer holds any field the writer set.
     fn post_is_set(&self) -> bool {
-        self.post.as_ref().is_some_and(|p| {
-            if p.threads {
-                !p.subject.trim().is_empty()
-            } else {
-                post_set(p.to_json().as_ref())
-            }
-        })
+        let fields = self.post.as_ref().and_then(NextPost::to_json);
+        post_set(fields.as_ref())
     }
 
     /// Its time and post fields into `draft`, the message as it goes back
-    /// to its box (files_back_draft). A Threads channel's subject is its
-    /// post's only field (`threads`: it has no post composer).
+    /// to its box (files_back_draft).
     pub(super) fn onto(&self, draft: &mut Value) {
         if let Some(ms) = self.schedule_ms {
             draft["scheduleAt"] = json!(ms);
         }
-        let Some(p) = &self.post else { return };
-        if let Some(fields) = p.to_json() {
+        if let Some(fields) = self.post.as_ref().and_then(NextPost::to_json) {
             draft["post"] = fields;
-        } else if self.post_is_set() {
-            draft["post"] = json!({ "threads": true, "subject": p.subject });
         }
     }
 }
