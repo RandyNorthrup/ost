@@ -315,7 +315,6 @@ Rectangle {
     /// shown while there are no messages; "" for none.
     property string emptyTitle: ""
     /// In a channel: reply to a post, and whether a new post is being written.
-    signal sendReply(string rootId, string text)
     property bool posting: false
     // Keyboard shortcuts (Ctrl+R, Ctrl+F, Ctrl+J, Alt+P, Alt+1-9, Alt+Shift+O).
     // The chat's compose editor.
@@ -1133,7 +1132,8 @@ Rectangle {
     readonly property bool composeFocused: input.activeFocus
     readonly property bool detailsOpen: participants.visible
     function attachFile() { if (compose.visible && compose.filesAllowed && !root.app.networkOffline && !root.composeBlocked) root.openAttach(compose.attachButton()) }
-    function replyForTest(text) { return channelPosts.replyToNewestForTest(text) }
+    /// (Why it wasn't sent, or "".)
+    function replyForTest(text) { return Backends.chat.sendThreadReply(root.chatId, channelPosts.newestPostForTest(), root.th.esc(text), "[]", "", false) }
     // Test hooks for the compose box.
     function setComposeText(t) { root.setPlain(t) }
     function composeText() { return root.plainText() }
@@ -4095,7 +4095,6 @@ Rectangle {
         onRepliesRead: (rootId, newestId) => Backends.chat.setThreadRead(rootId, "read", newestId)
         onOpenMeetingDetails: (url, start) => root.openMeetingPage(url, start)
         busy: root.busy
-        onReply: (id, text) => root.sendReply(id, text)
         // (A post's reply box: Add agent to the channel in its @ picker.)
         onAgentStoreRequested: id => root.openAgentStore(id, true)
         // (Its Actions and apps: the app's card comes back into that box.)

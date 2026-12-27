@@ -1195,7 +1195,7 @@ fn every_way_a_message_leaves_its_box_goes_through_the_outbox_or_holds_the_resta
     assert_eq!(chat.matches(hold).count(), held.len());
     // Every way in, and where it goes: the outbox, a held step, or
     // another way listed here.
-    let ways: [(&str, &[&str]); 29] = [
+    let ways: [(&str, &[&str]); 27] = [
         ("send_message", &["send_composed("]),
         (
             "send_composed",
@@ -1237,8 +1237,6 @@ fn every_way_a_message_leaves_its_box_goes_through_the_outbox_or_holds_the_resta
                 "schedule_outgoing(",
             ],
         ),
-        ("send_reply", &["enqueue("]),
-        ("enqueue", &["submit_outgoing("]),
         ("submit_outgoing", &["submit_outgoing_back("]),
         ("banner_reply", &["submit_outgoing("]),
         ("send_channel_post", &["send_channel_post_as("]),
@@ -1303,7 +1301,6 @@ fn every_way_a_message_leaves_its_box_goes_through_the_outbox_or_holds_the_resta
             "banner_reply",
             "schedule_outgoing",
             "submit_outgoing",
-            "enqueue",
         ]
         .iter()
         .any(|p| name.starts_with(p));

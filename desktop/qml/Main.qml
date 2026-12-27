@@ -5250,6 +5250,12 @@ Window {
     // a chat under the header (activityChat), as Followed threads' does.
     // Go to channel opens the channel in Chat at the post.
     property var activityPost: null
+    /// A card's button or a suggested action that answers in a post's
+    /// thread. (Nothing was typed for it, so why it can't go is a toast.)
+    function replyInThread(channel, root, html) {
+        const no = chatBackend.sendThreadReply(channel, root, html, "[]", "", false)
+        if (no) backend.showToast(no, "error")
+    }
     /// A Channel Agent's Schedule meeting / Edit, for the conversation it
     /// came from (the main conversation's, or Activity's thread's channel).
     function agentMeetingIn(chatId, op, m, e, c) {
@@ -5453,7 +5459,7 @@ Window {
                         const target = m.sender_app ? "mention-bot:" + m.sender_mri + "|" + m.sender_app : "mention:" + m.sender_mri
                         // (Its text as the bot gave it, not the masked view's: Codex.)
                         const sent = JSON.parse(Backends.chat.itemAsSent(ctx(""), "", JSON.stringify(action0)) || "{}")
-                        chatBackend.sendThreadReply(channel, root, '<p><a href="' + esc(target) + '">' + esc(m.sender) + '</a>&nbsp;' + esc(sent.text) + '</p>', "[]", "", false)
+                        window.replyInThread(channel, root, '<p><a href="' + esc(target) + '">' + esc(m.sender) + '</a>&nbsp;' + esc(sent.text) + '</p>')
                         return
                     }
                     if (action.kind === "botMention") Object.assign(action, { mentions: [{ mri: m.sender_mri, name: m.sender, appId: m.sender_app || "" }], quote: m })
@@ -5463,7 +5469,7 @@ Window {
                 onOpenImageViewer: (l, i, m) => window.showImages(activityChat, l, i, m)
                 onOpenFileRequested: f => fileViewer.show(f)
                 // A card's imBack (Hero / List / Adaptive): a reply in this thread.
-                onSend: text => chatBackend.sendThreadReply(window.activityPostView.channelId, window.activityPostView.rootId, "<p>" + theme.esc(text) + "</p>", "[]", "", false)
+                onSend: text => window.replyInThread(window.activityPostView.channelId, window.activityPostView.rootId, "<p>" + theme.esc(text) + "</p>")
                 // Add agent: the store for the thread's channel.
                 onOpenAgentStore: (id, isChannel) => agentStore.show(window.activityPostView.channelId, true)
                 // Another item's thread: nothing attached for one thread goes to
@@ -5952,7 +5958,7 @@ Window {
                 const ctx = JSON.stringify({ thread_id: chatBackend.currentChatId, server_message_id: m.id, client_message_id: m.client_message_id || "", bot_mri: m.sender_mri, app_id: m.sender_app || "", message_type: "Text" })
                 const sent = JSON.parse(Backends.chat.itemAsSent(ctx, "", JSON.stringify(action0)) || "{}")
                 const html = '<p><a href="' + esc(target) + '">' + esc(m.sender) + '</a>&nbsp;' + esc(sent.text) + '</p>'
-                if (conversation.isChannel) chatBackend.sendThreadReply(chatBackend.currentChatId, m.root_id || m.id, html, "[]", "", false)
+                if (conversation.isChannel) window.replyInThread(chatBackend.currentChatId, m.root_id || m.id, html)
                 else chatBackend.sendRich(html)
                 return
             }
@@ -6025,7 +6031,6 @@ Window {
         onShareScreen: window.callAndShare()
         onReportConcern: chatList.reportMeetingChat(chatBackend.currentChatId)
         onDeleteMessage: id => chatBackend.deleteMessage(id)
-        onSendReply: (id, text) => chatBackend.sendReply(id, text)
         onGetMoreApps: rail.current = "add"
         typingText: chatBackend.typingText
         typingAvatar: chatBackend.typingAvatar
