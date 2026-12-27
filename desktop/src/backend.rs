@@ -1884,6 +1884,9 @@ mod call_handover_logic;
 /// A second call while in a call (TASK-0502).
 #[path = "call_waiting.rs"]
 mod call_waiting;
+/// What a compliance recorder's lookup asks and learns (TASK-0943.10).
+#[path = "compliance_lookup_logic.rs"]
+mod compliance_lookup_logic;
 #[path = "content_share.rs"]
 mod content_share;
 /// What a conversation update changes (on_call_event, TASK-0943.01).
@@ -17343,30 +17346,15 @@ async fn fetch_compliance_of(
             return false;
         };
         let mut asked = COMPLIANCE_ASKED.lock().unwrap_or_else(|e| e.into_inner());
-        if asked.0 != call {
-            *asked = (call.clone(), Vec::new());
-        }
+        compliance_lookup_logic::keep_asked_of(&mut asked, &call);
         // (Named before this call was stored: filed under it now.)
         rekey_compliance("", &call, &bots);
-        let new: Vec<String> = bots.into_iter().filter(|b| !asked.1.contains(b)).collect();
+        let new = compliance_lookup_logic::not_asked_yet(&mut asked, bots);
         if new.is_empty() {
             tracing::info!("compliance: the reduced recorders were asked about already");
             return true;
         }
-        asked.1.extend(new.iter().cloned());
-        // A placed call's, or an answered one's (Codex).
-        let request: anyhow::Result<
-            std::pin::Pin<
-                Box<dyn std::future::Future<Output = anyhow::Result<serde_json::Value>> + Send>,
-            >,
-        > = match (&slot.outgoing, &slot.active, &auth) {
-            (Some(c), _, _) => c.participants_reply_request().map(|r| Box::pin(r) as _),
-            (None, Some(a), Some(auth)) => {
-                a.participants_reply_request(auth).map(|r| Box::pin(r) as _)
-            }
-            _ => Err(anyhow::anyhow!("No call auth for the answered call")),
-        };
-        match request {
+        match compliance_lookup_logic::list_request(&slot, &auth) {
             Ok(r) => (r, new, call_generation(), call),
             Err(e) => {
                 tracing::info!("compliance: no participant list: {}", short_error(&e));
@@ -17383,11 +17371,8 @@ async fn fetch_compliance_of(
     let qt = qt.clone();
     // (How often each has left by now: an answer for one that leaves
     // while it's out is dropped; Codex.)
-    let departed: Vec<(String, u64)> = request
-        .1
-        .iter()
-        .map(|b| (b.clone(), compliance_departures_of(&request.3, b)))
-        .collect();
+    let departed =
+        compliance_lookup_logic::departed(&request.1, |b| compliance_departures_of(&request.3, b));
     runtime().spawn(async move {
         let (request, bots, generation, call) = request;
         match request.await {
@@ -17398,25 +17383,10 @@ async fn fetch_compliance_of(
                         "compliance: a reduced bot in the participant list"
                     );
                 }
-                let found: Vec<_> =
-                    teams_cli::calling::compliance::compliance_in_participants(&reply)
-                        .into_iter()
-                        .filter(|r| {
-                            departed
-                                .iter()
-                                .find(|(b, _)| *b == r.bot)
-                                .is_none_or(|(b, n)| compliance_departures_of(&call, b) == *n)
-                        })
-                        .collect();
-                // A bot asked about that the list doesn't resolve (a 200
-                // without its compliance details), and that hasn't left
-                // meanwhile, is asked about again too (Codex).
-                let missing = unresolved_compliance_bots(&bots, &found, |b| {
-                    departed
-                        .iter()
-                        .find(|(d, _)| d == b)
-                        .is_some_and(|(d, n)| compliance_departures_of(&call, d) != *n)
-                });
+                let compliance_lookup_logic::Answer { found, missing } =
+                    compliance_lookup_logic::answer(&reply, &bots, &departed, |b| {
+                        compliance_departures_of(&call, b)
+                    });
                 if !found.is_empty() {
                     route_compliance_answer(&qt, found, generation, &call).await;
                 }

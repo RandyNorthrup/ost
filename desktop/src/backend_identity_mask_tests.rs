@@ -2328,8 +2328,13 @@ fn the_masking_generation_changes_after_every_view() {
 fn an_answered_call_asks_about_a_reduced_recorder_too() {
     let src = include_str!("backend.rs");
     let at = src.find("async fn fetch_compliance_of(").unwrap();
-    let body = &src[at..at + 3000];
-    assert!(body.contains("a.participants_reply_request(auth)"));
+    let body = &src[at..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    assert!(body.contains("match compliance_lookup_logic::list_request(&slot, &auth) {"));
+    let logic = include_str!("compliance_lookup_logic.rs");
+    let request = &logic[logic.find("fn list_request(").unwrap()..];
+    let request = &request[..request.find("\n}\n").unwrap()];
+    assert!(request.contains("a.participants_reply_request(auth)"));
 }
 
 /// A bot's message sent for a hidden person (Polls, Workflows: "Ann Lee via
@@ -2650,7 +2655,14 @@ fn a_recorder_back_after_leaving_is_asked_about_anew() {
     let fetch = &src[at..];
     let fetch = &fetch[..fetch.find("\n}\n").unwrap()];
     assert!(fetch.contains("let Some(call) = compliance_call_key(&slot) else {"));
-    assert!(fetch.contains(".is_none_or(|(b, n)| compliance_departures_of(&call, b) == *n)"));
+    // (The answer is judged by the departures of its own call.)
+    assert!(fetch.contains(
+        "compliance_lookup_logic::answer(&reply, &bots, &departed, |b| {\n                        compliance_departures_of(&call, b)\n"
+    ));
+    let logic = include_str!("compliance_lookup_logic.rs");
+    let answer = &logic[logic.find("pub(super) fn answer(").unwrap()..];
+    let answer = &answer[..answer.find("\n}\n").unwrap()];
+    assert!(answer.contains(".is_none_or(|(b, n)| departures(b) == *n)"));
     let at = src.find("fn note_compliance_departures(").unwrap();
     let note = &src[at..];
     let note = &note[..note.find("\n}\n").unwrap()];
@@ -6098,7 +6110,12 @@ fn a_failed_recorder_lookup_is_tried_again() {
         3,
         "both failures retry, and a reply that leaves a bot unresolved"
     );
-    assert!(body.contains("let missing = unresolved_compliance_bots(&bots, &found,"));
+    assert!(body.contains("compliance_lookup_logic::Answer { found, missing } ="));
+    assert!(body.contains("retry_compliance_of(&qt, missing, call, attempt);"));
+    let logic = include_str!("compliance_lookup_logic.rs");
+    let answer = &logic[logic.find("pub(super) fn answer(").unwrap()..];
+    let answer = &answer[..answer.find("\n}\n").unwrap()];
+    assert!(answer.contains("let missing = unresolved_compliance_bots(bots, &found,"));
     // A bot the answer resolves isn't asked again; one it leaves out is,
     // unless it left meanwhile.
     use crate::backend::unresolved_compliance_bots;
