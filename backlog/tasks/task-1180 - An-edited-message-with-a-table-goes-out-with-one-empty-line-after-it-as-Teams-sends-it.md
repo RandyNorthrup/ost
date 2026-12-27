@@ -3,10 +3,11 @@ id: TASK-1180
 title: >-
   An edited message with a table goes out with one empty line after it, as Teams
   sends it
-status: To Do
+status: Done
 assignee:
   - '@compose-agent'
 created_date: '2026-12-26T01:14:00Z'
+updated_date: '2026-12-27T03:07:00Z'
 labels:
   - compose
   - rich-text
@@ -31,8 +32,18 @@ Found while building TASK-1171 (its table-in-a-list shape).
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A table alone, as Teams sends it, put through the box's import and export (an edit, then the send) three times in a row goes out each time exactly as Teams sends it: one empty paragraph before the table and one after
-- [ ] #2 A table between two paragraphs gains no empty paragraph over three edits in a row
-- [ ] #3 A draft with a table keeps today's shape (one empty paragraph before and one after)
-- [ ] #4 A test runs both shapes through three rounds on the Qt thread (with the box's other export tests) and goes red with the fix taken out
+- [x] #1 A table alone, as Teams sends it, put through the box's import and export (an edit, then the send) three times in a row goes out each time exactly as Teams sends it: one empty paragraph before the table and one after
+- [x] #2 A table between two paragraphs gains no empty paragraph over three edits in a row
+- [x] #3 A draft with a table keeps today's shape (one empty paragraph before and one after)
+- [x] #4 A test runs both shapes through three rounds on the Qt thread (with the box's other export tests) and goes red with the fix taken out
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+An edited message with a table no longer gains an empty line below the table at each edit.
+
+Qt's HTML import, which puts an edited message in the box, keeps the empty block insertTable() makes after a table and starts what follows in one more; the export wrote that block as an empty line. RichText's new "imported" step, which ComposeBox asks for right after each Qt import (setHtml, insertHtmlAt), takes out only that block (no text at all, right after a table), and leaves it where Qt needs one (before another table, at the end of the document or of a cell). It is in the import's undo step.
+
+Tests: a_table_gains_no_empty_line_however_often_it_is_edited runs 15 shapes through three rounds of edit and send, edit with an undo and a redo, and draft; tst_compose_edit_draft.qml checks the import step is asked for over what was put in. Cloud run on 9068301f6: clippy 0/0, 5939 tests green; drills (the step returning at once; its own undo step) red only at that test, as predicted.
+<!-- SECTION:FINAL_SUMMARY:END -->
