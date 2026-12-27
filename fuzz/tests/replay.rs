@@ -54,3 +54,20 @@ fn every_target_has_seeds() {
         .collect();
     assert!(missing.is_empty(), "targets without seeds: {missing:?}");
 }
+
+/// Media and REMBs long enough for a REMB to hold (`builder-remb-holds-*`):
+/// without them the replay never runs that branch of the send-side
+/// estimator, so each has to get there.
+#[test]
+fn the_remb_seeds_that_hold_reach_a_remb_that_holds() {
+    let seeds: Vec<PathBuf> = inputs(&Path::new(env!("CARGO_MANIFEST_DIR")).join("seeds/remb"))
+        .into_iter()
+        .filter(|f| f.to_string_lossy().contains("builder-remb-holds-"))
+        .collect();
+    assert!(!seeds.is_empty(), "no fuzz/seeds/remb/builder-remb-holds-*");
+    let not_held: Vec<&PathBuf> = seeds
+        .iter()
+        .filter(|f| !ost_fuzz::remb_held(&std::fs::read(f).expect("read input")))
+        .collect();
+    assert!(not_held.is_empty(), "no REMB holds in {not_held:#?}");
+}

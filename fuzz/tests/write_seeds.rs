@@ -244,6 +244,23 @@ fn write_builder_seeds() {
             &framed([remb.as_slice(), low.as_slice(), loss_rr.as_slice()]),
         ),
     );
+    // REMBs that hold (`SendSide::remb_holds`): the same one every 300 ms
+    // for 4.5 s, while we send at least 0.8 of what it allows. One under
+    // the estimator's lowest rate and one over its highest, so each bound
+    // is what keeps the estimate in. The mode's upper six bits are the
+    // pairs of media packets between two REMBs: about 200 kbit/s and
+    // 4.1 Mbit/s.
+    for (name, bps, pairs) in [
+        ("remb-holds-low", 50_000, 3u8),
+        ("remb-holds-high", 6_000_000, 63),
+    ] {
+        let p = remb_packet::build(0x5678, bps, &[0x1234]);
+        write(
+            "remb",
+            name,
+            &with_mode(2 | (pairs << 2), &framed([p.as_slice(); 16])),
+        );
+    }
 
     // abs-send-time: an RTP packet carrying it (id 1), and the receive-side
     // estimator's packets (send time, size, arrival gap): a steady stream
