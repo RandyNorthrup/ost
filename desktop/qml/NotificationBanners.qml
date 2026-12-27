@@ -159,7 +159,8 @@ Window {
     /// Settings ▸ Notifications ▸ Size: Compact.
     property bool compact: false
     readonly property bool leftSide: corner.endsWith("L")
-    readonly property color fill: root.th.hc("#444791", "#FFFFFF")
+    /// (High contrast as Teams 26334: a black card with a white edge.)
+    readonly property color fill: root.th.hc("#444791", "#000000")
     /// The app's icon and name in the header (Teams' own there).
     readonly property string appName: "OST"
     /// Teams' toast names the account in its header, "<UPN> - <organization>"
@@ -458,6 +459,7 @@ Window {
         width: 360; height: root.cardHeight(toast)
         radius: 8
         color: root.fill
+        border.width: root.th.highContrast ? 1 : 0; border.color: "white"
         clip: true
         onHeldChanged: {
             if (!toast) return
@@ -483,7 +485,7 @@ Window {
         // strokeFocus2 edge.)
         // (Ctrl+Alt+T's hold: the ring stays while the focus is anywhere in
         // the card, its quick reply too.)
-        Rectangle { anchors.fill: parent; z: 50; radius: parent.radius; color: "transparent"; visible: card.activeFocus || (root.byKeyboard && root.takesKeys && root.holdsFocus(card)); border.width: 2; border.color: "white" }
+        Rectangle { anchors.fill: parent; z: 50; radius: parent.radius; color: "transparent"; visible: card.activeFocus || (root.byKeyboard && root.takesKeys && root.holdsFocus(card)); border.width: 2; border.color: root.th.hc("white", root.th.hcHighlight) }
         Keys.onEscapePressed: if (toast) root.dismiss(toast.id)
         Keys.onReturnPressed: card.activated()
         Accessible.role: Accessible.Grouping
@@ -521,7 +523,7 @@ Window {
     component UrgentBadge: Rectangle {
         id: hcFill1
         width: 16; height: 16; radius: 8
-        color: root.th.hc("white", "#000000")
+        color: "white"
         FluentIcon { anchors.centerIn: parent; name: "important-20-filled"; size: 12; color: root.th.onFill(hcFill1, root.th.hc("#D13438", "#FFFFFF")) }
     }
 
@@ -648,7 +650,7 @@ Window {
             visible: !!pic.toast && !!pic.toast.reaction
             width: Math.round(pic.size / 2); height: width; radius: width / 2
             x: pic.size * 30 / 48 - (width - pic.size * 20 / 48) / 2; y: x
-            color: root.th.hc("white", "#000000")
+            color: "white"
             Emoticon {
                 anchors.centerIn: parent; size: Math.round(pic.size * 20 / 48); named: "large"
                 key: reactionRing.visible ? pic.toast.reaction : ""
@@ -692,7 +694,8 @@ Window {
         property alias input: field
         signal sent()
         height: 32; radius: 4
-        color: root.th.hc("#383966", "#FFFFFF")
+        color: root.th.hc("#383966", "#000000")
+        border.width: root.th.highContrast ? 1 : 0; border.color: "white"
         TextInput {
             id: field
             x: 12.67; width: parent.width - 12.67 - 34; height: parent.height
@@ -850,7 +853,7 @@ Window {
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                     width: replyRow.implicitWidth + 17.33; height: 23.33; radius: 4
                     color: "transparent"
-                    border.width: 1; border.color: replyHover.hovered ? root.th.hc("white", "#1AEBFF") : Qt.rgba(1, 1, 1, 0.2)
+                    border.width: 1; border.color: replyHover.hovered ? root.th.hc("white", "#1AEBFF") : root.th.hc(Qt.rgba(1, 1, 1, 0.2), "#FFFFFF")
                     Row {
                         id: replyRow
                         anchors.centerIn: parent; spacing: 4
@@ -994,8 +997,8 @@ Window {
                 readonly property bool primary: index === 0
                 width: (acts.width - acts.spacing * (acts.list.length - 1)) / Math.max(1, acts.list.length)
                 height: 32; radius: 4
-                color: primary ? (abMouse.pressed ? root.th.hc("#C5CBFA", "#1AEBFF") : abHover.hovered ? root.th.hc("#E8EBFA", "#1AEBFF") : root.th.hc("white", "#000000"))
-                               : (abMouse.pressed ? Qt.rgba(0, 0, 0, 0.3) : abHover.hovered ? Qt.rgba(0, 0, 0, 0.1) : "transparent")
+                color: primary ? (abMouse.pressed ? root.th.hc("#C5CBFA", "#1AEBFF") : abHover.hovered ? root.th.hc("#E8EBFA", "#1AEBFF") : "white")
+                               : (abMouse.pressed ? root.th.hc(Qt.rgba(0, 0, 0, 0.3), "#1AEBFF") : abHover.hovered ? root.th.hc(Qt.rgba(0, 0, 0, 0.1), "#1AEBFF") : "transparent")
                 border.width: 1; border.color: "white"
                 Row {
                     anchors.centerIn: parent; spacing: 6
@@ -1065,13 +1068,16 @@ Window {
                 visible: false
                 layer.enabled: true
             }
+            // (Not in High contrast, as Teams.)
             MultiEffect {
+                visible: !root.th.highContrast
                 anchors.fill: parent
                 source: plateClip
                 blurEnabled: true; blur: 1.0; blurMax: 32
                 maskEnabled: true; maskSource: plateMask
             }
             Rectangle {
+                visible: !root.th.highContrast
                 anchors.fill: parent; radius: 8
                 gradient: Gradient {
                     GradientStop { position: 0; color: Qt.rgba(0, 0, 0, 0.7) }
@@ -1079,6 +1085,7 @@ Window {
                 }
             }
             Rectangle {
+                visible: !root.th.highContrast
                 anchors.fill: parent; radius: 8
                 gradient: Gradient {
                     GradientStop { position: 0; color: Qt.rgba(0, 0, 0, 0) }
@@ -1210,7 +1217,7 @@ Window {
         property bool decline: false
         signal clicked()
         width: 102.67; height: 32; radius: 4
-        color: decline ? (cbMouse.pressed ? root.th.hc("#A4262C", "#1AEBFF") : cbHover.hovered ? root.th.hc("#BC2F32", "#1AEBFF") : root.th.hc("#D13438", "#000000"))
+        color: decline ? (cbMouse.pressed ? root.th.hc("#A4262C", "#1AEBFF") : cbHover.hovered ? root.th.hc("#BC2F32", "#1AEBFF") : root.th.hc("#D13438", "#FFFFFF"))
                        : (cbMouse.pressed ? root.th.hc("#383966", "#1AEBFF") : cbHover.hovered ? root.th.hc("#4F52B2", "#1AEBFF") : root.th.hc("#5B5FC7", "#FFFFFF"))
         FluentIcon { anchors.centerIn: parent; name: cb.icon; size: 20; color: root.th.onFill(cb, "white") }
         HoverHandler { id: cbHover; cursorShape: Qt.PointingHandCursor }
