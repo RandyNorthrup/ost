@@ -1,10 +1,10 @@
 ---
 id: TASK-1094
 title: 'A new Teams meeting''s Options: Teams'' whole Meeting options, with every value'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-24T11:32:00Z'
-updated_date: '2026-12-27T01:30:00Z'
+updated_date: '2026-12-27T06:07:00Z'
 labels:
   - calendar
   - parity
@@ -28,7 +28,7 @@ OST's new-meeting pane offers two of the options with fewer values, and no way t
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The new meeting's lobby list offers Teams' six values and the recording list Teams' four, each set on the meeting as the value Teams sends
+- [x] #1 The new meeting's lobby list offers Teams' six values and the recording list Teams' four, each set on the meeting as the value Teams sends
 - [ ] #2 A new Teams meeting's form can open the whole Meeting options with the meeting's real values, as Teams' Options does
 - [ ] #3 A value the person did not pick is neither shown as the meeting's nor sent; what a discarded form leaves behind is decided and written down
 - [ ] #4 Tests: each value's mapping, and the options dialog opening on values read from the meeting; each with a red drill
@@ -43,4 +43,6 @@ Read in the code of Teams 26334.1703.5459.7547 on 2026-12-27 (file and character
 - Who can bypass the lobby? (AutoAdmittedUsers), all six: Everyone = Everyone; People in my org, trusted orgs, and guests = EveryoneInSameAndFederatedCompany; People in my org and guests = EveryoneInCompany; People in my org = EveryoneInCompanyExcludingGuests; People who were invited = InvitedUsers; Only organizers and co-organizers = OrganizerOnly. (events-scheduling-form-c4f8ade637c31c7e.js, 429148; the English words by the text map, namespace virtualEvents.)
 - Record and transcribe automatically (AutoRecordAndTranscribeMode), all four values: AutoRecordingAndTranscription, AutoTranscriptionOnly, AutoRecordingOnly, Off. (653022-52a0eaccdf2ab7f5.js, 56340.)
 - OST at main 70a4378c9: the new meeting's pane lacks the value for trusted orgs (new_meeting_options.mjs, MeetingForm.qml) and offers only On and Off for recording; the options dialog knows all six lobby values but has no words for AutoRecordingOnly (MeetingOptionsDialog.qml). What is left of #1 is those three places.
+
+AC #1, cloud run 2026-12-27: the pane's lists have Teams' six and four values, and each pick sends Teams' value (desktop/tests/tst_new_meeting_options.qml, new_meeting_options.test.mjs). Four broken-on-purpose changes, each red in those tests only. The dialog has words for a meeting set to Record only now. The values are from the code of Teams 26334; of them only OrganizerOnly has been set on a real meeting (first note).
 <!-- SECTION:NOTES:END -->
