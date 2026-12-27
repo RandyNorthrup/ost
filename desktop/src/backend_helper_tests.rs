@@ -2518,14 +2518,16 @@ fn a_busy_camera_shows_from_its_fifth_failed_start_in_the_call() {
 
 /// TASK-0967: what a run holds of its account goes at once from memory and
 /// from the disk, at a sign-out and when another account takes its place:
-/// queued sends, an unsaved edit, a cancel on its way, an answered chat
-/// request, a chat read back after a message loss, a call's tag, the kept
-/// timelines and listings, the organization's backgrounds. A listing or a
-/// timeline read for it that comes in later isn't kept.
+/// queued sends, an unsaved edit, a cancel on its way, an action waiting out
+/// a hold (TASK-1179), an answered chat request, a chat read back after a
+/// message loss, a call's tag, the kept timelines and listings, the
+/// organization's backgrounds. A listing or a timeline read for it that
+/// comes in later isn't kept.
 #[test]
 fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
-    use crate::{edit_drafts, scheduled_cancels, timeline_cache};
+    use crate::{edit_drafts, scheduled_cancels, timeline_cache, user_actions};
     let _opens = net_tests::KEPT_OPEN_TURN.blocking_lock();
+    let _actions = user_actions::TEST_LOCK.blocking_lock();
     let turn = |lock: &'static std::sync::Mutex<()>| lock.lock().unwrap_or_else(|e| e.into_inner());
     let _account = turn(&beyond_latest_tests::ACCOUNT_TURN);
     let _cancels = turn(&scheduled_cancels::TEST_LOCK);
@@ -2561,6 +2563,10 @@ fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
         row: json!({ "id": "cancel-0967" }),
         edit: None,
     });
+    let actions = dir.join("user-actions.json");
+    user_actions::reset_for_test(Some(actions.clone()));
+    let edit = user_actions::Waiting::new(user_actions::Kind::Edit, chat, "A's chat", a);
+    user_actions::persist(user_actions::begin(edit.on_message("1")));
     edit_drafts::keep(chat, "1", edit_drafts::EditBack::default());
     answered_requests()
         .lock()
@@ -2611,6 +2617,11 @@ fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
                 !scheduled_cancels::pending_of(a).is_empty(),
             ),
             ("the cancels' file", cancels.exists()),
+            (
+                "an action waiting out a hold",
+                !user_actions::waiting().is_empty(),
+            ),
+            ("the waiting actions' file", actions.exists()),
             ("an unsaved edit", edit_drafts::draft(chat, "1").is_some()),
             ("an answered request", request_listed(chat, true)),
             (
@@ -2645,8 +2656,10 @@ fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
         }
         v
     };
-    assert_eq!(held().len(), 18, "all of it to begin with: {:?}", held());
-    forget_what_is_held(&outbox);
+    assert_eq!(held().len(), 20, "all of it to begin with: {:?}", held());
+    let ended = forget_what_is_held(&outbox);
+    let ended: Vec<_> = ended.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(ended, ["1"], "what was waiting is handed back, to say so");
     assert_eq!(held(), [""; 0], "still held");
     // What was being read for the account comes in only now.
     keep_timeline();
@@ -2654,6 +2667,7 @@ fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
     assert_eq!(held(), [""; 0], "kept after it went");
 
     scheduled_cancels::reset_for_test(None);
+    user_actions::reset_for_test(None);
     *timeline_cache::TEST_DIR.lock().unwrap() = None;
     let _ = std::fs::remove_dir_all(listings_dir().unwrap());
     std::fs::remove_dir_all(&dir).unwrap();
