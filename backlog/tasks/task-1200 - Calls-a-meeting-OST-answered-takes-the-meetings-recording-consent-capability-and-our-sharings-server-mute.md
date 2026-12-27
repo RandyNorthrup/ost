@@ -7,7 +7,7 @@ status: To Do
 assignee:
   - '@calls'
 created_date: '2026-12-26T07:42:00Z'
-updated_date: '2026-12-27T06:42:00Z'
+updated_date: '2026-12-27T06:56:00Z'
 labels:
   - calls
   - bug
@@ -35,4 +35,6 @@ The worst part: under an explicit-recording-consent policy, once recording start
 
 <!-- SECTION:NOTES:BEGIN -->
 Built so far (#1139, main): the 0.6.9 fix ported onto main (aa9513c17) with commit 5 (every camera and share start reads the call's consent; start mutes gated). Runs at 534d43ff7: p1200d (check, clippy 3 ways, engine 4738, desktop 1206, audio-only 339 passed, 0 failed; all 174 QML test files; each commit compiles alone) and p1200f (clippy, desktop 1206/0; drills e1 to e6 red as predicted). p1200e's 13 drills of the answered-call gate go into the PR before the merge. Open: AC #2 (capability) and #3 (sharing's server mute) on answered calls.
+
+Codex on #1139 (2026-12-27), both held and fixed in one commit: (1) a joined call's consent changes kept while it joined were replayed only after the join showed, so an older "not asked" could undo a newer "asked"; every start that stores a placed or joined call now takes them under the slot's lock first (adopt_early_consent_placed), test a_joined_calls_kept_consent_is_taken_as_it_is_stored. (2) a camera click that waited for the slot asked whichever call was shown by then, and Yes turned that call's camera on; the click checks its own call first (camera_click) and the camera's and mic's questions go only to the call still shown, test a_camera_click_asks_only_the_call_it_was_for.
 <!-- SECTION:NOTES:END -->
