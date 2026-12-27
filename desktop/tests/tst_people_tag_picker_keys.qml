@@ -99,6 +99,24 @@ Item {
             compare(v.query, "")
         }
 
+        function test_the_mark_follows_its_person() {
+            v.focusField()
+            type("de")
+            keyClick(Qt.Key_Down)
+            at("Dev")
+            // (More come in for what was typed, in another order.)
+            chatBackend.peopleJson = JSON.stringify([{ id: "4", name: "Dan" }, { id: "3", name: "Della" }, { id: "2", name: "Dev" }])
+            at("Dev")
+            keyClick(Qt.Key_Return)
+            compare(v.picked.map(p => p.name), ["Ann", "Bob", "Cat", "Dev"], "the one the arrows went to")
+            type("de")
+            keyClick(Qt.Key_Down)
+            at("Della")
+            chatBackend.peopleJson = JSON.stringify([{ id: "4", name: "Dan" }, { id: "1", name: "Dee" }])
+            compare(row("Dan").Accessible.selected, true, "gone: back on the first")
+            verify(!outline(row("Dan")).visible, "and no outline, as before the arrows")
+        }
+
         function test_esc_closes_the_matches_first() {
             v.focusField()
             type("de")
