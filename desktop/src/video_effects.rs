@@ -123,6 +123,26 @@ fn roots() -> Roots {
     }
 }
 
+fn ecs_setting(ns: &str, key: &str) -> Option<serde_json::Value> {
+    teams_cli::api::ecs::setting(ns, key)
+}
+
+fn ecs_is_loaded() -> bool {
+    teams_cli::api::ecs::loaded()
+}
+
+async fn ecs_wait_loaded(limit: Duration) -> bool {
+    teams_cli::api::ecs::wait_loaded(limit).await
+}
+
+fn current_settings() -> serde_json::Map<String, serde_json::Value> {
+    crate::backend::load_settings()
+}
+
+fn spawn(fut: impl std::future::Future<Output = ()> + Send + 'static) {
+    crate::backend::runtime().spawn(fut);
+}
+
 /// Folders of the tests' own for [`roots`], and the effects' state (the
 /// background chosen and shown, your organization's backgrounds) theirs
 /// alone, while a test holds them.
@@ -458,7 +478,7 @@ pub fn forget_tenant() {
 /// An ECS Calling flag as ECS sends it (a boolean or its text), else
 /// Teams' default.
 pub fn ecs_flag(key: &str, default: bool) -> bool {
-    teams_cli::api::ecs::setting("calling", key).map_or(default, |v| {
+    ecs_setting("calling", key).map_or(default, |v| {
         v.as_bool()
             .unwrap_or_else(|| v.as_str().is_some_and(|t| t.eq_ignore_ascii_case("true")))
     })
@@ -575,8 +595,8 @@ pub fn style_my_room_offered() -> bool {
     if !built {
         return false;
     }
-    let check = teams_cli::api::ecs::setting("host", "enableLicenseCheckForTeamsPremium")
-        .or_else(|| teams_cli::api::ecs::setting("Host", "enableLicenseCheckForTeamsPremium"))
+    let check = ecs_setting("host", "enableLicenseCheckForTeamsPremium")
+        .or_else(|| ecs_setting("Host", "enableLicenseCheckForTeamsPremium"))
         .is_some_and(|v| {
             v.as_bool() == Some(true) || v.as_str().is_some_and(|t| t.eq_ignore_ascii_case("true"))
         });
@@ -597,7 +617,7 @@ fn ask_tp_management() {
     let Some(ask) = seat_ask_due(&SEAT) else {
         return;
     };
-    crate::backend::runtime().spawn(async move {
+    spawn(async move {
         if seat_answer(&SEAT, ask, read_tp_management().await) {
             notify_picker();
         }
@@ -752,8 +772,8 @@ fn tenant_file(id: &str, kind: &str) -> Option<PathBuf> {
 /// branding policy), with their thumbnails.
 pub async fn load_tenant() -> Vec<TenantEntry> {
     // (Its gates are ECS settings: wait a while for them.)
-    teams_cli::api::ecs::wait_loaded(Duration::from_secs(30)).await;
-    let with_ecs = teams_cli::api::ecs::loaded();
+    ecs_wait_loaded(Duration::from_secs(30)).await;
+    let with_ecs = ecs_is_loaded();
     let list = if ecs_flag("enableTenantMeetingBackgroundImages", true) {
         match fetch_tenant().await {
             Ok(l) => Some(l),
@@ -865,10 +885,10 @@ fn retry_required(generation: u64) {
     if n >= 3 {
         return;
     }
-    crate::backend::runtime().spawn(async move {
+    spawn(async move {
         tokio::time::sleep(Duration::from_secs(60 * (n + 1))).await;
         if GENERATION.load(Ordering::SeqCst) == generation {
-            apply(&crate::backend::load_settings());
+            apply(&current_settings());
         }
     });
 }
@@ -881,15 +901,15 @@ static TENANT_LOADING: AtomicBool = AtomicBool::new(false);
 /// unless a load is running or a failed one is waiting
 /// ([`tenant_may_retry`]); `done` runs after. Whether it started.
 pub fn start_tenant_load(done: impl FnOnce() + Send + 'static) -> bool {
-    start_load(false, done)
+    start_load(false, Box::new(done))
 }
 
 /// [`start_tenant_load`]; `full` reads the list again even when loaded.
-fn start_load(full: bool, done: impl FnOnce() + Send + 'static) -> bool {
+fn start_load(full: bool, done: Box<dyn FnOnce() + Send + 'static>) -> bool {
     if !tenant_may_retry() || TENANT_LOADING.swap(true, Ordering::SeqCst) {
         return false;
     }
-    crate::backend::runtime().spawn(async move {
+    spawn(async move {
         if tenant_loaded() && !full {
             fetch_tenant_thumbs_noting().await;
         } else {
@@ -897,10 +917,7 @@ fn start_load(full: bool, done: impl FnOnce() + Send + 'static) -> bool {
         }
         // ECS loaded while that read used the defaults (ecs_loaded found
         // this load running): read it again with ECS' settings.
-        if tenant_loaded()
-            && !TENANT_WITH_ECS.load(Ordering::SeqCst)
-            && teams_cli::api::ecs::loaded()
-        {
+        if tenant_loaded() && !TENANT_WITH_ECS.load(Ordering::SeqCst) && ecs_is_loaded() {
             load_tenant().await;
         }
         TENANT_LOADING.store(false, Ordering::SeqCst);
@@ -941,7 +958,7 @@ pub fn set_filters_policy(mode: Option<&str>) {
 /// when neither has one (the views then show AllFilters).
 pub fn video_filters_policy() -> Option<String> {
     filters_policy().or_else(|| {
-        teams_cli::api::ecs::setting("calling", "customVideoBackgroundsFilterByPolicy")
+        ecs_setting("calling", "customVideoBackgroundsFilterByPolicy")
             .and_then(|v| v.as_str().map(str::to_string))
             .filter(|p| !p.is_empty())
     })
@@ -951,11 +968,10 @@ pub fn video_filters_policy() -> Option<String> {
 /// enableGreenScreenVideoEffectPreference (on for the desktop app) or Host's
 /// enableGreenscreenVideoEffectPreference.
 pub fn green_screen_pref() -> bool {
-    let host = teams_cli::api::ecs::setting("host", "enableGreenscreenVideoEffectPreference")
-        .is_some_and(|v| {
-            v.as_bool()
-                .unwrap_or_else(|| v.as_str().is_some_and(|t| t.eq_ignore_ascii_case("true")))
-        });
+    let host = ecs_setting("host", "enableGreenscreenVideoEffectPreference").is_some_and(|v| {
+        v.as_bool()
+            .unwrap_or_else(|| v.as_str().is_some_and(|t| t.eq_ignore_ascii_case("true")))
+    });
     host || ecs_flag("enableGreenScreenVideoEffectPreference", true)
 }
 
@@ -994,7 +1010,7 @@ pub fn ecs_loaded() {
     // again with ECS' settings.)
     let stale = tenant_loaded() && !TENANT_WITH_ECS.load(Ordering::SeqCst);
     let read = !tenant_loaded() || stale;
-    if !read || !start_load(true, notify_picker) {
+    if !read || !start_load(true, Box::new(notify_picker)) {
         notify_picker();
     }
 }
@@ -1017,7 +1033,7 @@ static APPLIED_GREEN: AtomicBool = AtomicBool::new(false);
 /// What the organization enforces changed what applies (its backgrounds or
 /// ECS loaded): apply the settings again.
 fn reapply_if_enforcement_changed() {
-    let map = crate::backend::load_settings();
+    let map = current_settings();
     let now = enforce(choice(&map), &Enforcement::current());
     if APPLIED.lock().unwrap().as_ref() != Some(&now)
         || APPLIED_GREEN.load(Ordering::SeqCst) != green_screen_wanted(&map)
@@ -1394,7 +1410,10 @@ pub fn hex(c: [u8; 3]) -> String {
 /// The colour at (`fx`, `fy`) (0–1 across the picture) of the frame your
 /// preview shows.
 pub fn preview_colour_at(fx: f64, fy: f64) -> Option<[u8; 3]> {
-    let f = teams_cli::calling::frames::latest("self")?;
+    preview_colour_in(&teams_cli::calling::frames::latest("self")?, fx, fy)
+}
+
+fn preview_colour_in(f: &teams_cli::calling::frames::Frame, fx: f64, fy: f64) -> Option<[u8; 3]> {
     let (w, h) = (f.width as usize, f.height as usize);
     if w == 0 || h == 0 {
         return None;
@@ -1475,7 +1494,7 @@ pub fn apply(map: &serde_json::Map<String, serde_json::Value>) {
             let required = Enforcement::current().required.as_deref() == Some(id.as_str());
             s.background = while_loading(s.background, required);
             ost_vfx::set(s.clone());
-            crate::backend::runtime().spawn(async move {
+            spawn(async move {
                 if let Err(e) = load_background(&id, generation).await {
                     tracing::warn!("background {id}: {e:#}");
                     if GENERATION.load(Ordering::SeqCst) == generation {
