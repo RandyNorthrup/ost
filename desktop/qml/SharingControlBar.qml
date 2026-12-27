@@ -82,8 +82,14 @@ Window {
     // Where you dragged it (from the centre, 8 from the top otherwise).
     property real dragX: -1
     property real dragY: -1
-    x: screen ? (dragX >= 0 ? dragX : screen.virtualX + (screen.width - width) / 2) : 0
-    y: screen ? (dragY >= 0 ? dragY : screen.virtualY + (expanded ? 8 : 5)) : 0
+    x: screen ? placeOn(screen).x : 0
+    y: screen ? placeOn(screen).y : 0
+    /// Its place on screen `s`, in the desktop's coordinates (dragX and
+    /// dragY count from that screen's corner).
+    function placeOn(s) {
+        return Qt.point(s.virtualX + (dragX >= 0 ? dragX : (s.width - width) / 2),
+                        s.virtualY + (dragY >= 0 ? dragY : expanded ? 8 : 5))
+    }
     onWidthChanged: place()
     onExpandedChanged: place()
     function place() {

@@ -164,5 +164,19 @@ Item {
             compare(root.bar.height, 56)
             verify(before <= 56)
         }
+
+        function cleanup() { root.bar.dragX = -1; root.bar.dragY = -1 }
+        // Dragged, it stays on its screen: dragX and dragY count from that
+        // screen's corner. On a second screen it jumped to the first. (CI
+        // has one screen, so the bar is asked about another.)
+        function test_the_dragged_bar_stays_on_its_screen() {
+            const b = root.bar, two = { virtualX: 1280, virtualY: -200, width: 1024, height: 576 }
+            b.expanded = true
+            b.dragX = -1; b.dragY = -1
+            compare(b.placeOn(two), Qt.point(1280 + (1024 - b.width) / 2, -192))
+            b.dragX = 33; b.dragY = 120
+            compare(b.placeOn(two), Qt.point(1313, -80))
+            compare([b.x, b.y], [b.screen.virtualX + 33, b.screen.virtualY + 120])
+        }
     }
 }
