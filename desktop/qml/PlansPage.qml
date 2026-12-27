@@ -5,6 +5,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 
 import com.ost.desktop
+import "key_press.mjs" as KeyPress
+
 // Settings ▸ Plans and upgrades for a personal account, as Teams for
 // personal use shows it to a free account (Teams desktop 26304 with OST
 // Personal 2 and teams.live.com with OST Personal 1, 2026-11-28): Teams'
@@ -22,6 +24,8 @@ import com.ost.desktop
 // Teams' Upgrade opens its in-app purchase dialog; OST opens Microsoft's
 // plans page in the browser instead (it never buys in the app). Verify
 // subscription reads the licence again.
+// By keyboard (TASK-0857) the two buttons are a Tab stop each, pressed by
+// Enter or Space.
 Item {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
@@ -31,6 +35,13 @@ Item {
     property var license: ({})
     signal upgrade()
     signal verify()
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
     readonly property string cdn: "https://tflteams.public.onecdn.static.microsoft/evergreen-assets/fre/monetization/"
     readonly property int minutes: (license.teamsFree || license).maxMeetingDurationMinutes || 60
     readonly property int participants: (license.teamsFree || license).maxMeetingParticipants || 100
@@ -121,6 +132,11 @@ Item {
                 TapHandler { id: uh; onTapped: root.upgrade() }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Upgrade", "premiumBenefits:k1jagupom")
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.upgrade() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.upgrade() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.upgrade() }
+                FocusOutline {}
                 Accessible.onPressAction: root.upgrade()
             }
             Text { y: 456 + root.extra; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Already have a subscription?"); font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
@@ -133,6 +149,11 @@ Item {
                 TapHandler { onTapped: root.verify() }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Verify subscription")
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.verify() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.verify() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.verify() }
+                FocusOutline {}
                 Accessible.onPressAction: root.verify()
             }
         }
