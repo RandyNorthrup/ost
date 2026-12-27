@@ -56,8 +56,6 @@ Popup {
             + name.split(/[ -]/).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join("") + ".png"
     }
     function start(id, name) { chatId = id; chatName = name; picked = ""; saving = false; emojiPage = false; emojiTab = 0; uploaded = ""; uploadNote = false; hasCustom = dlg.chats.hasGroupPicture(id); choiceKeys.reset(); emojiKeys.reset(); open() }
-    // (Opened again it starts over: the scope would keep the stop left.)
-    onAboutToShow: contentItem.focus = true
     /// A picture from this device, offered first once picked; and whether
     /// the chat has a picture of its own (then its members' merged picture
     /// is offered after it, to go back to).
@@ -82,10 +80,12 @@ Popup {
     }
     // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
     component FocusOutline: Rectangle {
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
         anchors.fill: parent; radius: 4
         visible: parent.activeFocus
         color: "transparent"
-        border.width: 2; border.color: dlg.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+        border.width: 2; border.color: dlg.th.focusRing(over)
     }
     Connections {
         target: dlg.chats
@@ -343,7 +343,7 @@ Popup {
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: dlg.picked = choice.modelData }
                     // (Outside the ring of the picked one.)
-                    FocusOutline { anchors.margins: -3; radius: 36 }
+                    FocusOutline { over: null; anchors.margins: -3; radius: 36 }
                     Accessible.role: Accessible.RadioButton
                     Accessible.checked: choice.on
                     Accessible.name: !choice.modelData ? qsTr("Selected current custom profile image") : choice.modelData === "default" ? qsTr("Reset to default") : choice.own ? qsTr("Uploaded picture") : choice.modelData

@@ -68,10 +68,12 @@ Rectangle {
 
     // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
     component FocusOutline: Rectangle {
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
         anchors.fill: parent; radius: 4
         visible: parent.activeFocus
         color: "transparent"
-        border.width: 2; border.color: page.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+        border.width: 2; border.color: page.th.focusRing(over)
     }
 
     // ---- Left pane ----
@@ -139,7 +141,7 @@ Rectangle {
             Keys.onReturnPressed: e => { if (KeyPress.acts(e)) whatLink.follow() }
             Keys.onEnterPressed: e => { if (KeyPress.acts(e)) whatLink.follow() }
             Keys.onSpacePressed: e => { if (KeyPress.acts(e)) whatLink.follow() }
-            FocusOutline { anchors.margins: -2 }
+            FocusOutline { over: null; anchors.margins: -2 }
             Accessible.role: Accessible.Link
             Accessible.name: text
             Accessible.onPressAction: whatLink.follow()
@@ -277,7 +279,7 @@ Rectangle {
                 Keys.onReturnPressed: e => { if (KeyPress.acts(e)) moreLink.follow() }
                 Keys.onEnterPressed: e => { if (KeyPress.acts(e)) moreLink.follow() }
                 Keys.onSpacePressed: e => { if (KeyPress.acts(e)) moreLink.follow() }
-                FocusOutline { anchors.margins: -2 }
+                FocusOutline { over: null; anchors.margins: -2 }
                 Accessible.role: Accessible.Link; Accessible.name: qsTr("Learn more")
                 Accessible.onPressAction: moreLink.follow()
             }
@@ -360,8 +362,6 @@ Rectangle {
         property var folded: ({})
         /// Opened by keyboard it starts on Close.
         property bool byKeys: false
-        // (The scope would keep the stop left.)
-        onAboutToShow: contentItem.focus = true
         onOpened: if (byKeys) hcFill2.forceActiveFocus(Qt.TabFocusReason)
         function start(t, keys) {
             byKeys = !!keys

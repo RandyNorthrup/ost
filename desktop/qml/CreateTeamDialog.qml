@@ -181,10 +181,12 @@ Popup {
 
     // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
     component FocusOutline: Rectangle {
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
         anchors.fill: parent; radius: 4
         visible: parent.activeFocus
         color: "transparent"
-        border.width: 2; border.color: dlg.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+        border.width: 2; border.color: dlg.th.focusRing(over)
     }
     component Label: Row {
         property string text
@@ -255,7 +257,7 @@ Popup {
         Keys.onReturnPressed: e => { if (KeyPress.acts(e)) link.follow() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e)) link.follow() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e)) link.follow() }
-        FocusOutline { anchors.margins: -2 }
+        FocusOutline { over: null; anchors.margins: -2 }
         Accessible.role: Accessible.Link
         Accessible.name: text
         Accessible.onPressAction: link.follow()
@@ -295,7 +297,7 @@ Popup {
                 Keys.onReturnPressed: e => { if (KeyPress.acts(e)) moreLink.follow() }
                 Keys.onEnterPressed: e => { if (KeyPress.acts(e)) moreLink.follow() }
                 Keys.onSpacePressed: e => { if (KeyPress.acts(e)) moreLink.follow() }
-                FocusOutline { anchors.margins: -2 }
+                FocusOutline { over: null; anchors.margins: -2 }
                 Accessible.role: Accessible.Link
                 Accessible.name: text
                 Accessible.onPressAction: moreLink.follow()
@@ -732,8 +734,6 @@ Popup {
     Popup {
         id: discard
         property bool byKeys: false
-        // (The scope would keep the stop left.)
-        onAboutToShow: contentItem.focus = true
         onOpened: if (byKeys) goBack.forceActiveFocus(Qt.TabFocusReason)
         parent: Overlay.overlay
         anchors.centerIn: Overlay.overlay

@@ -125,10 +125,12 @@ Item {
 
     // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
     component FocusOutline: Rectangle {
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
         anchors.fill: parent; radius: 4
         visible: parent.activeFocus
         color: "transparent"
-        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+        border.width: 2; border.color: root.th.focusRing(over)
     }
 
     // Search (256.7 wide without the customize button; across for an icon).
@@ -395,10 +397,8 @@ Item {
     }
     Popup {
         id: deleteDialog
-        // (By keyboard it starts on Cancel; by the mouse on nothing: the
-        // scope would keep the stop left.)
+        // (By keyboard it starts on Cancel; by the mouse on nothing.)
         property bool byKeys: false
-        onAboutToShow: contentItem.focus = true
         onOpened: if (byKeys) hcFill2.forceActiveFocus(Qt.TabFocusReason)
         parent: Overlay.overlay
         modal: true; focus: true

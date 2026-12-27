@@ -57,6 +57,7 @@ Item {
         }
         function cleanup() {
             guarded()
+            theme.highContrast = false
             dlg.close()
             tryVerify(() => !dlg.visible)
         }
@@ -118,6 +119,21 @@ Item {
             compare(dlg.page, "form", "Back goes back")
             compare(dlg.isPublic, true)
             on(typeName + "Public")
+        }
+
+        // High contrast fills the chosen type with its light blue, and Create
+        // with white.
+        function test_the_outline_in_high_contrast() {
+            theme.highContrast = true
+            scratch()
+            type("New")
+            dlg.setFirstChannelForTest("First")
+            tabTo("Create")
+            ringSeenOn(focused().color)
+            tabTo(typeName + "Private")
+            keyClick(Qt.Key_Return)
+            on("Private, People need permission to join")
+            ringSeenOn(focused().color)
         }
 
         // The mouse leaves no outline on the page it opens, and the field
