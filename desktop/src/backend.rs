@@ -1040,6 +1040,18 @@ pub mod qobject {
         #[qinvokable]
         fn card_image(self: Pin<&mut Backend>, url: &QString) -> QString;
 
+        /// The drawings of the Fluent icon an Adaptive Card names, as the
+        /// JSON Teams' CDN has, through the engine's checked fetch (empty
+        /// until they land; emoticonsVersion then changes).
+        #[qinvokable]
+        fn card_icon(self: Pin<&mut Backend>, name: &QString) -> QString;
+
+        /// An emoji's or a sticker's picture in a message box's text (its
+        /// `<img>`, from Teams' static hosts): as `picture`, but nothing
+        /// from any other host.
+        #[qinvokable]
+        fn box_picture(self: Pin<&mut Backend>, url: &QString) -> QString;
+
         /// Any picture an Image shows (TASK-0583): an https address through
         /// the engine's checked fetch, as a local file URL once downloaded
         /// (empty until then; emoticonsVersion changes when it lands);
@@ -10576,6 +10588,9 @@ fn emoticon_landed(qt: &cxx_qt::CxxQtThread<qobject::Backend>) {
         QUEUED.store(false, std::sync::atomic::Ordering::Release);
         let v = this.rust().emoticons_version + 1;
         this.as_mut().set_emoticons_version(v);
+        // SAFETY: no arguments; this closure runs on the GUI thread, where
+        // rich text's documents live.
+        unsafe { crate::ost_rich_pictures_landed() };
     });
     if queued.is_err() {
         QUEUED.store(false, std::sync::atomic::Ordering::Release);
@@ -10606,7 +10621,11 @@ fn picture_source(url: &str) -> PictureSource {
     });
     match scheme.map(str::to_ascii_lowercase).as_deref() {
         Some("https") => PictureSource::Remote(t.to_string()),
-        Some("http" | "ftp" | "ws" | "wss") => PictureSource::Refused,
+        // (Qt has schemes of its own that connect: preconnect-https,
+        // unix+http and local+http.)
+        Some(s) if s.contains("http") || matches!(s, "ftp" | "ws" | "wss") => {
+            PictureSource::Refused
+        }
         _ if t.starts_with("//") || t.starts_with("\\\\") => PictureSource::Refused,
         _ => PictureSource::Local,
     }
@@ -10644,6 +10663,10 @@ mod picture_source_tests {
             "HTTP://a.example/p",
             "//a.example/p.png",
             "ftp://a/p",
+            "preconnect-https://a.example",
+            "Preconnect-HTTP://a.example/p.png",
+            "unix+http://a/p.png",
+            "local+http://a/p.png",
         ] {
             assert_eq!(picture_source(u), PictureSource::Refused, "{u}");
         }

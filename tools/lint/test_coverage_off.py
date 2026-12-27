@@ -22,7 +22,7 @@ ATTR = coverage_off.ATTR
 # The workflow's pattern as of this check's introduction.
 TEST_CODE = re.compile(
     r"(_tests|/src/test_support|desktop/src/call_slot_scopes|desktop/src/qml_cache_key"
-    r"|desktop/src/net_guard_test|desktop/src/video_item_test)\.rs$"
+    r"|desktop/src/box_pictures_test|desktop/src/net_guard_test|desktop/src/video_item_test)\.rs$"
 )
 
 

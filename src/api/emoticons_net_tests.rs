@@ -346,3 +346,78 @@ async fn card_pictures_from_teams_go_with_the_skype_token_and_are_kept() {
         .is_err()
     );
 }
+
+/// A card's icon: its drawings fetched once, kept as OST's private data,
+/// and only as a JSON object from Microsoft's static content.
+#[tokio::test]
+async fn a_cards_icon_is_fetched_once_and_only_from_microsoft() {
+    // A card's text reaches the address as a name only.
+    let url = fluent_icon_url("Settings").unwrap();
+    assert_eq!(
+        url,
+        "https://res-1.cdn.office.net/assets/fluentui-react-icons/2.0.226/Settings/Settings.json"
+    );
+    assert_eq!(fluent_icon_url("../Set?t#i@n:g\\s/"), Some(url.clone()));
+    assert_eq!(fluent_icon_url("//.."), None);
+    assert_eq!(fluent_icon_url(""), None);
+
+    let dir = TempDir::new("icon");
+    let json = r#"{"regular":{"20":["M0 0h20v20z"]}}"#;
+    let answer = |body: &str, at: Option<&str>| {
+        let landed = at.map(|u| url::Url::parse(u).unwrap());
+        std::future::ready(Ok((body.as_bytes().to_vec(), landed)))
+    };
+    // From somewhere else after a redirect, or not an icon's drawings.
+    for (body, at) in [
+        (json, Some("https://evil.example/Settings.json")),
+        (json, None),
+        ("<html></html>", Some(url.as_str())),
+        ("[1]", Some(url.as_str())),
+        ("", Some(url.as_str())),
+    ] {
+        let got = fluent_icon_with(&url, &dir.0, answer(body, at)).await;
+        assert!(got.is_err(), "{body} {at:?}");
+        assert_eq!(kept_fluent_icon(&url, &dir.0), None, "{body} {at:?}");
+    }
+    let got = fluent_icon_with(&url, &dir.0, answer(json, Some(&url))).await;
+    assert_eq!(got.unwrap(), json);
+    assert_eq!(kept_fluent_icon(&url, &dir.0).as_deref(), Some(json));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let kept = fluent_icon_path(&url, &dir.0);
+        let mode = std::fs::metadata(kept).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    // Kept: not asked for again.
+    let never = async { panic!("fetched again") };
+    let again = fluent_icon_with(&url, &dir.0, never).await;
+    assert_eq!(again.unwrap(), json);
+}
+
+/// A message box's pictures: Teams' own emoji and stickers, no other host
+/// and no address Qt could read differently.
+#[test]
+fn a_boxs_pictures_come_from_teams_static_hosts() {
+    for u in [
+        "https://statics.teams.cdn.office.net/evergreen-assets/a/smile/default/20_f.png",
+        "https://teams.public.onecdn.static.microsoft/evergreen-assets/b.png?v=5",
+    ] {
+        assert_eq!(box_picture_url(u).as_deref(), Some(u));
+    }
+    for u in [
+        "http://statics.teams.cdn.office.net/a.png",
+        "https://statics.teams.cdn.office.net:8443/a.png",
+        "https://user:pw@statics.teams.cdn.office.net/a.png",
+        "https://statics.teams.cdn.office.net.evil.example/a.png",
+        "https://statics.teams.cdn.office.net\\@evil.example/a.png",
+        "https://media0.giphy.com/media/a/giphy.gif",
+        "https://evil.example/a.png",
+        "https://127.0.0.1/a.png",
+        "preconnect-https://statics.teams.cdn.office.net",
+        "file:///etc/passwd",
+        "",
+    ] {
+        assert_eq!(box_picture_url(u), None, "{u}");
+    }
+}

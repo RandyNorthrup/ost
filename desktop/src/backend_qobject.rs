@@ -3285,6 +3285,42 @@ impl qobject::Backend {
         self.remote_picture(url, false)
     }
 
+    pub fn card_icon(self: Pin<&mut Self>, name: &QString) -> QString {
+        let Some(url) = api::emoticons::fluent_icon_url(&name.to_string()) else {
+            return QString::default();
+        };
+        match emoticon_files().begin(&url) {
+            api::disk_cache::Fetch::Ready(json) => return QString::from(json.as_str()),
+            api::disk_cache::Fetch::Wait => return QString::default(),
+            api::disk_cache::Fetch::Start => {}
+        }
+        if let Some(json) = api::emoticons::kept_fluent_icon(&url, &cache_base()) {
+            emoticon_files().done(&url, json.clone());
+            return QString::from(json.as_str());
+        }
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            match api::emoticons::fluent_icon(&url, &cache_base()).await {
+                Ok(json) => {
+                    emoticon_files().done(&url, json);
+                    emoticon_landed(&qt);
+                }
+                Err(e) => {
+                    emoticon_files().failed(&url);
+                    tracing::warn!("card icon failed: {}", short_error(&e))
+                }
+            }
+        });
+        QString::default()
+    }
+
+    pub fn box_picture(self: Pin<&mut Self>, url: &QString) -> QString {
+        match api::emoticons::box_picture_url(&url.to_string()) {
+            Some(url) => self.remote_picture(url, false),
+            None => QString::default(),
+        }
+    }
+
     pub fn picture(self: Pin<&mut Self>, url: &QString) -> QString {
         match picture_source(&url.to_string()) {
             PictureSource::Remote(u) => self.remote_picture(u, false),

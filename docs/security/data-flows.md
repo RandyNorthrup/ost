@@ -91,7 +91,7 @@ private.
 |---|---|---|
 | `images/` | Inline message images (0600, `desktop/src/backend.rs:11923-11954`), recording thumbnails, app icons | No eviction |
 | `photos/` | Profile pictures (0600), refetched after 24 hours (`desktop/src/backend.rs:12495,12514-12519`) | No eviction |
-| `card-images/`, `emoticons/`, `custom-emoji/` | Pictures from cards (any https host) and emoji (`src/api/emoticons.rs:399-441`) | No eviction |
+| `card-images/`, `emoticons/`, `custom-emoji/` | Pictures from cards (any https host), cards' Fluent icons (their drawings, as JSON), and emoji and stickers (`src/api/emoticons.rs`) | No eviction |
 | `thumbs/`, `preview/`, `sitelogos/` | File thumbnails and previews (`src/api/drive.rs:998,1087,1423`) | No eviction |
 | `open/<id>/` | Full copies of OneDrive or SharePoint files opened in a desktop app (`src/api/drive.rs:1436-1459`) | No eviction |
 | `attachments/` | Meeting invitation attachments opened with Preview (`desktop/src/backend.rs:34203-34215`) | No eviction |

@@ -3,7 +3,7 @@
 
 // A backstop for markup in Qt's rich text and for QML's own network use
 // (TASK-0583), under OST's HTML sanitizer (src/html_safe.rs) and the rule
-// that QML shows remote pictures only from the engine's checked fetch
+// that QML shows remote content only from the engine's checked fetch
 // (desktop/tests/qml_remote_image.mjs).
 //
 // Qt's Text and TextEdit load a document's <img>, its CSS background-image
@@ -12,11 +12,9 @@
 // Two guards make that class of slip harmless:
 //
 // - The QML engine's network access manager (QQmlNetworkAccessManagerFactory,
-//   used by images, rich text and XMLHttpRequest) refuses every http(s)
-//   request but https to a short list of Microsoft's static-content hosts,
-//   by exact name: an address literal (loopback, private, link-local or any
-//   other), localhost, plain http, another port and credentials in the URL
-//   are all refused, and so is a redirect that leaves the list.
+//   used by images, rich text and XMLHttpRequest) reads local resources
+//   only (file:, qrc:, data:) and refuses every other request: QML opens no
+//   connection of its own, to any host.
 // - Rich text's file: pictures are read only from OST's own folders (its
 //   cache and runtime folder, given at start). QTextDocument reads file:
 //   resources itself, past the network manager: each QTextDocument that a
@@ -24,14 +22,16 @@
 //   (QTextDocument asks its parent first, and reads no file itself when the
 //   parent is a QTextDocument) answers an empty picture for any other file
 //   and hands everything else to the item, as before.
-// - Rich text's http(s) pictures off the list are answered the same way,
+// - Rich text's http(s) pictures are answered the same way,
 //   by that parent, before the item sees them (TASK-0651): the item would
 //   start a download that the network guard then fails, and Qt's Text
 //   (6.10 to at least dev, QQuickText::resourceRequestFinished) reads a
 //   freed download when the first of two or more of a document's
 //   downloads fails before the others finish: a crash. So a refused
 //   picture never becomes a download at all. (The network guard still
-//   refuses it should anything else ask.)
+//   refuses it should anything else ask.) An item with an
+//   `ostPicture(url)` (the message box: emoji, stickers) gets the engine's
+//   cached copy instead, once it has landed.
 //
 // And HTML pasted or dropped into an editable rich TextEdit (the compose
 // box, a meeting's details, a status note) goes in only as OST's HTML
@@ -56,7 +56,6 @@
 #include <QtGui/QKeyEvent>
 #include <QtGui/QMouseEvent>
 #include <QtGui/QTextDocument>
-#include <QtNetwork/QHostAddress>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QNetworkRequest>
@@ -76,19 +75,6 @@ Q_LOGGING_CATEGORY(lcOstNet, "ost.net", QtInfoMsg)
 
 namespace {
 
-// Microsoft's static-content hosts QML may still reach by itself (an
-// Adaptive Card's Fluent icon data from res-1.cdn.office.net; the rest are
-// where Teams' own artwork lives, should a picture slip past the lint).
-// Exact names only: no wildcard, no address.
-constexpr const char *kStaticHosts[] = {
-        "statics.teams.cdn.office.net",
-        "teams.public.onecdn.static.microsoft",
-        "tflteams.public.onecdn.static.microsoft",
-        "res.public.onecdn.static.microsoft",
-        "res.cdn.office.net",
-        "res-1.cdn.office.net",
-};
-
 std::atomic<std::uint64_t> netRefused {0};
 // Rich text's http(s) pictures refused before any download (TASK-0651).
 std::atomic<std::uint64_t> picturesRefused {0};
@@ -106,27 +92,20 @@ void noteOnce(const char *what, const QString &where)
     qCInfo(lcOstNet, "refused %s: %s", what, qPrintable(where));
 }
 
-enum class Verdict : std::uint8_t { NotNetwork, Allowed, Refused };
-
-Verdict judge(const QUrl &url)
+// Whether the network manager reads `url` without the network. Every other
+// scheme is refused, not only http and https: Qt has more that connect
+// (preconnect-https, unix+http).
+bool localResource(const QUrl &url)
 {
     const QString scheme = url.scheme().toLower();
-    if (scheme != QLatin1String("http") && scheme != QLatin1String("https"))
-        return Verdict::NotNetwork;
-    if (!url.isValid() || scheme != QLatin1String("https") || !url.userInfo().isEmpty()
-        || (url.port() != -1 && url.port() != 443))
-        return Verdict::Refused;
-    const QString host = url.host(QUrl::FullyDecoded).toLower();
-    QHostAddress address;
-    if (host.isEmpty() || address.setAddress(host) || host == QLatin1String("localhost")
-        || host.endsWith(QLatin1String(".localhost")))
-        // Any address literal: loopback, private, link-local and public
-        // alike (none is on the list), and localhost by name.
-        return Verdict::Refused;
-    for (const char *h : kStaticHosts)
-        if (host == QLatin1String(h))
-            return Verdict::Allowed;
-    return Verdict::Refused;
+    return scheme == QLatin1String("file") || scheme == QLatin1String("qrc") || scheme == QLatin1String("data");
+}
+
+// Whether `url` names something on the network: http, https, and Qt's
+// variants of them.
+bool networkAddress(const QUrl &url)
+{
+    return url.scheme().contains(QLatin1String("http"), Qt::CaseInsensitive);
 }
 
 // The answer to a refused request: nothing is sent, and the reply fails
@@ -143,7 +122,7 @@ public:
         setUrl(request.url());
         setOperation(op);
         QIODevice::open(QIODevice::ReadOnly | QIODevice::Unbuffered);
-        setError(ContentAccessDenied, QStringLiteral("Not on OST's network allowlist"));
+        setError(ContentAccessDenied, QStringLiteral("QML opens no connection of its own"));
         setFinished(true);
         QMetaObject::invokeMethod(
                 this,
@@ -167,30 +146,12 @@ public:
 protected:
     QNetworkReply *createRequest(Operation op, const QNetworkRequest &request, QIODevice *outgoingData) override
     {
-        const Verdict v = judge(request.url());
-        if (v == Verdict::Refused) {
-            netRefused.fetch_add(1, std::memory_order_relaxed);
-            noteOnce("a request from QML to",
-                     request.url().host().isEmpty() ? request.url().scheme() : request.url().host());
-            return new RefusedReply(this, op, request);
-        }
-        if (v == Verdict::NotNetwork)
+        if (localResource(request.url()))
             return QNetworkAccessManager::createRequest(op, request, outgoingData);
-        qCDebug(lcOstNet, "QML request to %s", qPrintable(request.url().host()));
-        QNetworkRequest checked(request);
-        checked.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
-        QNetworkReply *reply = QNetworkAccessManager::createRequest(op, checked, outgoingData);
-        QObject::connect(reply, &QNetworkReply::redirected, reply, [reply](const QUrl &to) {
-            const QUrl next = reply->url().resolved(to);
-            if (judge(next) == Verdict::Allowed) {
-                emit reply->redirectAllowed();
-            } else {
-                netRefused.fetch_add(1, std::memory_order_relaxed);
-                noteOnce("a redirect from QML to", next.host().isEmpty() ? next.scheme() : next.host());
-                reply->abort();
-            }
-        });
-        return reply;
+        netRefused.fetch_add(1, std::memory_order_relaxed);
+        noteOnce("a request from QML to",
+                 request.url().host().isEmpty() ? request.url().scheme() : request.url().host());
+        return new RefusedReply(this, op, request);
     }
 };
 
@@ -244,6 +205,64 @@ public:
         : m_item(item)
     { }
 
+    ~RichTextResources() override { waiting().remove(this); }
+
+    // Documents with pictures the engine hasn't handed over yet.
+    static QSet<RichTextResources *> &waiting()
+    {
+        static QSet<RichTextResources *> all;
+        return all;
+    }
+
+    // Calls a method of the item's that is known by its name only. False
+    // when it isn't there (a Qt without that slot, say): logged once.
+    template<typename... Args>
+    bool call(const char *method, Args &&...args)
+    {
+        if (QMetaObject::invokeMethod(m_item.data(), method, Qt::DirectConnection, std::forward<Args>(args)...))
+            return true;
+        static QSet<QByteArray> said;
+        if (const QByteArray name(method); !said.contains(name)) {
+            said.insert(name);
+            qCWarning(lcOstNet, "%s has no %s to call", m_item->metaObject()->className(), method);
+        }
+        return false;
+    }
+
+    // Asks for the missing pictures again and shows those that are here
+    // (on the GUI thread: when one was missed, and when one has landed).
+    void takePictures()
+    {
+        auto *doc = findChild<QTextDocument *>(QString(), Qt::FindDirectChildrenOnly);
+        if (!m_item || !doc)
+            return;
+        bool took = false;
+        for (const QUrl &name : QList<QUrl>(m_missing.cbegin(), m_missing.cend())) {
+            QVariant answer;
+            if (!call("ostPicture", Q_RETURN_ARG(QVariant, answer), Q_ARG(QVariant, name.toString(QUrl::FullyEncoded))))
+                break;
+            const QUrl url(answer.toString());
+            if (!url.isLocalFile() || !allowedFile(url))
+                continue;
+            m_missing.remove(name);
+            const QImage picture(url.toLocalFile());
+            if (picture.isNull())
+                continue;
+            doc->addResource(QTextDocument::ImageResource, name, picture);
+            took = true;
+        }
+        if (m_missing.isEmpty())
+            waiting().remove(this);
+        // Qt's own redraw for a picture that came later, a private slot of
+        // Text and TextEdit. Without it the document is laid out again:
+        // TextEdit follows its document, Text has forceLayout for it.
+        if (took && !call("resourceRequestFinished")) {
+            doc->markContentsDirty(0, doc->characterCount());
+            if (m_item->metaObject()->indexOfMethod("forceLayout()") >= 0)
+                call("forceLayout");
+        }
+    }
+
 protected:
     QVariant loadResource(int type, const QUrl &name) override
     {
@@ -259,9 +278,24 @@ protected:
                 return f.readAll();
             return QVariant();
         }
-        // A picture (or style sheet) off the network allowlist: answered
-        // here, never handed to the item as a download (see the top).
-        if (judge(name) == Verdict::Refused) {
+        // A picture (or style sheet) on the network: answered here, never
+        // handed to the item as a download (see the top).
+        if (networkAddress(name)) {
+            // The message box's emoji and stickers: nothing for now, then
+            // the engine's cached copy. (Noted and asked for later, on the
+            // GUI thread: this may be the one that draws.)
+            if (type == QTextDocument::ImageResource && m_item
+                && m_item->metaObject()->indexOfMethod("ostPicture(QVariant)") >= 0) {
+                QMetaObject::invokeMethod(
+                        this,
+                        [this, name] {
+                            m_missing.insert(name);
+                            waiting().insert(this);
+                            takePictures();
+                        },
+                        Qt::QueuedConnection);
+                return refusedResource(type);
+            }
             picturesRefused.fetch_add(1, std::memory_order_relaxed);
             noteOnce("a rich-text picture from", name.host().isEmpty() ? name.scheme() : name.host());
             return refusedResource(type);
@@ -275,6 +309,7 @@ protected:
 
 private:
     QPointer<QObject> m_item;
+    QSet<QUrl> m_missing;
 };
 
 // `html` as OST's sanitizer leaves it.
@@ -412,18 +447,22 @@ public:
 
 } // namespace
 
-// 1 when the QML engine may fetch `url` (https on the static hosts), 0 when
-// it refuses it, -1 when it isn't a network address at all (for tests).
-extern "C" int ost_net_allowed(const char *url) noexcept
+// Whether the QML engine reads `url` at all: a local resource.
+extern "C" bool ost_net_local(const char *url) noexcept
 {
-    switch (judge(QUrl(QString::fromUtf8(url)))) {
-    case Verdict::Allowed:
-        return 1;
-    case Verdict::Refused:
-        return 0;
-    default:
-        return -1;
-    }
+    return localResource(QUrl(QString::fromUtf8(url)));
+}
+
+// A picture has landed in the engine's cache: the message boxes that wait
+// for one ask again (on the GUI thread).
+extern "C" void ost_rich_pictures_landed() noexcept
+{
+    // (A copy: each may leave the list, or go with its box, as another's
+    // picture shows.)
+    const auto all = RichTextResources::waiting();
+    for (RichTextResources *r : all)
+        if (RichTextResources::waiting().contains(r))
+            r->takePictures();
 }
 
 // Installs both guards: the engine's network access (before it loads any

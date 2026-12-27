@@ -2926,6 +2926,8 @@ Item {
                         root.pasteFrom = input.selectionStart; Qt.callLater(root.autoLinkPaste)
                         return false
                     }
+                    // An emoji's or a sticker's picture, asked by netguard.cpp.
+                    function ostPicture(url) { return root.app.boxPicture(url) }
                     // (Later, not inside the layout that changed it: at a narrow
                     // width the line count follows the editor's width, which
                     // follows `grown` through multiline, a binding loop. Its
@@ -5098,6 +5100,7 @@ Item {
                 }
                 Text {
                     id: conflictBody
+                    function ostPicture(url) { return root.app.boxPicture(url) }
                     x: 24.7; y: 90; width: 600 - 49.3
                     wrapMode: Text.Wrap
                     textFormat: Text.RichText

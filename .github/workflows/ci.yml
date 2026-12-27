@@ -613,12 +613,18 @@ jobs:
       # mirror (desktop/src/i18n.cpp's RtlLayout).
       - name: Video tiles read unmirrored right to left (offscreen)
         run: QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 120 target/debug/ost-desktop --video-item-test="$RUNNER_TEMP/video-item-test-rtl" --video-item-test-rtl
-      # Rich text naming a local server, a host off the allowlist and files
+      # Rich text naming a local server, another host and files
       # outside OST's cache (an <img>, a CSS background-image, a table
       # background, Markdown, XMLHttpRequest): nothing reaches the server
       # and only the cache's picture shows (desktop/src/netguard.cpp).
       - name: QML and rich text fetch only what the guards allow (offscreen)
         run: XDG_CACHE_HOME="$RUNNER_TEMP/net-guard-cache" QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 120 target/debug/ost-desktop --net-guard-test="$RUNNER_TEMP/net-guard-test"
+      # Every kind of picture a message box can hold, in the real box: an
+      # emoji and a sticker (from the engine's cache, put there first: no
+      # network), a custom emoji, a pasted picture, a draft's and an edited
+      # message's (desktop/src/box_pictures_test.rs).
+      - name: The message box shows its pictures (offscreen)
+        run: XDG_CACHE_HOME="$RUNNER_TEMP/box-pictures-cache" QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 120 target/debug/ost-desktop --box-pictures-test="$RUNNER_TEMP/box-pictures-test"
       # The C++ glue's QML items on their own (qml: src/glue_test.qml):
       # RichText's formatting, export, import, regions, inline code boxes,
       # line baselines and chips (src/richtext.cpp), KeyTyper's typing,

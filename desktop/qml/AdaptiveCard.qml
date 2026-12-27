@@ -414,7 +414,7 @@ Item {
             }
         }
     }
-    // Teams' Icon element: a Fluent icon by name, fetched as Teams fetches
+    // Teams' Icon element: a Fluent icon by name, from where Teams fetches
     // it (its Fluent icon CDN, {Name}/{Name}.json: SVG paths per style and
     // size). Sizes as Teams': xxSmall 16 … xxLarge 96; the nearest drawn
     // size is scaled.
@@ -430,34 +430,30 @@ Item {
             property string svg: ""
             width: parent ? parent.width : 0
             height: px
+            // The drawings come through the engine's checked fetch; until they
+            // land there are none, and emoticonsVersion then changes.
+            readonly property int landed: Backends.core.emoticonsVersion
+            onLandedChanged: if (!svg) load()
             function load() {
-                const name = String(e.name || "").replace(/[^A-Za-z0-9_]/g, "")
-                if (!name) return
-                const url = "https://res-1.cdn.office.net/assets/fluentui-react-icons/2.0.226/" + name + "/" + name + ".json"
-                const draw = json => {
-                    var set = json[ic.filled ? "filled" : "regular"] || json.regular || json.filled
-                    if (!set) return
-                    // Teams' choice: the nearest size, the smaller on a tie.
-                    var sizes = Object.keys(set).map(Number).sort((a, b) => a - b)
-                    var pick = sizes[sizes.length - 1]
-                    for (var i = 0; i < sizes.length; i++) if (ic.px <= sizes[i]) {
-                        pick = i > 0 && ic.px - sizes[i - 1] < sizes[i] - ic.px ? sizes[i - 1] : sizes[i]
-                        break
-                    }
-                    var paths = set[String(pick)].map(d => '<path d="' + d + '" fill="' + ic.tint + '"/>').join("")
-                    ic.svg = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + pick + '" height="' + pick + '" viewBox="0 0 ' + pick + " " + pick + '">' + paths + "</svg>")
+                const text = e.name ? Backends.core.cardIcon(String(e.name)) : ""
+                if (!text) return
+                let json = null
+                try { json = JSON.parse(text) } catch (err) { return }
+                var set = json && (json[ic.filled ? "filled" : "regular"] || json.regular || json.filled)
+                if (!set) return
+                // Teams' choice: the nearest size, the smaller on a tie.
+                var sizes = Object.keys(set).map(Number).sort((a, b) => a - b)
+                var pick = sizes[sizes.length - 1]
+                for (var i = 0; i < sizes.length; i++) if (ic.px <= sizes[i]) {
+                    pick = i > 0 && ic.px - sizes[i - 1] < sizes[i] - ic.px ? sizes[i - 1] : sizes[i]
+                    break
                 }
-                const cached = IconCache.get(url)
-                if (cached !== undefined) { draw(cached); return }
-                const xhr = new XMLHttpRequest()
-                xhr.onreadystatechange = function() {
-                    if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status !== 200) return
-                    try { var j = JSON.parse(xhr.responseText); IconCache.put(url, j); draw(j) } catch (err) {}
-                }
-                xhr.open("GET", url)
-                xhr.send()
+                // (No sizes, or something else than their paths: no icon.)
+                if (!Array.isArray(set[String(pick)])) return
+                var paths = set[String(pick)].map(d => '<path d="' + d + '" fill="' + ic.tint + '"/>').join("")
+                ic.svg = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + pick + '" height="' + pick + '" viewBox="0 0 ' + pick + " " + pick + '">' + paths + "</svg>")
             }
-            onEChanged: load()
+            onEChanged: { svg = ""; load() }
             onTintChanged: load()
             Image {
                 width: ic.px; height: ic.px
