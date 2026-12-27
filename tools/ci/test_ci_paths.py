@@ -48,7 +48,10 @@ def fixtures():
 
 def git_files():
     out = subprocess.run(
-        ["git", "-C", ROOT, "-c", "core.quotePath=false", "ls-files", "-z"], capture_output=True, text=True, check=True
+        ["git", "-c", "safe.directory=*", "-C", ROOT, "-c", "core.quotePath=false", "ls-files", "-z"],
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout
     return [p for p in out.split("\0") if p]
 
