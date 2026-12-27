@@ -122,6 +122,26 @@ Item {
             compare(saved, ["Dev"])
         }
 
+        // The pointer moved while the list was shut: the list that opens
+        // under it saw nothing of that move.
+        function test_a_list_opening_under_a_pointer_moved_while_shut_takes_no_mark() {
+            typeDe()
+            answer(["Dee", "Dev", "Dot"])
+            tryVerify(() => vmRow("Dot") && vmRow("Dot").mapToItem(null, 0, 0).y > vmRow("Dee").mapToItem(null, 0, 0).y, 2000)
+            const first = vmRow("Dee").mapToItem(null, 30, 25)
+            mouseMove(vmRow("Dev"), 30, 25); mouseMove(vmRow("Dev"), 32, 25)
+            compare(marked(), "Dev", "a moved pointer marks")
+            keyClick(Qt.Key_Escape)
+            tryVerify(() => !vmRow("Dee") || !vmRow("Dee").visible, 2000)
+            mouseMove(vm.Window.window.contentItem, first.x, first.y)
+            typeDe()
+            tryVerify(() => vmRow("Dot") && vmRow("Dot").mapToItem(null, 0, 0).y > vmRow("Dee").mapToItem(null, 0, 0).y, 2000)
+            wait(100)
+            compare(vm.markedMri, "", "no move the list saw: no mark")
+            keyClick(Qt.Key_Return)
+            compare(saved, ["Dee"])
+        }
+
         function test_gone_enter_only_marks_the_first() {
             typeDe()
             answer(["Dee", "Dev"])

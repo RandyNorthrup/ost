@@ -144,6 +144,8 @@ Item {
             visible: root.wanted && root.rows.length > 0
             // (Closed by a press outside, not for want of people to show.)
             onClosed: if (root.rows.length > 0) root.wanted = false
+            // (Where the pointer went while it was shut, the list didn't see.)
+            onAboutToShow: root.hoverSeen = null
             closePolicy: Popup.CloseOnPressOutsideParent | Popup.CloseOnEscape
             background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
             contentItem: Column {
