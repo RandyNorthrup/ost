@@ -255,13 +255,64 @@ bool inside(const QQuickItem *outer, const QQuickItem *item)
     return outer == item || outer->isAncestorOf(item);
 }
 
-constexpr int CloseOnPressOutside = 0x1; // QQuickPopup::CloseOnPressOutside
+constexpr int CloseOnPressOutside = 0x1;       // QQuickPopup::CloseOnPressOutside
+constexpr int CloseOnPressOutsideParent = 0x2; // QQuickPopup::CloseOnPressOutsideParent
 
 using Popups = QList<QPair<QPointer<QObject>, QPointer<QQuickItem>>>;
 
-// Refused under a modal popup the item isn't in. The non-modal popups above
-// the item go into `above`, top first, for closeOutside() once the item's
-// centre is known. True: go on.
+QPointF centreOf(const QQuickItem *item)
+{
+    return item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+}
+
+// What QQuickPopupPrivate::tryClose does with a mouse press at `scene` that
+// lies outside the popup: a Drawer that isn't interactive stays; one that
+// closes on a press outside closes; one that closes on a press outside its
+// parent closes when the press is outside that parent too, and with both
+// flags the parent rule wins (a press in the parent leaves it open). A
+// Dialog is rejected, as Qt does. (Qt also asks the popup's dimmer; it
+// covers the whole window, so it always holds the press.) True: it closes.
+bool tryClose(QObject *popup, QPointF scene)
+{
+    const QVariant interactive = popup->property("interactive"); // a Drawer's; other popups always are
+    if (interactive.isValid() && !interactive.toBool())
+        return false;
+    const int policy = popup->property("closePolicy").toInt();
+    const bool onOutside = policy & CloseOnPressOutside;
+    const bool onOutsideParent = policy & CloseOnPressOutsideParent;
+    auto *parent = popup->property("parent").value<QQuickItem *>();
+    const bool outsideParent = parent && !parent->contains(parent->mapFromScene(scene));
+    if (!onOutside && !(onOutsideParent && outsideParent))
+        return false;
+    if (onOutsideParent && parent && !outsideParent)
+        return false;
+    QMetaObject::invokeMethod(popup, popup->inherits("QQuickDialog") ? "reject" : "close");
+    return true;
+}
+
+// As a mouse press at `scene` would (QQuickOverlay's filter): top down, each
+// popup it lies outside of tries to close (tryClose; a closed one's item goes
+// into `closing`, which the click passes through); the first popup it lies in
+// stops it there (false), and the click then reaches that popup, not the
+// item under it. Non-modal popups never block the press itself.
+bool closeOutside(const Popups &above, QPointF scene, QList<QPointer<QQuickItem>> *closing)
+{
+    for (const auto &[popup, pi] : above) {
+        if (!popup || !pi)
+            continue;
+        if (pi->contains(pi->mapFromScene(scene)))
+            return false;
+        if (tryClose(popup, scene))
+            closing->append(pi);
+    }
+    return true;
+}
+
+// Refused under a modal popup the item isn't in: as for a mouse press, the
+// popups above it and the modal popup itself still close if their close
+// policies say so (closeOutside, tryClose), and the press doesn't go
+// through. The non-modal popups above the item go into `above`, top first,
+// for closeOutside() once the item's centre is known. True: go on.
 bool popupsAllow(QQuickItem *item, Popups *above)
 {
     const auto popups = visiblePopups(item->window());
@@ -272,30 +323,16 @@ bool popupsAllow(QQuickItem *item, Popups *above)
         if (inside(pi, item))
             return true; // the item is in this popup: the ones below don't matter
         if (popup->property("modal").toBool()) {
+            const QPointF scene = centreOf(item);
+            QList<QPointer<QQuickItem>> unused;
+            if (closeOutside(*above, scene, &unused) && popup && pi && !pi->contains(pi->mapFromScene(scene)))
+                tryClose(popup, scene);
             logOnce(item, "under a modal popup");
             return false;
         }
         above->append(popups[i]);
     }
     return true;
-}
-
-// As a mouse press at `scene` would: top down, a popup it lies outside of
-// closes if it closes on a press outside (its item goes into `closing`, which
-// the click passes through); the first popup it lies in stops it there, and
-// the click then reaches that popup, not the item under it.
-void closeOutside(const Popups &above, QPointF scene, QList<QPointer<QQuickItem>> *closing)
-{
-    for (const auto &[popup, pi] : above) {
-        if (!popup || !pi)
-            continue;
-        if (pi->contains(pi->mapFromScene(scene)))
-            return;
-        if (popup->property("closePolicy").toInt() & CloseOnPressOutside) {
-            closing->append(pi);
-            QMetaObject::invokeMethod(popup, "close");
-        }
-    }
 }
 
 // Scroll the nearest Flickable so the item lies inside it.
@@ -461,7 +498,7 @@ void press(const QPointer<QQuickItem> &item)
     if (!item || !item->window())
         return;
     QList<QPointer<QQuickItem>> closing;
-    closeOutside(above, item->mapToScene(QPointF(item->width() / 2, item->height() / 2)), &closing);
+    closeOutside(above, centreOf(item), &closing);
     if (!item || !item->window())
         return;
     QPointF scene;

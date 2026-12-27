@@ -179,6 +179,43 @@ Window {
         x: 460; y: 390; width: 150; height: 60
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     }
+    // 28, 29. A popup that closes on a press outside its parent (the app
+    // bar's flyouts): a press on the parent itself leaves it open and goes
+    // on; a press beside both closes it and goes on.
+    Cell {
+        id: flyoutHost
+        x: 230; y: 340
+        Accessible.role: Accessible.Button
+        Accessible.name: "flyout host"
+        TapHandler { onTapped: flyoutHost.hits++ }
+        Popup {
+            id: flyout
+            x: 0; y: 45; width: 150; height: 40
+            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+        }
+    }
+    Cell {
+        id: besideFlyout
+        x: 120; y: 340
+        Accessible.role: Accessible.Button
+        Accessible.name: "beside flyout"
+        TapHandler { onTapped: besideFlyout.hits++ }
+    }
+    // 30. Under a modal popup that closes on a press outside (Popup's
+    // default policy): as with a mouse, it closes, and the press doesn't go
+    // through.
+    Cell {
+        id: underClosingModal
+        x: 10; y: 340
+        Accessible.role: Accessible.Button
+        Accessible.name: "under closing modal"
+        TapHandler { onTapped: underClosingModal.hits++ }
+    }
+    Popup {
+        id: closingModal
+        x: 460; y: 330; width: 150; height: 40
+        modal: true
+    }
     // 14. A list row nothing presses: no Press offered.
     Cell {
         id: row
@@ -503,6 +540,32 @@ Window {
         function check() {
             const r = (coverMenu.opened ? "" : "the covering popup closed") || win.hits("under cover", underCover, 0)
             coverMenu.close()
+            return r
+        }
+    }
+    QtObject {
+        objectName: "case_28_in_flyout_parent_stays_open"
+        property Item target: flyoutHost
+        function setup() { flyout.open() }
+        function check() {
+            const r = (flyout.opened ? "" : "the flyout closed on a press in its parent") || win.hits("flyout host", flyoutHost, 1)
+            flyout.close()
+            return r
+        }
+    }
+    QtObject {
+        objectName: "case_29_beside_flyout_closes_it"
+        property Item target: besideFlyout
+        function setup() { flyout.open() }
+        function check() { return (flyout.opened ? "the flyout stayed open" : "") || win.hits("beside flyout", besideFlyout, 1) }
+    }
+    QtObject {
+        objectName: "case_30_under_closing_modal_refused"
+        property Item target: underClosingModal
+        function setup() { closingModal.open() }
+        function check() {
+            const r = (closingModal.opened ? "the modal popup stayed open" : "") || win.hits("under closing modal", underClosingModal, 0)
+            closingModal.close()
             return r
         }
     }
