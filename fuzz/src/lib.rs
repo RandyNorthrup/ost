@@ -646,6 +646,8 @@ pub fn chat_message(data: &[u8]) {
     };
     let _ = api::messages::message_view(&v, "8:orgid:me", "Me");
     let _ = api::messages::message_view(&v, "", "");
+    let content = v["content"].as_str().unwrap_or_default();
+    let _ = api::preview_text::preview_text(content);
 }
 
 /// Adaptive Cards and other cards from bots and apps: a message's cards

@@ -198,6 +198,20 @@ pub fn text_with_emoticons(html: &str) -> String {
         .replace('\u{a0}', " ")
 }
 
+/// As [`text_with_emoticons`], with each `<br>` as a space (TASK-1141).
+pub fn text_on_one_line(html: &str) -> String {
+    let sink = TextSink(RefCell::new(TextState {
+        emoticons: true,
+        breaks_as_spaces: true,
+        ..TextState::default()
+    }));
+    tokenize(sink, html)
+        .0
+        .into_inner()
+        .out
+        .replace('\u{a0}', " ")
+}
+
 /// An emoticon picture's text, for [`text_with_emoticons`].
 fn emoticon(tag: &Tag) -> Option<String> {
     let attr = |n: &str| {
@@ -365,6 +379,8 @@ struct TextState {
     skip: Option<Skip>,
     /// Emoticon pictures as their text (text_with_emoticons).
     emoticons: bool,
+    /// A `<br>` is a space (text_on_one_line); else nothing.
+    breaks_as_spaces: bool,
 }
 
 struct TextSink(RefCell<TextState>);
@@ -388,6 +404,9 @@ impl TokenSink for TextSink {
                     && let Some(e) = emoticon(&tag)
                 {
                     st.out.push_str(&e);
+                }
+                if st.breaks_as_spaces && &*tag.name == "br" {
+                    st.out.push(' ');
                 }
                 st.skip = skip_for(&tag);
                 return sink_result(&st.skip, &tag);

@@ -950,8 +950,13 @@ fn message_events_in(events: &[Value]) -> Vec<PushedMessage> {
                 .filter(|m| !m.is_empty() && *m != message_id);
             // (No content, or null: a file-only message may come so; it is
             // still a message.)
-            let content = r.get("content").and_then(Value::as_str).unwrap_or_default();
-            let text = crate::api::strip_html(content).trim().to_string();
+            // Without the messages it quotes: those are someone else's
+            // words, or pictures (TASK-1141).
+            let content = crate::api::preview_text::own_content(
+                r.get("content").and_then(Value::as_str).unwrap_or_default(),
+            );
+            // (Emoticons alone aren't words: TASK-1140 answers for them.)
+            let wordless = crate::api::strip_html(&content).trim().is_empty();
             let sender_mri = r
                 .get("from")
                 .and_then(|f| f.as_str())
@@ -961,11 +966,11 @@ fn message_events_in(events: &[Value]) -> Vec<PushedMessage> {
             // No text of its own: Teams' toast words for what it is, for
             // the types Teams toasts; an edit gets none (TASK-1140).
             let edited = r.pointer("/properties/edittime").is_some();
-            let words = (text.is_empty() && !edited)
+            let words = (wordless && !edited)
                 .then(|| {
                     crate::api::no_text::toast_words_for(
                         kind,
-                        content,
+                        &content,
                         r.get("properties"),
                         &sender_mri,
                     )
@@ -973,7 +978,8 @@ fn message_events_in(events: &[Value]) -> Vec<PushedMessage> {
                 .flatten();
             let (text, label) = match words {
                 Some(w) => (w.text, w.label),
-                None => (text, false),
+                None if wordless => (String::new(), false),
+                None => (crate::api::preview_text::preview_text(&content), false),
             };
             let sender_name = r
                 .get("imdisplayname")
@@ -1061,6 +1067,11 @@ fn typing_events_in(events: &[Value]) -> Vec<Typing> {
         })
         .collect()
 }
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+#[path = "event_hub_preview_tests.rs"]
+mod preview_tests;
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]

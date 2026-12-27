@@ -405,6 +405,45 @@ fn one_person_with_their_text() {
     assert_eq!((mri.as_str(), name.as_str()), (ANN, "Ann Lee"));
 }
 
+/// A pushed message's preview text goes through the mask before the banner
+/// or the bubble has it (TASK-1141): a hidden name a line break splits is
+/// masked, a quoted message's words aren't there at all, and the words for
+/// a reply without text stay with previews off.
+#[test]
+fn a_hidden_name_is_masked_in_the_preview_text() {
+    let quote = "<blockquote itemtype=\"http://schema.skype.com/Reply\" itemid=\"1\"><strong itemprop=\"mri\" itemid=\"8:orgid:q\">Ann Lee</strong><p itemprop=\"preview\">Ann Lee was here</p></blockquote>";
+    let shown = |own: &str| {
+        let push = json!({ "resourceType": "NewMessage", "resource": {
+            "id": "2",
+            "messagetype": "RichText/Html",
+            "content": format!("{quote}{own}"),
+            "from": format!("https://chat.example/v1/users/ME/contacts/{ANN}"),
+            "imdisplayname": "Ann Lee",
+            "conversationLink": "https://chat.example/v1/users/ME/conversations/19:meeting_a@thread.v2",
+        }});
+        let msg = teams_cli::event_hub::message_events(&push.to_string()).remove(0);
+        let (_, name, text) = person_with(
+            &mask(true, "attendee"),
+            &msg.sender_mri,
+            &msg.sender_name,
+            &msg.text,
+        );
+        assert_eq!(name, "Attendee");
+        (text, msg.label)
+    };
+    let (text, label) = shown("<p>ask Ann<br>Lee</p>");
+    assert_eq!(text, "ask Attendee");
+    assert_eq!(
+        crate::backend::banner_preview(false, label, &text),
+        "Message preview hidden"
+    );
+    let (text, label) = shown("<p><img src=\"https://chat.example/p.png\"></p>");
+    assert_eq!(
+        crate::backend::banner_preview(false, label, &text),
+        "Sent an image"
+    );
+}
+
 /// A message without text carries Teams' words for it to the banner and
 /// the bubble (TASK-1140): the masked-name path passes them unchanged.
 #[test]

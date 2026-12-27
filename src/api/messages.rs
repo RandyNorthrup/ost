@@ -459,6 +459,24 @@ pub fn split_forward(
     (Some(fwd), rest)
 }
 
+/// Where the blockquote whose content starts `html` ends (its
+/// `</blockquote>`): past the ones inside it, or, when those don't all
+/// close, at the first.
+fn quote_end(html: &str) -> Option<usize> {
+    let first = html.find("</blockquote>")?;
+    let mut depth = 1;
+    let mut at = 0;
+    while let Some(close) = html[at..].find("</blockquote>").map(|i| at + i) {
+        depth += html[at..close].matches("<blockquote").count();
+        depth -= 1;
+        if depth == 0 {
+            return Some(close);
+        }
+        at = close + "</blockquote>".len();
+    }
+    Some(first)
+}
+
 /// Split a Teams quote card off the start of a message's HTML.
 pub fn split_quote(content: &str) -> (Option<Quote>, String) {
     let Some(start) = content.find("<blockquote") else {
@@ -471,10 +489,7 @@ pub fn split_quote(content: &str) -> (Option<Quote>, String) {
     if !open.contains("schema.skype.com/Reply") {
         return (None, content.to_string());
     }
-    let Some(close) = content[open_end..]
-        .find("</blockquote>")
-        .map(|i| open_end + i)
-    else {
+    let Some(close) = quote_end(&content[open_end..]).map(|i| open_end + i) else {
         return (None, content.to_string());
     };
     let inner = &content[open_end..close];

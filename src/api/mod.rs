@@ -88,6 +88,7 @@ pub mod podcast;
 pub mod preferences;
 pub mod premium;
 pub mod presence;
+pub mod preview_text;
 pub mod profile;
 pub mod project_agent;
 pub mod quick_access;
