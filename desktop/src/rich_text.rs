@@ -630,13 +630,10 @@ mod tests {
         "<p>before</p><blockquote><p>q1</p><p>q2</p><p>q3</p></blockquote>",
         // An empty line inside a quote, and a quote as the last thing.
         "<blockquote><p>q1</p><p>&nbsp;</p><p>q2</p></blockquote>",
+        // A list inside a quote.
+        "<blockquote><p>q</p><ul><li>a</li></ul></blockquote>",
         "<p>a</p><blockquote><p>q</p></blockquote><p>b</p><blockquote><p>r</p></blockquote><p>c</p>",
     ];
-
-    /// A list inside a quote: what the box makes of it isn't pinned yet
-    /// (its first edit's result is printed); it no longer changes after
-    /// that, in any way, and its text stays.
-    const QUOTES_SETTLED: &[&str] = &["<blockquote><p>q</p><ul><li>a</li></ul></blockquote>"];
 
     /// Quotes the box holds as one (it has one quote level, as Teams'
     /// editor shows them): a quote inside a quote with a line of the outer
@@ -780,35 +777,6 @@ mod tests {
                 ] {
                     if *got != want {
                         wrong.push(format!("{way}, round {round}: {shape}\n   -> {got}"));
-                    }
-                }
-            }
-        }
-        for shape in QUOTES_SETTLED {
-            let first = [
-                send(&edit_html(shape)),
-                edit_html_undone(shape),
-                draft_html(shape),
-            ];
-            eprintln!(
-                "SETTLED {shape}\n  sent {}\n  undone {}\n  draft {}",
-                first[0], first[1], first[2]
-            );
-            let (mut sent, mut undone, mut drafted) =
-                (first[0].clone(), first[1].clone(), first[2].clone());
-            for round in 2..=3 {
-                sent = send(&edit_html(&sent));
-                undone = edit_html_undone(&undone);
-                drafted = draft_html(&drafted);
-                for (way, got, want) in [
-                    ("sent", &sent, &first[0]),
-                    ("undone", &undone, &first[1]),
-                    ("draft", &drafted, &first[2]),
-                ] {
-                    if got != want || !got.contains(">q<") || !got.contains(">a<") {
-                        wrong.push(format!(
-                            "{way}, round {round}: {shape}\n   -> {got}\n   first {want}"
-                        ));
                     }
                 }
             }
