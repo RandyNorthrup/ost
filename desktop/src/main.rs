@@ -54,6 +54,8 @@ mod net_guard_test;
 mod net_state;
 mod notify_bus;
 mod open_timing;
+mod pdf_child;
+mod pdf_protocol;
 mod player_proxy;
 mod presence_watch;
 #[cfg(test)]
@@ -1880,6 +1882,10 @@ fn main() {
     // (no logging, settings, tokens or Qt), so the process holds nothing.
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(ka_sandbox::CHILD_FLAG)) {
         ka_sandbox::child_main();
+    }
+    // The process a PDF preview's pages are drawn in, likewise (TASK-1284).
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(pdf_child::CHILD_FLAG)) {
+        pdf_child::child_main();
     }
     // The bundled Qt (AppImage, tarball, ost-bin): no variable may point it
     // at the system's Qt, which crashed it at start; their values go back
