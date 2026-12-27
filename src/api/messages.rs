@@ -506,8 +506,12 @@ pub(crate) fn quote_end(html: &str) -> Option<(usize, usize)> {
     Some((tags[end].0, tags[end].2))
 }
 
-/// Split a Teams quote card off the start of a message's HTML.
+/// Split a Teams quote card off the start of a message's HTML: the sent
+/// form's blockquote, or a draft's card ([`draft_quote`](super::draft_quote)).
 pub fn split_quote(content: &str) -> (Option<Quote>, String) {
+    if let Some((quote, rest)) = super::draft_quote::split(content) {
+        return (Some(quote), rest);
+    }
     let Some(start) = content.find("<blockquote") else {
         return (None, content.to_string());
     };

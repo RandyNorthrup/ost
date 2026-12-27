@@ -1,0 +1,174 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+//! What the drafts another device roamed mean for a chat's draft here
+//! ([`roam_step`], the decision of ChatBackend's apply_roamed), and when a
+//! change of its quote roams this device's ([`roaming_its_quote`]). Teams' rules
+//! for the text; a draft's quote is part of it since TASK-1058.
+
+use super::{Draft, HashMap, RemoteDraft, api, draft_teams_form, quoted_id, same_draft_html};
+use api::drafts::Roamed;
+
+/// `r` as this device shows it, from the message `raw` the list has for it
+/// (`me` and `name`: yours): its text, its form for the box, and what its
+/// quote card quotes. None when it can't be shown.
+pub(super) fn remote_draft(
+    r: &Roamed,
+    raw: &serde_json::Value,
+    me: &str,
+    name: &str,
+) -> Option<RemoteDraft> {
+    let v = api::messages::message_view(raw, me, name)?;
+    Some(RemoteDraft {
+        id: r.id.clone(),
+        client_message_id: r.client_message_id.clone(),
+        text: v.text,
+        edit_html: v.edit_html,
+        edit_media: v
+            .edit_media
+            .iter()
+            .filter_map(|m| serde_json::to_value(m).ok())
+            .collect(),
+        time: r.time_ms.max(0) as u64,
+        quote: v.quote,
+    })
+}
+
+/// What to do about another device's drafts for one chat; an index is into
+/// the drafts read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RoamStep {
+    /// Nothing.
+    Leave,
+    /// The draft this device shares was deleted elsewhere: its place is
+    /// forgotten, and it goes here too when it hasn't changed here since.
+    Cleared { remove: bool },
+    /// That draft becomes this chat's (`taken_draft`).
+    Adopt(usize),
+    /// This one stays, and that one is offered (Teams' "Saved draft").
+    Conflict(usize),
+    /// That draft is this one: this one takes its place.
+    Same(usize),
+}
+
+/// The decision for `chat`: its draft here (`local`), the service id it
+/// last roamed as (`known`), the drafts read (`roamed`, newest first) and
+/// whether one can be shown (`readable`).
+///
+/// First the draft this device shares: deleted elsewhere, or changed there
+/// since they were in step (taken when this one hasn't changed since, else
+/// a conflict). Then another device's own: taken when there's none here,
+/// marked when it's the same, else a conflict, once for each version.
+///
+/// The same text with no quote there is no other draft, whatever this one
+/// quotes: an OST from before TASK-1058 roams a draft without its quote, and
+/// this one's quote stays. Only a quote that came from there, and is gone
+/// there now, was taken away there, and goes here too.
+pub(super) fn roam_step(
+    local: Option<&Draft>,
+    known: Option<&str>,
+    chat: &str,
+    roamed: &[Roamed],
+    readable: impl Fn(&Roamed) -> bool,
+) -> RoamStep {
+    let ours = known.and_then(|k| roamed.iter().position(|r| r.id == k && r.chat == chat));
+    if let Some(i) = ours {
+        let r = &roamed[i];
+        let place = local.and_then(|d| d.roam.as_ref());
+        let synced = place.map(|p| p.synced).unwrap_or_default();
+        let untouched = local.is_some_and(|d| synced > 0 && d.time <= synced);
+        if r.deleted {
+            return RoamStep::Cleared { remove: untouched };
+        }
+        let differs = local.is_none_or(|d| {
+            let Some(theirs) = quote_beside_same_text(d, r) else {
+                return true;
+            };
+            let (theirs, ours) = (theirs.as_deref(), quoted_id(d.quote.as_ref()));
+            let was = quoted_id(place.and_then(|p| p.roamed_quote.as_ref()));
+            theirs != ours
+                && match theirs {
+                    None => untouched && was == ours,
+                    // (Theirs as it was before this one's changed here: this
+                    // one's is on its way.)
+                    Some(_) => untouched || theirs != was,
+                }
+        });
+        if r.time_ms.max(0) as u64 > synced && differs && readable(r) {
+            return if local.is_none() || untouched {
+                RoamStep::Adopt(i)
+            } else {
+                RoamStep::Conflict(i)
+            };
+        }
+    }
+    let Some(i) = roamed
+        .iter()
+        .position(|r| r.chat == chat && !r.deleted && Some(r.id.as_str()) != known)
+    else {
+        return RoamStep::Leave;
+    };
+    let r = &roamed[i];
+    if !readable(r) {
+        return RoamStep::Leave;
+    }
+    let Some(d) = local else {
+        return RoamStep::Adopt(i);
+    };
+    let same = quote_beside_same_text(d, r)
+        .is_some_and(|q| q.is_none() || q.as_deref() == quoted_id(d.quote.as_ref()));
+    if same {
+        return if known.is_none() {
+            RoamStep::Same(i)
+        } else {
+            RoamStep::Leave
+        };
+    }
+    let offered = d.conflict.as_ref().map(|c| (c.id.as_str(), c.time));
+    if offered == Some((r.id.as_str(), r.time_ms.max(0) as u64)) {
+        RoamStep::Leave
+    } else {
+        RoamStep::Conflict(i)
+    }
+}
+
+/// The message `r` quotes (its id, if any), when its text is `d`'s; None
+/// when the text is another.
+fn quote_beside_same_text(d: &Draft, r: &Roamed) -> Option<Option<String>> {
+    let (quote, text) = api::messages::split_quote(&r.content);
+    let (_, ours) = api::messages::split_quote(&draft_teams_form(d).0);
+    same_draft_html(&ours, &text).then(|| quote.map(|q| q.message_id))
+}
+
+/// `change` (the box's options saved) made to the drafts, and whether
+/// `chat`'s then roams again for its quote: set, changed or dismissed with
+/// the text as it was, which roams by itself. The draft is then changed
+/// here, at `now`, since the service's copy, which still quotes what it
+/// did. A quote whose name or text alone is another (a meeting's masking)
+/// is the same quote. `now` is None where drafts don't roam: none does.
+pub(super) fn roaming_its_quote<T>(
+    drafts: &mut HashMap<String, Draft>,
+    chat: &str,
+    now: Option<u64>,
+    change: impl FnOnce(&mut HashMap<String, Draft>) -> T,
+) -> (T, bool) {
+    let was = drafts.get(chat).map(|d| d.quote.clone());
+    let done = change(drafts);
+    let (Some(now), Some(was), Some(d)) = (now, was, drafts.get_mut(chat)) else {
+        return (done, false);
+    };
+    if quoted_id(was.as_ref()) == quoted_id(d.quote.as_ref()) {
+        return (done, false);
+    }
+    d.time = now;
+    if let Some(place) = d.roam.as_mut()
+        && was.is_some()
+    {
+        place.roamed_quote = was;
+    }
+    (done, true)
+}
+
+#[cfg(test)]
+#[path = "backend_roam_step_tests.rs"]
+mod tests;

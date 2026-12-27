@@ -18226,6 +18226,11 @@ struct RoamState {
     /// Unix ms when this device's copy last matched the service's.
     #[serde(default)]
     synced: u64,
+    /// The quote the service's copy carries, as far as this device knows:
+    /// the one another device's draft brought, or this device's own before
+    /// it changed here. It goes with that draft (a quote set here stays).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    roamed_quote: Option<api::messages::Quote>,
 }
 
 /// Another device's draft, as the service has it.
@@ -18240,19 +18245,28 @@ struct RemoteDraft {
     #[serde(default)]
     edit_media: Vec<serde_json::Value>,
     time: u64,
+    /// The message it quotes (its HTML's quote card, TASK-1058).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    quote: Option<api::messages::Quote>,
 }
 
 /// Another device's draft taken as this chat's (changed there, or "Use
 /// this version"), at `time`, in sync at `now`: its text and edit form,
-/// and this device's quote, schedule, delivery option and channel post's
-/// fields. A roamed draft is its message's HTML alone, so it never carries
-/// those: dropping them
-/// lost a schedule without a word, and the message then went at once
-/// (TASK-1034). A schedule whose time has passed stays as it was: the box
-/// shows it, and Send refuses it ("scheduled for a time in the past")
-/// until it is changed or removed, as for any draft.
+/// and this device's schedule, delivery option and channel post's fields.
+/// A roamed draft is its message's HTML alone, so it never carries those:
+/// dropping them lost a schedule without a word, and the message then went
+/// at once (TASK-1034). Its quote is in that HTML (TASK-1058): the one it
+/// has wins, one that came with an earlier version from there goes with it,
+/// and one set here stays where it has none. A schedule whose time has
+/// passed stays as it was: the box shows it, and Send refuses it
+/// ("scheduled for a time in the past") until it is changed or removed, as
+/// for any draft.
 fn taken_draft(rd: &RemoteDraft, local: Option<&Draft>, time: u64, now: u64) -> Draft {
     let local = local.cloned().unwrap_or_default();
+    let came_with = quoted_id(local.roam.as_ref().and_then(|r| r.roamed_quote.as_ref()));
+    let own_quote = local
+        .quote
+        .filter(|q| came_with != Some(q.message_id.as_str()));
     Draft {
         text: rd.text.clone(),
         time,
@@ -18260,17 +18274,22 @@ fn taken_draft(rd: &RemoteDraft, local: Option<&Draft>, time: u64, now: u64) -> 
             id: rd.id.clone(),
             client_message_id: rd.client_message_id.clone(),
             synced: now,
+            roamed_quote: rd.quote.clone(),
         }),
         edit_html: rd.edit_html.clone(),
         edit_media: rd.edit_media.clone(),
         conflict: local.conflict.filter(|c| c.id != rd.id),
-        quote: local.quote,
+        quote: rd.quote.clone().or(own_quote),
         schedule_ms: local.schedule_ms,
         importance: local.importance,
         post: local.post,
         ..Default::default()
     }
 }
+
+#[path = "backend_roam_step.rs"]
+mod roam_step;
+use roam_step::{RoamStep, remote_draft, roam_step, roaming_its_quote};
 
 /// What each chat's draft last roamed as, for the roaming tasks: its
 /// service id and a save counter (a newer save makes an older one moot).
@@ -18286,13 +18305,28 @@ fn roam_slots() -> &'static std::sync::Mutex<HashMap<String, RoamSlot>> {
     SLOTS.get_or_init(Default::default)
 }
 
-/// A draft in Teams' sent form: its HTML and mentions JSON.
+/// The id of the message `quote` quotes. A quote is told by it: its name
+/// and text may be a meeting's masked ones here and Teams' own there.
+fn quoted_id(quote: Option<&api::messages::Quote>) -> Option<&str> {
+    quote.map(|q| q.message_id.as_str())
+}
+
+/// A draft in Teams' sent form: its HTML and mentions JSON. Its quote is
+/// ahead of its text, in the card Teams keeps one in while it's a draft
+/// (TASK-1058). A quote whose author the chat's meeting hides isn't in it:
+/// that author's id is this session's token, which nothing sent may hold.
 fn draft_teams_form(d: &Draft) -> (String, String) {
+    let quote = d
+        .quote
+        .as_ref()
+        .filter(|q| !identity_mask::identity_hidden_token(&q.sender_mri))
+        .map(api::draft_quote::html)
+        .unwrap_or_default();
     if !d.edit_html.is_empty() {
         let media = crate::compose_pictures::read_items(&d.edit_media);
         let (html, mentions) = api::messages::teams_html_with_media(&d.edit_html, &media);
         return (
-            html,
+            quote + &html,
             if mentions.is_empty() {
                 String::new()
             } else {
@@ -18301,12 +18335,12 @@ fn draft_teams_form(d: &Draft) -> (String, String) {
         );
     }
     if d.html.is_empty() {
-        return (api::outbox::plain_html(&d.text), String::new());
+        return (quote + &api::outbox::plain_html(&d.text), String::new());
     }
     let media = crate::compose_pictures::read_items(&d.media);
     let (html, mentions) = api::messages::teams_html_with_media(&d.html, &media);
     (
-        html,
+        quote + &html,
         if mentions.is_empty() {
             String::new()
         } else {
@@ -18316,6 +18350,7 @@ fn draft_teams_form(d: &Draft) -> (String, String) {
 }
 
 /// The same draft text, give or take whitespace (Teams' HTML vs ours).
+/// (Without its quote: roam_step compares what each quotes.)
 fn same_draft_html(a: &str, b: &str) -> bool {
     let norm = |s: &str| {
         s.replace("&nbsp;", " ")
@@ -20450,6 +20485,7 @@ mod draft_tests {
                 id: "7".into(),
                 client_message_id: "348".into(),
                 synced: 45,
+                ..Default::default()
             }),
             quote: Some(quote.clone()),
             schedule_ms: 1_797_990_000_000,
@@ -20534,6 +20570,7 @@ mod draft_tests {
                     id: "1794831861119".into(),
                     client_message_id: "348".into(),
                     synced: 8,
+                    ..Default::default()
                 }),
                 conflict: Some(RemoteDraft {
                     id: "1794831900000".into(),

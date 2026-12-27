@@ -3818,6 +3818,12 @@ const NAME_FIELDS: &[(&str, Name)] = &[
         "userDisplayName",
         NotPeople("your own name, to an app or a room"),
     ),
+    (
+        "userName",
+        Shown(
+            "a quote's author in Teams' draft card (api::draft_quote), not a view: read into the draft's quote, which its box gets through shown_quote",
+        ),
+    ),
     ("username", NotPeople("your own sign-in")),
     ("userPrincipalName", Paired("id")),
     (

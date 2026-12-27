@@ -43,6 +43,7 @@ pub mod directory;
 pub mod discover;
 pub mod disk_cache;
 pub mod downloads;
+pub mod draft_quote;
 pub mod drafts;
 pub mod drive;
 pub mod drive_speed;

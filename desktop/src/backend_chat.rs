@@ -13530,9 +13530,16 @@ impl qobject::ChatBackend {
             serde_json::from_str(&options_json.to_string()).unwrap_or_default();
         let id = chat_id.to_string();
         let now = teams_cli::clock::now_ms().max(0) as u64;
-        let (kept, changed) = options_into_drafts(self.as_mut().drafts_mut(), &id, &options, now);
+        let on = api::drafts::roaming_enabled();
+        let drafts = self.as_mut().drafts_mut();
+        let ((kept, changed), roams) = roaming_its_quote(drafts, &id, on.then_some(now), |all| {
+            options_into_drafts(all, &id, &options, now)
+        });
         if changed && let Err(e) = save_drafts(self.as_mut().drafts_mut()) {
             tracing::warn!("saving drafts failed: {}", short_error(&e));
+        }
+        if roams {
+            self.roam_draft(id);
         }
         kept
     }
@@ -13569,9 +13576,17 @@ impl qobject::ChatBackend {
         let box_options: serde_json::Value =
             serde_json::from_str(&options_json.to_string()).unwrap_or_default();
         let id = chat_id.to_string();
-        let changed = box_options_into_drafts(self.as_mut().drafts_mut(), &id, &box_options);
+        let now = teams_cli::clock::now_ms().max(0) as u64;
+        let on = api::drafts::roaming_enabled();
+        let drafts = self.as_mut().drafts_mut();
+        let (changed, roams) = roaming_its_quote(drafts, &id, on.then_some(now), |all| {
+            box_options_into_drafts(all, &id, &box_options)
+        });
         if changed && let Err(e) = save_drafts(self.as_mut().drafts_mut()) {
             tracing::warn!("saving drafts failed: {}", short_error(&e));
+        }
+        if roams {
+            self.roam_draft(id);
         }
     }
 
@@ -13790,21 +13805,7 @@ impl qobject::ChatBackend {
         }
         roamed.sort_by_key(|r| std::cmp::Reverse(r.time_ms));
         let now = teams_cli::clock::now_ms() as u64;
-        let view = |r: &api::drafts::Roamed| -> Option<RemoteDraft> {
-            let v = api::messages::message_view(raw.get(&r.id)?, &me, &name)?;
-            Some(RemoteDraft {
-                id: r.id.clone(),
-                client_message_id: r.client_message_id.clone(),
-                text: v.text.clone(),
-                edit_html: v.edit_html.clone(),
-                edit_media: v
-                    .edit_media
-                    .iter()
-                    .filter_map(|m| serde_json::to_value(m).ok())
-                    .collect(),
-                time: r.time_ms.max(0) as u64,
-            })
-        };
+        let view = |r: &api::drafts::Roamed| remote_draft(r, raw.get(&r.id)?, &me, &name);
         let mut chats: Vec<String> = roamed.iter().map(|r| r.chat.clone()).collect();
         chats.sort();
         chats.dedup();
@@ -13816,105 +13817,59 @@ impl qobject::ChatBackend {
                 .get(&chat)
                 .and_then(|s| s.id.clone());
             let local = self.as_mut().drafts_mut().get(&chat).cloned();
-            let untouched = local.as_ref().is_some_and(|d| {
-                d.roam
-                    .as_ref()
-                    .is_some_and(|r| r.synced > 0 && d.time <= r.synced)
-            });
-            let mine = known
-                .as_ref()
-                .and_then(|k| roamed.iter().find(|r| &r.id == k && r.chat == chat));
-            let adopt = |this: &mut Pin<&mut Self>, rd: RemoteDraft| {
+            let set_place = |id: Option<String>| {
                 roam_slots()
                     .lock()
                     .unwrap()
                     .entry(chat.clone())
                     .or_default()
-                    .id = Some(rd.id.clone());
-                let old = this.as_mut().drafts_mut().remove(&chat);
-                this.as_mut().drafts_mut().insert(
-                    chat.clone(),
-                    taken_draft(&rd, old.as_ref(), rd.time.min(now), now),
-                );
+                    .id = id;
             };
-            // The draft this device shares: deleted or changed elsewhere.
-            if let Some(r) = mine {
-                let synced = local
-                    .as_ref()
-                    .and_then(|d| d.roam.as_ref())
-                    .map(|r| r.synced)
-                    .unwrap_or_default();
-                if r.deleted {
-                    roam_slots()
-                        .lock()
-                        .unwrap()
-                        .entry(chat.clone())
-                        .or_default()
-                        .id = None;
-                    if local.is_some() && untouched {
+            let step = roam_step(local.as_ref(), known.as_deref(), &chat, &roamed, |r| {
+                view(r).is_some()
+            });
+            match step {
+                RoamStep::Leave => {}
+                RoamStep::Cleared { remove } => {
+                    set_place(None);
+                    if remove {
                         self.as_mut().drafts_mut().remove(&chat);
                         tracing::info!("DRAFT cleared on another device: {chat}");
-                        arrived.push(chat.clone());
+                        arrived.push(chat);
                     }
-                    continue;
                 }
-                let ours = local
-                    .as_ref()
-                    .map(|d| draft_teams_form(d).0)
-                    .unwrap_or_default();
-                if r.time_ms as u64 > synced
-                    && !same_draft_html(&ours, &r.content)
-                    && let Some(rd) = view(r)
-                {
-                    if local.is_none() || untouched {
-                        adopt(&mut self, rd);
+                RoamStep::Adopt(i) => {
+                    let Some(rd) = view(&roamed[i]) else { continue };
+                    let shared = known.as_ref() == Some(&rd.id);
+                    set_place(Some(rd.id.clone()));
+                    let taken = taken_draft(&rd, local.as_ref(), rd.time.min(now), now);
+                    self.as_mut().drafts_mut().insert(chat.clone(), taken);
+                    if shared {
                         tracing::info!("DRAFT changed on another device: {chat}");
-                    } else if let Some(d) = self.as_mut().drafts_mut().get_mut(&chat) {
+                    } else {
+                        tracing::info!("DRAFT from another device: {chat}");
+                    }
+                    arrived.push(chat);
+                }
+                RoamStep::Conflict(i) => {
+                    let Some(rd) = view(&roamed[i]) else { continue };
+                    if let Some(d) = self.as_mut().drafts_mut().get_mut(&chat) {
                         d.conflict = Some(rd);
                     }
-                    arrived.push(chat.clone());
-                    continue;
+                    tracing::info!("DRAFT conflict from another device: {chat}");
+                    arrived.push(chat);
                 }
-            }
-            // Another device's own draft for this chat (a different id).
-            let local = self.as_mut().drafts_mut().get(&chat).cloned();
-            let Some(r) = roamed
-                .iter()
-                .find(|r| r.chat == chat && !r.deleted && Some(&r.id) != known.as_ref())
-            else {
-                continue;
-            };
-            let Some(rd) = view(r) else { continue };
-            match &local {
-                None => {
-                    adopt(&mut self, rd);
-                    tracing::info!("DRAFT from another device: {chat}");
-                    arrived.push(chat.clone());
-                }
-                Some(d) if same_draft_html(&draft_teams_form(d).0, &r.content) => {
-                    if known.is_none() {
-                        roam_slots()
-                            .lock()
-                            .unwrap()
-                            .entry(chat.clone())
-                            .or_default()
-                            .id = Some(r.id.clone());
-                        if let Some(d) = self.as_mut().drafts_mut().get_mut(&chat) {
-                            d.roam = Some(RoamState {
-                                id: r.id.clone(),
-                                client_message_id: r.client_message_id.clone(),
-                                synced: now,
-                            });
-                        }
-                    }
-                }
-                Some(d) => {
-                    if d.conflict.as_ref().map(|c| (&c.id, c.time)) != Some((&rd.id, rd.time)) {
-                        if let Some(d) = self.as_mut().drafts_mut().get_mut(&chat) {
-                            d.conflict = Some(rd);
-                        }
-                        tracing::info!("DRAFT conflict from another device: {chat}");
-                        arrived.push(chat.clone());
+                RoamStep::Same(i) => {
+                    let r = &roamed[i];
+                    set_place(Some(r.id.clone()));
+                    let quote = api::messages::split_quote(&r.content).0;
+                    if let Some(d) = self.as_mut().drafts_mut().get_mut(&chat) {
+                        d.roam = Some(RoamState {
+                            id: r.id.clone(),
+                            client_message_id: r.client_message_id.clone(),
+                            synced: now,
+                            roamed_quote: quote,
+                        });
                     }
                 }
             }

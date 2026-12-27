@@ -1,0 +1,576 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+use super::super::*;
+use super::RoamStep::*;
+
+const CHAT: &str = "19:roam-quote@thread.v2";
+const Q: &str = "1797953783192";
+
+fn quote(id: &str) -> api::messages::Quote {
+    api::messages::Quote {
+        message_id: id.into(),
+        sender_mri: "8:orgid:aaaa".into(),
+        sender_name: "OST Test 1".into(),
+        preview: "a \"quick\" one & <b>not bold</b> \u{1F642}".into(),
+    }
+}
+
+/// Teams' own card for message `id`: its id and wording are Teams'.
+fn teams_card(id: &str) -> String {
+    format!(
+        "<card class=\"skipProofing\" itemscope=\"QuotedReplyCard\" itemid=\"2ce8fa8a971a4f98ba3602afed7696a0\" data-itemprops=\"{{&quot;from&quot;:&quot;8:orgid:aaaa&quot;,&quot;messageId&quot;:&quot;{id}&quot;,&quot;preview&quot;:&quot;a quick one&quot;,&quot;timestamp&quot;:{id},&quot;userName&quot;:&quot;Test 1&quot;,&quot;quotedMessageReplyChainId&quot;:&quot;&quot;,&quot;emojis&quot;:[]}}\"> </card>"
+    )
+}
+
+fn roamed(id: &str, time: i64, content: &str) -> api::drafts::Roamed {
+    api::drafts::Roamed {
+        id: id.into(),
+        chat: CHAT.into(),
+        reply_to: String::new(),
+        client_message_id: "348".into(),
+        content: content.into(),
+        mentions: String::new(),
+        time_ms: time,
+        deleted: content.is_empty(),
+    }
+}
+
+/// A draft typed here at 50, never roamed.
+fn typed(text: &str, quotes: Option<&str>) -> Draft {
+    Draft {
+        text: text.into(),
+        html: format!("<p>{text}</p>"),
+        time: 50,
+        quote: quotes.map(quote),
+        ..Default::default()
+    }
+}
+
+/// One roamed as "7", in step with the service's at 45; `came_with` is
+/// the quote the service's has.
+fn shared(text: &str, time: u64, quotes: Option<&str>, came_with: Option<&str>) -> Draft {
+    Draft {
+        time,
+        roam: Some(RoamState {
+            id: "7".into(),
+            client_message_id: "348".into(),
+            synced: 45,
+            roamed_quote: came_with.map(quote),
+        }),
+        ..typed(text, quotes)
+    }
+}
+
+/// apply_roamed's decision for one chat as a table: Teams' cases for the
+/// text (none here, the same, another; the shared one deleted or changed
+/// there), then what a quote adds.
+#[test]
+fn another_devices_drafts_are_taken_offered_or_marked() {
+    let theirs = || vec![roamed("9", 60, "<p>theirs</p>")];
+    let offered = |time| Draft {
+        conflict: Some(RemoteDraft {
+            id: "9".into(),
+            time,
+            ..Default::default()
+        }),
+        ..typed("mine", None)
+    };
+    let new7 = || vec![roamed("7", 60, "<p>new</p>")];
+    type Case<'a> = (
+        &'a str,
+        Option<Draft>,
+        Option<&'a str>,
+        Vec<api::drafts::Roamed>,
+        RoamStep,
+    );
+    let words = "<p>mine</p>";
+    let carded = |id: &str| teams_card(id) + words;
+    let elsewhere = api::drafts::Roamed {
+        chat: "19:another@thread.v2".into(),
+        ..roamed("9", 60, "<p>theirs</p>")
+    };
+    let cases: Vec<Case> = vec![
+        // Another device's own draft.
+        ("none here", None, None, theirs(), Adopt(0)),
+        (
+            "another text here",
+            Some(typed("mine", None)),
+            None,
+            theirs(),
+            Conflict(0),
+        ),
+        ("offered already", Some(offered(60)), None, theirs(), Leave),
+        (
+            "offered, changed since",
+            Some(offered(55)),
+            None,
+            theirs(),
+            Conflict(0),
+        ),
+        (
+            "the same",
+            Some(typed("mine", None)),
+            None,
+            vec![roamed("9", 60, words)],
+            Same(0),
+        ),
+        (
+            "the same, placed",
+            Some(shared("mine", 40, None, None)),
+            Some("7"),
+            vec![roamed("9", 60, words)],
+            Leave,
+        ),
+        ("deleted", None, None, vec![roamed("9", 60, "")], Leave),
+        ("another chat's", None, None, vec![elsewhere.clone()], Leave),
+        (
+            "behind another chat's",
+            None,
+            None,
+            vec![elsewhere, roamed("9", 60, words)],
+            Adopt(1),
+        ),
+        // The draft this device shares.
+        (
+            "shared, deleted",
+            Some(shared("mine", 40, None, None)),
+            Some("7"),
+            vec![roamed("7", 60, "")],
+            Cleared { remove: true },
+        ),
+        (
+            "shared, deleted, edited here",
+            Some(shared("mine", 50, None, None)),
+            Some("7"),
+            vec![roamed("7", 60, "")],
+            Cleared { remove: false },
+        ),
+        (
+            "shared, deleted, gone here",
+            None,
+            Some("7"),
+            vec![roamed("7", 60, "")],
+            Cleared { remove: false },
+        ),
+        (
+            "shared, changed",
+            Some(shared("mine", 40, None, None)),
+            Some("7"),
+            new7(),
+            Adopt(0),
+        ),
+        (
+            "shared, changed, edited here",
+            Some(shared("mine", 50, None, None)),
+            Some("7"),
+            new7(),
+            Conflict(0),
+        ),
+        (
+            "shared, changed, gone here",
+            None,
+            Some("7"),
+            new7(),
+            Adopt(0),
+        ),
+        (
+            "shared, older than in step",
+            Some(shared("mine", 40, None, None)),
+            Some("7"),
+            vec![roamed("7", 44, "<p>old</p>")],
+            Leave,
+        ),
+        // Quotes: another device's own draft.
+        (
+            "the same quote, in Teams' words",
+            Some(typed("mine", Some(Q))),
+            None,
+            vec![roamed("9", 60, &carded(Q))],
+            Same(0),
+        ),
+        (
+            "an older OST's, without its quote",
+            Some(typed("mine", Some(Q))),
+            None,
+            vec![roamed("9", 60, words)],
+            Same(0),
+        ),
+        (
+            "a quote there, none here",
+            Some(typed("mine", None)),
+            None,
+            vec![roamed("9", 60, &carded(Q))],
+            Conflict(0),
+        ),
+        (
+            "another quote there",
+            Some(typed("mine", Some("1797953783100"))),
+            None,
+            vec![roamed("9", 60, &carded(Q))],
+            Conflict(0),
+        ),
+        // Quotes: the draft this device shares, the text as it is here.
+        (
+            "shared, quoted there",
+            Some(shared("mine", 40, None, None)),
+            Some("7"),
+            vec![roamed("7", 60, &carded(Q))],
+            Adopt(0),
+        ),
+        (
+            "shared, dismissed there",
+            Some(shared("mine", 40, Some(Q), Some(Q))),
+            Some("7"),
+            vec![roamed("7", 60, words)],
+            Adopt(0),
+        ),
+        (
+            "shared, saved by an older OST, quoted here",
+            Some(shared("mine", 40, Some(Q), None)),
+            Some("7"),
+            vec![roamed("7", 60, words)],
+            Leave,
+        ),
+        (
+            "shared, set here, not there yet",
+            Some(shared("mine", 50, Some(Q), None)),
+            Some("7"),
+            vec![roamed("7", 60, words)],
+            Leave,
+        ),
+        (
+            "shared, dismissed here, not there yet",
+            Some(shared("mine", 50, None, Some(Q))),
+            Some("7"),
+            vec![roamed("7", 60, &carded(Q))],
+            Leave,
+        ),
+        (
+            "shared, both changed the quote",
+            Some(shared("mine", 50, None, Some(Q))),
+            Some("7"),
+            vec![roamed("7", 60, &carded("1797953783100"))],
+            Conflict(0),
+        ),
+        (
+            "shared, the same quote",
+            Some(shared("mine", 40, Some(Q), None)),
+            Some("7"),
+            vec![roamed("7", 60, &carded(Q))],
+            Leave,
+        ),
+    ];
+    for (name, local, known, list, want) in cases {
+        assert_eq!(
+            roam_step(local.as_ref(), known, CHAT, &list, |_| true),
+            want,
+            "{name}"
+        );
+        // One that can't be shown is neither taken nor offered.
+        let unread = roam_step(local.as_ref(), known, CHAT, &list, |_| false);
+        assert!(
+            matches!(unread, Leave | Cleared { .. }),
+            "{name}: {unread:?}"
+        );
+    }
+}
+
+/// From here to Teams: a quoted draft roams as Teams keeps one, its card
+/// ahead of its text in each form a draft has; one without a quote as
+/// before. Read back it is the same quote and the same draft.
+#[test]
+fn a_quoted_draft_roams_with_its_card_before_its_text() {
+    let edited = Draft {
+        html: String::new(),
+        edit_html: "<p>my answer</p>".into(),
+        ..typed("my answer", Some(Q))
+    };
+    let plain = Draft {
+        html: String::new(),
+        ..typed("my answer", Some(Q))
+    };
+    for d in [typed("my answer", Some(Q)), edited, plain] {
+        let bare = draft_teams_form(&Draft {
+            quote: None,
+            ..d.clone()
+        });
+        assert!(!bare.0.contains("<card"), "{}", bare.0);
+        let (html, mentions) = draft_teams_form(&d);
+        assert_eq!(html, api::draft_quote::html(&quote(Q)) + &bare.0);
+        assert_eq!(mentions, bare.1);
+        assert_eq!(api::messages::split_quote(&html), (Some(quote(Q)), bare.0));
+        let step = roam_step(Some(&d), None, CHAT, &[roamed("9", 60, &html)], |_| true);
+        assert_eq!(step, Same(0));
+    }
+    // What the chat service is sent has it.
+    let (content, mentions) = draft_teams_form(&typed("my answer", Some(Q)));
+    let body = api::drafts::roam_body(&api::drafts::Outgoing {
+        chat: CHAT,
+        content: &content,
+        mentions: &mentions,
+        ..Default::default()
+    });
+    assert!(body["message"]["content"].as_str().is_some_and(|c| {
+        c.starts_with("<card class=\"skipProofing\" itemscope=\"QuotedReplyCard\"")
+    }));
+}
+
+/// The delivery option and the schedule don't roam: they're this device's.
+#[test]
+fn only_the_quote_goes_into_the_html() {
+    let d = typed("my answer", Some(Q));
+    let with = Draft {
+        schedule_ms: 1_900_000_000_000,
+        importance: "urgent".into(),
+        ..d.clone()
+    };
+    assert_eq!(draft_teams_form(&with), draft_teams_form(&d));
+}
+
+/// A quote whose author a meeting hides has this session's token for its
+/// author (identity_mask): it stays here, the text roams alone, and that
+/// alone is no other draft.
+#[test]
+fn a_quote_of_a_hidden_person_stays_here() {
+    let mut d = typed("my answer", Some(Q));
+    d.quote.as_mut().unwrap().sender_mri = format!("{}00000000000000a1", identity_mask::TOKEN);
+    let (html, _) = draft_teams_form(&d);
+    assert!(
+        !html.contains("<card") && !html.contains(identity_mask::TOKEN),
+        "{html}"
+    );
+    assert_eq!(
+        roam_step(Some(&d), None, CHAT, &[roamed("9", 60, &html)], |_| true),
+        Same(0)
+    );
+}
+
+/// A quote from another device's card is shown as the chat's meeting allows
+/// (draft_json's shown_quote scrubs it): neither the hidden person's name
+/// nor their id, in it or in what they wrote.
+#[test]
+fn a_roamed_quote_shows_no_hidden_person() {
+    let (me, ann) = (
+        "8:orgid:00000000-0000-0000-0000-00000000000a",
+        "8:orgid:00000000-0000-0000-0000-0000000000a1",
+    );
+    let mask = identity_mask::mask_of(
+        true,
+        &[
+            json!({ "id": me, "name": "Me Self", "role": "attendee" }),
+            json!({ "id": ann, "name": "Ann Lee", "role": "attendee", "identity_masked": true }),
+        ],
+        me,
+        CHAT,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    let card = api::draft_quote::html(&api::messages::Quote {
+        message_id: Q.into(),
+        sender_mri: ann.into(),
+        sender_name: "Ann Lee".into(),
+        preview: "Ann Lee's plan".into(),
+    });
+    let rd = RemoteDraft {
+        quote: api::messages::split_quote(&card).0,
+        ..Default::default()
+    };
+    let taken = taken_draft(&rd, None, 60, 61);
+    let mut shown = json!(taken.quote);
+    mask.scrub(&mut shown, false);
+    assert_eq!(shown["message_id"], Q);
+    assert_eq!(shown["sender_name"], "Attendee");
+    assert!(
+        !shown.to_string().contains("Ann") && !shown.to_string().contains(ann),
+        "{shown}"
+    );
+    // Back from the box as shown, it doesn't roam with that token.
+    let kept = Draft {
+        quote: serde_json::from_value(shown).unwrap(),
+        ..taken
+    };
+    assert!(!draft_teams_form(&kept).0.contains("<card"));
+}
+
+/// A draft from Teams in the drafts list, as the service has it, read as
+/// apply_roamed reads it: its quote from its card, which is in neither its
+/// text nor what goes in the box; none without a card, or with one that
+/// names no message, and its text all there.
+#[test]
+fn a_draft_from_teams_is_read_with_its_quote() {
+    let read = |content: &str| {
+        let page = json!({ "drafts": [{
+            "clientmessageid": "348", "content": content, "conversationid": "48:drafts",
+            "draftType": "RegularDraft", "id": "9", "innerThreadId": CHAT,
+            "messagetype": "RichText/Html", "version": "60",
+            "from": "https://x/v1/users/ME/contacts/8:orgid:bbbb", "imdisplayname": "OST Test 2",
+            "properties": { "mentions": "[]", "qtdMsgs": "[]" },
+        }] });
+        let list = api::drafts::roamed_from(&page);
+        remote_draft(&list[0], &page["drafts"][0], "8:orgid:bbbb", "OST Test 2").unwrap()
+    };
+    let rd = read(&(teams_card(Q) + "<p>my <b>answer</b></p>"));
+    let got = rd.quote.as_ref().unwrap();
+    assert_eq!(
+        (
+            got.message_id.as_str(),
+            got.sender_mri.as_str(),
+            got.sender_name.as_str(),
+            got.preview.as_str()
+        ),
+        (Q, "8:orgid:aaaa", "Test 1", "a quick one")
+    );
+    assert_eq!(
+        (rd.id.as_str(), rd.text.as_str(), rd.time),
+        ("9", "my answer", 60)
+    );
+    assert!(
+        rd.edit_html.contains("answer") && !rd.edit_html.contains("card"),
+        "{}",
+        rd.edit_html
+    );
+    for content in [
+        "<p>my answer</p>".to_string(),
+        teams_card("").replace(":,", ":0,") + "<p>my answer</p>",
+        teams_card(Q).replace("QuotedReplyCard", "OtherCard") + "<p>my answer</p>",
+    ] {
+        let rd = read(&content);
+        assert_eq!(
+            (rd.quote, rd.text.as_str()),
+            (None, "my answer"),
+            "{content}"
+        );
+    }
+}
+
+/// From Teams to here: the quote comes with the draft, goes with it when a
+/// later version from there has none, and one set here stays.
+#[test]
+fn a_taken_drafts_quote_comes_and_goes_with_it() {
+    let theirs = |time, quotes: Option<&str>| RemoteDraft {
+        id: "7".into(),
+        text: "theirs".into(),
+        edit_html: "<p>theirs</p>".into(),
+        time,
+        quote: quotes.map(quote),
+        ..Default::default()
+    };
+    let id = |d: &Draft| d.quote.as_ref().map(|q| q.message_id.clone());
+    let taken = taken_draft(&theirs(60, Some(Q)), None, 60, 61);
+    assert_eq!(taken.quote, Some(quote(Q)));
+    assert_eq!(taken.roam.as_ref().unwrap().roamed_quote, Some(quote(Q)));
+    // Saved by its box in between, its name and text as a meeting shows
+    // them: the same quote still.
+    let mut saved = taken.clone();
+    saved.quote.as_mut().unwrap().sender_name = "Attendee".into();
+    for came in [&taken, &saved] {
+        assert_eq!(
+            id(&taken_draft(&theirs(70, None), Some(came), 70, 71)),
+            None
+        );
+    }
+    // Another quoted here since: this device's own, kept.
+    let own = Draft {
+        quote: Some(quote("1797953783100")),
+        ..taken.clone()
+    };
+    let kept = taken_draft(&theirs(70, None), Some(&own), 70, 71);
+    assert_eq!(id(&kept).as_deref(), Some("1797953783100"));
+    // Theirs wins where it has one.
+    let both = taken_draft(&theirs(70, Some(Q)), Some(&own), 70, 71);
+    assert_eq!(id(&both).as_deref(), Some(Q));
+}
+
+/// A quote set, changed or dismissed with the text as it was roams the
+/// draft once: the box's next saves find nothing changed. The draft is
+/// changed here then, so the service's older copy isn't taken over it.
+#[test]
+fn a_changed_quote_alone_roams_the_draft_once() {
+    let mut drafts = HashMap::from([(CHAT.to_string(), shared("mine", 40, None, None))]);
+    // The box's two saves of its options (Conversation's saveDraft: the
+    // backend's setDraftOptions and keepDraftOptions): how many roam it.
+    let save = |drafts: &mut HashMap<String, Draft>, quotes: Option<&str>, at: u64| {
+        let options =
+            json!({ "quote": quotes.map(quote), "importance": "urgent", "scheduleAt": 0 });
+        let (_, set) = roaming_its_quote(drafts, CHAT, Some(at), |all| {
+            chat::box_options_into_drafts(all, CHAT, &options)
+        });
+        let ((kept, _), keep) = roaming_its_quote(drafts, CHAT, Some(at), |all| {
+            chat::options_into_drafts(all, CHAT, &options, at)
+        });
+        assert!(kept);
+        [set, keep].iter().filter(|r| **r).count()
+    };
+    // (Urgent alone doesn't roam.)
+    assert_eq!(save(&mut drafts, None, 50), 0);
+    assert_eq!(drafts[CHAT].time, 40);
+    for (step, quotes) in [Some(Q), Some("1797953783100"), None]
+        .into_iter()
+        .enumerate()
+    {
+        let at = 60 + step as u64;
+        assert_eq!(save(&mut drafts, quotes, at), 1, "{quotes:?}");
+        assert_eq!(save(&mut drafts, quotes, at + 100), 0, "{quotes:?} again");
+        assert_eq!(drafts[CHAT].time, at);
+    }
+    // Dismissed here; the service's copy, still quoting it, comes back in
+    // a list read before this one went: left.
+    let old = roamed("7", 70, &(teams_card("1797953783100") + "<p>mine</p>"));
+    assert_eq!(
+        roam_step(Some(&drafts[CHAT]), Some("7"), CHAT, &[old], |_| true),
+        Leave
+    );
+    // Its name and text in a meeting's words: the same quote.
+    let mut masked = HashMap::from([(CHAT.to_string(), typed("mine", Some(Q)))]);
+    let mut shown = quote(Q);
+    shown.sender_name = "Attendee".into();
+    let (_, roams) = roaming_its_quote(&mut masked, CHAT, Some(90), |all| {
+        chat::keep_options_in_draft(all.get_mut(CHAT).unwrap(), &json!({ "quote": shown }))
+    });
+    assert!(!roams);
+    assert_eq!(masked[CHAT].time, 50);
+    // Where drafts don't roam: never, and the draft is as edited last.
+    let mut local = HashMap::from([(CHAT.to_string(), typed("mine", Some(Q)))]);
+    let (_, roams) = roaming_its_quote(&mut local, CHAT, None, |all| {
+        chat::keep_options_in_draft(all.get_mut(CHAT).unwrap(), &json!({}))
+    });
+    assert!(!roams);
+    assert_eq!((local[CHAT].time, &local[CHAT].quote), (50, &None));
+    // A draft made or gone meanwhile: its text's own save roams it.
+    let (_, roams) = roaming_its_quote(&mut masked, CHAT, Some(90), |all| all.remove(CHAT));
+    assert!(!roams);
+    let (_, roams) = roaming_its_quote(&mut masked, CHAT, Some(90), |all| {
+        all.insert(CHAT.into(), typed("mine", Some(Q)))
+    });
+    assert!(!roams);
+}
+
+/// A drafts file of 0.6.x, without the new fields, loads whole; one with
+/// them comes back as it was written, and has them only where they're set.
+#[test]
+fn an_older_drafts_file_still_loads() {
+    let old = parse_drafts(
+        r#"{"19:q@thread.v2":{"text":"my answer","html":"<p>my answer</p>","time":10,"roam":{"id":"9","client_message_id":"348","synced":12},"conflict":{"id":"8","text":"theirs","time":11},"quote":{"message_id":"1797953783192","sender_mri":"8:orgid:aaaa","sender_name":"OST Test 1","preview":"hi"},"importance":"high"}}"#,
+    );
+    let d = &old["19:q@thread.v2"];
+    assert_eq!(
+        (d.text.as_str(), d.importance.as_str()),
+        ("my answer", "high")
+    );
+    assert_eq!(quoted_id(d.quote.as_ref()), Some(Q));
+    let place = d.roam.as_ref().unwrap();
+    assert_eq!((place.synced, &place.roamed_quote), (12, &None));
+    assert_eq!(d.conflict.as_ref().unwrap().quote, None);
+    let again = serde_json::to_string(&old).unwrap();
+    assert!(!again.contains("roamed_quote"), "{again}");
+    assert_eq!(parse_drafts(&again), old);
+
+    let mut new = HashMap::from([(CHAT.to_string(), shared("mine", 40, Some(Q), Some(Q)))]);
+    new.get_mut(CHAT).unwrap().conflict = Some(RemoteDraft {
+        id: "9".into(),
+        quote: Some(quote("1797953783100")),
+        ..Default::default()
+    });
+    assert_eq!(parse_drafts(&serde_json::to_string(&new).unwrap()), new);
+}
