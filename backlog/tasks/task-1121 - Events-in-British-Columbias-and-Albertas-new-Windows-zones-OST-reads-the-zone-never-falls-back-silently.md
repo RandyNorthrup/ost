@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-24T21:57:00Z'
-updated_date: '2026-12-27T18:08:00Z'
+updated_date: '2026-12-27T19:21:00Z'
 labels:
   - bug
   - calendar
@@ -55,4 +55,9 @@ Cloud run 1121 (2026-12-27 14:49-16:04 UTC, the three commits on main 41c04ae86,
 Rebased onto main 761bd0da8 on 2026-12-27, after #1162 (TASK-1039). Its count of the meetings left for "this and all following events" took the series' zone with a fallback of its own to the system's zone, in the save and in the form's words. Solved by hand in calendar.rs: one function, series_zone, gives the zone for a series' times, for that count and for the words; a name nothing knows gives none. The day of the split is then counted from the series' first meeting (split_from_first: whole days between the two starts, on range.startDate), so the save still works; the form has no first meeting, so it names no number and no last day. An all-day occurrence is told by its date in any zone, as before.
 
 Runs for this rebase (GitHub, 2026-12-27 17:41 UTC, on main 761bd0da8): clippy green. Red drills, each red where written before the run and nowhere else: series_zone falling back to another zone (six tests: three of calendar_unknown_zone_tests, a_split_in_a_zone_ost_doesnt_know_counts_from_the_first_meeting, and the desktop's two of the count); three faults in one run, one test each: the last day kept when the number can't be told (this_and_following_says_how_many_meetings_are_left), the first meeting not handed to the save (this_and_following_in_a_zone_ost_doesnt_know_sends_11_meetings), whole days without rounding (a_split_from_the_first_meeting_rounds_a_clock_change).
+
+Codex on #1179 (2026-12-27), both held, fixed in one commit:
+- The first meeting was taken to be on range.startDate. Graph's range can start before it ("The first occurrence of the meeting may be this date or later"; a series' own start is its first instance's, MS-OXOCAL PidLidAppointmentStartWhole). A Monday and Tuesday series with its range from Sunday January 3 split a day early and kept 10 meetings instead of 9. The day is the repeat's first one now (first_day), and the save is refused where that is more than a day from the first meeting's date in UTC.
+- Edit series of a channel meeting from a later occurrence: the desktop put the series' own start in place of the occurrence's before the engine compared the form's times with it, so even a new title was refused. The page sends the occurrence's end beside its start, and both go on apart from the series' start (TeamEventRef.opened_start, opened_end). The update is calendar_logic::update_channel_meeting now, outside the Qt glue. The personal and Outlook paths read the opened event themselves and never had this.
+Runs (GitHub, 2026-12-27 18:43-19:19 UTC): clippy green, the 320 calendar tests green. Red drills, each red where written before the run and nowhere else: the range's start date as the first meeting's day (a_range_that_starts_before_the_first_meeting_counts_from_the_meeting, the_first_meetings_day_is_the_repeats_first); the series' start handed on as the opened one (a_new_title_from_a_later_occurrence_keeps_the_series_times, while the engine's own channel test stayed green); the page not sending the occurrence's end (test_edit_series_sends_the_opened_occurrences_times in tst_calendar_kept_words, green on Qt 6.10 and 6.11 without the fault).
 <!-- SECTION:NOTES:END -->
