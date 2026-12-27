@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-23T17:51:00Z'
-updated_date: '2026-12-27T03:42:00Z'
+updated_date: '2026-12-27T17:36:00Z'
 labels:
   - calendar
 dependencies: []
@@ -26,6 +26,8 @@ MeetingForm's fromGraph reads Graph's relativeMonthly and relativeYearly pattern
 - [ ] #2 A numbered series shows its count, or says it ends after N times
 - [ ] #3 Editing such a series' Until, or removing its end, keeps its pattern; an edit the form can't express keeps the series as it is and says so
 - [ ] #4 Tested at the request level on your own calendar, team events and Teams for personal use, with red drills
+- [ ] #5 One live save on a team's calendar: a channel meeting's relative series gets another end (Until) in OST, for all events in the series; read back, it has the rule and the end the form said; then it's deleted
+- [ ] #6 One live save with a Teams for personal use account: an event of a relative series gets another title in OST; read back, the series still has its rule; then it's deleted
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -52,4 +54,6 @@ Left: the personal form's statement (#1), numbered words after tl1 (#2), words f
 - Not checked: no live save on a team's calendar or a personal account (#4's live half).
 
 - Built so far: #1, #3 and the tests of #4 are built; open are #2 (words for the count in the repeat box) and a live save on a team's calendar and a personal account.
+
+2026-12-27 (coordinator): #5 and #6 are the live halves of #4, each a line of its own. The live save planned for 2026-12-28 is on a work account's own calendar (for the this-and-following task's open point) and ticks neither.
 <!-- SECTION:NOTES:END -->
