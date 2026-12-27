@@ -370,7 +370,7 @@ bool takesClick(const QQuickItem *i)
 // order (z, then the order of the children), into children that lie
 // outside a parent without a size, but not outside a parent that clips;
 // past hidden or disabled items, ones that take no click (a border, a
-// hover highlight) and the popups being closed.
+// hover highlight), the popups being closed and the popups' overlay.
 QQuickItem *clickTarget(QQuickItem *at, QPointF scene, const QList<QPointer<QQuickItem>> &closing)
 {
     if (!at->isVisible() || !at->isEnabled())
@@ -386,7 +386,10 @@ QQuickItem *clickTarget(QQuickItem *at, QPointF scene, const QList<QPointer<QQui
     for (auto it = kids.crbegin(); it != kids.crend(); ++it)
         if (QQuickItem *hit = clickTarget(*it, scene, closing))
             return hit;
-    return here && takesClick(at) ? at : nullptr;
+    // The popups' overlay takes every button while a popup is open, but only
+    // to let the popups close themselves; a press no popup blocks goes on
+    // to what lies under it (QQuickOverlayPrivate::handlePress ignores it).
+    return here && takesClick(at) && !at->inherits("QQuickOverlay") ? at : nullptr;
 }
 
 // The point a click on the item takes, when the item would get it: null
