@@ -511,7 +511,9 @@ impl OutgoingCall {
         self.join_preheated_told(muted, with_audio, answers).await
     }
 
-    /// The preheated join, telling the meeting `muted`.
+    /// The preheated join, telling the meeting `muted`. While our agreement
+    /// to the recording is needed and not given, it's joined and told muted
+    /// whatever the pre-join's mic or a click meanwhile said.
     async fn join_preheated_told(
         &mut self,
         muted: bool,
@@ -526,6 +528,8 @@ impl OutgoingCall {
             .as_ref()
             .context("The preheated call has no endpoint state link")?;
         let n = seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        let asks = self.recording_consent.required();
+        let muted = muted || asks;
         let mut body = preheat_join_body(&self.me.0, muted, n);
         if let Some(a) = answers {
             super::join_checks::apply_endpoint_state_answers(&mut body, a, 1);
@@ -565,6 +569,9 @@ impl OutgoingCall {
         // Muted (before the join), then without audio (or not), and only
         // then out of the preheat's hold: not a frame of the mic in between.
         if let Some(m) = &self.media {
+            if asks {
+                m.set_muted(true);
+            }
             m.set_no_audio(!with_audio);
             m.set_held(false);
         }
@@ -6134,10 +6141,17 @@ enum Target<'a> {
 }
 
 /// A join's media as it starts (before its first frame): held (preheated),
-/// without audio. (Its mute is the caller's flag: `with_call_mute`.)
-fn media_start(local: &mut super::webrtc_audio::LocalAudio, held: bool, no_audio: bool) {
+/// without audio. Its mute is the caller's flag (`with_call_mute`), shut
+/// here when the answer `asks` for our agreement to the recording.
+fn media_start(
+    local: &mut super::webrtc_audio::LocalAudio,
+    held: bool,
+    no_audio: bool,
+    asks: bool,
+) {
     local.start_held = held;
     local.start_no_audio = no_audio;
+    local.start_muted |= asks;
 }
 
 async fn start(
@@ -6671,10 +6685,27 @@ async fn start_tagged(
     } else {
         WebRtcOffer::parse(&acceptance.sdp)
     };
+    let recording_consent = serde_json::from_str::<serde_json::Value>(&created.response_body)
+        .map(|v| {
+            let s = super::recording_consent::Standing::of_reply(&v, params.caller_mri);
+            tracing::info!(
+                enabled = s.details.enabled,
+                actively_required = s.details.actively_required,
+                recap = s.details.recap,
+                ai_archive = s.details.ai_archive,
+                c = ?s.consent,
+                raw = ?v.pointer("/meetingDetails/recordingConsentDetails"),
+                "recording consent at join"
+            );
+            s
+        })
+        .unwrap_or_default();
     // Preheated: held from the first frame (as set_held below). Joined
     // without audio: without it from the first frame (it isn't a hold: a
-    // resume mustn't bring it back).
-    media_start(&mut local, preheat, without_audio);
+    // resume mustn't bring it back). Our agreement to the meeting's
+    // recording needed: muted from the first frame.
+    let asks = recording_consent.required();
+    media_start(&mut local, preheat, without_audio, asks);
     // Ok(None): a stream's watcher, which has no media of its own. An
     // error: the call's media didn't connect, and the call is ended below.
     let media = async {
@@ -6695,6 +6726,11 @@ async fn start_tagged(
                     }
                     if without_audio {
                         m.set_no_audio(true);
+                    }
+                    // Our agreement needed: a click on the mic while it
+                    // connected doesn't open it.
+                    if asks {
+                        m.set_muted(true);
                     }
                     // We asked for E2EE and the callee's answer said yes.
                     m.set_e2ee(
@@ -6797,21 +6833,7 @@ async fn start_tagged(
             .unwrap_or_default(),
         meet_now: serde_json::from_str::<serde_json::Value>(&created.response_body)
             .is_ok_and(|v| super::meeting_options::is_meet_now(&v)),
-        recording_consent: serde_json::from_str::<serde_json::Value>(&created.response_body)
-            .map(|v| {
-                let s = super::recording_consent::Standing::of_reply(&v, params.caller_mri);
-                tracing::info!(
-                    enabled = s.details.enabled,
-                    actively_required = s.details.actively_required,
-                    recap = s.details.recap,
-                    ai_archive = s.details.ai_archive,
-                    c = ?s.consent,
-                    raw = ?v.pointer("/meetingDetails/recordingConsentDetails"),
-                    "recording consent at join"
-                );
-                s
-            })
-            .unwrap_or_default(),
+        recording_consent,
         ai_indicator: serde_json::from_str::<serde_json::Value>(&created.response_body).is_ok_and(
             |v| {
                 let shown = super::meeting_options::shows_ai_indicator(&v);

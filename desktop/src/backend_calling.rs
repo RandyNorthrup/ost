@@ -5521,13 +5521,13 @@ impl qobject::CallBackend {
                         tracing::warn!("leaving the stopped join: {}", short_error(&e));
                     }
                 }
-                Ok(call) => {
+                Ok(mut call) => {
                     // A move's call: the mute and the audio as the window
                     // shows them now (a click meanwhile), before it's shown.
                     if moving_audio.is_some() {
                         as_window_shows(&call, false);
                     }
-                    let view = JoinedView::of(&call);
+                    let mut view = JoinedView::of(&call);
                     let in_lobby = call.in_lobby();
                     let (has_audio, can_dtmf, can_video, can_share) = (view.has_audio, view.can_dtmf, view.can_video, view.can_share);
                     tracing::info!(has_audio, can_dtmf, can_video, can_share, in_lobby, "meeting joined");
@@ -5544,7 +5544,7 @@ impl qobject::CallBackend {
                         as_window_shows(&room, true);
                         tracing::info!("back to the main meeting: held in its lobby; staying in the room until let in");
                         // (Its start is over; the window shows the room.)
-                        settle_start(&mute, call.mute_flag().as_ref(), |m| call.set_muted(m));
+                        settle_joined(&mut slot, &mut call, &mute, &mut view);
                         if let Some((old, _, _)) = slot.lobby_return.replace((call, target_url.clone(), target_title.clone())) {
                             runtime().spawn(leave_moved_from(old));
                         }
@@ -5577,7 +5577,7 @@ impl qobject::CallBackend {
                     let id = call.call_id().to_string();
                     let shown_id = id.clone();
                     slot.left_calls.retain(|left| *left != id);
-                    let shown = settle_start(&mute, call.mute_flag().as_ref(), |m| call.set_muted(m));
+                    let shown = settle_joined(&mut slot, &mut call, &mute, &mut view);
                     show_started_mute(&qt, shown);
                     window_shows_audio(call.audio_on());
                     slot.outgoing = Some(call);
@@ -7753,8 +7753,9 @@ impl qobject::CallBackend {
             .reset_meeting_view(&link, join_url, title, false);
         // The pre-join's mic, set on the preheated call's own mute now (it's
         // still held), the window so: a click while the join is on its way
-        // reaches it and stays (TASK-1131).
-        let muted = !mic_on || !with_audio;
+        // reaches it and stays (TASK-1131). Muted too while the meeting's
+        // recording needs our agreement: the window asks once it's in.
+        let muted = joins_muted(mic_on, with_audio, call.recording_consent_required());
         let mute = match call.mute_flag() {
             Some(flag) => begin_mute_of(flag, muted),
             None => begin_mute(muted),
@@ -7782,7 +7783,7 @@ impl qobject::CallBackend {
                     }
                 }
                 Ok(()) => {
-                    let view = JoinedView::of(&call);
+                    let mut view = JoinedView::of(&call);
                     let in_lobby = call.in_lobby();
                     tracing::info!(
                         has_audio = view.has_audio,
@@ -7802,8 +7803,7 @@ impl qobject::CallBackend {
                         return;
                     }
                     slot.left_calls.retain(|left| *left != id);
-                    let shown =
-                        settle_start(&mute, call.mute_flag().as_ref(), |m| call.set_muted(m));
+                    let shown = settle_joined(&mut slot, &mut call, &mute, &mut view);
                     show_started_mute(&qt, shown);
                     window_shows_audio(call.audio_on());
                     slot.outgoing = Some(call);

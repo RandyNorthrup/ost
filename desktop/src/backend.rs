@@ -3784,6 +3784,35 @@ fn settle_start_gated(
     settle_start(mute, call_flag, set_call)
 }
 
+/// Whether Join now joins muted: the pre-join's mic off, without the
+/// computer's audio, or our agreement to the meeting's recording needed and
+/// not given (`asks`): the mic then waits for it, as in the call.
+fn joins_muted(mic_on: bool, with_audio: bool, asks: bool) -> bool {
+    !mic_on || !with_audio || asks
+}
+
+/// A joined meeting's call about to be stored, under the slot's lock: it
+/// takes the recording consent changes kept for it while it joined, before
+/// anything of ours starts on it (its camera starts once the join shows),
+/// and its mic is shut if our agreement is needed ([`settle_start_gated`]).
+/// `view`, read before, shows the consent it has now. The mute the window
+/// shows from here is returned.
+fn settle_joined(
+    slot: &mut CallSlot,
+    call: &mut OutgoingCall,
+    mute: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+    view: &mut JoinedView,
+) -> bool {
+    adopt_early_consent_placed(slot, call);
+    view.recording_consent = call.recording_consent();
+    settle_start_gated(
+        mute,
+        call.recording_consent_required(),
+        call.mute_flag().as_ref(),
+        |m| call.set_muted(m),
+    )
+}
+
 /// What a call shown takes of the window's mute once it's shown
 /// (`unmute_as_shown`), read under the slot's lock.
 #[derive(Debug, PartialEq, Eq)]
@@ -5174,11 +5203,10 @@ fn adopt_early_consent(slot: &mut CallSlot, call: &mut ActiveCall) {
     }
 }
 
-/// A placed call about to be stored, or the main meeting on its way back
-/// from a breakout room, takes the consent changes kept for it meanwhile
-/// (TASK-1321), under the slot's lock: its mic is shut if our
-/// agreement is needed, and what starts after it reads its consent. (A
-/// joined one takes them as the join shows, `replay_early_rosters`.)
+/// A placed or joined call about to be stored, or the main meeting on its
+/// way back from a breakout room, takes the consent changes kept for it
+/// meanwhile (TASK-1321), under the slot's lock: its mic is shut if our
+/// agreement is needed, and what starts after it reads its consent.
 fn adopt_early_consent_placed(slot: &mut CallSlot, call: &mut OutgoingCall) {
     for v in early_consent_for(slot, Some(call.call_tag())) {
         placed_consent(call, &v);

@@ -550,6 +550,157 @@ async fn a_held_meeting_brought_back_keeps_its_audio_as_it_was() {
     }
 }
 
+// --- Joining while the meeting's recording needs our agreement ------------
+
+/// The meeting's recording asks for our agreement; `agreed`: it has ours.
+#[cfg(feature = "audio")]
+fn asks_for_our_agreement(agreed: bool) -> Value {
+    let state = if agreed {
+        "consentToRecording"
+    } else {
+        "denyConsentToRecording"
+    };
+    json!({
+        "meetingDetails": { "recordingConsentDetails": {
+            "explicitRecordingConsentEnabled": true,
+            "consentActivelyRequired": true,
+        } },
+        "roster": { "participants": { (me_mri()): {
+            "publishedStates": [{ "stateType": state }],
+        } } },
+    })
+}
+
+/// A preheated call with media whose meeting asks for our agreement, its
+/// mic as the pre-join's was: on.
+#[cfg(feature = "audio")]
+async fn preheated_and_asked(
+    agreed: bool,
+    seed: u32,
+) -> (
+    OutgoingCall,
+    super::super::webrtc_audio::session_tests::Devices,
+    super::super::webrtc_audio::session_tests::Devices,
+    super::super::webrtc_audio::WebRtcAudioSession,
+) {
+    use super::super::webrtc_audio::session_tests as media;
+    let (da, db) = (media::give_devices(), media::give_devices());
+    let mut la = media::local(seed, false).await;
+    let lb = media::local(seed + 1, false).await;
+    la.start_held = true; // preheated
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    let (a, b) = media::call(la, lb, &offer_sdp, &answer_sdp).await;
+    let mut c = call();
+    c.media = Some(a);
+    c.preheated = true;
+    assert!(c.apply_recording_consent(&asks_for_our_agreement(agreed)));
+    assert_eq!(c.recording_consent_required(), !agreed);
+    (c, da, db, b)
+}
+
+/// Join now with the mic on while the recording asks for our agreement: the
+/// join goes out muted, says so, and nothing of the mic is heard. Agreed
+/// already, it's joined with the mic on.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_preheated_join_waits_for_our_agreement_with_its_mic() {
+    use super::super::webrtc_audio::session_tests as media;
+    let joining = server();
+    let (mut c, da, db, _b) = preheated_and_asked(false, 73).await;
+    // The pre-join's mic on, or a click on it while the join goes out.
+    c.set_muted(false);
+    c.join_preheated_as_set(true, None).await.unwrap();
+    assert!(c.is_muted(), "joined with the mic open, unasked");
+    let state = only(&joining, &l("updateEndpointState"));
+    assert_eq!(state.json(), preheat_join_body(&me(), true, 1));
+    assert_mic_silent(&da, &db, "joined before we agreed").await;
+    drop((c, joining));
+
+    let agreed = server();
+    let (mut c, da, db, _b) = preheated_and_asked(true, 75).await;
+    c.set_muted(false);
+    c.join_preheated_as_set(true, None).await.unwrap();
+    assert!(!c.is_muted(), "agreed, and joined muted all the same");
+    let state = only(&agreed, &l("updateEndpointState"));
+    assert_eq!(state.json(), preheat_join_body(&me(), false, 1));
+    assert!(media::hear_tone(&da.mic, &db.speaker).await > 1000.0);
+}
+
+/// The same joined with "Don't use audio": turning the audio on later
+/// brings the sound here, not our mic.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn joined_without_audio_the_mic_still_waits_for_our_agreement() {
+    use super::super::webrtc_audio::session_tests as media;
+    let _server = server();
+    let (mut c, da, db, _b) = preheated_and_asked(false, 77).await;
+    c.join_preheated(false, false).await.unwrap();
+    assert!(c.is_no_audio() && !c.is_held());
+    c.set_no_audio(false);
+    assert!(c.is_muted(), "the audio turned on opened the mic, unasked");
+    assert!(media::hear_tone(&db.mic, &da.speaker).await > 1000.0);
+    assert_mic_silent(&da, &db, "the audio turned on before we agreed").await;
+}
+
+/// A join without a preheat: its answer asks for our agreement before there
+/// is any media, so the mic is shut from its first frame, on the flag the
+/// caller handed in. Agreed or not asked, the mic is as that flag says.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_fresh_joins_mic_is_shut_from_its_first_frame_when_its_answer_asks() {
+    use super::super::recording_consent::Standing;
+    use super::super::webrtc_audio::session_tests as media;
+    use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+    for (answer, seed, heard) in [
+        (asks_for_our_agreement(false), 79, false),
+        (asks_for_our_agreement(true), 81, true),
+        (json!({ "meetingDetails": {} }), 83, true),
+    ] {
+        let (da, db) = (media::give_devices(), media::give_devices());
+        let mut la = media::local(seed, false).await;
+        let lb = media::local(seed + 1, false).await;
+        let offer_sdp = la.offer_sdp();
+        let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+        let mute = std::sync::Arc::new(AtomicBool::new(false));
+        la.mute = Some(mute.clone());
+        let asks = Standing::of_reply(&answer, &me_mri()).required();
+        media_start(&mut la, false, false, asks);
+        let (a, _b) = media::call(la, lb, &offer_sdp, &answer_sdp).await;
+        assert_eq!(mute.load(SeqCst), !heard, "the caller's mute: {answer}");
+        assert_eq!(a.is_muted(), !heard);
+        if heard {
+            assert!(media::hear_tone(&da.mic, &db.speaker).await > 1000.0);
+        } else {
+            assert_mic_silent(&da, &db, "a fresh join before we agreed").await;
+        }
+    }
+}
+
+/// The start reads the answer's consent before it starts any media, and
+/// shuts the mic again once it's connected (a click meanwhile).
+#[test]
+fn a_start_reads_the_answers_consent_before_its_media() {
+    let source = include_str!("outgoing.rs");
+    let start = &source[source.find("async fn start_tagged(").unwrap()..];
+    let start = &start[..start.find("\n}\n").unwrap()];
+    let mut from = 0;
+    for step in [
+        "let recording_consent = serde_json::from_str::<serde_json::Value>(&created.response_body)",
+        "Standing::of_reply(&v, params.caller_mri)",
+        "let asks = recording_consent.required();",
+        "media_start(&mut local, preheat, without_audio, asks);",
+        "WebRtcAudioSession::start_as_offerer(local, answer.clone())",
+        "if asks {",
+        "m.set_muted(true);",
+        "let call = OutgoingCall {",
+        "        recording_consent,\n",
+    ] {
+        let at = start[from..].find(step);
+        from += at.unwrap_or_else(|| panic!("missing, or too early: {step}")) + step.len();
+    }
+}
+
 // --- Preheat, leave and hang up -------------------------------------------
 
 #[tokio::test]

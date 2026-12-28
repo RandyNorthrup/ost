@@ -3162,6 +3162,177 @@ mod tests {
         );
     }
 
+    /// A joined meeting's call about to be stored (`settle_joined`), its
+    /// mic on: the mute the window then shows, the call's own mute, and
+    /// whether what the window shows of it asks for our agreement.
+    fn joined_with_the_mic_on(slot: &mut CallSlot, call: &mut OutgoingCall) -> (bool, bool, bool) {
+        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+        let mute = std::sync::Arc::new(AtomicBool::new(false));
+        let mut view = JoinedView::of(call);
+        let shown = super::super::settle_joined(slot, call, &mute, &mut view);
+        let (details, consent) = view.recording_consent;
+        (shown, mute.load(SeqCst), details.required(consent))
+    }
+
+    /// The recording asks, and this update has our agreement (`agreed`).
+    fn asks_with_our_answer(agreed: bool) -> serde_json::Value {
+        let state = if agreed {
+            "consentToRecording"
+        } else {
+            "denyConsentToRecording"
+        };
+        let mut v = recording_asks();
+        v["roster"]["participants"][teams_cli::calling::outgoing::test_call::me_mri()] =
+            serde_json::json!({ "publishedStates": [{ "stateType": state }] });
+        v
+    }
+
+    /// Join now joins muted while our agreement is needed, and always with
+    /// the mic off or with "Don't use audio".
+    #[test]
+    fn join_now_joins_muted_while_our_agreement_is_needed() {
+        use super::super::joins_muted;
+        // (mic on, with the computer's audio, asked for our agreement)
+        assert!(!joins_muted(true, true, false));
+        assert!(joins_muted(true, true, true), "the mic opens unasked");
+        for asks in [true, false] {
+            assert!(joins_muted(false, true, asks), "the mic was off");
+            assert!(joins_muted(true, false, asks), "Don't use audio");
+            assert!(joins_muted(false, false, asks));
+        }
+    }
+
+    /// Our agreement needed before Join now: the join is stored muted and
+    /// the window shows it. Agreed before (the meeting shows our answer), or
+    /// not asked, the mic is as chosen.
+    #[test]
+    fn a_join_is_stored_muted_while_our_agreement_is_needed() {
+        use teams_cli::calling::outgoing::test_call;
+        let _server = teams_cli::test_support::MockServer::start();
+        let mut slot = CallSlot::default();
+        let mut asked = test_call::call();
+        asked.apply_recording_consent(&asks_with_our_answer(false));
+        assert_eq!(
+            joined_with_the_mic_on(&mut slot, &mut asked),
+            (true, true, true),
+            "joined with the mic open, unasked"
+        );
+        let mut agreed = test_call::call();
+        agreed.apply_recording_consent(&asks_with_our_answer(true));
+        assert_eq!(
+            joined_with_the_mic_on(&mut slot, &mut agreed),
+            (false, false, false),
+            "agreed before joining, and the mic stays shut"
+        );
+        let mut not_asked = test_call::call();
+        assert_eq!(
+            joined_with_the_mic_on(&mut slot, &mut not_asked),
+            (false, false, false)
+        );
+    }
+
+    /// The recording begins to ask while the join is on its way: the call
+    /// takes it as it's stored, before the window or the camera go on.
+    /// Another call's change stays for that call, and our answer in the
+    /// same update counts.
+    #[test]
+    fn a_join_takes_the_consent_that_came_while_it_was_on_its_way() {
+        use teams_cli::calling::outgoing::test_call;
+        let _server = teams_cli::test_support::MockServer::start();
+        let kept = |slot: &mut CallSlot, tag: &str, v: &serde_json::Value| {
+            let none = super::super::consent_event(slot, Some(tag.into()), &v.to_string(), v);
+            assert!(none.is_none());
+        };
+        let mut slot = CallSlot::default();
+        let mut call = test_call::call();
+        let own = call.call_tag().to_string();
+        kept(&mut slot, "another", &recording_asks());
+        assert_eq!(
+            joined_with_the_mic_on(&mut slot, &mut call),
+            (false, false, false),
+            "another call's change shut this one's mic"
+        );
+        kept(&mut slot, &own, &recording_asks());
+        let (shown, muted, _) = joined_with_the_mic_on(&mut slot, &mut call);
+        assert!(shown && muted, "what came while it joined didn't shut it");
+        assert!(call.recording_consent_required());
+        let mut call = test_call::call();
+        kept(&mut slot, &own, &asks_with_our_answer(true));
+        assert_eq!(
+            joined_with_the_mic_on(&mut slot, &mut call),
+            (false, false, false),
+            "our agreement in it didn't count"
+        );
+    }
+
+    /// The window shows the consent the join has as it's stored, not the
+    /// one read before: its camera starts after that, and asks first.
+    #[test]
+    fn a_join_shows_the_consent_it_has_as_its_stored() {
+        use teams_cli::calling::outgoing::test_call;
+        let _server = teams_cli::test_support::MockServer::start();
+        let mut slot = CallSlot::default();
+        let mut call = test_call::call();
+        let (tag, v) = (call.call_tag().to_string(), recording_asks());
+        super::super::consent_event(&mut slot, Some(tag), &v.to_string(), &v);
+        let (_, _, asks) = joined_with_the_mic_on(&mut slot, &mut call);
+        assert!(asks, "the window shows the consent from before");
+    }
+
+    /// The steps of a join, in this order, in the function `from` starts.
+    fn joins_in_order(from: &str, steps: &[&str]) {
+        let calling = include_str!("backend_calling.rs");
+        let body = &calling[calling.find(from).unwrap()..];
+        let body = &body[..body.find("\n    }\n").unwrap()];
+        let mut at = 0;
+        for step in steps {
+            let next = body[at..].find(step);
+            at += next.unwrap_or_else(|| panic!("missing, or too early: {step}")) + step.len();
+        }
+        assert!(!body.contains("settle_start("), "stored without the gate");
+    }
+
+    /// Join now on the pre-join's call: its mute is set from the consent it
+    /// has, before the join goes out, and settled with it as it's stored.
+    #[test]
+    fn join_now_asks_the_pre_joins_call_before_its_mic() {
+        joins_in_order(
+            "    pub(super) fn join_meeting_picked(",
+            &[
+                "joins_muted(mic_on, with_audio, call.recording_consent_required());",
+                "Some(flag) => begin_mute_of(flag, muted),",
+                "calling::set_call_muted(muted);",
+                ".join_preheated_as_set(with_audio, answers.as_ref())",
+                "call_slot().lock().await;",
+                "let shown = settle_joined(&mut slot, &mut call, &mute, &mut view);",
+                "show_started_mute(&qt, shown);",
+                "slot.outgoing = Some(call);",
+                "this.as_mut().show_joined(view, in_lobby);",
+                "this.as_mut().unmute_as_shown(id, true);",
+            ],
+        );
+    }
+
+    /// A join without a preheat (a move between meetings too): settled the
+    /// same way, also when it waits in the main meeting's lobby.
+    #[test]
+    fn a_fresh_join_is_settled_with_its_consent() {
+        joins_in_order(
+            "    pub(super) fn start_meeting_join(",
+            &[
+                "outgoing::join_meeting_with(&link, &call_tag, how, cancel_rx),",
+                "call_slot().lock().await;",
+                "// (Its start is over; the window shows the room.)",
+                "settle_joined(&mut slot, &mut call, &mute, &mut view);",
+                "slot.lobby_return.replace((call,",
+                "let shown = settle_joined(&mut slot, &mut call, &mute, &mut view);",
+                "show_started_mute(&qt, shown);",
+                "slot.outgoing = Some(call);",
+                "this.as_mut().show_joined(view, in_lobby);",
+            ],
+        );
+    }
+
     /// Up to three held calls (Teams desktop): the newest on top, then
     /// the others newest first; a waiting call rings only while fewer are
     /// held.
