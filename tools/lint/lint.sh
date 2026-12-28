@@ -10,8 +10,8 @@
 #        over desktop/qml, against tools/lint/qmllint-baseline.json, then the
 #        keyboard, nested-tap, sub-pixel line and High contrast ink baselines
 #        (qml_keyboard.py, qml_nested_taps.py, qml_hairlines.py, qml_ink.py)
-#        and three checks without one
-#        (asi_paren.py, qml_format_date.py, qml_checkable.py)
+#        and four checks without one (asi_paren.py, qml_format_date.py,
+#        qml_checkable.py, qml_accumulator.py)
 #   cpp  clang-format (Qt style, .clang-format) and clang-tidy
 #        (desktop/src/.clang-tidy) over desktop/src/*.cpp and *.h;
 #        TIDY_FILES narrows clang-tidy to some of the .cpp files, or "none"
@@ -126,6 +126,13 @@ lint_qml() {
   echo "== nested TapHandlers that act twice"
   python3 -m unittest tools/lint/test_qml_nested_taps.py || return 1
   python3 tools/lint/qml_nested_taps.py || return 1
+  # Compiled JavaScript in Qt before 6.12 can crash where a block with a
+  # variable a closure uses follows a property set (QTBUG-151325; TASK-1372;
+  # tools/lint/qml_accumulator.py, its tests first, reads qmlcachegen's
+  # bytecode of every file: about half a minute). Goes with Qt 6.12.
+  echo "== no block Qt before 6.12 can crash in"
+  python3 -m unittest tools/lint/test_qml_accumulator.py || return 1
+  python3 tools/lint/qml_accumulator.py || return 1
 }
 
 # The .cpp files clang-tidy checks: all of desktop/src/*.cpp, or those
