@@ -502,35 +502,15 @@ pub async fn set_default_reactions(
     client_ids: &[String],
 ) -> Result<()> {
     let keys: Vec<&str> = client_ids.iter().map(|k| server_key(k)).collect();
-    let url = format!(
-        "{}/v1/users/ME/properties?name=defaultMessageReactions",
-        client.chat_service_url()
-    );
-    client
-        .chat_request(
-            reqwest::Method::PUT,
-            &url,
-            &serde_json::json!({ "defaultMessageReactions": serde_json::to_string(&keys)? }),
-        )
-        .await?;
-    Ok(())
+    let body = serde_json::json!({ "defaultMessageReactions": serde_json::to_string(&keys)? });
+    super::user_props::write(client, "defaultMessageReactions", &body).await
 }
 
 /// Save the preferred skin tone (category `preferredSkinToneIndex`, sent as
 /// a string).
 pub async fn set_skin_tone(client: &super::client::TeamsClient, tone: u8) -> Result<()> {
-    let url = format!(
-        "{}/v1/users/ME/properties?name=preferredSkinToneIndex",
-        client.chat_service_url()
-    );
-    client
-        .chat_request(
-            reqwest::Method::PUT,
-            &url,
-            &serde_json::json!({ "preferredSkinToneIndex": tone.min(MAX_TONE).to_string() }),
-        )
-        .await?;
-    Ok(())
+    let body = serde_json::json!({ "preferredSkinToneIndex": tone.min(MAX_TONE).to_string() });
+    super::user_props::write(client, "preferredSkinToneIndex", &body).await
 }
 
 /// A reaction key's emoticon and skin tone: `like-tone2` → (`like`, 2)

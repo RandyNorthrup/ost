@@ -37,6 +37,7 @@ Found with it: a changed setting that is merged into the saved ones (Settings, l
 - [ ] #3 While the push socket is connected the kept answer lasts 30 minutes, as Teams' own; without it a minute, as now. A new connection, lost or missed pushes, a sign-out and the chat list's Retry drop it
 - [ ] #4 A test replays a chat list read every 30 s for half an hour with the socket connected and counts one read of the properties; it fails on the code before the change
 - [ ] #5 Seen live with two clients on one test account: the push comes for a pinned chat, a team move, a setting and a recent reaction changed in Teams, and OST shows or uses the new value; a property that isn't pushed keeps the short time
+- [ ] #6 Twelve settings changed right after each other cost at most two reads, and all twelve are saved: a saved value goes into the kept answer, and changes within 10 seconds share the first one's read
 <!-- AC:END -->
 
 ## Implementation Notes

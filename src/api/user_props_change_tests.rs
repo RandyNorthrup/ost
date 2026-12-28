@@ -3,7 +3,7 @@
 
 //! The writes that start from a fresh read of the user properties: the team
 //! order and the recent reactions (TASK-0883), a setting changed in the JSON
-//! object it is saved in (TASK-1371).
+//! object it is saved in (TASK-1371); and what is saved, in the answer kept.
 
 use super::*;
 use crate::api::emoticons::add_recent_reactions;
@@ -29,12 +29,13 @@ fn asked(server: &MockServer) -> Vec<String> {
 }
 
 /// The properties as a service keeps them: a PUT changes what the next GET
-/// gives.
+/// gives (404 as long as the account never saved one: null).
 fn keep_properties(server: &MockServer, first: Value) -> Arc<Mutex<Value>> {
     let props = Arc::new(Mutex::new(first));
     let (read, written) = (props.clone(), props.clone());
-    server.on("GET", PROPS, move |_| {
-        Reply::json(200, read.lock().unwrap().clone())
+    server.on("GET", PROPS, move |_| match read.lock().unwrap().clone() {
+        Value::Null => Reply::json(404, json!({"message": "UserProperties not found"})),
+        props => Reply::json(200, props),
     });
     server.on("PUT", PROPS, move |r| {
         for (k, v) in r.json().as_object().unwrap() {
@@ -83,9 +84,10 @@ async fn a_move_is_made_in_a_fresh_read_not_the_kept_one() {
     assert_eq!(saved, ids(&["c", "a", "b"]), "after c, where it was put");
     assert_eq!(saved_order(&props), saved);
     assert_eq!(asked(&server), ["GET", "GET", "PUT teamsOrder"]);
-    // And the next reader asks again.
-    user_properties(&client).await.unwrap();
-    assert_eq!(asked(&server).len(), 4);
+    // And the next reader has it with no request.
+    let kept = user_properties(&client).await.unwrap();
+    assert_eq!(kept["teamsOrder"], order(&["c", "a", "b"]));
+    assert_eq!(asked(&server).len(), 3);
 }
 
 /// A write chosen while a reader's request is on its way (its answer from
@@ -300,6 +302,115 @@ async fn a_setting_isnt_written_when_the_fresh_read_fails() {
             assert_eq!(asked(&server), ["GET", "GET"], "{name} {status}");
         }
     }
+}
+
+/// Twelve settings changed one after the other in Settings, the app's own
+/// readers between them, in an account that has properties and in one that
+/// never saved any: one read for all twelve (the service refuses them after
+/// about ten in half an hour, as measured). Each is saved, and known here at once.
+#[tokio::test]
+async fn twelve_settings_changed_in_a_row_cost_one_read() {
+    keep_in_this_test();
+    for first in [json!({"favorites": "{}"}), Value::Null] {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let props = keep_properties(&server, first);
+        for i in 0..3 {
+            for name in SETTINGS {
+                let patch = json!({ format!("s{i}"): i });
+                change_setting(&client, name, patch).await.unwrap();
+                user_properties(&client).await.unwrap();
+            }
+            let (name, value) = [
+                ("readReceiptsEnabled", "false"),
+                ("messageDensity", "compact"),
+                ("callViewMode", "minimized"),
+            ][i];
+            set_property(&client, name, &json!(value)).await.unwrap();
+            let kept = user_properties(&client).await.unwrap();
+            assert_eq!(kept[name], json!(value), "{name} as kept here");
+            assert_eq!(known(&client, name).as_deref(), Some(value));
+            assert_eq!(props.lock().unwrap()[name], json!(value), "{name}");
+        }
+        for name in SETTINGS {
+            let saved = saved_settings(&props, name, ["s0", "s1", "s2"]);
+            assert_eq!(saved, [json!(0), json!(1), json!(2)], "{name}");
+        }
+        let asked = asked(&server);
+        assert_eq!(asked.iter().filter(|r| *r == "GET").count(), 1);
+        assert_eq!(asked.len(), 13, "{asked:?}");
+    }
+}
+
+/// A change later than the ten seconds the one before shares its read for
+/// starts from a read of its own, whatever the readers still use.
+#[tokio::test]
+async fn a_change_ten_seconds_later_reads_again() {
+    keep_in_this_test();
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let props = keep_properties(&server, json!({}));
+    add_recent_reactions(&client, &["fire"]).await.unwrap();
+    props.lock().unwrap()["recentReactions"] = json!("[\"cool\",\"fire\"]");
+    let ago = Instant::now().checked_sub(SHARED_FOR).unwrap();
+    slot(&client).kept.lock().await.as_mut().unwrap().at = ago;
+    user_properties(&client).await.unwrap();
+    assert_eq!(asked(&server).len(), 2, "still kept for the readers");
+    let saved = add_recent_reactions(&client, &["heart"]).await.unwrap();
+    assert_eq!(saved, ids(&["heart", "cool", "fire"]));
+    assert_eq!(asked(&server).len(), 4);
+}
+
+/// A write whose answer was an error may have been saved all the same: the
+/// next change starts from a read of its own.
+#[tokio::test]
+async fn a_change_after_a_failed_write_reads_again() {
+    keep_in_this_test();
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let props = keep_properties(&server, json!({"recentReactions": "[\"like\"]"}));
+    let written = props.clone();
+    server.on("PUT", PROPS, move |r| {
+        let saved = r.json()["recentReactions"].clone();
+        let status = if saved == json!("[\"fire\",\"like\"]") {
+            500
+        } else {
+            200
+        };
+        written.lock().unwrap()["recentReactions"] = saved;
+        Reply::json(status, json!({}))
+    });
+    assert!(add_recent_reactions(&client, &["fire"]).await.is_err());
+    let saved = add_recent_reactions(&client, &["heart"]).await.unwrap();
+    assert_eq!(saved, ids(&["heart", "fire", "like"]));
+    assert_eq!(asked(&server).iter().filter(|r| *r == "GET").count(), 2);
+}
+
+/// One property saved twice at the same time: which came last only the
+/// service knows, so neither goes into the kept answer.
+#[tokio::test]
+async fn writes_that_cross_are_read_again() {
+    keep_in_this_test();
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let props = keep_properties(&server, json!({"messageDensity": "old"}));
+    user_properties(&client).await.unwrap();
+    let written = props.clone();
+    server.on("PUT", PROPS, move |r| {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        written.lock().unwrap()["messageDensity"] = r.json()["messageDensity"].clone();
+        Reply::json(200, json!({}))
+    });
+    let (compact, comfy) = (json!("compact"), json!("comfy"));
+    let (one, two) = tokio::join!(
+        set_property(&client, "messageDensity", &compact),
+        set_property(&client, "messageDensity", &comfy)
+    );
+    assert!(one.is_ok() && two.is_ok());
+    let now = user_properties(&client).await.unwrap();
+    assert_eq!(asked(&server).iter().filter(|r| *r == "GET").count(), 2);
+    let saved = props.lock().unwrap()["messageDensity"].clone();
+    assert_eq!(now["messageDensity"], saved);
 }
 
 /// The chat list's Retry: the next reader asks again within the minute, and

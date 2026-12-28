@@ -73,18 +73,18 @@
  {
   "method": "GET",
   "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties",
-  "phase": "elsewhere",
+  "phase": "broken",
+  "status": 500,
   "json": {
-   "teamsOrder": "[{\"teamId\":\"19:flowc@thread.tacv2\",\"order\":0},{\"teamId\":\"19:flowa@thread.tacv2\",\"order\":1},{\"teamId\":\"19:flowb@thread.tacv2\",\"order\":2}]"
+   "message": "flow"
   }
  },
  {
   "method": "GET",
   "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties",
-  "phase": "broken",
-  "status": 500,
+  "phase": "elsewhere",
   "json": {
-   "message": "flow"
+   "teamsOrder": "[{\"teamId\":\"19:flowc@thread.tacv2\",\"order\":0},{\"teamId\":\"19:flowa@thread.tacv2\",\"order\":1},{\"teamId\":\"19:flowb@thread.tacv2\",\"order\":2}]"
   }
  },
  {

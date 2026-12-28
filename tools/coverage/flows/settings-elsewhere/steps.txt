@@ -1,6 +1,7 @@
 # What another device changes within the minute the account's properties are
 # kept here (TASK-1371): Retry on the chat list reads them again, and a
-# setting changed here is saved beside the others as they are there now.
+# setting changed here is saved beside the others as they are there now, with
+# one read for the changes made right after each other.
 timeout 90
 expect 40 chatList.chats.map(c => [c.id, c.favorite]) == [["48:notes",false]]
 # Your own chat is pinned there.
@@ -12,4 +13,12 @@ expect 20 chatList.chats.map(c => [c.id, c.favorite]) == [["48:notes",true]]
 phase called
 rc js settingsBackend.changeSetting("prop", "userPersonalSettings", JSON.stringify({ toastSettings: { ShowPreviewInToasts: "Off" } }))
 expect 20 (s => [(s.toastSettings || {}).ShowPreviewInToasts, (s.chatSettings || {}).mruChatHeaderCallOption])((JSON.parse(settingsBackend.settingsJson || "{}").props || {}).userPersonalSettings || {}) == ["Off","VIDEO_CALL"]
-requests PUT https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties?name=userPersonalSettings == 1
+# And their sounds right after it: from the same read, with the first change
+# in it (this service gives the older settings for ever, so one more read
+# would lose that). A change shows before it is saved, so what was saved is
+# looked at once it is.
+rc watch settingsBackend settingSaved
+rc js settingsBackend.changeSetting("prop", "userPersonalSettings", JSON.stringify({ toastSettings: { PlaySoundsForUrgentAndPriorityContact: "Off" } }))
+wait 20 RC signal settingsBackend\.settingSaved \["userPersonalSettings",.*PlaySoundsForUrgentAndPriorityContact
+expect 20 (s => [(s.toastSettings || {}).ShowPreviewInToasts, (s.toastSettings || {}).PlaySoundsForUrgentAndPriorityContact, (s.chatSettings || {}).mruChatHeaderCallOption])((JSON.parse(settingsBackend.settingsJson || "{}").props || {}).userPersonalSettings || {}) == ["Off","Off","VIDEO_CALL"]
+requests PUT https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties?name=userPersonalSettings == 2

@@ -247,17 +247,7 @@ pub async fn set_property(
         .as_str()
         .map(str::to_string)
         .unwrap_or_else(|| value.to_string());
-    let url = format!(
-        "{}/v1/users/ME/properties?name={name}",
-        client.chat_service_url()
-    );
-    client
-        .chat_request(
-            reqwest::Method::PUT,
-            &url,
-            &serde_json::json!({ name: saved }),
-        )
-        .await?;
+    super::user_props::write(client, name, &serde_json::json!({ name: saved })).await?;
     Ok(serde_json::Value::String(saved))
 }
 

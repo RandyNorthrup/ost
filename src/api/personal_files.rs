@@ -182,17 +182,8 @@ pub async fn ensure_file_site(client: &TeamsClient) -> Result<()> {
         .await
         .context("Drive reply")?;
     let id = drive["id"].as_str().context("Drive has no id")?;
-    let url = format!(
-        "{}/v1/users/ME/properties?name=personalFileSite",
-        client.chat_service_url()
-    );
-    client
-        .chat_request(
-            reqwest::Method::PUT,
-            &url,
-            &json!({ "personalFileSite": json!({ "driveId": id }).to_string() }),
-        )
-        .await?;
+    let body = json!({ "personalFileSite": json!({ "driveId": id }).to_string() });
+    super::user_props::write(client, "personalFileSite", &body).await?;
     *file_site_done().lock().unwrap() = Some(me);
     Ok(())
 }

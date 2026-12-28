@@ -7815,23 +7815,8 @@ pub async fn read_receipts_enabled(client: &TeamsClient) -> Result<bool> {
 
 /// Turn read receipts on or off, as Teams' Settings toggle does.
 pub async fn set_read_receipts_enabled(client: &TeamsClient, on: bool) -> Result<()> {
-    let url = format!(
-        "{}/v1/users/ME/properties?name=readReceiptsEnabled",
-        client.chat_service_url()
-    );
-    client
-        .chat_request(
-            reqwest::Method::PUT,
-            &url,
-            &serde_json::json!({ "readReceiptsEnabled": if on { "true" } else { "false" } }),
-        )
-        .await?;
-    super::user_props::note_saved(
-        client,
-        "readReceiptsEnabled",
-        if on { "true" } else { "false" },
-    );
-    Ok(())
+    let body = serde_json::json!({ "readReceiptsEnabled": if on { "true" } else { "false" } });
+    super::user_props::write(client, "readReceiptsEnabled", &body).await
 }
 
 /// Turn the rich text Qt's editor produces (`getFormattedText`: a full HTML

@@ -10,15 +10,18 @@
 //! drew TASK-0849's only 429 (Retry-After 180 s). Teams 26304's start-up
 //! reads it 0 times. Readers asking while a read is on its way wait for it
 //! and share its answer, and a read within [`KEPT_FOR`] of it uses it too.
-//! A change written here (`chat_request` of `…/users/ME/properties?name=…`)
-//! makes the next read ask again ([`wrote`]). An account's "UserProperties
-//! not found" (404) is kept like an answer, as an [`HttpError`]; any other
-//! refusal (400, 403, …) only answers the readers that waited for it, and a
-//! throttle, a server error or a failed connection isn't kept at all. A
-//! write made from what a property holds (the team order, the recent
-//! reactions, a setting changed in its JSON object) starts from a read of
-//! its own ([`change`]), and the chat list's Retry reads them again
-//! ([`read_again`], TASK-1371).
+//! A property saved here ([`write`]) goes into the kept answer; a write that
+//! failed, or crossed another, makes the next read ask again ([`wrote`]).
+//! An account's "UserProperties not found" (404) is kept like an answer, as
+//! an [`HttpError`]; any other refusal (400, 403, …) only answers the
+//! readers that waited for it, and a throttle, a server error or a failed
+//! connection isn't kept at all. A write made from what a property holds
+//! (the team order, the recent reactions, a setting changed in its JSON
+//! object) starts from a read of its own, which the changes that follow
+//! within [`SHARED_FOR`] share ([`change`]): the service refuses them after
+//! about ten in half an hour, as measured, and OST then holds every chat call
+//! for three minutes. The chat list's Retry reads them again ([`read_again`],
+//! TASK-1371).
 
 use super::client::{HttpError, TeamsClient};
 use anyhow::{Context, Result};
@@ -29,6 +32,10 @@ use std::time::{Duration, Instant};
 
 /// How long a read's answer is used.
 pub const KEPT_FOR: Duration = Duration::from_secs(60);
+
+/// How long after the read made for a change the next changes start from it
+/// too, with what was saved since in it.
+const SHARED_FOR: Duration = Duration::from_secs(10);
 
 /// A read's answer: the properties, or the service's refusal (status, URL,
 /// body).
@@ -58,10 +65,13 @@ impl Answer {
     }
 }
 
-/// The last answer: when it came, and the write count it was asked under.
+/// The last answer: when it came, the write count it was asked under (or
+/// that of the last write put in it, [`write`]), and whether a change asked
+/// for it ([`change`]).
 struct Kept {
     at: Instant,
     writes: u64,
+    for_change: bool,
     answer: Answer,
 }
 
@@ -77,8 +87,8 @@ struct Slot {
     /// the kept answer: a write of any property doesn't forget the others
     /// (TASK-0916, Codex on #980).
     known: Mutex<HashMap<String, String>>,
-    /// Held by a write made from what a property holds, from its fresh
-    /// read to its answer ([`change`]).
+    /// Held by a write made from what a property holds, from its read to
+    /// its answer ([`change`]).
     changing: tokio::sync::Mutex<()>,
 }
 
@@ -193,7 +203,8 @@ pub(crate) fn keep_in_this_test() {
     KEEP_IN_TEST.with(|k| k.set(true));
 }
 
-/// A property saved here (`value` as sent): what it is until the next read.
+/// A property saved here (`value` as sent): what it is until the next read
+/// ([`known`]).
 pub fn note_saved(client: &TeamsClient, name: &str, value: &str) {
     slot(client)
         .known
@@ -258,9 +269,10 @@ pub async fn user_properties(client: &TeamsClient) -> Result<Arc<serde_json::Val
     read(client, false).await
 }
 
-/// [`user_properties`], or (`fresh`) as a request sent from now on answers,
-/// whatever was kept or is on its way.
-async fn read(client: &TeamsClient, fresh: bool) -> Result<Arc<serde_json::Value>> {
+/// [`user_properties`], or (`for_change`) as a request sent from now on
+/// answers, whatever was kept or is on its way, but for the answer to
+/// another change's within [`SHARED_FOR`].
+async fn read(client: &TeamsClient, for_change: bool) -> Result<Arc<serde_json::Value>> {
     let url = properties_url(client);
     let slot = slot(client);
     let asked = Instant::now();
@@ -269,12 +281,16 @@ async fn read(client: &TeamsClient, fresh: bool) -> Result<Arc<serde_json::Value
     // (Kept within the minute; a refusal that doesn't last, or in a test
     // that doesn't keep answers, only one that came while this reader
     // waited.)
-    if let Some(k) = kept.as_ref()
-        && !fresh
-        && k.writes == writes
-        && k.at.elapsed() < KEPT_FOR
-        && (k.at >= asked || (keeping() && k.answer.lasts()))
-    {
+    let usable = |k: &&Kept| {
+        let (age, lasts) = (k.at.elapsed(), keeping() && k.answer.lasts());
+        let good = if for_change {
+            k.for_change && lasts && age < SHARED_FOR
+        } else {
+            (lasts || k.at >= asked) && age < KEPT_FOR
+        };
+        good && k.writes == writes
+    };
+    if let Some(k) = kept.as_ref().filter(usable) {
         tracing::debug!("user properties shared");
         return k.answer.clone().into_result();
     }
@@ -303,16 +319,61 @@ async fn read(client: &TeamsClient, fresh: bool) -> Result<Arc<serde_json::Value
     *kept = answer.map(|answer| Kept {
         at: Instant::now(),
         writes,
+        for_change,
         answer,
     });
     read
 }
 
-/// Change the property `name` from what it holds now: one fresh read of the
-/// properties (`{}` for an account that has none), then its write, the body
-/// `make` gives for them. One change of an account's at a time, so a second
-/// one starts from the first. When the read fails, or the sign-in `client`
-/// was made in has ended, nothing is written.
+/// Save the property `name`: `body` as Teams sends it, `{name: value}` with
+/// the value a string. The kept answer has it from then on, unless another
+/// write (which of the two came last only the service knows) or a Retry
+/// came since it was asked: then the next read asks again.
+pub(super) async fn write(
+    client: &TeamsClient,
+    name: &str,
+    body: &serde_json::Value,
+) -> Result<()> {
+    let slot = slot(client);
+    let before = slot.writes.load(Ordering::SeqCst);
+    client
+        .chat_request(
+            reqwest::Method::PUT,
+            &format!("{}?name={name}", properties_url(client)),
+            body,
+        )
+        .await?;
+    let Some(value) = body.get(name).and_then(|v| v.as_str()) else {
+        return Ok(());
+    };
+    note_saved(client, name, value);
+    // (This write counted twice, as it began and as it was answered: `wrote`.
+    // A read on its way holds the lock, and was asked after the first.)
+    let after = before + 2;
+    if let Ok(mut kept) = slot.kept.try_lock()
+        && let Some(k) = kept.as_mut()
+        && k.writes == before
+        && k.answer.lasts()
+        && slot.writes.load(Ordering::SeqCst) == after
+    {
+        let mut props = match &k.answer {
+            Answer::Props(props) => props.as_object().cloned().unwrap_or_default(),
+            // (The account had none: this is its first.)
+            Answer::Refused(..) => serde_json::Map::new(),
+        };
+        props.insert(name.to_string(), value.into());
+        k.answer = Answer::Props(Arc::new(props.into()));
+        k.writes = after;
+    }
+    Ok(())
+}
+
+/// Change the property `name` from what it holds now: a read of the
+/// properties made for it, or for another change within [`SHARED_FOR`]
+/// (`{}` for an account that has none), then its write, the body `make`
+/// gives for them. One change of an account's at a time, so a second one
+/// starts from the first. When the read fails, or the sign-in `client` was
+/// made in has ended, nothing is written.
 pub(super) async fn change(
     client: &TeamsClient,
     name: &str,
@@ -335,14 +396,7 @@ pub(super) async fn change(
     };
     let body = make(&now)?;
     still()?;
-    client
-        .chat_request(
-            reqwest::Method::PUT,
-            &format!("{}?name={name}", properties_url(client)),
-            &body,
-        )
-        .await?;
-    Ok(())
+    write(client, name, &body).await
 }
 
 /// Whether a read failed because the account never saved a property (404).
@@ -378,8 +432,8 @@ mod tests {
     }
 
     /// TASK-0883: start-up's readers of the user properties, together, make
-    /// one request; a read within the minute uses it; a write here makes the
-    /// next read ask again, and so does the minute passing.
+    /// one request; a read within the minute uses it, with what is saved here
+    /// meanwhile in it (TASK-1371); after the minute the next one asks again.
     #[tokio::test]
     async fn start_ups_readers_share_one_read_kept_for_a_minute() {
         keep_in_this_test();
@@ -417,12 +471,13 @@ mod tests {
         // Within the minute: no request.
         crate::api::messages::favorites(&client).await.unwrap();
         assert_eq!(reads(&server), 1);
-        // A property written here: the next read asks again.
+        // A property saved here is in it.
         crate::api::messages::set_read_receipts_enabled(&client, true)
             .await
             .unwrap();
-        crate::api::messages::favorites(&client).await.unwrap();
-        assert_eq!(reads(&server), 2);
+        let receipts = crate::api::messages::read_receipts_enabled(&client).await;
+        assert!(receipts.unwrap());
+        assert_eq!(reads(&server), 1);
         // Older than the minute: asked again.
         slot(&client)
             .kept
@@ -434,7 +489,7 @@ mod tests {
             .checked_sub(KEPT_FOR + Duration::from_secs(1))
             .unwrap();
         crate::api::messages::favorites(&client).await.unwrap();
-        assert_eq!(reads(&server), 3);
+        assert_eq!(reads(&server), 2);
     }
 
     /// An account that never saved a property (404 "UserProperties not

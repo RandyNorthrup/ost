@@ -4,14 +4,15 @@
 # nothing is written, it is said, and the list goes back.
 timeout 120
 expect 40 JSON.parse(chatBackend.teamsJson || "[]").map(t => t.name) == ["Flow team A","Flow team B","Flow team C"]
-# Another device put team C first; here team A goes under B (the list's own
-# Start reordering, one step down).
+# Team A goes under B (the list's own Start reordering, one step down), but
+# the order can't be read.
+phase broken
+rc js [chatList.startReorder("teams", "19:flowa@thread.tacv2"), chatList.reorderStep(1), chatList.stopReorder()].length
+wait 15 team order failed
+expect 10 [JSON.parse(chatBackend.teamsJson || "[]").map(t => t.name).join(), JSON.parse(backend.toastJson || "{}").text] == ["Flow team A,Flow team B,Flow team C","We couldn't reorder the teams. Please try again."]
+# Another device put team C first; team A goes under B again.
 phase elsewhere
 rc js [chatList.startReorder("teams", "19:flowa@thread.tacv2"), chatList.reorderStep(1), chatList.stopReorder()].length
 wait 15 team order saved
 expect 10 JSON.parse(chatBackend.teamsJson || "[]").map(t => t.name) == ["Flow team C","Flow team B","Flow team A"]
-phase broken
-rc js [chatList.startReorder("teams", "19:flowa@thread.tacv2"), chatList.reorderStep(-1), chatList.stopReorder()].length
-wait 15 team order failed
-expect 10 [JSON.parse(chatBackend.teamsJson || "[]").map(t => t.name).join(), JSON.parse(backend.toastJson || "{}").text] == ["Flow team C,Flow team B,Flow team A","We couldn't reorder the teams. Please try again."]
 requests PUT https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties?name=teamsOrder == 1
