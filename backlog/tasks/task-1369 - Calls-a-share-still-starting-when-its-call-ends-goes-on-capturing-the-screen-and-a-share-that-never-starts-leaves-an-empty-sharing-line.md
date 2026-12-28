@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-28T01:29:00Z'
-updated_date: '2026-12-28T10:42:00Z'
+updated_date: '2026-12-28T11:57:00Z'
 labels:
   - bug
   - calls
@@ -33,9 +33,9 @@ An open question, with no code until it is answered: when Camera was pressed jus
 <!-- AC:BEGIN -->
 - [x] #1 However a call ends while its share is still starting, the capture stops with the call, before anything else is shared or offered; a share starting in another call goes on
 - [ ] #2 A call that takes our screen when nothing starts (policy, a capture that doesn't start, recording consent) is told at once that we don't share, and its sharing line closes
-- [ ] #3 A breakout room joined while the main meeting's share is still being announced never shows that you're sharing
-- [ ] #4 After Hold ended a share that was starting, a refusal or no answer shows no message about it; without a Hold the message stays
-- [ ] #5 Each of the four has a test that fails without its fix
+- [x] #3 A breakout room joined while the main meeting's share is still being announced never shows that you're sharing
+- [x] #4 After Hold ended a share that was starting, a refusal or no answer shows no message about it; without a Hold the message stays
+- [x] #5 Each of the four has a test that fails without its fix
 - [ ] #6 What Teams does with a camera whose turn on is still pending at Hold is looked at and written in the notes; if OST should differ from today, it has a task of its own
 <!-- AC:END -->
 
@@ -54,4 +54,7 @@ Built (2026-12-28), on #1139's code:
 - #3: joining a breakout room takes a share turn as it ends the main meeting's share, so a start still on its way there doesn't show in the room's window. Test: a_breakout_rooms_main_meeting_ends_our_share_and_camera_before_its_hold.
 - #4: refused, given up after glare or never answered, for a share that no longer waits because we ended it (Hold, Stop): sharing shows off and nothing is said. While it still waits, the message stays. Tests: a_failed_offer_of_a_share_we_ended_says_nothing, a_share_we_ended_isnt_reported_as_refused, a_reoffers_answer_starts_what_the_call_took_and_shows_the_rest.
 Not tried in a live call. #6 is open.
+
+Run on 2026-12-28 on a cloud machine, at the code commit before its rebase onto main (the rebase changed nothing in it): ost-desktop 1851 tests, teams-cli 5256 and ost-vfx 156, none failed; both clippys clean. Seven faults put in on purpose, one each: every one turned its own test red and no other. That covers #3 to #5, by the tests and the source text; the desktop tests have no call with media.
+#2 stays open: that the call is told is tested, that the other side's sharing line closes hasn't been seen in a live call.
 <!-- SECTION:NOTES:END -->
