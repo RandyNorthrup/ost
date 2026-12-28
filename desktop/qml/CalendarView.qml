@@ -2223,7 +2223,7 @@ Item {
         Keys.onReturnPressed: clicked()
         Keys.onEnterPressed: clicked()
         Keys.onSpacePressed: clicked()
-        FocusRing { shown: pb.activeFocus; radius: 3 }
+        CalendarRing { shown: pb.activeFocus; radius: 3 }
         Accessible.role: Accessible.Button
         Accessible.onPressAction: clicked()
     }
@@ -2380,14 +2380,15 @@ Item {
         HoverHandler { id: nbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: nb.clicked() }
         z: activeFocus ? 1 : 0
-        FocusRing { shown: nb.activeFocus; radius: nb.radius + 2 }
+        CalendarRing { shown: nb.activeFocus; radius: nb.radius + 2 }
         Accessible.role: Accessible.Button
         Accessible.name: tip
         Accessible.onPressAction: clicked()
     }
     // The keyboard's outline round a toolbar button: Fluent's 2 px, outside
     // it (its button's z keeps it over the next one, edge to edge with it).
-    component FocusRing: Rectangle {
+    // (Not named FocusRing: above this line qmllint takes FocusRing.qml's.)
+    component CalendarRing: Rectangle {
         property bool shown: false
         visible: shown
         anchors.fill: parent; anchors.margins: -2
@@ -2477,7 +2478,7 @@ Item {
         HoverHandler { id: bbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: bb.clicked() }
         z: activeFocus ? 1 : 0
-        FocusRing { shown: bb.activeFocus; radius: bb.radius + 2 }
+        CalendarRing { shown: bb.activeFocus; radius: bb.radius + 2 }
         Accessible.role: Accessible.Button
         Accessible.name: label + suffix
         Accessible.onPressAction: clicked()
@@ -2522,7 +2523,7 @@ Item {
             HoverHandler { id: dabHover; cursorShape: Qt.PointingHandCursor }
             function press() { root.copilotOpen = !root.copilotOpen; dabChips.visible = false }
             TapHandler { onTapped: dab.press() }
-            FocusRing { shown: dab.activeFocus; radius: 24 }
+            CalendarRing { shown: dab.activeFocus; radius: 24 }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Chat with Copilot")
             Accessible.onPressAction: press()
