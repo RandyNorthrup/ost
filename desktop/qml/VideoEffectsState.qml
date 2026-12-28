@@ -266,6 +266,12 @@ QtObject {
         avatarCamera = on
         if (on) fx.avatars.select(avatarId, avatarBackground)
     }
+    /// Turn off Avatars: your video off, then your camera back, in one
+    /// step of the backend's (your camera must not start in between).
+    function turnOffAvatar() {
+        Backends.call.turnOffAvatar()
+        avatarCamera = false
+    }
     // An avatar that's gone from the app's list (deleted) is cleared.
     property Connections avatarList: Connections {
         target: fx.avatars

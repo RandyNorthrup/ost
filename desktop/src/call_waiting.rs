@@ -2449,6 +2449,8 @@ mod tests {
         let apart = [
             // MediaCall's wrappers: their callers are the starts.
             ("backend.rs", "set_camera", ".set_camera(on"),
+            // The switch's hand on it: camera_switch::switch below.
+            ("backend.rs", "turn", ".set_camera(on"),
             ("backend.rs", "start_share", ".start_share("),
             // "Yes" to the consent: the window's own Share, which asks
             // itself (share_kind) while consent is still needed.
@@ -2479,7 +2481,12 @@ mod tests {
                 if let Some(name) = fn_name(line) {
                     current = (name, offset);
                 }
-                for call in [".set_camera(true", ".set_camera(on", ".start_share("] {
+                for call in [
+                    ".set_camera(true",
+                    ".set_camera(on",
+                    ".start_share(",
+                    "camera_switch::switch(",
+                ] {
                     let Some(at) = line.find(call) else {
                         continue;
                     };
@@ -2518,33 +2525,32 @@ mod tests {
 
     // TASK-1200: a camera switch (another camera, the avatar) whose lock
     // comes after a recording began asking starts nothing: held back (the
-    // window then turns it off and asks); without the consent asked it
-    // switches as before.
+    // window then turns it off and asks). With a turn off under way, or the
+    // call's camera off, it starts nothing and asks nothing (TASK-1367;
+    // what it does with the camera on: camera_switch_logic.rs).
     #[test]
     fn a_camera_switch_while_consent_is_asked_starts_nothing() {
-        let mut slot = CallSlot {
-            active: Some(invited(true)),
-            ..Default::default()
+        use super::super::camera_switch::Switched;
+        let switch = |call: Option<bool>, going_off| {
+            let mut slot = CallSlot {
+                active: call.map(invited),
+                ..Default::default()
+            };
+            super::super::switch_camera(&mut slot, going_off, None)
         };
+        let asks = switch(Some(true), false);
         assert!(
-            matches!(
-                super::super::switch_camera(&mut slot, None),
-                super::super::CameraSwitch::HeldBack
-            ),
-            "the switch started a camera while consent is asked"
+            matches!(asks, Switched::HeldBack),
+            "the switch started a camera while consent is asked: {asks:?}"
         );
-        let mut slot = CallSlot {
-            active: Some(invited(false)),
-            ..Default::default()
-        };
-        assert!(matches!(
-            super::super::switch_camera(&mut slot, None),
-            super::super::CameraSwitch::Done(_)
-        ));
-        assert!(matches!(
-            super::super::switch_camera(&mut CallSlot::default(), None),
-            super::super::CameraSwitch::NoCall
-        ));
+        let going_off = switch(Some(true), true);
+        assert!(
+            matches!(going_off, Switched::Off),
+            "a question for a camera you turned off: {going_off:?}"
+        );
+        let off = switch(Some(false), false);
+        assert!(matches!(off, Switched::Off), "{off:?}");
+        assert!(matches!(switch(None, false), Switched::NoCall));
     }
 
     // TASK-1200: a placed or joined call whose reply already asks for our

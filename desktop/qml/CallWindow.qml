@@ -7090,7 +7090,6 @@ Window {
                     onMoreAvatarSettings: { videoEffectsPaneHolder.made = true; win.videoEffectsPaneRef.tab = "avatars"; win.side = "video" }
                     onStyleMyRoom: { videoEffectsPaneHolder.made = true; win.videoEffectsPaneRef.tab = "effects"; win.videoEffectsPaneRef.styleMyRoomOpen = true; win.side = "video" }
                     onTurnOnVideo: if (!win.cameraOn) win.pressCamera()
-                    onTurnOffVideo: if (win.cameraOn) win.pressCamera()
                 }
             }
         }

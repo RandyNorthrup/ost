@@ -40,7 +40,6 @@ Popup {
     /// "More avatar settings": the pane on its Avatars tab.
     signal moreAvatarSettings()
     signal turnOnVideo()
-    signal turnOffVideo()
     /// The Avatars app host, typed (one context lookup for the whole file).
     readonly property AvatarHost avatars: avatarHost
     readonly property bool avatarsOffered: !!root.avatars.app.url
@@ -110,7 +109,7 @@ Popup {
                 Text { id: offText; anchors.centerIn: parent; text: qsTr("Turn off Avatars"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(offButton, root.th.text) }
                 HoverHandler { id: offHover; cursorShape: Qt.PointingHandCursor }
                 // Teams: your video off, then your camera back.
-                TapHandler { onTapped: { root.turnOffVideo(); root.fx.setAvatarCamera(false); root.close() } }
+                TapHandler { onTapped: { root.fx.turnOffAvatar(); root.close() } }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Turn off Avatars")
             }

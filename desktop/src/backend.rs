@@ -1937,6 +1937,9 @@ mod call_waiting;
 #[path = "call_teardown.rs"]
 mod call_teardown;
 pub(crate) use call_teardown::end_every_call_at_exit;
+/// The call's camera switched while it's on (TASK-1367).
+#[path = "camera_switch_logic.rs"]
+mod camera_switch;
 /// What a compliance recorder's lookup asks and learns (TASK-0943.10).
 #[path = "compliance_lookup_logic.rs"]
 mod compliance_lookup_logic;
@@ -3351,6 +3354,19 @@ static SHARE_TURNS: AtomicU64 = AtomicU64::new(0);
 /// Camera turns (Camera on and off), as [`SHARE_TURNS`]: only the latest
 /// changes the window, or undoes what failed.
 static CAMERA_TURNS: AtomicU64 = AtomicU64::new(0);
+
+/// Whether the latest of them was one off, in the call shown (TASK-1367).
+static LAST_CAMERA_TURN: camera_switch::LastTurn = camera_switch::LastTurn::new();
+
+impl camera_switch::OwnCamera for MediaCall<'_> {
+    fn is_on(&self) -> bool {
+        self.camera_on()
+    }
+    fn turn(&mut self, on: bool, device: Option<String>) -> anyhow::Result<()> {
+        either!(self, c => c.set_camera(on, device))
+    }
+}
+
 /// The call's camera starts that failed in a row because another app has
 /// the camera: (call generation, count). Teams' errorCount for
 /// InUseByAnotherProcess.
@@ -6604,41 +6620,27 @@ fn camera_click(slot: &mut CallSlot, on: bool, expected: Option<&str>) -> Camera
     }
 }
 
-/// What a camera switch (another camera, the avatar) did under the slot's
-/// lock.
-#[derive(Debug)]
-enum CameraSwitch {
-    /// No call to switch.
-    NoCall,
-    /// The call's recording consent is asked (TASK-1200): the camera that
-    /// was on stopped and the new one didn't start.
-    HeldBack,
-    /// Stopped and started again with `device`.
-    Done(anyhow::Result<()>),
-}
-
 /// A camera that is on switched to `device` (another camera, or the
-/// avatar's), under the slot's lock: stopped, then started again only
-/// while the call's own consent and your meeting policy let it. A recording
-/// that began asking between the click and the lock (the window stopping
-/// the camera one hop later) gets no camera started again here.
-fn switch_camera(slot: &mut CallSlot, device: Option<String>) -> CameraSwitch {
+/// avatar's), under the slot's lock. Whether it's on is the call's own to
+/// say, and `going_off` that its turn off is under way (TASK-1367). A
+/// recording that began asking between the click and the lock (the window
+/// stopping the camera one hop later) gets no camera started again here:
+/// [`consent_blocks`] decides that, as for every other start.
+fn switch_camera(
+    slot: &mut CallSlot,
+    going_off: bool,
+    device: Option<String>,
+) -> camera_switch::Switched {
     let blocked = consent_blocks(slot);
     let Some(mut call) = MediaCall::of(slot) else {
-        return CameraSwitch::NoCall;
+        return camera_switch::Switched::NoCall;
     };
-    let stopped = either!(&mut call, c => c.set_camera(false, None));
-    if blocked {
-        if let Err(e) = stopped {
-            tracing::info!("camera: {}", short_error(&e));
-        }
-        tracing::info!("camera switch held back: recording consent asked");
-        return CameraSwitch::HeldBack;
-    }
-    CameraSwitch::Done(
-        stopped
-            .and_then(|()| calling::video_allowed_now())
-            .and_then(|()| either!(&mut call, c => c.set_camera(true, device.clone()))),
+    camera_switch::switch(
+        &mut call,
+        going_off,
+        blocked,
+        device,
+        calling::video_allowed_now,
     )
 }
 

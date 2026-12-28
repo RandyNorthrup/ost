@@ -530,6 +530,10 @@ pub mod qobject {
         /// applied) or not; a camera that is on switches over.
         #[qinvokable]
         fn set_avatar_camera(self: Pin<&mut CallBackend>, on: bool);
+        /// Turn off Avatars: your video goes off and your camera is the
+        /// camera again, without starting.
+        #[qinvokable]
+        fn turn_off_avatar(self: Pin<&mut CallBackend>);
         #[qinvokable]
         fn avatar_camera(self: &CallBackend) -> bool;
         /// Muted: the avatar's lip sync rests.
@@ -1680,6 +1684,7 @@ pub mod qobject {
     impl cxx_qt::Constructor<()> for CallBackend {}
 }
 
+use super::camera_switch::Switched;
 use super::*;
 
 /// How long a failed invite's row says why before it goes (Teams shows it
@@ -3514,23 +3519,24 @@ impl qobject::CallBackend {
         }
         ost_vfx::avatar::set_active(on);
         tracing::info!(on, "avatar camera");
-        if !*self.call_camera_on() {
+        // Your video is only just starting, with your avatar: that goes on,
+        // your camera doesn't take its place.
+        if !on && *self.call_camera_pending() {
             return;
         }
         // The camera is on: the avatar (or your camera) takes its place,
         // the line unchanged, as choosing another camera does.
-        let device = camera_device();
-        let qt = self.qt_thread();
-        runtime().spawn(async move {
-            let mut guard = call_slot().lock().await;
-            match switch_camera(&mut guard, device) {
-                CameraSwitch::Done(Err(e)) => {
-                    tracing::info!("switching to the avatar: {}", short_error(&e));
-                }
-                CameraSwitch::HeldBack => camera_held_back(&qt, call_generation()),
-                CameraSwitch::Done(Ok(())) | CameraSwitch::NoCall => {}
-            }
-        });
+        switch_call_camera(self.qt_thread(), None);
+    }
+
+    /// Teams: your video off, then your camera back as the camera. One
+    /// step here: the turn off is noted as it's asked, so nothing starts
+    /// your camera, whichever work gets the call first (TASK-1367).
+    pub fn turn_off_avatar(mut self: Pin<&mut Self>) {
+        if calling::call_camera_on() {
+            self.as_mut().toggle_camera();
+        }
+        self.set_avatar_camera(false);
     }
 
     pub fn avatar_camera(&self) -> bool {
@@ -3753,22 +3759,8 @@ impl qobject::CallBackend {
         // Another camera: the busy one's failures were its own.
         note_camera_start(call_generation(), false);
         self.as_mut().set_call_camera_busy(false);
-        if !*self.call_camera_on() {
-            return;
-        }
         // The camera is on: capture from the new one, the line unchanged.
-        let qt = self.qt_thread();
-        runtime().spawn(async move {
-            let mut guard = call_slot().lock().await;
-            match switch_camera(&mut guard, Some(path.clone())) {
-                CameraSwitch::Done(Err(e)) => {
-                    tracing::info!("switching camera: {}", short_error(&e));
-                }
-                CameraSwitch::Done(Ok(())) => tracing::info!(path, "camera switched"),
-                CameraSwitch::HeldBack => camera_held_back(&qt, call_generation()),
-                CameraSwitch::NoCall => {}
-            }
-        });
+        switch_call_camera(self.qt_thread(), Some(path));
     }
 
     pub fn camera_preview_running(&self) -> bool {
@@ -8938,6 +8930,7 @@ call.mute_flag().as_ref(),
         // the latest one changes the window, or undoes a failed start.
         let turn = CAMERA_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
         let latest = move || CAMERA_TURNS.load(Ordering::SeqCst) == turn;
+        LAST_CAMERA_TURN.asked(on, generation);
         calling::set_call_camera_pending(on);
         runtime().spawn(async move {
             /// What follows once the call slot is let go.
@@ -8993,6 +8986,12 @@ call.mute_flag().as_ref(),
                 let Some(mut call) = MediaCall::of(slot) else {
                     gone(&qt);
                     return;
+                };
+                // Your avatar, chosen since the click: never your camera.
+                let device = if ost_vfx::avatar::active() {
+                    camera_device()
+                } else {
+                    device
                 };
                 // As Teams does, the camera line sends only while the
                 // camera is on: turning it on is offered first (it starts
@@ -13822,6 +13821,58 @@ fn show_reoffer_refused(
             calling::set_call_sharing(false);
         }
         core_status(QString::from(text.as_str()));
+    });
+}
+
+/// Your avatar, or a camera chosen (`chosen`, else the one in Settings),
+/// takes the place of the call's camera if that is on, as the call itself
+/// has it under the slot's lock (TASK-1367). While your avatar is the
+/// camera it stays that, whatever camera is chosen.
+fn switch_call_camera(
+    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    chosen: Option<String>,
+) {
+    // What the window shows decides one thing only: whether a switch held
+    // back is worth a question. With your video off, you chose a camera for
+    // later; "Yes" would turn it on.
+    let shown_on = calling::call_camera_on();
+    let generation = call_generation();
+    runtime().spawn(async move {
+        let mut guard = call_slot().lock().await;
+        let going_off = LAST_CAMERA_TURN.is_off(call_generation());
+        let device = if ost_vfx::avatar::active() {
+            camera_device()
+        } else {
+            chosen.or_else(camera_device)
+        };
+        match switch_camera(&mut guard, going_off, device.clone()) {
+            Switched::Done(Ok(())) => tracing::info!(device, "camera switched"),
+            Switched::Done(Err(e)) => camera_switch_failed(&qt, generation, e),
+            Switched::HeldBack if shown_on => camera_held_back(&qt, generation),
+            Switched::HeldBack | Switched::Off | Switched::NoCall => {}
+        }
+    });
+}
+
+/// The camera chosen didn't start, and the one before it has stopped: your
+/// video goes off in the window too, through its own turn off (the meeting
+/// is told, as for a click), with the words for a camera that doesn't
+/// start. The one before isn't started again by itself; the Camera button
+/// starts whichever is chosen then.
+fn camera_switch_failed(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    generation: u64,
+    e: anyhow::Error,
+) {
+    let _ = qt.queue(move |mut this| {
+        if call_generation() != generation {
+            return;
+        }
+        // (Not a second time when you turned it off meanwhile.)
+        if calling::call_camera_on() && !LAST_CAMERA_TURN.is_off(generation) {
+            this.as_mut().toggle_camera();
+        }
+        this.camera_start_failed(&e);
     });
 }
 
