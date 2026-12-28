@@ -1545,11 +1545,13 @@ Rectangle {
         if (d.quote && !(keep && root.quoting)) root.quoting = d.quote
         if (d.importance && !(keep && compose.importance)) compose.importance = d.importance
         if (d.scheduleAt > 0 && !(keep && compose.scheduleAt > 0)) compose.scheduleAt = d.scheduleAt
+        // Which of the two it is, the draft itself says: in onChatIdChanged
+        // the layout is still the last chat's. A Threads channel's message:
+        // its subject (TASK-1030).
+        if (d.post && d.post.threads) { if (!(keep && compose.subject)) { compose.subject = d.post.subject || ""; compose.formatting = true } }
         // A channel post: its composer open again with its subject,
         // headline, banner and reply setting (TASK-1024).
-        if (d.post && compose.post && !(keep && root.posting)) { compose.restorePost(d.post); root.posting = true }
-        // (A Threads channel's message with files: its subject.)
-        else if (d.post && d.post.threads && root.threadsLayout && !(keep && compose.subject)) { compose.subject = d.post.subject || ""; compose.formatting = true }
+        else if (d.post && !(keep && root.posting)) { compose.restorePost(d.post); root.posting = true }
         if (d.quote || d.importance || d.scheduleAt > 0 || d.post) root.sendOptionsFromDraft = true
     }
     // Options a draft brought into the box stay with that chat: they go
@@ -2001,7 +2003,7 @@ Rectangle {
         const backendChat = Backends.chat
         // A returned message's quote, flag and schedule as the box has them
         // now: one cleared here stays cleared (0.6.1).
-        const post = root.postKept()
+        const post = root.postKept() || root.threadsKept()
         backendChat.setDraftOptions(chat, JSON.stringify({ quote: root.quoting, importance: compose.importance, scheduleAt: compose.scheduleAt, post: post }))
         const d = compose.draftState()
         const key = draftKey(d)
@@ -2018,6 +2020,11 @@ Rectangle {
     // (TASK-1024), files attached or not; null when no post is being
     // written.
     function postKept() { return root.posting && compose.post ? JSON.parse(compose.postFields()) : null }
+    // A Threads channel's subject, kept with its draft too while its row
+    // shows (Send takes it then); null without one (TASK-1030). Told by the
+    // box, not the layout, which isn't known before the teams are read: a
+    // post composer's subject goes when that closes.
+    function threadsKept() { return !root.posting && compose.formatting && compose.subject.trim() ? { threads: true, subject: compose.subject } : null }
     // Keep the draft current while typing (so it survives a quit): saved
     // 400 ms after the last change, Teams' compose draft debounce.
     Timer {
@@ -8032,7 +8039,7 @@ Rectangle {
             previewsAllowed: compose.previewsAllowed, preview: root.hasFiles ? "" : compose.previewForSend(),
             appCard: root.hasFiles && !(compose.appCard && compose.appCard.fromApp) ? "" : compose.appCardForSend(),
             clip: c ? { id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" } : null,
-            quoting: root.quoting, importance: compose.importance, scheduleAt: compose.scheduleAt, postKept: root.postKept(),
+            quoting: root.quoting, importance: compose.importance, scheduleAt: compose.scheduleAt, postKept: root.postKept(), threadsKept: root.threadsKept(),
             post: compose.post ? compose.postFields() : root.threadsLayout ? JSON.stringify({ threads: true, subject: compose.formatting ? compose.subject : "" }) : ""
         }
     }

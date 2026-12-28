@@ -114,8 +114,9 @@ QtObject {
         // (A chat's own window keeps its options here only with a schedule:
         // its text is kept, and without its time it would go at once.)
         if (!chat || (box.popout && !scheduleAt)) return ""
-        // (A channel post's composer fields, TASK-1024.)
-        const post = box.postKept || null
+        // (A channel post's composer fields, TASK-1024; a Threads channel's
+        // subject.)
+        const post = box.postKept || box.threadsKept || null
         if (!quote && !importance && !scheduleAt && !post) return ""
         if (root.chats.keepDraftOptions(chat, JSON.stringify({ quote: quote, importance: importance, scheduleAt: scheduleAt, post: post }))) return ""
         return scheduleAt ? qsTr("Its scheduled time stays only while this chat is open.") : ""

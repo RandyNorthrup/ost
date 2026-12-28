@@ -32,8 +32,46 @@ Item {
 
     readonly property string channel: "19:0123456789abcdef0123456789abcdef@thread.tacv2"
     readonly property string other: "19:other0123456789abcdef0123456789@thread.tacv2"
+    readonly property string third: "19:third0123456789abcdef0123456789@thread.tacv2"
     readonly property string chat: "19:ost-window-a@thread.v2"
     readonly property var post: ({ subject: "Plans", title: "All hands", theme: "3", image: "/tmp/ost-banner.png", imageWidth: 1200, imageHeight: 300, replyPermission: "AuthorAndOwners", crossPost: [top.other] })
+
+    // The chat, whether it is a channel and its layout each follow the open
+    // chat on their own, as in Main.qml: in onChatIdChanged the layout is
+    // still the last chat's.
+    QtObject { id: layouts; readonly property var of: ({ [top.channel]: "Conversational", [top.other]: "Default", [top.third]: "Default" }) }
+    Component {
+        id: mainC
+        Ost.Conversation {
+            width: 1000; height: 760
+            chatId: chatBackend.currentChatId
+            chatName: "Plans channel"
+            isChannel: !!layouts.of[chatBackend.currentChatId]
+            channelLayout: layouts.of[chatBackend.currentChatId] || ""
+        }
+    }
+    // The kept drafts, by ChatBackend's rules (options_into_drafts,
+    // box_options_into_drafts): no draft for a box without text but for a
+    // post's fields, and the box's own saves change them only in a draft
+    // that has some.
+    property var drafts: ({})
+    function keptPost(json) { return JSON.parse(json).post || null }
+    readonly property var draftRules: ({
+        saveDraft: (chat, text) => { if (text.trim()) top.drafts[chat] = Object.assign({}, top.drafts[chat], { text: text }); else delete top.drafts[chat] },
+        setDraftOptions: (chat, json) => {
+            const d = top.drafts[chat]
+            if (!d || !d.post) return
+            d.post = top.keptPost(json)
+            if (!d.post && !d.text) delete top.drafts[chat]
+        },
+        keepDraftOptions: (chat, json) => {
+            const post = top.keptPost(json)
+            if (!top.drafts[chat] && !post) return false
+            top.drafts[chat] = Object.assign({ text: "" }, top.drafts[chat], { post: post })
+            return true
+        },
+        draftJson: chat => top.drafts[chat] ? JSON.stringify(top.drafts[chat]) : ""
+    })
 
     TestCase {
         name: "FilesWithPostsAndTimes"
@@ -101,6 +139,92 @@ Item {
             compare(box.subject, "Plans")
             verify(box.formatting, "the subject's row shows")
             compare(conv.pendingFiles, ["/tmp/ost-plan.pdf"])
+        }
+
+        // A Threads channel's subject is kept with its draft: typed by hand
+        // or back with a message that couldn't go, with text or without. It
+        // is there after another chat or a Posts channel, after a restart,
+        // and through the box's own saves.
+        function test_a_threads_subject_is_kept_with_its_draft_data() {
+            return [
+                { tag: "typed, with text, to a chat", returned: false, text: "hello", next: top.chat },
+                { tag: "typed, alone, to a Posts channel", returned: false, text: "", next: top.other },
+                { tag: "back with its files and text, to a Posts channel", returned: true, text: "hello", next: top.other },
+                { tag: "back with its files alone, to a chat", returned: true, text: "", next: top.chat }
+            ]
+        }
+        function test_a_threads_subject_is_kept_with_its_draft(data) {
+            const subject = { threads: true, subject: "Plans" }
+            top.drafts = ({})
+            chatBackend.mockReturns = Object.assign(base(), top.draftRules)
+            chatBackend.currentChatId = top.channel
+            const conv = createTemporaryObject(mainC, top)
+            verify(conv.threadsLayout)
+            const box = conv.composeForTest()
+            if (data.returned) chatBackend.composeReturned(top.channel, JSON.stringify({ text: data.text, html: "", media: [], quote: null, importance: "", scheduleAt: 0, post: subject, files: ["/tmp/ost-plan.pdf"] }))
+            else { box.formatting = true; box.subject = "Plans"; if (data.text) box.insertText(data.text) }
+            compare(box.subject, "Plans")
+            // The box's own save, as typing starts it.
+            tryVerify(() => !!top.drafts[top.channel] && !!top.drafts[top.channel].post, 2000, "saved with the draft")
+            compare(top.drafts[top.channel].post, subject)
+            chatBackend.currentChatId = data.next
+            compare(box.subject, "", "not the next chat's")
+            wait(600)
+            compare(top.drafts[data.next], undefined)
+            chatBackend.currentChatId = top.channel
+            compare(box.subject, "Plans", "back in its channel")
+            verify(box.formatting, "its row shows")
+            verify(!conv.posting, "no post composer")
+            compare(conv.pendingFiles, data.returned ? ["/tmp/ost-plan.pdf"] : [])
+            wait(600)
+            compare(top.drafts[top.channel].post, subject, "after the box's next save")
+            // Started again on another chat, from the kept draft.
+            chatBackend.currentChatId = ""
+            conv.destroy()
+            chatBackend.currentChatId = data.next
+            const again = createTemporaryObject(mainC, top)
+            chatBackend.currentChatId = top.channel
+            compare(again.composeForTest().subject, "Plans", "after a restart")
+            // Cleared, or its row closed (Send takes none then): it goes.
+            again.composeForTest().subject = ""
+            tryVerify(() => !(top.drafts[top.channel] || {}).post, 2000, "cleared")
+            chatBackend.currentChatId = ""
+        }
+
+        // A half-written message is back in its channel's box whole from
+        // wherever you come back, and the box's next save keeps it.
+        function test_a_kept_post_comes_back_from_anywhere_data() {
+            return [
+                { tag: "to a Posts channel from a chat", home: top.other, from: top.chat },
+                { tag: "to a Posts channel from another", home: top.other, from: top.third },
+                { tag: "to a Posts channel from a Threads channel", home: top.other, from: top.channel },
+                { tag: "to a Threads channel from a Posts channel", home: top.channel, from: top.other }
+            ]
+        }
+        function test_a_kept_post_comes_back_from_anywhere(data) {
+            const threads = data.home === top.channel
+            const fields = threads ? { threads: true, subject: "Plans" } : Object.assign({}, top.post, { crossPost: [top.third] })
+            top.drafts = ({})
+            chatBackend.mockReturns = Object.assign(base(), top.draftRules)
+            chatBackend.currentChatId = data.home
+            const conv = createTemporaryObject(mainC, top)
+            const box = conv.composeForTest()
+            if (threads) { box.formatting = true; box.subject = "Plans" }
+            else { conv.posting = true; box.restorePost(fields) }
+            box.insertText("hello")
+            for (const time of ["first", "second"]) {
+                chatBackend.currentChatId = data.from
+                compare(top.drafts[data.home], { text: "hello", post: fields }, time + " time left")
+                compare(JSON.parse(box.postFields()).subject, "", "not the next chat's")
+                verify(!conv.posting)
+                chatBackend.currentChatId = data.home
+                if (threads) compare([box.subject, box.formatting], ["Plans", true], time + " time back")
+                else compare(JSON.parse(box.postFields()), fields, time + " time back")
+                compare(conv.posting, !threads, "the post composer")
+                wait(1000)
+                compare(top.drafts[data.home], { text: "hello", post: fields }, "a second later")
+            }
+            chatBackend.currentChatId = ""
         }
 
         // A chat's own window: Schedule message is offered, its message and

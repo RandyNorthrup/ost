@@ -4457,7 +4457,7 @@ async fn a_channel_post_that_comes_back_keeps_its_post_fields() {
     // draft as you leave it (then emptied and closed for the next chat).
     let conv = include_str!("../qml/Conversation.qml");
     assert!(conv.contains(
-        "if (d.post && compose.post && !(keep && root.posting)) { compose.restorePost(d.post); root.posting = true }"
+        "if (d.post && !(keep && root.posting)) { compose.restorePost(d.post); root.posting = true }"
     ));
     let leave = conv
         .find("if (draftChat) composeSend.keepOptions(draftChat, root.composeState())")
