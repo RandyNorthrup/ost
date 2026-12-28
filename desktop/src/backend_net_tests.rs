@@ -2598,6 +2598,17 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
         open(None).await.unwrap();
         assert_eq!(pages(), read);
     }
+    // A row naming none at the load, then its first message while OST was
+    // closed: the next start reads it (in full here, this page gave no
+    // syncState), not the copy from before it.
+    open(nothing()).await.unwrap();
+    open(nothing()).await.unwrap();
+    assert_eq!(pages(), 15);
+    new_start();
+    let before = reads();
+    open(Some("1797800000180".into())).await.unwrap();
+    assert_eq!(pages(), 16);
+    assert!(full(before), "{:?}", reads());
 
     *crate::timeline_cache::TEST_DIR.lock().unwrap() = None;
     let _ = std::fs::remove_dir_all(&dir);

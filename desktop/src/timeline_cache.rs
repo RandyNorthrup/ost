@@ -459,13 +459,23 @@ mod tests {
     fn kept_timelines_set_aside_come_back_unless_newer_ones_were_written() {
         let base = tmp();
         let d = base.join("timelines-p");
-        std::fs::create_dir_all(&d).unwrap();
+        teams_cli::private_fs::create_private_dir(&d).unwrap();
         let timeline: Vec<_> = (0..3).map(|i| msg(&i.to_string())).collect();
         save_in(&d, "19:a@thread.v2", "8:orgid:me", &timeline, None);
         Timelines::set_aside_in(&d);
         assert!(!d.exists());
         assert!(load_in(&d, "19:a@thread.v2", "8:orgid:me").is_none());
         assert!(aside_of(&d).is_dir());
+        // (Owner-only while aside: the folder 0700, its files 0600.)
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&aside_of(&d)), 0o700);
+            let files: Vec<_> = std::fs::read_dir(aside_of(&d)).unwrap().flatten().collect();
+            assert_eq!(files.len(), 1);
+            assert_eq!(mode(&files[0].path()), 0o600);
+        }
         Timelines::restore_in(&d);
         assert!(!aside_of(&d).exists());
         assert_eq!(
@@ -474,12 +484,20 @@ mod tests {
         );
         // Aside again, and a newer folder written meanwhile: that one stays.
         Timelines::set_aside_in(&d);
-        std::fs::create_dir_all(&d).unwrap();
+        teams_cli::private_fs::create_private_dir(&d).unwrap();
         save_in(&d, "19:b@thread.v2", "8:orgid:me", &timeline[..1], None);
         Timelines::restore_in(&d);
         assert!(!aside_of(&d).exists());
         assert!(load_in(&d, "19:a@thread.v2", "8:orgid:me").is_none());
         assert!(load_in(&d, "19:b@thread.v2", "8:orgid:me").is_some());
+        // A newer folder made but still empty is newer too: the aside one
+        // doesn't replace it (a rename onto an empty folder would).
+        Timelines::set_aside_in(&d);
+        teams_cli::private_fs::create_private_dir(&d).unwrap();
+        Timelines::restore_in(&d);
+        assert!(!aside_of(&d).exists());
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 0);
+        save_in(&d, "19:b@thread.v2", "8:orgid:me", &timeline[..1], None);
         // The same sign-in's end again (dropped before its restart,
         // TASK-1188): what waits stays, what was written since joins it,
         // its newer copy in the older one's place.
