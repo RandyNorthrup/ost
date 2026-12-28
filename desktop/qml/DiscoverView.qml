@@ -631,7 +631,9 @@ Rectangle {
                             color: card.th.textSecondary
                         }
                         DeleteFailedNotice {
-                            visible: cardHost.deleteFailed(postItem.m)
+                            readonly property bool notDeleted: cardHost.deleteFailed(postItem.m)
+                            visible: notDeleted || edit
+                            edit: !notDeleted && cardHost.editFailed(postItem.m)
                             y: 2
                             th: card.th
                             lineHeight: 17.14; lineHeightMode: Text.FixedHeight
@@ -737,7 +739,8 @@ Rectangle {
                                 readonly property bool cont: modelData.deleted === true || (index > 0 && card.shownReplies[index - 1].sender_mri === modelData.sender_mri)
                                 // (Without a name, "Failed to delete." has the line alone.)
                                 readonly property bool deleteFailed: cardHost.deleteFailed(modelData)
-                                readonly property real headH: cont && !deleteFailed ? 0 : 20
+                                readonly property bool editFailed: cardHost.editFailed(modelData)
+                                readonly property real headH: cont && !deleteFailed && !editFailed ? 0 : 20
                                 width: card.width
                                 height: headH + repBody.height + ((modelData.reactions || []).length > 0 ? 8 + 26 : 0) + (cont ? 8 : 12)
                                 Avatar {
@@ -752,7 +755,7 @@ Rectangle {
                                     spacing: 8
                                     Text { visible: !rep.cont; textFormat: Text.PlainText; text: rep.modelData.sender || ""; font.family: card.th.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; color: card.th.text }
                                     Text { visible: !rep.cont; textFormat: Text.PlainText; text: cardHost.conversationStamp(rep.modelData.time); font.family: card.th.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; color: card.th.textSecondary }
-                                    DeleteFailedNotice { visible: rep.deleteFailed; th: card.th; lineHeight: 17.14; lineHeightMode: Text.FixedHeight }
+                                    DeleteFailedNotice { visible: rep.deleteFailed || rep.editFailed; edit: !rep.deleteFailed; th: card.th; lineHeight: 17.14; lineHeightMode: Text.FixedHeight }
                                     Text { visible: rep.modelData.edited === true; text: qsTr("Edited"); font.family: card.th.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; color: card.th.textSecondary }
                                 }
                                 PostBody {

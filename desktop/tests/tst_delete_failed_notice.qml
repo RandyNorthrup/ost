@@ -71,7 +71,7 @@ Item {
         name: "DeleteFailedNotice"
         when: windowShown
 
-        function init() { top.show(top.thread()); chatBackend.mockCalls = [] }
+        function init() { top.show(top.thread()); chatBackend.setFailedActionsJson("{}"); chatBackend.mockCalls = [] }
 
         function all(item, test, out) {
             if (!item || item.visible === false) return out
@@ -243,6 +243,33 @@ Item {
             compare(notices(conv, "Delete failed").length, 1)
             conv.chatId = "19:another@thread.v2"
             compare(notices(conv, "Delete failed").length, 0, "another chat has none")
+        }
+
+        // An edit or a delete kept over a quit and then dropped (TASK-1204):
+        // its row says so whenever it's shown, until a new attempt takes it
+        // out of the backend's list; nothing on a message deleted since.
+        function test_what_was_kept_over_a_quit_and_dropped() {
+            chatBackend.setFailedActionsJson(JSON.stringify({ "100": "edit", "102": "edit", "103": "delete", "1797900000002": "edit" }))
+            const c = openChannel(), t = openThread(), cards = openDiscover()
+            for (const v of [c.contentItem, t.contentItem, cards]) {
+                tryVerify(() => notices(v, "Failed to edit.").length === 2, 3000, "the post and its reply")
+                compare(notices(v, "Failed to delete.").length, 1)
+            }
+            const rows = [top.msg("1797900000001", "one", { root_id: "" }), top.msg("1797900000002", "two", { root_id: "" })]
+            const conv = createTemporaryObject(conversation, top, { chatId: "19:delete-refused@thread.v2", isGroup: true, messages: rows })
+            tryVerify(() => notices(conv, "Edit failed").length === 1, 3000, "a chat's message, in a group of one person's")
+            compare(notices(conv, "Delete failed").length, 0)
+            // (Another chat, and back: it's still there.)
+            conv.chatId = "19:another@thread.v2"
+            conv.chatId = "19:delete-refused@thread.v2"
+            tryVerify(() => notices(conv, "Edit failed").length === 1, 3000)
+            top.show(top.thread("102", { deleted: true, text: "", html: "" }))
+            tryVerify(() => notices(c.contentItem, "Failed to edit.").length === 1, 2000, "none on a deleted message")
+            chatBackend.setFailedActionsJson("{}")
+            for (const v of [c.contentItem, t.contentItem, cards, conv]) {
+                compare(notices(v, "Failed to edit.").length + notices(v, "Edit failed").length, 0, "a new attempt")
+                compare(notices(v, "Failed to delete.").length, 0)
+            }
         }
     }
 }

@@ -27,7 +27,7 @@ fn rows(json: &str) -> Vec<Value> {
 
 #[test]
 fn rows_say_what_their_cancel_came_to_and_a_failed_read() {
-    let _one = cancels::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _one = crate::user_actions::TEST_LOCK.blocking_lock();
     cancels::reset_for_test(None);
     let list = [
         scheduled("1", "19:a@thread.v2"),
@@ -145,7 +145,10 @@ fn the_list_stays_until_answered_and_a_cancel_waits_out_a_hold() {
     assert!(resumed < read.find("list.retain(").unwrap());
     let run = body(src, "    fn run_cancel(self");
     assert!(run.contains("api::scheduled::cancel_waiting("), "{run}");
-    assert!(run.contains("teams_cli::auth::session() == session"));
+    // (In the one runner of what is kept, TASK-1204, whose wait ends when
+    // the cancel's account is no longer signed in.)
+    assert!(run.contains("crate::user_actions::run_cancel(account, id,"));
+    assert!(run.contains("let still = crate::user_actions::still_in(account);"));
     assert!(!src.contains("api::scheduled::cancel(&client"));
     // An unsaved edit of the message (TASK-1001's) waits with the cancel,
     // out of the kept edits, and every answer goes through `answer` (back
@@ -213,7 +216,7 @@ fn kept_cancels_show_from_the_first_list_and_a_renewal_sends_them_again() {
     assert!(
         found(
             read,
-            "crate::scheduled_cancels::open(state_file(CANCELS_STEM));"
+            "crate::scheduled_cancels::open(state_file(USER_ACTIONS_STEM));"
         ) < spawned,
         "{read}"
     );
@@ -228,7 +231,6 @@ fn kept_cancels_show_from_the_first_list_and_a_renewal_sends_them_again() {
     let run = body(src, "    fn run_cancel(self");
     for line in [
         "if !crate::scheduled_cancels::start_running(&p.id) {",
-        "let client = cancel_client(account).await?;",
         "let renew = move || cancel_client(account);",
         "this.restart_stopped_cancel(p)",
         "crate::scheduled_cancels::stop_running(&p.id);",

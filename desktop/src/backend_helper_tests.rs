@@ -2675,7 +2675,6 @@ fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
     let _actions = user_actions::TEST_LOCK.blocking_lock();
     let turn = |lock: &'static std::sync::Mutex<()>| lock.lock().unwrap_or_else(|e| e.into_inner());
     let _account = turn(&beyond_latest_tests::ACCOUNT_TURN);
-    let _cancels = turn(&scheduled_cancels::TEST_LOCK);
     let _edits = turn(&edit_drafts::TEST_LOCK);
     let _deletes = turn(&draft_deletes::TEST_LOCK);
     let effects = crate::video_effects::test_roots::held();
@@ -2699,8 +2698,9 @@ fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
     )
     .unwrap();
     let outbox = api::outbox::Outbox::open(Some(queue.clone()));
-    let cancels = dir.join("scheduled-cancels.json");
-    scheduled_cancels::reset_for_test(Some(cancels.clone()));
+    // (The cancels and the actions are kept in one file, TASK-1204.)
+    let actions = dir.join("user-actions.json");
+    scheduled_cancels::reset_for_test(Some(actions.clone()));
     scheduled_cancels::add(scheduled_cancels::Pending {
         id: "cancel-0967".into(),
         conversation: chat.into(),
@@ -2709,8 +2709,6 @@ fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
         row: json!({ "id": "cancel-0967" }),
         edit: None,
     });
-    let actions = dir.join("user-actions.json");
-    user_actions::reset_for_test(Some(actions.clone()));
     let edit = user_actions::Waiting::new(user_actions::Kind::Edit, chat, "A's chat", a);
     user_actions::persist(user_actions::begin(edit.on_message("1")));
     let deletes = dir.join("draft-deletes.json");
@@ -2782,7 +2780,6 @@ fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
                 "a cancel on its way",
                 !scheduled_cancels::pending_of(a).is_empty(),
             ),
-            ("the cancels' file", cancels.exists()),
             (
                 "an action waiting out a hold",
                 !user_actions::waiting().is_empty(),
@@ -2835,7 +2832,6 @@ fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
         "a queued send",
         "the queue's file",
         "a cancel on its way",
-        "the cancels' file",
         "an action waiting out a hold",
         "the waiting actions' file",
         "a draft to delete",
@@ -2868,7 +2864,6 @@ fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
     assert_eq!(held(), [""; 0], "kept after it went");
 
     scheduled_cancels::reset_for_test(None);
-    user_actions::reset_for_test(None);
     draft_deletes::open(None, 0);
     *timeline_cache::TEST_DIR.lock().unwrap() = None;
     let _ = std::fs::remove_dir_all(listings_dir().unwrap());

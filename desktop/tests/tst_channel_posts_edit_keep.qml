@@ -42,6 +42,7 @@ Item {
         function deleteFailed(m) { return false }
         function missedChannels(m) { return null }
         function missedChannelNames(e) { return [] }
+        function editFailed(m) { return false }
         function conversationStamp(t) { return "" }
         function highlight(id) {}
         function menuOpenFor(id) { return false }

@@ -11042,7 +11042,10 @@ const REQUESTS_STEM: &str = "chat-requests";
 /// The account (its MRI) whose queued sends, drafts and answered chat
 /// requests this profile keeps, recorded beside them (0.6.1).
 const ACCOUNT_STEM: &str = "account";
-/// Scheduled messages' cancels still on their way (TASK-1178).
+/// Scheduled messages' cancels still on their way, as earlier versions kept
+/// them (TASK-1178): in user-actions now, which takes this file over once
+/// (TASK-1204). Still one of the state files: a profile not started since
+/// the update has it.
 pub(crate) const CANCELS_STEM: &str = "scheduled-cancels";
 /// The drafts sent or cleared here whose delete isn't answered (TASK-1381).
 const DRAFT_DELETES_STEM: &str = "draft-deletes";
@@ -11150,7 +11153,8 @@ fn state_file(stem: &str) -> Option<std::path::PathBuf> {
     ))
 }
 
-/// A person's own actions still waiting out a hold (TASK-1179).
+/// A person's own actions still waiting out a hold (TASK-1179), and
+/// scheduled messages' cancels on their way (TASK-1204).
 pub(crate) const USER_ACTIONS_STEM: &str = "user-actions";
 
 /// The kept actions' file (TASK-1179), for the code outside this module
@@ -13130,17 +13134,16 @@ pub(crate) fn take_sign_out_notices() -> Vec<(String, &'static str)> {
         .collect()
 }
 
-/// What an earlier run of the account signed in now left waiting out a
-/// hold (TASK-1179), said once at this start: an action never sent wasn't
-/// saved; one sent without an answer is judged by its message as read now
-/// (as wanted: nothing said; not: wasn't saved; can't tell: may not have
-/// been). An edit that wasn't saved, or may not have been, is back as its
-/// message's edit draft, and the note says so. On the Qt thread, once the
-/// account is settled (another account's state already gone); it runs at
-/// every refresh, so nothing left reads nothing more, and one reading goes
-/// at a time. The left ones stay on disk while they're read: drafts, note
-/// and their removal are one step, in this sign-in only (`told`), and the
-/// toast checks the sign-in again.
+/// What an earlier run of the account signed in now left waiting
+/// (user_actions::run_left): a message's edit, delete, undelete and
+/// reactions are sent now, once their message was read (TASK-1204); the rest
+/// is said once at this start, with what was dropped (TASK-1179). An edit
+/// that isn't sent is back as its message's edit draft, and the note says
+/// so. On the Qt thread, once the account is settled (another account's
+/// state already gone); it runs at every refresh, so nothing left reads
+/// nothing more, and one worker goes at a time (a refresh meanwhile makes it
+/// look again at once). All stays on disk until it's sent or told, and the
+/// toast checks the account again.
 pub(crate) fn tell_left_actions() {
     crate::user_actions::open(state_file(USER_ACTIONS_STEM));
     if !crate::user_actions::any_left() {
@@ -13149,41 +13152,58 @@ pub(crate) fn tell_left_actions() {
     let Some(me) = crate::user_actions::me() else {
         return;
     };
-    let session = teams_cli::auth::session();
-    let Some(left) = crate::user_actions::to_tell(&me, session) else {
+    let _ = crate::user_actions::SHOWN.set(kept_action_shown);
+    if !crate::user_actions::start(&me) {
         return;
-    };
-    runtime().spawn(async move {
-        use crate::user_actions::readable;
-        let client = if left.iter().any(readable) {
-            cancel_client(&me).await.ok()
-        } else {
-            None
-        };
-        let mut read = Vec::new();
-        for w in left {
-            let m = match &client {
-                Some(c) if readable(&w) => api::messages::read_message(c, &w.chat, &w.message)
-                    .await
-                    .ok(),
-                _ => None,
-            };
-            read.push((w, m));
-        }
-        let line = crate::user_actions::told(read, session);
-        if line.is_empty() {
-            return;
-        }
+    }
+    let account = me.clone();
+    let say = move |line: String| {
         tracing::info!("an earlier run's waiting changes: told");
+        let me = me.clone();
         if let Some(qt) = QT_THREAD.get() {
             let _ = qt.queue(move |this| {
-                if teams_cli::auth::session() != session {
+                if signed_in_account().as_deref() != Some(me.as_str()) {
                     return;
                 }
+                CHAT.with(|c| c.publish_failed_actions());
                 this.toast_for(&line, "error", FOLDER_TOAST_MS);
             });
         }
+    };
+    runtime().spawn(crate::user_actions::run_left(account, say));
+}
+
+/// A kept action changed a message of `chat`, or was dropped there: the
+/// chat follows where it shows.
+fn kept_action_shown(chat: &str) {
+    let chat = chat.to_string();
+    CHAT.queue(move |mut c| {
+        c.as_mut().refresh_lies();
+        c.reload_where(&chat);
     });
+}
+
+/// `timeline` of `chat` with "Retrying..." on each message whose edit,
+/// delete or undelete an earlier run left and still waits (TASK-1204), as
+/// mark_retrying says it of this run's.
+pub(crate) fn with_kept_actions(
+    chat: &str,
+    mut timeline: Vec<api::messages::MessageView>,
+) -> Vec<api::messages::MessageView> {
+    let waiting = crate::user_actions::still_waiting(chat);
+    if waiting.is_empty() {
+        return timeline;
+    }
+    for m in timeline.iter_mut().filter(|m| m.send_state.is_empty()) {
+        if waiting.contains(&m.id) {
+            m.send_state = "retrying".into();
+            m.send_note = api::outbox::pending_tooltip(
+                api::outbox::SendState::Retrying,
+                Some("SERVICE_THROTTLED"),
+            );
+        }
+    }
+    timeline
 }
 
 /// [`take_sign_out_notices`] shown now, on the Qt thread, as one toast.
@@ -13287,8 +13307,9 @@ fn forget_what_is_held(outbox: &api::outbox::Outbox) -> Vec<crate::user_actions:
     // (Cancels of its scheduled messages still on their way: never sent
     // with another sign-in, TASK-1178.)
     crate::scheduled_cancels::clear();
-    // (Its own actions still waiting out a hold: forgotten, the file too, and
-    // a worker on its way writes nothing again, TASK-1179.)
+    // (Its own actions still waiting out a hold: forgotten, the file too,
+    // which has the cancels as well, and a worker on its way writes nothing
+    // again, TASK-1179.)
     let ended = crate::user_actions::forget();
     // (Its drafts still to be deleted: nor those, TASK-1381.)
     crate::draft_deletes::clear();
@@ -14027,7 +14048,7 @@ fn with_lies(
     let lies = outbox().for_conversation(chat_id);
     let arrived = api::outbox::merge_lies(&mut timeline, &lies);
     outbox().arrived(&arrived);
-    with_deleted_drafts(chat_id, timeline)
+    with_kept_actions(chat_id, with_deleted_drafts(chat_id, timeline))
 }
 
 /// A window's conversation: "win:<channel>" is a whole channel's window (its
@@ -14162,7 +14183,8 @@ fn with_thread_lies(
     let lies = outbox().for_conversation(window_conversation(thread));
     let arrived = api::outbox::merge_lies(&mut timeline, &lies);
     outbox().arrived(&arrived);
-    with_deleted_drafts(window_conversation(thread), timeline)
+    let timeline = with_deleted_drafts(window_conversation(thread), timeline);
+    with_kept_actions(window_channel(thread), timeline)
 }
 
 /// A channel post and its replies ("<channel>;messageid=<post>", the reply

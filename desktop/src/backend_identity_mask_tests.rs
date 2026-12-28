@@ -1348,6 +1348,8 @@ const MASKED_BY_ITS_DATA: &[&str] = &["prejoin_info_json"];
 /// (photo_for, request_profile, load_profile_card), and names come from
 /// the masked roster.
 const IDS_ONLY: &[&str] = &[
+    // (Message ids, each with "edit" or "delete"; TASK-1204.)
+    "failed_actions_json",
     "call_speaker_mri",
     "call_speakers_json",
     "call_speaking_json",
