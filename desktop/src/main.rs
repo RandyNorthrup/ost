@@ -52,6 +52,7 @@ mod presence_watch;
 #[cfg(test)]
 mod qml_cache_key;
 mod qt_env;
+mod restart_fds;
 mod rich_text;
 mod room_ble;
 mod room_host;
@@ -1254,7 +1255,6 @@ fn first_audio_devices(
             )
         });
         move || -> std::io::Error {
-            use std::os::unix::process::CommandExt;
             let mut cmd = match cmd {
                 Ok(c) => c,
                 Err(e) => return e,
@@ -1278,7 +1278,7 @@ fn first_audio_devices(
                 }
                 cmd = audio_start::with_handed_over(cmd, &lines);
             }
-            let err = cmd.exec();
+            let err = restart_fds::exec(cmd);
             // (Not started again: the socket back, or a second launch would
             // start a second OST.)
             if single {
@@ -1596,6 +1596,9 @@ fn main() {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(ka_sandbox::CHILD_FLAG)) {
         ka_sandbox::child_main();
     }
+    // What OST was started with stays open over a restart, nothing else
+    // does: read before OST opens anything (restart_fds.rs).
+    restart_fds::note();
     // The bundled Qt (AppImage, tarball, ost-bin): no variable may point it
     // at the system's Qt, which crashed it at start; their values go back
     // to the programs OST starts. Before any thread exists (qt_env.rs).
@@ -2054,11 +2057,10 @@ fn main() {
     if backend::restart_requested()
         && let Ok(exe) = std::env::current_exe().map(|e| backend::installed_path(&e))
     {
-        use std::os::unix::process::CommandExt;
         if single {
             release_instance_socket();
         }
-        let err = restart_command(exe, &args, link.as_deref(), qt_env::kept()).exec();
+        let err = restart_fds::exec(restart_command(exe, &args, link.as_deref(), qt_env::kept()));
         tracing::warn!("restart failed: {err}");
     }
     // Tear down our own Qt objects while the application still exists: the
