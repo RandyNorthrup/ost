@@ -1644,6 +1644,9 @@ pub struct BackendRust {
     thumbnail_fetching: HashSet<String>,
 }
 
+/// A transferred call that replaces one of ours.
+#[path = "call_replacement_logic.rs"]
+mod call_replacement;
 /// A second call while in a call (TASK-0502).
 #[path = "call_waiting.rs"]
 mod call_waiting;
@@ -1747,6 +1750,9 @@ struct CallSlot {
     /// (`call_waiting::waiting_key`): answered muted too. Taken whenever a
     /// call is answered, so it counts only for that very invitation.
     replacement_muted: Option<(Option<String>, Option<String>)>,
+    /// The replacements answered or rung, by call id (the newest few):
+    /// one delivered again does nothing.
+    replacements_seen: std::collections::VecDeque<String>,
     /// Each remote person's merge leg from roster events, by lowercase MRI,
     /// whatever call was in the slot then: an answered call's first roster
     /// arrives with its acceptance, before the call is stored, and the
@@ -1928,6 +1934,18 @@ impl CallSlot {
             }
         }
         Dropped { active, outgoing }
+    }
+
+    /// Notes a replacement as answered or rung (`replacements_seen`).
+    fn note_replacement(&mut self, id: Option<String>) {
+        if let Some(id) = id
+            && !self.replacements_seen.contains(&id)
+        {
+            if self.replacements_seen.len() >= UNANSWERED_WHILE_BUSY {
+                self.replacements_seen.pop_front();
+            }
+            self.replacements_seen.push_back(id);
+        }
     }
 
     /// Whether an event (by its callback tag) is a call's we left.
@@ -12339,6 +12357,144 @@ async fn answer_reoffer_event(
     }
 }
 
+/// An incoming call: it rings, over the call we're in as call waiting.
+async fn ring_incoming(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    call: IncomingCall,
+) {
+    let mut slot = call_slot().lock().await;
+    // Already ringing, in a call or in a meeting (a placed call or a
+    // join): the call we're in keeps its window; the one ringing now
+    // rings with Teams' call waiting toast over it (TASK-0502), and
+    // Teams' activity feed reports it missed if nobody answers it
+    // (TASK-0481).
+    if slot.busy() {
+        let id = call.call_id();
+        // The ringing (or answered) call's invitation delivered again
+        // is not another call.
+        let again = id
+            .as_ref()
+            .is_some_and(|i| slot.unanswered_while_busy.contains(i) || slot.is_current_call(i));
+        slot.note_unanswered(id);
+        // Teams rings it over the call (call waiting, TASK-0502).
+        if !again {
+            tracing::info!("second incoming call while busy");
+            call_waiting::ring(qt, &mut slot, call);
+        }
+        return;
+    }
+    let peer = call.caller_name();
+    let peer_id = call.caller_id().unwrap_or_default();
+    let video = call.has_video();
+    let call_id = call.call_id();
+    let toast = incoming_toast_json(&call);
+    slot.ringing = Some(call);
+    drop(slot);
+    tracing::info!(video, "incoming call");
+    // Teams Rooms: the invitation first goes to the room's auto-join
+    // check; it rings on the console only when that doesn't accept it.
+    let room = teams_cli::calling::room_mode::is_active();
+    if room {
+        runtime().spawn(room_incoming(
+            qt.clone(),
+            call_id.clone(),
+            peer.clone(),
+            peer_id.clone(),
+            video,
+        ));
+    } else {
+        let _ = qt.queue(move |_| {
+            calling::set_call_peer(QString::from(peer.as_str()));
+            calling::set_call_peer_id(QString::from(peer_id.as_str()));
+            calling::set_call_toast_json(QString::from(toast.as_str()));
+            calling::set_call_video_offered(video);
+            calling::set_call_meeting(false);
+            calling::set_call_scheduled(false);
+            calling::set_call_meet_now(false);
+            calling::set_call_adhoc_meeting(false);
+            calling::set_call_group(false);
+            calling::set_call_state(QString::from("ringing"));
+        });
+    }
+    // Teams web's calls only say they're video calls in the full
+    // invitation: fetch it while ringing (an Accept meanwhile waits).
+    if !video && !room {
+        let (qt, call_id) = (qt.clone(), call_id.clone());
+        runtime().spawn(async move {
+            let Ok(auth) = CallAuth::load().await else {
+                return;
+            };
+            // Accept waits for the probe (its answer reuses the
+            // invitation), not the call slot.
+            let _probing = ringing_probe().lock().await;
+            let request = {
+                let slot = call_slot().lock().await;
+                let Some(call) = slot.ringing.as_ref().filter(|c| c.call_id() == call_id) else {
+                    return;
+                };
+                auth.probe_video_request(call)
+            };
+            let probed = match request {
+                Some(request) => Some(request.await),
+                None => None,
+            };
+            let mut slot = call_slot().lock().await;
+            let Some(call) = slot.ringing.as_mut().filter(|c| c.call_id() == call_id) else {
+                return;
+            };
+            if let Some(probed) = probed {
+                call.probed(probed);
+            }
+            let video = call.has_video();
+            // The full invitation may add to the toast (a phone call's
+            // spam verdict, the call's topic).
+            let toast = incoming_toast_json(call);
+            drop(slot);
+            tracing::info!(video, "incoming call probed");
+            let _ = qt.queue(move |_| calling::set_call_toast_json(QString::from(toast.as_str())));
+            if video {
+                let _ = qt.queue(move |_| calling::set_call_video_offered(true));
+            }
+        });
+    }
+    // Stop ringing if nobody answers.
+    let qt = qt.clone();
+    runtime().spawn(async move {
+        tokio::time::sleep(RING_TIMEOUT).await;
+        let mut slot = call_slot().lock().await;
+        if slot.ringing.as_ref().map(|c| c.call_id()) == Some(call_id) {
+            slot.ringing = None;
+            drop(slot);
+            tracing::info!("call missed");
+            teams_cli::calling::hid_telephony::push_notification(
+                teams_cli::calling::hid_telephony::AspEvent::MissedCall,
+            );
+            let _ = qt.queue(|mut this| this.as_mut().end_call_ui());
+        }
+    });
+}
+
+/// A replacement that was about to be answered by itself as the window's
+/// call was hung up (`key`: [`call_waiting::waiting_key`]): it rings.
+async fn ring_unanswered(
+    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    key: (Option<String>, Option<String>),
+) {
+    call_replacement::Leaving::over().await;
+    let mut slot = call_slot().lock().await;
+    let Some(call) = call_replacement::take_unanswered(&mut slot, &key) else {
+        return;
+    };
+    // The hang-up found no call to leave (it was replaced): one held behind
+    // it comes back here, as after Leave.
+    if slot.active.is_none() && slot.outgoing.is_none() {
+        call_waiting::restore(&qt, &mut slot);
+    }
+    drop(slot);
+    tracing::info!("hung up before a transferred call was answered: it rings");
+    ring_incoming(&qt, call).await;
+}
+
 async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, json: &str) {
     // The event's callback tag, parsed once: which of our calls (the
     // consult, one we moved out of, the preheat, the kept or held main
@@ -12389,10 +12545,13 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     // An event for a call we moved out of (a meeting left for a breakout
     // room, or the room left for the meeting) is that call's, not ours.
-    if call_slot()
-        .lock()
-        .await
-        .is_left_call_event(call_tag.as_deref())
+    // (But for a transferred call that would replace it: that one rings.)
+    let replacement = teams_cli::calling::incoming::replacement_invitation(json);
+    if replacement.is_none()
+        && call_slot()
+            .lock()
+            .await
+            .is_left_call_event(call_tag.as_deref())
     {
         tracing::debug!(event = %json.chars().take(300).collect::<String>(), "event of a call we moved out of");
         return;
@@ -13499,53 +13658,58 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     // Someone we consulted with transferred their caller to us: the new
     // call replaces our call with them, answered at once (Teams'
-    // replacementRequested). The replaced call's end is not ours.
-    if let Some(call) = teams_cli::calling::incoming::replacement_invitation(json) {
-        tracing::info!("call replaced by a transferred call");
+    // replacementRequested), if that call is the one shown; else it rings
+    // (call_replacement_logic.rs). The replaced call's end is not ours.
+    if let Some(call) = replacement {
+        use call_replacement::{Leaving, Replacement};
         let mut slot = call_slot().lock().await;
-        let old = slot.active.as_ref().map(|c| (c.peer_id(), c.call_id()));
-        if let Some((peer, id)) = old {
-            slot.replaced_peer = peer;
-            slot.left_calls.extend(id);
-        }
-        // The new call is answered (untagged): its end is ours, whatever
-        // an earlier transfer or park left behind.
-        slot.superseded_untagged = false;
+        // (In this order: Leave notes itself before it ends the window's
+        // call, so one pressed by now shows in either.)
+        let generation = call_generation();
+        let leaving = Leaving::any();
+        let does = call_replacement::replacement(&mut slot, &call, call_tag.as_deref(), leaving);
+        let (replaced, start_muted) = match does {
+            Replacement::Answers {
+                replaced,
+                start_muted,
+            } => (*replaced, start_muted),
+            Replacement::Rings => {
+                drop(slot);
+                tracing::info!("a transferred call for a call that isn't shown: it rings");
+                Leaving::over().await;
+                let id = call.call_id();
+                ring_incoming(qt, call).await;
+                call_replacement::note_rung(&mut *call_slot().lock().await, id);
+                return;
+            }
+            Replacement::Again => {
+                tracing::info!("a transferred call delivered again");
+                return;
+            }
+        };
+        tracing::info!("call replaced by a transferred call");
+        // Nothing of a share in the replaced call carries over.
+        shared_call_gone(qt);
         // Teams' client ends the call a replacement replaces: when Teams
         // transferred (consult then transfer), it holds that consult call
         // until we leave it (measured live).
-        let replaced_active = slot.active.take();
-        let replaced_outgoing = slot.outgoing.take();
-        // Nothing of a share in the replaced call carries over.
-        if replaced_active.is_some() || replaced_outgoing.is_some() {
-            shared_call_gone(qt);
-        }
-        // Answered as muted as the call it replaces (Teams keeps your mute),
-        // this invitation only; "Don't use audio" or a hold of ours there
-        // keeps its mic shut too (`mic_shut`: else the answer opened it,
-        // Codex on #981).
-        let hold = slot.own_hold_counts();
-        slot.replacement_muted = carried_mute(
-            replaced_active.as_ref().map(|c| c.mic_shut(hold)),
-            replaced_outgoing.as_ref().map(|c| c.mic_shut(hold)),
-        )
-        .then(|| call_waiting::waiting_key(&call));
-        if let Some(old) = &replaced_outgoing {
-            slot.left_tags.push(old.call_tag().to_string());
-        }
-        if replaced_active.is_some() || replaced_outgoing.is_some() {
-            runtime().spawn(async move {
-                let what = "leaving the replaced call";
-                leave_calls(replaced_outgoing, replaced_active, what).await;
-                tracing::info!("left the call the replacement replaced");
-            });
-        }
-        let start_muted = slot.replacement_muted.is_some();
+        runtime().spawn(async move {
+            let what = "leaving the replaced call";
+            leave_calls(replaced.outgoing, replaced.active, what).await;
+            tracing::info!("left the call the replacement replaced");
+        });
+        let key = call_waiting::waiting_key(&call);
         let peer = call.caller_name();
         let peer_id = call.caller_id().unwrap_or_default();
         slot.ringing = Some(call);
         drop(slot);
+        let qt_thread = qt.clone();
         let _ = qt.queue(move |mut this| {
+            // Hung up since: nothing is answered by itself any more.
+            if call_generation() != generation {
+                runtime().spawn(ring_unanswered(qt_thread, key));
+                return;
+            }
             calling::set_call_peer(QString::from(peer.as_str()));
             calling::set_call_peer_id(QString::from(peer_id.as_str()));
             // The call carries on in the same window: keep the clock.
@@ -13563,118 +13727,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     if let Some(call) = IncomingCall::parse(json) {
         tracing::debug!(payload = %json.chars().take(6000).collect::<String>(), "incoming call payload");
-        let mut slot = call_slot().lock().await;
-        // Already ringing, in a call or in a meeting (a placed call or a
-        // join): the call we're in keeps its window; the one ringing now
-        // rings with Teams' call waiting toast over it (TASK-0502), and
-        // Teams' activity feed reports it missed if nobody answers it
-        // (TASK-0481).
-        if slot.busy() {
-            let id = call.call_id();
-            // The ringing (or answered) call's invitation delivered again
-            // is not another call.
-            let again = id
-                .as_ref()
-                .is_some_and(|i| slot.unanswered_while_busy.contains(i) || slot.is_current_call(i));
-            slot.note_unanswered(id);
-            // Teams rings it over the call (call waiting, TASK-0502).
-            if !again {
-                tracing::info!("second incoming call while busy");
-                call_waiting::ring(qt, &mut slot, call);
-            }
-            return;
-        }
-        let peer = call.caller_name();
-        let peer_id = call.caller_id().unwrap_or_default();
-        let video = call.has_video();
-        let call_id = call.call_id();
-        let toast = incoming_toast_json(&call);
-        slot.ringing = Some(call);
-        drop(slot);
-        tracing::info!(video, "incoming call");
-        // Teams Rooms: the invitation first goes to the room's auto-join
-        // check; it rings on the console only when that doesn't accept it.
-        let room = teams_cli::calling::room_mode::is_active();
-        if room {
-            runtime().spawn(room_incoming(
-                qt.clone(),
-                call_id.clone(),
-                peer.clone(),
-                peer_id.clone(),
-                video,
-            ));
-        } else {
-            let _ = qt.queue(move |_| {
-                calling::set_call_peer(QString::from(peer.as_str()));
-                calling::set_call_peer_id(QString::from(peer_id.as_str()));
-                calling::set_call_toast_json(QString::from(toast.as_str()));
-                calling::set_call_video_offered(video);
-                calling::set_call_meeting(false);
-                calling::set_call_scheduled(false);
-                calling::set_call_meet_now(false);
-                calling::set_call_adhoc_meeting(false);
-                calling::set_call_group(false);
-                calling::set_call_state(QString::from("ringing"));
-            });
-        }
-        // Teams web's calls only say they're video calls in the full
-        // invitation: fetch it while ringing (an Accept meanwhile waits).
-        if !video && !room {
-            let (qt, call_id) = (qt.clone(), call_id.clone());
-            runtime().spawn(async move {
-                let Ok(auth) = CallAuth::load().await else {
-                    return;
-                };
-                // Accept waits for the probe (its answer reuses the
-                // invitation), not the call slot.
-                let _probing = ringing_probe().lock().await;
-                let request = {
-                    let slot = call_slot().lock().await;
-                    let Some(call) = slot.ringing.as_ref().filter(|c| c.call_id() == call_id)
-                    else {
-                        return;
-                    };
-                    auth.probe_video_request(call)
-                };
-                let probed = match request {
-                    Some(request) => Some(request.await),
-                    None => None,
-                };
-                let mut slot = call_slot().lock().await;
-                let Some(call) = slot.ringing.as_mut().filter(|c| c.call_id() == call_id) else {
-                    return;
-                };
-                if let Some(probed) = probed {
-                    call.probed(probed);
-                }
-                let video = call.has_video();
-                // The full invitation may add to the toast (a phone call's
-                // spam verdict, the call's topic).
-                let toast = incoming_toast_json(call);
-                drop(slot);
-                tracing::info!(video, "incoming call probed");
-                let _ =
-                    qt.queue(move |_| calling::set_call_toast_json(QString::from(toast.as_str())));
-                if video {
-                    let _ = qt.queue(move |_| calling::set_call_video_offered(true));
-                }
-            });
-        }
-        // Stop ringing if nobody answers.
-        let qt = qt.clone();
-        runtime().spawn(async move {
-            tokio::time::sleep(RING_TIMEOUT).await;
-            let mut slot = call_slot().lock().await;
-            if slot.ringing.as_ref().map(|c| c.call_id()) == Some(call_id) {
-                slot.ringing = None;
-                drop(slot);
-                tracing::info!("call missed");
-                teams_cli::calling::hid_telephony::push_notification(
-                    teams_cli::calling::hid_telephony::AspEvent::MissedCall,
-                );
-                let _ = qt.queue(|mut this| this.as_mut().end_call_ui());
-            }
-        });
+        ring_incoming(qt, call).await;
         return;
     }
     if let Some(reply) = teams_cli::calling::incoming::reoffer_reply(json)

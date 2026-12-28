@@ -526,15 +526,16 @@ mod tests {
             shown.contains("self.outgoing.as_ref().map(|c| c.mic_shut(hold))"),
             "a transfer from a placed call: {shown}"
         );
-        let carry = &backend[backend.find("let hold = slot.own_hold_counts();").unwrap()..];
-        let carry = &carry[..carry.find(".then(").unwrap()];
+        // A replacement the same way, read before the old call is taken out.
+        let logic = include_str!("call_replacement_logic.rs");
+        let carry = logic
+            .find("    let start_muted = slot.shown_mute();")
+            .expect("a replacement's answer: the old call's mic");
+        assert!(carry < logic.find("slot.active.take()").unwrap());
+        assert!(carry < logic.find("slot.outgoing.take()").unwrap());
         assert!(
-            carry.contains("replaced_active.as_ref().map(|c| c.mic_shut(hold))"),
-            "a replacement of an answered call: {carry}"
-        );
-        assert!(
-            carry.contains("replaced_outgoing.as_ref().map(|c| c.mic_shut(hold))"),
-            "a replacement of a placed call: {carry}"
+            logic[carry..].contains("slot.replacement_muted = start_muted.then("),
+            "a replacement's answer isn't muted as the call it replaces"
         );
         let own = &backend[backend
             .find("    fn own_hold_counts(&self) -> bool {")

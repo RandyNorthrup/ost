@@ -5723,6 +5723,8 @@ impl qobject::CallBackend {
     }
 
     pub fn hang_up(mut self: Pin<&mut Self>) {
+        // (First: from here on nothing is answered in this call's place.)
+        let leaving = call_replacement::Leaving::begins();
         self.as_mut().end_call_ui();
         // The call being placed as Leave is pressed: its cancel is taken
         // now, so a call placed while this waits for the call slot keeps
@@ -5806,6 +5808,7 @@ impl qobject::CallBackend {
                     c.supersede_media();
                 }
             }
+            drop(leaving);
             drop(slot);
             if let Some(call) = outgoing {
                 if let Err(e) = call.hang_up().await {
@@ -7864,6 +7867,7 @@ impl qobject::CallBackend {
     }
 
     pub fn end_meeting(mut self: Pin<&mut Self>) {
+        let leaving = call_replacement::Leaving::begins();
         self.as_mut().end_call_ui();
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -7874,6 +7878,7 @@ impl qobject::CallBackend {
             }) else {
                 return;
             };
+            drop(leaving);
             drop(slot);
             if let Err(e) = call.end_for_everyone().await {
                 tracing::warn!("end meeting failed: {}", short_error(&e));
