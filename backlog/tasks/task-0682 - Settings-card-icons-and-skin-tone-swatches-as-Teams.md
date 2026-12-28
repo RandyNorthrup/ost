@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-11T23:57:00Z'
-updated_date: '2026-12-28T03:34:00Z'
+updated_date: '2026-12-28T04:08:00Z'
 labels:
   - parity
   - desktop
@@ -39,5 +39,5 @@ Task state (2026-12-26, calendar agent): no criterion is met on main. The work i
 
 2026-12-26 (calendar agent): the branch is now on the fork as parked/task-0682-card-icons at 95cd26f1aef309286576f8c6c7728d2c957df3df, exactly as it was, not rebased. It stays parked: the work is real and what's missing is in the notes above.
 
-2026-12-28 (calendar agent): the parked branch is taken up again, on main of the day, together with TASK-0683. The icons and swatches as in the note above; the nine icons that are new here are release 1.1.347's files byte for byte (fluent-sources.tsv, notices). desktop/tests/settings_card_icons.test.mjs: every card's icon is there, 24 cards have Teams' icons, six different swatches. Open: #1 and #3, the side by side with Teams in Light, Dark and High contrast (slot on testpc2, 2026-12-30); #2 is ticked then too.
+2026-12-28 (calendar agent): the parked branch is taken up again, on main of the day, in one pull request with the Files and links page. The icons and swatches as in the note above; the nine icons that are new here are release 1.1.347's files byte for byte (fluent-sources.tsv, notices). desktop/tests/settings_card_icons.test.mjs: every card's icon is there, 24 cards have Teams' icons, six different swatches. Open: #1 and #3, the side by side with Teams in Light, Dark and High contrast (slot on testpc2, 2026-12-30); #2 is ticked then too.
 <!-- SECTION:NOTES:END -->
