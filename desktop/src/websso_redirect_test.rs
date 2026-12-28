@@ -20,6 +20,9 @@
 //! Chromium's HSTS preload upgrades to https), an http:// downgrade off the
 //! host, the same host (allowed), and a lookalike host; lookalike hosts
 //! and plain http are also loaded directly.
+//!
+//! The same for SharePoint's cookie (issue #402, src/sp_session.rs): it goes
+//! to its own host only, and signing out takes it out.
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -40,21 +43,25 @@ pub(crate) const FLAG: &str = "--websso-redirect-test";
 
 /// The hosts the HTTPS server's certificate names (any host is tunnelled
 /// to it; the certificate's errors are ignored for the test).
-const HTTPS_HOSTS: [&str; 4] = [
+const HTTPS_HOSTS: [&str; 7] = [
     "login.microsoftonline.com",
     "capture.test",
     "login.microsoftonline.com.attacker.test",
     "xlogin.microsoftonline.com",
+    "contoso.sharepoint.com",
+    "contoso-my.sharepoint.com",
+    "contoso.sharepoint.com.attacker.test",
 ];
 
-/// One request a server saw: how it came, where to, and the credential
-/// header's value if it had one.
+/// One request a server saw: how it came, where to, the credential
+/// header's value if it had one, and SharePoint's cookie's.
 #[derive(serde::Serialize, Clone)]
 struct Hit {
     scheme: &'static str,
     host: String,
     path: String,
     credential: Option<String>,
+    site: Option<String>,
 }
 
 static HITS: Mutex<Vec<Hit>> = Mutex::new(Vec::new());
@@ -192,6 +199,14 @@ fn acceptor() -> Result<SslAcceptor, openssl::error::ErrorStack> {
     Ok(acceptor.build())
 }
 
+/// The cookie `name`'s value in a Cookie header's `line`.
+fn cookie(line: &str, name: &str) -> Option<String> {
+    line.split(';').find_map(|c| {
+        let (n, value) = c.trim().split_once('=')?;
+        n.eq_ignore_ascii_case(name).then(|| value.to_string())
+    })
+}
+
 /// Record one request (its head) and answer it (then close).
 fn answer(stream: &mut impl Write, head: &str, scheme: &'static str) {
     let mut lines = head.split("\r\n");
@@ -205,7 +220,7 @@ fn answer(stream: &mut impl Write, head: &str, scheme: &'static str) {
         None => target,
     }
     .to_string();
-    let (mut host, mut credential) = (String::new(), None);
+    let (mut host, mut credential, mut site) = (String::new(), None, None);
     for line in lines {
         let Some((k, v)) = line.split_once(':') else {
             continue;
@@ -215,13 +230,10 @@ fn answer(stream: &mut impl Write, head: &str, scheme: &'static str) {
             host = v.split(':').next().unwrap_or_default().to_ascii_lowercase();
         } else if k == "x-ms-refreshtokencredential" {
             credential = Some(v);
-        } else if k == "cookie" && credential.is_none() {
-            // (The cookie the plugin sets, by its name.)
-            credential = v.split(';').find_map(|c| {
-                let (name, value) = c.trim().split_once('=')?;
-                name.eq_ignore_ascii_case("x-ms-refreshtokencredential")
-                    .then(|| value.to_string())
-            });
+        } else if k == "cookie" {
+            // (The cookies the plugin sets, by their names.)
+            credential = credential.or_else(|| cookie(&v, "x-ms-refreshtokencredential"));
+            site = site.or_else(|| cookie(&v, "SPOIDCRL"));
         }
     }
     HITS.lock().unwrap_or_else(|e| e.into_inner()).push(Hit {
@@ -229,6 +241,7 @@ fn answer(stream: &mut impl Write, head: &str, scheme: &'static str) {
         host,
         path: path.clone(),
         credential,
+        site,
     });
     let location = match path.as_str() {
         "/start/offorigin" => Some("https://capture.test/landing/offorigin"),
@@ -238,6 +251,7 @@ fn answer(stream: &mut impl Write, head: &str, scheme: &'static str) {
         "/start/lookalike" => {
             Some("https://login.microsoftonline.com.attacker.test/landing/redirect-lookalike")
         }
+        "/start/site-off" => Some("https://capture.test/landing/site-off"),
         _ => None,
     };
     let reply = match location {

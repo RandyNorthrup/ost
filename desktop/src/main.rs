@@ -82,6 +82,7 @@ mod settings_search;
 #[cfg_attr(ost_coverage, coverage(off))]
 mod sign_out_ask_tests;
 mod silent_bus;
+mod sp_session;
 mod style_my_room;
 mod teams_link;
 mod timeline_cache;

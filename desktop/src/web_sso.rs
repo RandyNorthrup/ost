@@ -88,10 +88,38 @@ pub mod qobject {
             value: &QString,
             lifetime_ms: i32,
         ) -> bool;
+        /// (The same) `profile` gets SharePoint's cookie for `host` with
+        /// stand-in `value`, no server asked; `late`: as the answer to a
+        /// fetch from before the last sign-out. Whether it was set.
+        #[qinvokable]
+        unsafe fn harness_site_cookie(
+            self: Pin<&mut WebSso>,
+            profile: *mut QObject,
+            host: &QString,
+            value: &QString,
+            late: bool,
+        ) -> bool;
         /// (The same) what the test's servers saw, as JSON; "[]" in other
         /// builds.
         #[qinvokable]
         fn harness_redirect_hits(self: &WebSso) -> QString;
+    }
+
+    #[auto_cxx_name]
+    unsafe extern "RustQt" {
+        /// Sign `profile` in to `host`, one of the tenant's own SharePoint
+        /// hosts, from OST's own token (sp_session.rs), whatever the
+        /// session; answered by share_point_signed_in, with `ok` false
+        /// where that can't be done (no plugin, another host, a refusal).
+        #[qinvokable]
+        unsafe fn sign_in_share_point(
+            self: Pin<&mut WebSso>,
+            profile: *mut QObject,
+            host: &QString,
+        );
+        /// sign_in_share_point's answer for `host` (in lower case).
+        #[qsignal]
+        fn share_point_signed_in(self: Pin<&mut WebSso>, host: QString, ok: bool);
     }
 
     impl cxx_qt::Threading for WebSso {}
@@ -197,6 +225,20 @@ unsafe extern "C" {
     fn ost_websso_disable();
     /// Sign-in requests that used the cookie since the last call.
     fn ost_websso_take_used() -> i32;
+    /// src/webengine.cpp, on the UI thread: SharePoint's cookie for `host`
+    /// (sp_session.rs) into the held profiles, and into one held later;
+    /// false when no profile has it yet.
+    fn ost_websso_set_site_cookie(
+        path: *const c_char,
+        name: *const c_char,
+        value: *const c_char,
+        host: *const c_char,
+        cookie_path: *const c_char,
+        http_only: bool,
+    ) -> bool;
+    /// src/webengine.cpp, on the UI thread: SharePoint's cookies out of
+    /// every profile.
+    fn ost_websso_clear_site_cookies();
 }
 
 /// The broker's cookie, as the request header that carries it.
@@ -563,6 +605,8 @@ struct Shared {
     upn: Option<String>,
     /// The refresher.
     task: Option<tokio::task::AbortHandle>,
+    /// SharePoint's refresher (sp_session.rs) and whose cookies it fetches.
+    sharepoint: Option<(String, tokio::task::AbortHandle)>,
 }
 
 /// The refresher's generation: each start, and each sign-out, makes a new
@@ -576,10 +620,15 @@ pub(crate) fn current_generation(generation: u64) -> bool {
     GENERATION.load(Ordering::SeqCst) == generation
 }
 
+/// The same for SharePoint's cookies. (A count of its own: the broker's
+/// refresher starting again leaves them alone.)
+static SHAREPOINT_GENERATION: AtomicU64 = AtomicU64::new(0);
+
 static SHARED: Mutex<Shared> = Mutex::new(Shared {
     broker: None,
     upn: None,
     task: None,
+    sharepoint: None,
 });
 
 fn shared() -> std::sync::MutexGuard<'static, Shared> {
@@ -598,6 +647,9 @@ impl qobject::WebSso {
         if !start(self.qt_thread(), upn.to_string()) {
             self.as_mut().set_looked_up(true);
         }
+        // (Main.qml asks again once a sign-in in this run named the
+        // account.)
+        start_sharepoint(self.qt_thread());
     }
 
     /// # Safety
@@ -609,6 +661,7 @@ impl qobject::WebSso {
             t.abort();
         }
         s.upn = None;
+        stop_sharepoint(&mut s);
         drop(s);
         // SAFETY: on the UI thread (QML's call).
         unsafe { ost_websso_disable() };
@@ -645,6 +698,35 @@ impl qobject::WebSso {
         }
     }
 
+    /// # Safety
+    /// `profile` is null or a live QObject, on the UI thread (QML's call).
+    unsafe fn harness_site_cookie(
+        self: Pin<&mut Self>,
+        profile: *mut cxx_qt::QObject,
+        host: &QString,
+        value: &QString,
+        late: bool,
+    ) -> bool {
+        #[cfg(feature = "test-harness")]
+        {
+            if profile.is_null() {
+                return false;
+            }
+            // SAFETY: a live QObject on the UI thread (above).
+            unsafe { ost_websso_hold(profile.cast()) };
+            let line = format!("SPOIDCRL={value}; path=/; secure; HttpOnly");
+            let now = SHAREPOINT_GENERATION.load(Ordering::SeqCst);
+            let generation = if late { now.wrapping_sub(1) } else { now };
+            crate::sp_session::parse_set_cookie(&line, &host.to_string())
+                .is_some_and(|c| set_site_cookie(&c, generation))
+        }
+        #[cfg(not(feature = "test-harness"))]
+        {
+            let _ = (profile, host, value, late);
+            false
+        }
+    }
+
     fn harness_redirect_hits(&self) -> QString {
         #[cfg(feature = "test-harness")]
         let hits = crate::websso_redirect_test::hits_json();
@@ -656,13 +738,46 @@ impl qobject::WebSso {
     /// # Safety
     /// `profile` is null or a live QObject, on the UI thread (QML's call).
     unsafe fn attach(self: Pin<&mut Self>, profile: *mut cxx_qt::QObject, upn: &QString) {
-        if profile.is_null() || plugin().is_none() || shared().broker == Some(false) {
+        // (Held without a broker too: SharePoint's sign-in may want it.)
+        if profile.is_null() || plugin().is_none() {
             return;
         }
         // SAFETY: a live QObject on the UI thread (above); the C++ side
         // keeps only a QPointer to it.
         unsafe { ost_websso_hold(profile.cast()) };
         start(self.qt_thread(), upn.to_string());
+        start_sharepoint(self.qt_thread());
+    }
+}
+
+impl qobject::WebSso {
+    /// # Safety
+    /// `profile` is null or a live QObject, on the UI thread (QML's call).
+    unsafe fn sign_in_share_point(
+        self: Pin<&mut Self>,
+        profile: *mut cxx_qt::QObject,
+        host: &QString,
+    ) {
+        let host = host.to_string().to_ascii_lowercase();
+        if profile.is_null() || plugin().is_none() || !crate::sp_session::sharepoint_host(&host) {
+            self.share_point_signed_in(QString::from(host.as_str()), false);
+            return;
+        }
+        // SAFETY: a live QObject on the UI thread (above); the C++ side
+        // keeps only a QPointer to it.
+        unsafe { ost_websso_hold(profile.cast()) };
+        let generation = SHAREPOINT_GENERATION.load(Ordering::SeqCst);
+        let thread = self.qt_thread();
+        crate::backend::runtime().spawn(async move {
+            let got = crate::sp_session::tenant_cookie(&host).await;
+            if let Err(e) = &got {
+                tracing::info!(host = %host, "SharePoint sign-in failed: {}", crate::sp_session::short(e));
+            }
+            let _ = thread.queue(move |this| {
+                let ok = got.is_ok_and(|c| set_site_cookie(&c, generation));
+                this.share_point_signed_in(QString::from(host.as_str()), ok);
+            });
+        });
     }
 }
 
@@ -852,6 +967,115 @@ fn enable(header: &SsoHeader) {
             "identity broker: the sign-in plugin couldn't be loaded; web sign-in as before"
         );
     }
+}
+
+/// What start_sharepoint does, given whose cookies are being fetched and
+/// whose are wanted now.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum SharePoint {
+    Keep,
+    Stop,
+    Start,
+}
+
+pub(crate) fn sharepoint_decision(running: Option<&str>, wanted: Option<&str>) -> SharePoint {
+    match (running, wanted) {
+        (running, wanted) if running == wanted => SharePoint::Keep,
+        (_, None) => SharePoint::Stop,
+        (_, Some(_)) => SharePoint::Start,
+    }
+}
+
+/// SharePoint's sign-in for the web pages of a work account's device-code
+/// session (sp_session.rs), fetched again while OST runs; stopped, and its
+/// cookies taken out, once the account is another or none.
+fn start_sharepoint(thread: CxxQtThread<qobject::WebSso>) {
+    if plugin().is_none() {
+        return;
+    }
+    let wanted = crate::sp_session::wanted();
+    let mut s = shared();
+    let running = s.sharepoint.as_ref().filter(|(_, t)| !t.is_finished());
+    let running = running.map(|(account, _)| account.as_str());
+    if sharepoint_decision(running, wanted.as_deref()) == SharePoint::Keep {
+        return;
+    }
+    let generation = stop_sharepoint(&mut s);
+    if let Some(account) = wanted {
+        let task = crate::backend::runtime().spawn(sharepoint(thread, generation));
+        s.sharepoint = Some((account, task.abort_handle()));
+    }
+}
+
+/// On the UI thread: no SharePoint cookie from now on, and none an older
+/// fetch still brings. The new generation.
+fn stop_sharepoint(s: &mut Shared) -> u64 {
+    if let Some((_, task)) = s.sharepoint.take() {
+        task.abort();
+    }
+    // SAFETY: on the UI thread (QML's calls).
+    unsafe { ost_websso_clear_site_cookies() };
+    SHAREPOINT_GENERATION.fetch_add(1, Ordering::SeqCst) + 1
+}
+
+/// SharePoint's refresher: the tenant's hosts' cookies, set only while it
+/// is still the current one.
+async fn sharepoint(thread: CxxQtThread<qobject::WebSso>, generation: u64) {
+    let mut failed = 0;
+    loop {
+        let queued = match crate::sp_session::tenant_cookies().await {
+            Ok(cookies) => {
+                failed = 0;
+                thread.queue(move |_| {
+                    for c in &cookies {
+                        set_site_cookie(c, generation);
+                    }
+                })
+            }
+            Err(e) => {
+                failed += 1;
+                let why = crate::sp_session::short(&e);
+                tracing::info!("SharePoint sign-in for the web pages: {why}");
+                Ok(())
+            }
+        };
+        // (The WebSso is gone: OST is quitting.)
+        if queued.is_err() {
+            return;
+        }
+        tokio::time::sleep(crate::sp_session::wait_after(failed)).await;
+    }
+}
+
+/// On the UI thread: `c` into the web profiles, unless the account signed
+/// out or changed since (`generation`). Whether a profile has it.
+fn set_site_cookie(c: &crate::sp_session::SpCookie, generation: u64) -> bool {
+    if SHAREPOINT_GENERATION.load(Ordering::SeqCst) != generation {
+        return false;
+    }
+    let (Some(path), Ok(name), Ok(value), Ok(host), Ok(at)) = (
+        plugin(),
+        CString::new(c.name.as_str()),
+        CString::new(c.value.as_str()),
+        CString::new(c.host.as_str()),
+        CString::new(c.path.as_str()),
+    ) else {
+        return false;
+    };
+    // SAFETY: on the UI thread (queued there); the strings outlive the
+    // call, and the plugin copies them.
+    let set = unsafe {
+        ost_websso_set_site_cookie(
+            path.as_ptr(),
+            name.as_ptr(),
+            value.as_ptr(),
+            host.as_ptr(),
+            at.as_ptr(),
+            c.http_only,
+        )
+    };
+    tracing::info!(host = %c.host, set, "SharePoint sign-in for the web pages");
+    set
 }
 
 #[cfg(test)]

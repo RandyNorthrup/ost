@@ -10,8 +10,11 @@ import QtWebEngine
 // a new account's replaces it; signing out takes it out; it leaves the
 // store a few seconds after the sign-in request it was set for, and at its
 // lifetime; and it never goes into Qt's default profile, which other web
-// views fall back to. The real
-// sign-in plugin, with stand-in credentials (WebSso.harnessRedirectCredential),
+// views fall back to. SharePoint's cookie (issue #402) the same way: it
+// reaches its own host over https only, a new one replaces it, signing out
+// takes it out, and an answer that comes after a sign-out isn't set. The real
+// sign-in plugin, with stand-in credentials (WebSso.harnessRedirectCredential,
+// harnessSiteCookie),
 // on a profile of its own; the pages come through
 // src/websso_redirect_test.rs's local proxy, which keeps the real host
 // names. Each page is loaded in turn, then what the servers saw is judged.
@@ -23,11 +26,14 @@ Item {
     height: 480
     readonly property string first: "ost-harness-stand-in-credential"
     readonly property string second: "ost-harness-second-account-credential"
-    // Each step: the page, the view that loads it, and the credential set
-    // first (undefined: as it is; "": taken out, as signing out does).
+    readonly property string siteHost: "contoso.sharepoint.com"
+    readonly property string siteFirst: "ost-harness-stand-in-site-cookie"
+    readonly property string siteSecond: "ost-harness-second-site-cookie"
     // Each step: the page, the view that loads it, the credential set
     // first (undefined: as it is; "": taken out, as signing out does) with
-    // its lifetime, and how long to wait before loading.
+    // its lifetime, and how long to wait before loading. For SharePoint:
+    // `signOut` (WebSso.signedOut, as Main.qml calls it), then the cookie
+    // set (`site`), and whether it is one from before the sign-out (`late`).
     readonly property var steps: [
         // Off-origin, http:// on the same host and off it, the same host
         // (allowed) and a lookalike, each a redirect from the sign-in host
@@ -52,7 +58,23 @@ Item {
         { url: "https://capture.test/landing/expiry-start", credential: first, lifetime: 1500 },
         { url: "https://login.microsoftonline.com/landing/expired", wait: 3000 },
         // Qt's default profile never gets it, even while it is set.
-        { url: "https://login.microsoftonline.com/landing/default", credential: first, view: "default" }
+        { url: "https://login.microsoftonline.com/landing/default", credential: first, view: "default" },
+        // SharePoint's cookie: its own host, a redirect off it, the
+        // tenant's other host, a lookalike and plain http.
+        { url: "https://contoso.sharepoint.com/landing/site-1", site: siteFirst },
+        { url: "https://contoso.sharepoint.com/start/site-off" },
+        { url: "https://contoso-my.sharepoint.com/landing/site-other" },
+        { url: "https://contoso.sharepoint.com.attacker.test/landing/site-lookalike" },
+        { url: "http://contoso.sharepoint.com/landing/site-plain" },
+        { url: "https://contoso.sharepoint.com/landing/site-default", view: "default" },
+        // The next fetch's replaces it.
+        { url: "https://contoso.sharepoint.com/landing/site-2", site: siteSecond },
+        // Signed out: none, and none from a fetch that was still running.
+        { url: "https://contoso.sharepoint.com/landing/site-gone", signOut: true },
+        { url: "https://contoso.sharepoint.com/landing/site-late", site: siteFirst, late: true },
+        // The next account's own.
+        { url: "https://contoso.sharepoint.com/landing/site-next", site: siteSecond },
+        { url: "https://contoso.sharepoint.com/landing/site-end", signOut: true }
     ]
     property int step: -1
     property WebEngineProfilePrototype prototype: WebEngineProfilePrototype {
@@ -83,6 +105,8 @@ Item {
     Timer { id: next; interval: 1000; onTriggered: t.go() }
     Timer { id: stuck; interval: 10000; onTriggered: { console.warn("WEBSSOREDIRECT step", t.step, "didn't finish"); t.go() } }
     property bool attached: true
+    property bool siteSet: true
+    property bool lateSet: false
     function go() {
         step++
         if (step >= steps.length) { judge(); return }
@@ -98,6 +122,12 @@ Item {
             // (The default profile is offered it too: the plugin refuses.)
             if (s.view === "default") sso.harnessRedirectCredential(plain.profile, s.credential, lifetime)
         }
+        if (s.signOut) sso.signedOut()
+        if (s.site) {
+            const set = sso.harnessSiteCookie(view.profile, siteHost, s.site, !!s.late)
+            if (s.late) lateSet = set || lateSet
+            else siteSet = set && siteSet
+        }
         stuck.restart()
         if (s.view === "default") plain.url = s.url
         else view.url = s.url
@@ -105,9 +135,9 @@ Item {
     function judge() {
         stuck.stop()
         const hits = JSON.parse(sso.harnessRedirectHits() || "[]")
-        const named = v => v === null || v === undefined ? "none" : v === "" ? "empty" : v === first ? "FIRST" : v === second ? "SECOND" : "other"
+        const named = v => v === null || v === undefined ? "none" : v === "" ? "empty" : v === first || v === siteFirst ? "FIRST" : v === second || v === siteSecond ? "SECOND" : "other"
         for (const h of hits)
-            console.warn("WEBSSOREDIRECT hit", h.scheme, h.host, h.path.slice(0, 60), "credential:", named(h.credential))
+            console.warn("WEBSSOREDIRECT hit", h.scheme, h.host, h.path.slice(0, 60), "credential:", named(h.credential), "site:", named(h.site))
         const signIn = h => h.scheme === "https" && h.host === "login.microsoftonline.com"
         const at = (host, path) => hits.filter(h => h.host === host && h.path === path)
         const leaks = hits.filter(h => !!h.credential && !signIn(h))
@@ -128,6 +158,14 @@ Item {
             fails.push("the credential stayed after its sign-in request")
         if (at("login.microsoftonline.com", "/landing/expired").some(h => !!h.credential))
             fails.push("the credential stayed past its lifetime")
+        // SharePoint's cookie.
+        if (!siteSet) fails.push("SharePoint's cookie wasn't set")
+        if (lateSet) fails.push("SharePoint's cookie from before the sign-out was set after it")
+        const siteLeaks = hits.filter(h => !!h.site && !(h.scheme === "https" && h.host === siteHost))
+        if (siteLeaks.length) fails.push("SharePoint's cookie left its host: " + JSON.stringify(siteLeaks.map(h => h.scheme + "://" + h.host + h.path)))
+        for (const [path, value] of [["site-1", siteFirst], ["site-default", null], ["site-2", siteSecond], ["site-gone", null], ["site-late", null], ["site-next", siteSecond], ["site-end", null]])
+            if (at(siteHost, "/landing/" + path).some(h => (h.site || null) !== value))
+                fails.push("SharePoint's cookie at " + path + " isn't " + named(value))
         const wanted = [
             ["capture.test", "/landing/offorigin"],
             ["login.microsoftonline.com", "/landing/downgrade"],
@@ -143,7 +181,18 @@ Item {
             ["login.microsoftonline.com", "/landing/use-2"],
             ["capture.test", "/landing/expiry-start"],
             ["login.microsoftonline.com", "/landing/expired"],
-            ["login.microsoftonline.com", "/landing/default"]
+            ["login.microsoftonline.com", "/landing/default"],
+            ["capture.test", "/landing/site-off"],
+            ["contoso-my.sharepoint.com", "/landing/site-other"],
+            ["contoso.sharepoint.com.attacker.test", "/landing/site-lookalike"],
+            [siteHost, "/landing/site-plain"],
+            [siteHost, "/landing/site-1"],
+            [siteHost, "/landing/site-default"],
+            [siteHost, "/landing/site-2"],
+            [siteHost, "/landing/site-gone"],
+            [siteHost, "/landing/site-late"],
+            [siteHost, "/landing/site-next"],
+            [siteHost, "/landing/site-end"]
         ]
         const missing = wanted.filter(w => !at(w[0], w[1]).length).map(w => w[0] + w[1])
         if (missing.length) fails.push("never reached: " + missing.join(" "))

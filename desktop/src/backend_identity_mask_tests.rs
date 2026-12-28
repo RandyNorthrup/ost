@@ -1571,6 +1571,7 @@ const NO_PEOPLE_SIGNALS: &[&str] = &[
     "setting_failed",
     "setting_saved",
     "share_done",
+    "share_point_signed_in",
     "shared_window_moved",
     "stopped",
     "store_reply",

@@ -367,6 +367,44 @@ fn signing_out_takes_the_credential_out() {
     let body = &src[src.find("fn signed_out(self: Pin<&mut Self>)").unwrap()..];
     let body = &body[..body.find("\n    }\n").unwrap()];
     assert!(body.contains("t.abort()") && body.contains("ost_websso_disable()"));
+    // SharePoint's cookies too (issue #402): its refresher, what it still
+    // brings, and what the profiles hold (--websso-redirect-test: the
+    // servers then see none).
+    assert!(body.contains("stop_sharepoint(&mut s);"));
+    let stop = &src[src.find("fn stop_sharepoint(").unwrap()..];
+    let stop = &stop[..stop.find("\n}\n").unwrap()];
+    assert!(stop.contains("task.abort()") && stop.contains("ost_websso_clear_site_cookies()"));
+    assert!(stop.contains("SHAREPOINT_GENERATION.fetch_add(1, Ordering::SeqCst)"));
+}
+
+/// SharePoint's cookies follow the account: kept while it is the same, taken
+/// out when nobody's are wanted, and fetched anew for another account or
+/// after the refresher ended.
+#[test]
+fn sharepoints_cookies_follow_the_account() {
+    use SharePoint::{Keep, Start, Stop};
+    let (ann, bob) = (Some("ann@contoso.com"), Some("bob@contoso.com"));
+    assert_eq!(sharepoint_decision(None, None), Keep);
+    assert_eq!(sharepoint_decision(None, ann), Start);
+    assert_eq!(sharepoint_decision(ann, ann), Keep);
+    assert_eq!(sharepoint_decision(ann, bob), Start);
+    assert_eq!(sharepoint_decision(ann, None), Stop);
+}
+
+/// Each way a SharePoint cookie reaches the profiles checks that the account
+/// is still the one it was fetched for.
+#[test]
+fn an_older_sharepoint_cookie_is_let_go() {
+    let src = include_str!("web_sso.rs");
+    let at = src.find("fn set_site_cookie(").unwrap();
+    let body = &src[at..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    let check = body
+        .find("if SHAREPOINT_GENERATION.load(Ordering::SeqCst) != generation {")
+        .unwrap();
+    assert!(check < body.find("ost_websso_set_site_cookie(").unwrap());
+    // (Its declaration and this one call.)
+    assert_eq!(src.matches("ost_websso_set_site_cookie(").count(), 2);
 }
 
 /// The cookie stays in the store until its own expiry, never past
