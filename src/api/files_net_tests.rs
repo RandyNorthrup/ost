@@ -374,9 +374,6 @@ async fn a_file_attached_and_not_sent_is_shared_with_nobody() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Several files: one that can't be shared stops the message, those shared
-/// before it keep their link and aren't shared again on the next try. A
-/// chat's first 100 members are invited, as in Teams.
 /// People in the chat, and an address for none of them: nothing goes. One
 /// address is enough, those Graph has no record of are left out as in Teams;
 /// but not one it wouldn't tell of.
@@ -435,6 +432,9 @@ async fn a_file_nobody_in_the_chat_could_open_stops_the_send() {
     }
 }
 
+/// Several files: one that can't be shared stops the message, those shared
+/// before it keep their link and aren't shared again on the next try. A
+/// chat's first 100 members are invited, as in Teams.
 #[tokio::test]
 async fn a_refused_invite_stops_the_send_and_keeps_what_was_shared() {
     let server = MockServer::start();
