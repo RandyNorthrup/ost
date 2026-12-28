@@ -12,6 +12,7 @@ use super::*;
 use serde_json::json;
 use std::sync::{Arc, Mutex};
 use teams_cli::api::drafts_kept::{When, for_open};
+use teams_cli::api::thread_read::{Part, UNTOLD};
 use teams_cli::test_support::{ME_OID, MockServer, Reply};
 
 const CHAT_SVC: &str = "https://amer.ng.msg.teams.microsoft.com";
@@ -366,6 +367,23 @@ impl Drop for Stage {
     }
 }
 
+/// What a kept chat's open asks besides the read horizons: its thread, once,
+/// when it shows something nothing says of when it changes.
+fn again(id: &str) -> Vec<&'static str> {
+    let mut shows = vec![Part::Tabs, Part::Picture];
+    if id.starts_with("19:meeting_") {
+        shows.push(Part::Meeting);
+    }
+    // (A 1:1 chat has no thread.)
+    let untold = shows.iter().any(|p| UNTOLD.contains(p)) && !id.ends_with("@unq.gbl.spaces");
+    if untold { vec!["thread"] } else { vec![] }
+}
+
+/// All a kept group chat's open asks, and `more`.
+fn kept_open(more: &[&'static str]) -> Vec<&'static str> {
+    sorted([&["read horizons"], &again("19:")[..], more].concat())
+}
+
 fn sorted(mut v: Vec<&str>) -> Vec<&str> {
     v.sort_unstable();
     v
@@ -373,8 +391,9 @@ fn sorted(mut v: Vec<&str>) -> Vec<&str> {
 
 /// TASK-1099 #1 and #2, TASK-0935 #1: a chat opened in full, again in the
 /// run, and first after a start, with all that reads beside it. Kept: only
-/// the read horizons. First after a start: what changed since and the read
-/// horizons before its messages show, the conversation and the marks after.
+/// the read horizons, and beside them what nothing tells of ([`again`]).
+/// First after a start: what changed since and the read horizons before its
+/// messages show, the conversation and the marks after.
 #[tokio::test]
 async fn a_whole_select_asks_exactly_this() {
     let stage = Stage::new().await;
@@ -403,6 +422,7 @@ async fn a_whole_select_asks_exactly_this() {
         if id == crowd {
             horizons.clear();
         }
+        let kept = sorted([&horizons[..], &again(id)].concat());
         chat.restart();
         let from = stage.count();
         let shown = chat.select(M2, stamp).await;
@@ -416,7 +436,7 @@ async fn a_whole_select_asks_exactly_this() {
         for _ in 0..2 {
             let from = stage.count();
             let shown = chat.select(M2, stamp).await;
-            assert_eq!(sent_since(from), horizons, "{id}: kept");
+            assert_eq!(sent_since(from), kept, "{id}: kept");
             assert!(shown.messages.as_ref().unwrap().contains(M2));
             if id == one {
                 continue;
@@ -444,8 +464,11 @@ async fn a_whole_select_asks_exactly_this() {
         for b in &before {
             early.remove(early.iter().position(|e| e == b).unwrap());
         }
+        // (Asked beside the messages, which don't wait for it.)
+        early.retain(|e| !again(id).contains(&e.as_str()));
         assert_eq!(early, sorted(first.clone()), "{id}: before it shows");
         first.extend(["conversation", "marks"]);
+        first.extend(again(id));
         assert_eq!(sent_since(from), sorted(first), "{id}: after a start");
         if id != one {
             assert!(shown.has_member(BEE));
@@ -455,7 +478,7 @@ async fn a_whole_select_asks_exactly_this() {
         // Again in that run: kept.
         let from = stage.count();
         chat.select(M2, stamp).await;
-        assert_eq!(sent_since(from), horizons, "{id}: kept, after a start");
+        assert_eq!(sent_since(from), kept, "{id}: kept, after a start");
     }
 }
 
@@ -542,9 +565,76 @@ async fn a_changed_thread_shows_on_the_next_open() {
             let from = stage.count();
             let shown = chat.select(M2, &stamp).await;
             assert!(shows(&shown), "{what}, {how}: again");
-            assert_eq!(sent_since(from), ["read horizons"], "{what}, {how}: again");
+            assert_eq!(sent_since(from), kept_open(&[]), "{what}, {how}: again");
         }
     }
+}
+
+/// A tab added, a meeting moved and a group picture set, with nothing that
+/// says so (no push, the row's stamp as before): each shows on the next open,
+/// by one read of the thread, which the messages don't wait for.
+#[tokio::test]
+async fn what_nothing_tells_of_shows_on_the_next_open() {
+    let stage = Stage::new().await;
+    let id = "19:meeting_untold0935@thread.v2";
+    let chat = Chat::on(&stage.server, id);
+    let meeting = |subject: &str| {
+        json!({ "subject": subject, "meetingJoinUrl": "https://teams.microsoft.com/l/meetup-join/x" })
+            .to_string()
+    };
+    chat.change(|s| s.properties.as_mut().unwrap()["meeting"] = json!(meeting("Weekly")));
+    chat.restart();
+    let shown = chat.select(M2, "5/7").await;
+    assert_eq!(shown.meeting.as_deref(), Some("Weekly"));
+    assert_eq!(api::thread_picture(id), None);
+    for (how, subject) in [("again", "Moved"), ("after a start", "Moved twice")] {
+        if how == "after a start" {
+            chat.on_disk("5/7").await;
+            chat.restart();
+        }
+        let picture = format!("https://x/{}", subject.len());
+        chat.change(|s| {
+            let p = s.properties.as_mut().unwrap();
+            // (Shown::topic is what the tabs' reader got.)
+            p["topic"] = json!(subject);
+            p["meeting"] = json!(meeting(subject));
+            p["picture"] = json!(format!("URL@{picture}"));
+        });
+        let from = stage.count();
+        let shown = chat.select(M2, "5/7").await;
+        assert_eq!(shown.topic.as_deref(), Some(subject), "the tabs, {how}");
+        assert_eq!(shown.meeting.as_deref(), Some(subject), "{how}");
+        assert_eq!(api::thread_picture(id), Some(picture), "{how}");
+        let reads = sent_since(from).iter().filter(|s| *s == "thread").count();
+        assert_eq!(reads, 1, "{how}");
+    }
+
+    let answered = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let done = answered.clone();
+    let thread = format!("{CHAT_SVC}/v1/threads/{}?", enc(id));
+    stage.server.on("GET", &thread, move |_| {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        done.store(true, Ordering::SeqCst);
+        Reply::json(200, json!({ "members": [], "properties": {} }))
+    });
+    let row = RowNow {
+        last: Some(M2.into()),
+        thread: Some("5/7".into()),
+        read_at: list_read_at(),
+    };
+    let client = TeamsClient::new().await.unwrap();
+    read_at_open().lock().unwrap().remove(id);
+    expect(id, true);
+    let (shown_first, tabs) = tokio::join!(
+        async {
+            let loaded = load_messages(id.into(), false, false, row).await;
+            loaded.is_ok() && !answered.load(Ordering::SeqCst)
+        },
+        api::tab_add::thread_properties(&client, id),
+    );
+    thread_read::opened(id);
+    assert!(shown_first && answered.load(Ordering::SeqCst));
+    assert_eq!(tabs.unwrap(), json!({}));
 }
 
 /// A history removed and a message saved while OST was closed: the first
@@ -570,7 +660,7 @@ async fn a_history_removed_while_closed_goes_once_the_copy_is_on_screen() {
     // In this run and for the next.
     let from = stage.count();
     let again = chat.select(M2, "5/7").await;
-    assert_eq!(sent_since(from), ["read horizons"]);
+    assert_eq!(sent_since(from), kept_open(&[]));
     assert_eq!(
         again.after,
         After {
@@ -632,11 +722,11 @@ async fn late_reads_that_fail_or_are_overtaken_are_asked_again() {
     chat.change(|s| s.saved.clear());
     let from = stage.count();
     let shown = chat.select(M2, "5/7").await;
-    assert_eq!(sent_since(from), ["conversation", "marks", "read horizons"]);
+    assert_eq!(sent_since(from), kept_open(&["conversation", "marks"]));
     assert!(!shown.now.contains("\"saved\":true"), "{}", shown.now);
     let from = stage.count();
     chat.select(M2, "5/7").await;
-    assert_eq!(sent_since(from), ["read horizons"]);
+    assert_eq!(sent_since(from), kept_open(&[]));
 
     // Saved here while the late read is on its way with what was before.
     chat.on_disk("5/7").await;
@@ -704,7 +794,7 @@ async fn nothing_kept_is_trusted_before_the_list_is_read() {
     assert!(!shown.after.changed);
     let from = stage.count();
     chat.select(M2, "5/7").await;
-    assert_eq!(sent_since(from), ["drafts", "read horizons"]);
+    assert_eq!(sent_since(from), kept_open(&["drafts"]));
     // No row yet at all (the first seconds of a run).
     chat.on_disk("5/7").await;
     chat.restart();
@@ -738,7 +828,7 @@ async fn quick_opens_back_and_forth_read_each_chat_once() {
     let sent = sent_since(from);
     assert_eq!(
         sent.iter().filter(|s| *s == "thread").count(),
-        2,
+        2 + again(&a.id).len(),
         "{sent:?}"
     );
     assert_eq!(
@@ -908,13 +998,14 @@ async fn suggested_replies_take_no_read_of_their_own() {
     api::smart_replies::note_pushed(&me(), id, &set("No", "2026-12-20T10:00:02Z"));
     assert!(chat.select(M2, "5/7").await.after.replies);
     assert_eq!(shown().as_deref(), Some("No"));
-    assert_eq!(sent_since(from), ["read horizons", "read horizons"]);
+    let twice = [kept_open(&[]), kept_open(&[])].concat();
+    assert_eq!(sent_since(from), sorted(twice));
     // Nothing had them (its read failed, say): one read.
     api::smart_replies::forget_for_tests(&me(), id);
     let from = stage.count();
     chat.select(M2, "5/7").await;
     assert_eq!(shown().as_deref(), Some("Yes"));
-    assert_eq!(sent_since(from), ["conversation", "read horizons"]);
+    assert_eq!(sent_since(from), kept_open(&["conversation"]));
     // The newest are your own: no row, no read.
     api::smart_replies::forget_for_tests(&me(), id);
     server_timelines()
@@ -926,7 +1017,7 @@ async fn suggested_replies_take_no_read_of_their_own() {
         .for_each(|m| m.mine = true);
     let from = stage.count();
     chat.select(M2, "5/7").await;
-    assert_eq!(sent_since(from), ["read horizons"]);
+    assert_eq!(sent_since(from), kept_open(&[]));
 }
 
 /// A chat left while it loads (for a channel, say), or a load that tries
@@ -942,8 +1033,8 @@ async fn an_open_no_load_follows_is_over() {
     chat.change(|s| s.topic("New"));
     let client = TeamsClient::new().await.unwrap();
     let topic = || async {
-        let tabs = api::tab_add::thread_properties(&client, id).await;
-        tabs.unwrap()["topic"].as_str().map(str::to_string)
+        let thread = thread_read::thread_view(&client, id).await.unwrap();
+        thread["properties"]["topic"].as_str().map(str::to_string)
     };
     for running in [Some("19:channel-net0935@thread.tacv2"), None] {
         read_at_open().lock().unwrap().remove(id);
@@ -999,10 +1090,14 @@ async fn a_chat_opened_again_while_it_loads_is_still_the_same_open() {
         load.get_or_insert_with(|| begin(id, &row));
         drop(load);
         assert_eq!(read("members").await, "Plans");
-        assert_eq!(sent_since(from), [""; 0], "begun: {begun}");
+        // (What nothing tells of is read for the open gone on with, and once
+        // more if its load only began after that.)
+        let reads = again(id).len() * if begun { 1 } else { 2 };
+        assert_eq!(sent_since(from), vec!["thread"; reads], "begun: {begun}");
         over(id, None);
         read("a tab to change").await;
-        assert_eq!(sent_since(from), ["thread"], "begun: {begun}");
+        let reads = reads + 1;
+        assert_eq!(sent_since(from), vec!["thread"; reads], "begun: {begun}");
     }
 }
 

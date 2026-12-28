@@ -20,18 +20,18 @@ expect 60 backend.statusText == ""
 request GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflow671b%40thread.v2/messages
 # What opening a chat asks of the chat service (TASK-0935, TASK-1099):
 # three chats opened, then again (kept in the run), then once more after a
-# restart (kept on the disk): their page once in all; their thread twice (the
-# chat list reads it for the group's picture at the first start, the first
-# open for its members, pins and tabs); each group's picture once, though the
-# list asks for it ahead of its rows and each row asks too; the conversation
-# and the saved marks once in each run, after the messages are on screen the
+# restart (kept on the disk): their page once in all; their thread once for
+# the chat list (the group's picture, at the first start) and once on each
+# open, for what nothing says of when it changes (its tabs, meeting and
+# picture), beside the messages; each group's picture once, though the list
+# asks for it ahead of its rows and each row asks too; the conversation and
+# the saved marks once in each run, after the messages are on screen the
 # second time; the read horizons on each open, as Teams; the drafts list once
 # in each run. Trouter's first connect of a run reports lost pushes after the
 # start's list read, and nothing kept counts until the list is read again: it
 # is, once for the connect's five reports (TASK-1376). At last pushes are lost
 # in the middle of the run, and one chat is opened again: its page is read, and
-# the list for it, but not its thread; the drafts list too, for a lost push may
-# have named it.
+# the list for it; the drafts list too, for a lost push may have named it.
 expect 30 chatList.chats.filter(c => c.name.startsWith("Flow open")).length == 3
 rc js chatBackend.selectChat("19:flowopena@thread.v2", "Flow open a")
 expect 20 !chatBackend.messagesLoading && JSON.parse(chatBackend.messagesJson || "[]").map(m => m.text).join() + JSON.parse(chatBackend.chatMembersJson || "[]").length == "Flow check: open a2"
@@ -76,19 +76,19 @@ sleep 1
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats == 5
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopena%40thread.v2/messages? == 2
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:flowopena@thread.v2/messages? == 1
-requests GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowopena%40thread.v2? == 2
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowopena%40thread.v2? == 5
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowopena%40thread.v2/consumptionhorizons == 4
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopena%40thread.v2? == 3
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopena%40thread.v2/rcmetadata == 3
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopenb%40thread.v2/messages? == 1
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:flowopenb@thread.v2/messages? == 1
-requests GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowopenb%40thread.v2? == 2
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowopenb%40thread.v2? == 4
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowopenb%40thread.v2/consumptionhorizons == 3
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopenb%40thread.v2? == 2
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopenb%40thread.v2/rcmetadata == 2
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopenc%40thread.v2/messages? == 1
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:flowopenc@thread.v2/messages? == 1
-requests GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowopenc%40thread.v2? == 2
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowopenc%40thread.v2? == 4
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowopenc%40thread.v2/consumptionhorizons == 3
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopenc%40thread.v2? == 2
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopenc%40thread.v2/rcmetadata == 2

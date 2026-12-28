@@ -225,11 +225,12 @@ fn str_at(t: &serde_json::Value, p: &str) -> String {
 /// A thread's properties (`GET {chatsvc}/v1/threads/{id}?view=msnp24Equivalent`),
 /// or a channel post's ([`meeting_post`]: the message's own properties).
 pub async fn thread_properties(client: &TeamsClient, thread_id: &str) -> Result<serde_json::Value> {
+    use super::thread_read::{Part, thread_for};
     check_thread(thread_id)?;
     // (A thread's: the read its other readers share, TASK-0881: a chat's
     // open read it for its tabs besides its pins and members.)
     if meeting_post(thread_id).is_none() {
-        let v = super::thread_read::thread_view(client, thread_id).await?;
+        let v = thread_for(client, thread_id, Part::Tabs).await?;
         return Ok(v.get("properties").cloned().unwrap_or_default());
     }
     let url = format!(
