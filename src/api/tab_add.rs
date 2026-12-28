@@ -1054,6 +1054,9 @@ pub async fn open_app_tab(
         .json(&body)
         .send()
         .await;
+    // (Not the chat service's client, which sees what a write changes: the
+    // thread, whose etag says that it has such tabs, isn't as kept.)
+    super::thread_read::read_afresh(client, chat_id);
     match added_tab(sent, &url).await {
         Ok(id) => {
             mt_added(|added| added.entry(chat).or_default().insert(app, id.clone()));
