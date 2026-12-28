@@ -436,6 +436,44 @@ impl JoinDenial {
     }
 }
 
+/// A meeting that called us in asks for something before it lets anyone in
+/// ([`JoinChecks`], from the attach's answer): the invitation wasn't
+/// answered. Teams asks only on its pre-join, never in a call, so the
+/// meeting's own Join page asks here too.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AskedFirst {
+    pub checks: JoinChecks,
+    /// The meeting's join link; empty when the invitation names no meeting.
+    pub join_url: String,
+    /// Its title, when the attach's answer had one.
+    pub title: String,
+}
+
+impl AskedFirst {
+    /// Why an answer ended with `e`, if it was this.
+    pub fn of(e: &anyhow::Error) -> Option<&AskedFirst> {
+        e.chain().find_map(|c| c.downcast_ref())
+    }
+
+    /// What the Join page asks first, named as a refused join's end reason
+    /// is: the consent, then the CAPTCHA (Teams' order).
+    pub fn reason(&self) -> &'static str {
+        if self.checks.consent {
+            "consentRequired"
+        } else {
+            "captchaRequired"
+        }
+    }
+}
+
+impl std::fmt::Display for AskedFirst {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("This meeting asks something before you join it, so the call wasn't answered")
+    }
+}
+
+impl std::error::Error for AskedFirst {}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {

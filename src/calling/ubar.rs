@@ -902,6 +902,9 @@ pub struct Facts {
     /// shows it a meeting's controls, except Notes, which an ad hoc
     /// channel meeting doesn't have (TASK-0208).
     pub adhoc: bool,
+    /// A meeting that called us in, answered as a call: it has no join's
+    /// links ([`needs_join`], TASK-1238).
+    pub answered: bool,
     /// Your meeting role is Organizer.
     pub organizer: bool,
     /// You put the call on hold.
@@ -1248,7 +1251,7 @@ impl Facts {
                 _ => false,
             };
         }
-        if self.personal && personal_hidden(control) {
+        if self.personal && personal_hidden(control) || self.answered && needs_join(control) {
             return false;
         }
         match control {
@@ -1404,6 +1407,33 @@ impl Facts {
             _ => false,
         }
     }
+}
+
+/// What OST sends only over the links, or the data channel, of a meeting it
+/// joined: a meeting that called us in is answered as a call and has none of
+/// them, so these would do nothing there (Codex on #1131). Chat, People,
+/// React, Raise, Share, View, Apps, captions and devices work in both.
+fn needs_join(control: &str) -> bool {
+    matches!(
+        control,
+        "OrganizerControlButton"
+            | "MeetingCollabButton"
+            | "FacilitatorButton"
+            | "AiInterpretationButtonForAll"
+            | "MeetingDetailsButton"
+            | "StartBreakoutRoomButton"
+            | "ReturnToBreakoutRoomButton"
+            | "BreakoutRoomReturnToMainButton"
+            | "RecordingMenuControl"
+            | "RecordingButton"
+            | "TranscriptButton"
+            | "TranscriptPanelButton"
+            | "MeetingFacilitatorTimerButton"
+            | "RealTimeTextButton"
+            | "PstnButton"
+            | "StagingRoomStartMeetingButton"
+            | "StagingRoomEndMeetingButton"
+    )
 }
 
 /// What Teams for personal use leaves out of its call and meeting
@@ -1576,6 +1606,77 @@ pub fn arrange(
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
+    // Codex on #1131: a meeting that called us in is answered as a call.
+    // What works over it is offered, what needs a join's links isn't, by the
+    // organizer either; the same meeting joined has it all.
+    #[test]
+    fn a_meeting_that_called_us_in_offers_only_what_reaches_it() {
+        let joined = Facts {
+            organizer: true,
+            copilot: true,
+            reactions: true,
+            call_me: true,
+            ..Default::default()
+        };
+        let answered = Facts {
+            answered: true,
+            ..joined.clone()
+        };
+        for gone in [
+            "OrganizerControlButton",
+            "MeetingCollabButton",
+            "AiInterpretationButtonForAll",
+            "RecordingMenuControl",
+            "RecordingButton",
+            "TranscriptButton",
+            "TranscriptPanelButton",
+            "MeetingFacilitatorTimerButton",
+            "RealTimeTextButton",
+            "PstnButton",
+        ] {
+            assert!(joined.shows(gone), "{gone} joined");
+            assert!(!answered.shows(gone), "{gone} answered");
+        }
+        for kept in [
+            "ChatButton",
+            "RosterButton",
+            "ReactionButton",
+            "RaiseHandsButton",
+            "ShareButton",
+            "ViewModeButton",
+            "VideoButton",
+            "MicrophoneButton",
+            "MeetingAppsAddButton",
+            "ClosedCaptionsButton",
+            "LanguageSpeechMenuControl",
+            "CallButton",
+        ] {
+            assert!(answered.shows(kept), "{kept}");
+        }
+        // Also as a scheduled meeting or its green room.
+        let scheduled = |answered| Facts {
+            answered,
+            scheduled: true,
+            facilitator: true,
+            green_room: true,
+            event_phase: "prelive".into(),
+            room_to_join: true,
+            can_return_to_main: true,
+            ..joined.clone()
+        };
+        for gone in [
+            "MeetingDetailsButton",
+            "FacilitatorButton",
+            "StartBreakoutRoomButton",
+            "ReturnToBreakoutRoomButton",
+            "BreakoutRoomReturnToMainButton",
+            "StagingRoomStartMeetingButton",
+        ] {
+            assert!(scheduled(false).shows(gone), "{gone} joined");
+            assert!(!scheduled(true).shows(gone), "{gone} answered");
+        }
+    }
+
     #[test]
     fn personal_meetings_have_no_breakout_rooms_copilot_or_apps() {
         let f = Facts {

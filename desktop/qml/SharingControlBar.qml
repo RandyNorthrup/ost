@@ -287,6 +287,7 @@ Window {
                 // Teams' apl-mode-switcher-button: the current mode's glyph.
                 icon: ({ ContentOnly: "scb-layout", Weatherperson: "share-layout-standout", SideBySide: "share-layout-sidebyside", NewsAnchor: "share-layout-reporter" })[bar.mode] || "scb-layout"
                 label: qsTr("Layout")
+                visible: !bar.call || !bar.call.answeredMeeting
                 enabled: bar.call ? bar.call.cameraOn : false
                 tip: enabled ? "" : qsTr("Turn on your camera to select this layout")
                 onClicked: bar.openMenu(layoutMenu, layoutButton)
@@ -346,6 +347,7 @@ Window {
                 // Teams' Annotate (AnnotationPresenterButton): whole-screen
                 // shares only; a Microsoft Whiteboard annotation session
                 // over the shared screen (docs/spec/content-sharing.md §4).
+                visible: !bar.call.answeredMeeting
                 readonly property bool on: bar.call.annotating
                 icon: "scb-annotate"
                 label: qsTr("Annotate")

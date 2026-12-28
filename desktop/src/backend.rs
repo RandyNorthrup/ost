@@ -6734,6 +6734,55 @@ async fn outgoing_op<T: 'static>(
     .await
 }
 
+/// Raise or lower our hand in the meeting shown: over the join's links, or
+/// those of the call we answered (a meeting that called us in, TASK-1238).
+/// None without a call.
+async fn raise_hand_op(up: bool, skin_tone: u8) -> Option<anyhow::Result<()>> {
+    let Some(auth) = auth_unless_placed().await else {
+        return outgoing_op(|call| call.raise_hand_op(up, skin_tone)).await;
+    };
+    let auth = Some(auth);
+    queued_op(
+        |s| s.active.as_mut(),
+        ActiveCall::queue,
+        active_by_queue,
+        |call: &mut ActiveCall| {
+            Some(match loaded_auth(&auth) {
+                Ok(auth) => call.raise_hand_op(auth, up, skin_tone),
+                Err(e) => Op::fail(e),
+            })
+        },
+    )
+    .await
+}
+
+/// Our hand's state id as the roster names it, for the call shown.
+fn note_hand(slot: &mut CallSlot, id: Option<String>) {
+    if let Some(call) = slot.outgoing.as_mut() {
+        call.note_hand(id);
+    } else if let Some(call) = slot.active.as_mut() {
+        call.note_hand(id);
+    }
+}
+
+/// Send a reaction in the meeting shown, joined or answered. None without
+/// a call.
+async fn send_reaction(name: &str, skin_tone: u8) -> Option<anyhow::Result<()>> {
+    let auth = auth_unless_placed().await;
+    let request = {
+        let slot = call_slot().lock().await;
+        match (slot.outgoing.as_ref(), slot.active.as_ref()) {
+            (Some(call), _) => call.send_reaction_request(name, skin_tone),
+            (None, Some(call)) => match loaded_auth(&auth) {
+                Ok(auth) => call.send_reaction_request(auth, name, skin_tone),
+                Err(e) => return Some(Err(e)),
+            },
+            (None, None) => return None,
+        }
+    };
+    Some(request.await)
+}
+
 /// The call in the slot, by its queue: the placed or joined one, else the
 /// answered one, in the order its recording consent is taken
 /// ([`consent_update`]) and a mute is set.
@@ -6902,6 +6951,12 @@ impl CallIds {
         }
     }
 
+    /// The call shown is one we answered (its id may be missing). Not so
+    /// between two calls of a move, with none in the slot.
+    fn is_answered(&self) -> bool {
+        self.placed.is_none() && self.call.is_some()
+    }
+
     /// The placed call's id and thread ("" without one).
     fn placed_id_thread(&self) -> (String, String) {
         self.placed
@@ -6928,8 +6983,7 @@ fn publish_call_ids(ids: CallIds) {
         *last = ids.clone();
     }
     CALL.queue(move |mut call| {
-        // Only a call we placed or joined has End meeting (Codex on #1131).
-        call.as_mut().set_call_placed(ids.placed.is_some());
+        call.as_mut().set_call_answered(ids.is_answered());
         call.as_mut().rust_mut().call_ids = ids;
     });
 }
@@ -16269,6 +16323,15 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         && let Ok(v) = serde_json::from_str::<serde_json::Value>(json)
     {
         let mut slot = call_slot().lock().await;
+        // What a meeting asks while its invitation rings (it's attached
+        // then) counts as the attach's answer does.
+        if let Some(ringing) = slot.ringing.as_mut()
+            && call_tag.is_some()
+            && ringing.callback_tag() == call_tag
+            && ringing.note_join_checks(&v, &user_mri_any_thread())
+        {
+            tracing::info!("the ringing meeting asks before anyone joins");
+        }
         if let Some(state) = consent_event(&mut slot, call_tag.clone(), &v) {
             tracing::info!(?state, "recording consent changed");
             // Queued while the slot is ours: the window hears consent
@@ -16600,9 +16663,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 }
                 let id = p.hand.clone().filter(|h| h != "raised");
                 runtime().spawn(async move {
-                    if let Some(call) = call_slot().lock().await.outgoing.as_mut() {
-                        call.note_hand(id);
-                    }
+                    note_hand(&mut *call_slot().lock().await, id);
                 });
             }
             this.as_mut().apply_roster(delta);
@@ -24595,12 +24656,219 @@ mod call_slot_tests {
         let hang_up = &hang_up[..hang_up.find("\n    }\n").unwrap()];
         assert!(hang_up.contains("hang_up_answered(call).await;"));
         let window = include_str!("../qml/CallWindow.qml");
-        assert!(window.contains("canEndMeeting: meeting && placedCall && organizer"));
-        assert!(include_str!("../qml/Main.qml").contains("placedCall: callBackend.callPlaced"));
+        assert!(window.contains("canEndMeeting: meeting && !answeredCall && organizer"));
+        assert!(include_str!("../qml/Main.qml").contains("answeredCall: callBackend.callAnswered"));
         assert!(include_str!("backend.rs").contains(concat!(
-            "call.as_mut().set_call_placed(",
-            "ids.placed.is_some());"
+            "call.as_mut().set_call_answered(",
+            "ids.is_answered());"
         )));
+        // (Between a move's two calls there's none in the slot: the meeting
+        // keeps its controls.)
+        assert!(!CallIds::of(&CallSlot::default()).is_answered());
+        let mut slot = CallSlot {
+            active: Some(answered()),
+            ..Default::default()
+        };
+        assert!(CallIds::of(&slot).is_answered());
+        slot.outgoing = Some(teams_cli::calling::outgoing::test_call::call());
+        assert!(!CallIds::of(&slot).is_answered());
+    }
+
+    /// Meeting A joined, then a call into meeting B answered: B's
+    /// attendance list has B's people only, and what else the window keeps
+    /// of a meeting's people is gone (Codex on #1131). A held meeting brings
+    /// its own list back.
+    #[test]
+    fn a_new_calls_attendance_list_has_nobody_of_the_last_meeting() {
+        // Who a roster event says is in the meeting, you among them.
+        let people = |id: &str, name: &str| {
+            let event = serde_json::json!({
+                "callAgentPath": "conversation/rosterUpdate/",
+                "body": { "participants": {
+                    "8:orgid:me": { "state": "active", "details": { "displayName": "Me Self" } },
+                    id: { "state": "active", "details": { "displayName": name } },
+                } },
+            });
+            teams_cli::calling::roster::roster_delta(&event.to_string()).expect("a roster")
+        };
+        let me = ("8:orgid:ME", "Me Self");
+        let mut rust = calling::CallRust::default();
+        rust.note_attendance(me, &people("8:orgid:ada", "Ada of A"));
+        rust.active_signers.push("8:orgid:ada".into());
+        let list_a = rust.attendance.tsv();
+        assert!(list_a.contains("Ada of A") && list_a.contains("Me Self"));
+        rust.forget_meeting();
+        rust.note_attendance(me, &people("8:orgid:bo", "Bo of B"));
+        let list_b = rust.attendance.tsv();
+        assert!(!list_b.contains("Ada"), "A's people in B's list: {list_b}");
+        assert!(list_b.contains("Bo of B\tJoined before"), "{list_b}");
+        assert_eq!(list_b.lines().count(), 3, "{list_b}");
+        assert!(rust.active_signers.is_empty());
+
+        // Every new call forgets the last meeting before it has a thread, a
+        // meeting's window or a state of its own.
+        let src = include_str!("backend_calling.rs");
+        let body = |src: &'static str, start: &str| {
+            let f = &src[src.find(start).expect(start)..];
+            &f[..f.find("\n    }\n").unwrap()]
+        };
+        let forget = "self.as_mut().clear_meeting_state();";
+        for (f, after) in [
+            ("pub(super) fn answer_rung(", "start_group_call("),
+            ("pub(super) fn answer_rung(", "set_call_meeting(true)"),
+            (
+                "pub(super) fn answer_rung(",
+                "set_call_state(QString::from(",
+            ),
+            (
+                "pub(super) fn place_and_show(",
+                "set_call_state(QString::from(",
+            ),
+            (
+                "pub(super) fn start_group_call_as(",
+                "set_call_meeting(true)",
+            ),
+            (
+                "pub(super) fn reset_meeting_view(",
+                "set_call_meeting(true)",
+            ),
+        ] {
+            let text = body(src, f);
+            let at = text.find(forget).unwrap_or_else(|| panic!("{f} keeps A's"));
+            assert!(at < text.find(after).expect(after), "{f}: after {after}");
+        }
+        assert!(body(src, "fn clear_meeting_state(").contains(".forget_meeting();"));
+        // Held for B, A takes its list with it, back before its roster is.
+        let waiting = include_str!("call_waiting.rs");
+        assert!(waiting.contains("attendance: r.attendance.clone(),"));
+        let back = body(waiting, "fn restore_held_call(");
+        let list = back.find("rust_mut().attendance = ui.attendance;").unwrap();
+        assert!(list < back.find("self.as_mut().apply_roster(").unwrap());
+    }
+
+    /// A meeting that called us in and asks something first (its attach, or an
+    /// update while it rings): the answer's error opens its Join page, once,
+    /// and not for a call left meanwhile (Codex's security review on #1131).
+    #[test]
+    fn a_meeting_that_asks_first_opens_its_join_page() {
+        use teams_cli::calling::join_checks::{AskedFirst, JoinChecks};
+        let asked = AskedFirst {
+            checks: JoinChecks {
+                consent: true,
+                ..Default::default()
+            },
+            join_url: "https://teams.microsoft.com/l/meetup-join/19%3ameeting_Zm9v%40thread.v2/0"
+                .into(),
+            title: "Weekly".into(),
+        };
+        let e = anyhow::Error::from(asked.clone()).context("answering");
+        let mut slot = CallSlot::default();
+        let page = |slot: &mut CallSlot, e: &anyhow::Error, left| {
+            calling::join_page(slot, e, left, "call-2", Some("a1b2c3d4e5f6".into()))
+        };
+        assert_eq!(page(&mut slot, &e, false), Some(asked.clone()));
+        // The declined invitation's end is no call's of ours.
+        assert!(slot.left_calls.contains(&"call-2".to_string()));
+        assert!(slot.is_left_call_event(Some("a1b2c3d4e5f6")));
+        // Left while it was asked: no page.
+        assert_eq!(page(&mut slot, &e, true), None);
+        // No meeting named: the error is shown instead.
+        let nameless = AskedFirst {
+            join_url: String::new(),
+            ..asked
+        };
+        assert_eq!(page(&mut slot, &nameless.into(), false), None);
+        // Any other failure is an ordinary one, its events still its own.
+        let mut slot = CallSlot::default();
+        let failed = anyhow::anyhow!("media answer failed: HTTP 500");
+        assert_eq!(page(&mut slot, &failed, false), None);
+        assert!(slot.left_calls.is_empty() && slot.left_tags.is_empty());
+
+        // The answer's failure opens it after the call's window ended, and
+        // the invitation declined isn't let ring again. The camera, the call
+        // kept and its connected window are on the answered side only.
+        let src = include_str!("backend_calling.rs");
+        let answer = &src[src
+            .find("auth.answer_unless_left(call, with_video")
+            .unwrap()..];
+        let failed = answer.find("end_start(&mute);").unwrap();
+        let (taken, failed) = answer.split_at(failed);
+        assert!(taken.contains("active.set_camera(true") && !taken.contains("join_page("));
+        let at = |what: &str| failed.find(what).expect(what);
+        assert!(at("if !asked {") < at(".forget_call(&answered_id)"));
+        assert!(at("join_page(&mut slot, &e, withdrawn") < at("call_waiting::restore("));
+        assert!(at("this.as_mut().end_call_ui();") < at("this.as_mut().join_checks_asked("));
+        assert!(at("this.as_mut().join_checks_asked(") < at("core_status("));
+        // The window asks on the meeting's own pre-join.
+        let main = include_str!("../qml/Main.qml");
+        let asks = &main[main.find("function onJoinChecksAsked(").unwrap()..];
+        let asks = &asks[..asks.find("\n        }\n").unwrap()];
+        let opened = asks.find("page.openFor(url,").unwrap();
+        assert!(opened < asks.find("page.retryChecks(reason)").unwrap());
+        // An update that asks while it rings goes to the ringing call.
+        let events = include_str!("backend.rs");
+        let note = events.find("ringing.note_join_checks(&v,").unwrap();
+        assert!(note < events.find("if let Some(state) = consent_event(").unwrap());
+        assert!(events[..note].ends_with("&& ringing.callback_tag() == call_tag\n            && "));
+    }
+
+    /// Raise hand and a reaction in a meeting that called us in go over the
+    /// answered call's own links; in one we joined, over the join's (Codex
+    /// on #1131).
+    #[test]
+    fn a_hand_and_a_reaction_reach_the_meeting_shown() {
+        use teams_cli::calling::outgoing::test_call;
+        use teams_cli::test_support::MockServer;
+        let _serial = CALL_SLOT_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let _masking = identity_mask::MASKING_TESTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let server = MockServer::start();
+        server.sign_in();
+        let answered = |link: &str| test_call::l(&format!("answered-{link}"));
+        for link in ["publishState", "removeState", "sendMessage"] {
+            server.json("POST", &answered(link), 200, serde_json::json!({}));
+            server.json("POST", &test_call::l(link), 200, serde_json::json!({}));
+        }
+        let sent = |url: &str| server.requests_to(url).len();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            assert!(raise_hand_op(true, 0).await.is_none(), "no call");
+            assert!(send_reaction("like", 0).await.is_none(), "no call");
+            call_slot().lock().await.active =
+                Some(ActiveCall::answered_for_tests(serde_json::json!({
+                    "publishState": answered("publishState"),
+                    "removeState": answered("removeState"),
+                    "sendMessage": answered("sendMessage"),
+                })));
+            let up = raise_hand_op(true, 3).await;
+            // (The reply named no state: the roster does.)
+            note_hand(&mut *call_slot().lock().await, Some("hand-7".into()));
+            let down = raise_hand_op(false, 3).await;
+            let like = send_reaction("like", 3).await;
+            call_slot().lock().await.active = None;
+            up.expect("the hand reached no call").unwrap();
+            down.expect("lowering reached no call").unwrap();
+            like.expect("the reaction reached no call").unwrap();
+            assert_eq!(
+                server.requests_to(&answered("removeState"))[0].json()["stateIds"],
+                serde_json::json!(["hand-7"])
+            );
+            // One we joined: over its own links, nothing more over B's.
+            call_slot().lock().await.outgoing = Some(test_call::call());
+            let up = raise_hand_op(true, 0).await;
+            let like = send_reaction("like", 0).await;
+            call_slot().lock().await.outgoing = None;
+            up.unwrap().unwrap();
+            like.unwrap().unwrap();
+        });
+        for link in ["publishState", "sendMessage"] {
+            assert_eq!(sent(&answered(link)), 1, "{link} of the answered call");
+            assert_eq!(sent(&test_call::l(link)), 1, "{link} of the joined one");
+        }
     }
 
     /// Meeting A joined, then left, then a call into meeting B answered:

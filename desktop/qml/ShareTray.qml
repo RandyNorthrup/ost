@@ -41,12 +41,18 @@ Popup {
     /// Without one Teams' tray (26304, testpc1 with no camera, 2026-12-12)
     /// has no Presenter mode section and no Content from camera.
     property bool cameraAvailable: true
+    /// Only the screen, a window and the content camera can be shared: a
+    /// meeting that called us in takes no presenter mode and no live content
+    /// (TASK-1238).
+    property bool screensOnly: false
+    readonly property bool modesShown: cameraAvailable && !screensOnly
+    readonly property bool whiteboardShown: !Backends.core.personalAccount && !screensOnly
     /// The room the Presenter mode section takes (its heading, radios and
     /// Add background, down to the Screen and Window labels) and the
     /// Content from camera row's, left out without a camera (measured
     /// against Teams' tray: its Screen label 90.3 higher, PowerPoint Live
     /// 61 more).
-    readonly property real presenterGap: cameraAvailable ? 0 : 90.3
+    readonly property real presenterGap: modesShown ? 0 : 90.3
     readonly property real cameraGap: cameraAvailable ? 0 : 61
     /// Your meeting policy's ScreenSharingMode (Teams' setScreenSharingMode,
     /// TASK-0642): "EntireScreen"; "SingleApplication", windows only;
@@ -71,7 +77,7 @@ Popup {
     signal pickBackground(var background)
     signal whiteboard()
     /// The Whiteboard row's room, left out for a personal account.
-    readonly property real whiteboardGap: Backends.core.personalAccount ? 60 : 0
+    readonly property real whiteboardGap: whiteboardShown ? 0 : 60
     /// Content from camera ▸ Whiteboard, Document or Video.
     signal contentCamera(string type)
     signal officeFile(string kind, var file)
@@ -163,9 +169,9 @@ Popup {
                 id: body
                 width: flick.width
                 // Teams' content: 622 (the last row ends at 621.7).
-                implicitHeight: 622 - tray.whiteboardGap - tray.presenterGap - tray.cameraGap
+                implicitHeight: (tray.screensOnly ? 359.7 : 622) - tray.whiteboardGap - tray.presenterGap - tray.cameraGap
                 Text {
-                    visible: tray.cameraAvailable
+                    visible: tray.modesShown
                     x: 23.7; y: 10; height: 20; verticalAlignment: Text.AlignVCenter
                     text: qsTr("Presenter mode")
                     font.family: tray.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: tray.th.text
@@ -175,7 +181,7 @@ Popup {
                 // the camera modes need the camera ("Turn on your camera
                 // to select this layout").
                 Row {
-                    visible: tray.cameraAvailable
+                    visible: tray.modesShown
                     x: 23.7; y: 41
                     spacing: 10
                     Repeater {
@@ -208,7 +214,7 @@ Popup {
                     }
                 }
                 SettingsParts.Button {
-                    visible: tray.cameraAvailable
+                    visible: tray.modesShown
                     x: 204.3; y: 42; label: qsTr("Add background")
                     onClicked: tray.drill = "backgrounds"
                 }
@@ -262,7 +268,7 @@ Popup {
                 // leaves it out and the rows below move up.
                 RowButton {
                     x: 23.7; y: 238.3 - tray.presenterGap; height: 36
-                    visible: !Backends.core.personalAccount
+                    visible: tray.whiteboardShown
                     accessibleName: qsTr("Share %1").arg(qsTr("Microsoft Whiteboard")) + " " + qsTr("Start Whiteboard")
                     title: qsTr("Microsoft Whiteboard")
                     subtitle: qsTr("Start Whiteboard")
@@ -292,6 +298,7 @@ Popup {
                 }
                 // PowerPoint Live and Excel Live.
                 OfficeSection {
+                    visible: !tray.screensOnly
                     y: 359.7 - tray.whiteboardGap - tray.presenterGap - tray.cameraGap
                     title: qsTr("PowerPoint Live")
                     subtitle: qsTr("See your notes, slides, and audience while you present.")
@@ -299,6 +306,7 @@ Popup {
                     onPicked: f => tray.officeFile("ppt", f)
                 }
                 OfficeSection {
+                    visible: !tray.screensOnly
                     y: 451.7 - tray.whiteboardGap - tray.presenterGap - tray.cameraGap
                     title: qsTr("Excel Live")
                     subtitle: qsTr("Share a workbook for everyone to work on together.")
@@ -306,6 +314,7 @@ Popup {
                     onPicked: f => tray.officeFile("excel", f)
                 }
                 Column {
+                    visible: !tray.screensOnly
                     x: 23.7; y: 555.7 - tray.whiteboardGap - tray.presenterGap - tray.cameraGap
                     spacing: 2
                     BrowseRow { icon: "onedrive-color"; colour: true; label: qsTr("Browse OneDrive"); onPicked: tray.browse("onedrive") }

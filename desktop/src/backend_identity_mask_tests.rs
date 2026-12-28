@@ -1502,6 +1502,8 @@ const NO_PEOPLE_SIGNALS: &[&str] = &[
     "headset_transfer_prompt",
     "height_changed",
     "hubble_results",
+    // The meeting that asks something first: its link and title.
+    "join_checks_asked",
     "loop_host_reply",
     "meeting_action_failed",
     "meeting_copilot_ready",

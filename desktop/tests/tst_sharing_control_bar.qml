@@ -45,6 +45,7 @@ Item {
         property var gave: null
         property string sidePane: ""
         property int micClicks: 0
+        property bool answeredMeeting: false
         function clock(s) { return "00:05" }
         function setPresenterMode(k) { modes = modes.concat([k]) }
         function screenControl(action, id) { gave = [action, id] }
@@ -132,6 +133,17 @@ Item {
             verify(!cam.enabled, "no video: disabled")
             compare(cam.Accessible.name, "Turn camera on")
             fakeCall.canVideo = true; fakeCall.cameraOn = true; fakeCall.hasAudio = true; fakeCall.muted = true
+        }
+        // A meeting that called us in takes a plain screen or window share:
+        // no presenter layouts, no annotation (Codex on #1131).
+        function test_an_answered_meeting_has_no_layout_or_annotate() {
+            const layout = barItem("Layout"), annotate = barItem("Annotate")
+            verify(layout.visible && annotate.visible)
+            fakeCall.answeredMeeting = true
+            verify(!layout.visible && !annotate.visible)
+            verify(barItem("Give control").visible && barItem("Stop sharing").visible)
+            fakeCall.answeredMeeting = false
+            verify(layout.visible && annotate.visible)
         }
         function test_others_keep_their_label() {
             const give = barItem("Give control")

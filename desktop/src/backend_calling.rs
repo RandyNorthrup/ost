@@ -54,10 +54,10 @@ pub mod qobject {
         #[qproperty(bool, call_camera_busy)]
         /// The call is a Teams meeting (joined from its link).
         #[qproperty(bool, call_meeting)]
-        /// The call shown is one we placed or joined (the call slot's
-        /// outgoing call): only such a call has End meeting. A meeting
-        /// that called us in is an answered call (Codex on #1131).
-        #[qproperty(bool, call_placed)]
+        /// The call shown is one we answered: a meeting that called us in is
+        /// such a call, and has no End meeting nor what else needs a join's
+        /// links (Codex on #1131).
+        #[qproperty(bool, call_answered)]
         /// The meeting's participants: [{id, name, role, active, server_muted, muted, …}].
         #[qproperty(QString, call_roster_json)]
         /// Whose camera shows where in a meeting: {mri: frame key}.
@@ -1405,6 +1405,16 @@ pub mod qobject {
         /// Open the pre-join for a meeting (a meeting-start notification's Join).
         #[qsignal]
         fn prejoin_requested(self: Pin<&mut CallBackend>, join_url: QString, title: QString);
+        /// A meeting that called us in asks something before it lets anyone
+        /// in, so the call wasn't answered: open its pre-join and ask there
+        /// (`reason`: "consentRequired" or "captchaRequired").
+        #[qsignal]
+        fn join_checks_asked(
+            self: Pin<&mut CallBackend>,
+            join_url: QString,
+            title: QString,
+            reason: QString,
+        );
         /// You typed RTT on another of your devices: Teams empties this
         /// device's RTT box.
         #[qsignal]
@@ -3138,7 +3148,7 @@ pub struct CallRust {
     call_peer_id: QString,
     call_video_offered: bool,
     call_meeting: bool,
-    call_placed: bool,
+    call_answered: bool,
     call_can_video: bool,
     call_camera_pending: bool,
     call_camera_busy: bool,
@@ -3430,6 +3440,31 @@ impl cxx_qt::Constructor<()> for qobject::CallBackend {
 
     fn initialize(self: Pin<&mut Self>, _: ()) {
         CALL.register(self);
+    }
+}
+
+impl CallRust {
+    /// A meeting's people kept here: who attended, who waits in its lobby,
+    /// who signs. Gone before another call's come.
+    pub(super) fn forget_meeting(&mut self) {
+        self.attendance = Default::default();
+        self.lobby_people.clear();
+        self.active_signers.clear();
+    }
+
+    /// The attendance list: who else than `me` (MRI, name) is here now.
+    pub(super) fn note_attendance(
+        &mut self,
+        me: (&str, &str),
+        roster: &[teams_cli::calling::roster::Participant],
+    ) {
+        let here: Vec<(String, String)> = roster
+            .iter()
+            .filter(|p| !p.id.eq_ignore_ascii_case(me.0) && p.active)
+            .map(|p| (p.id.clone(), p.name.clone()))
+            .collect();
+        self.attendance
+            .update(me, &here, teams_cli::clock::local_now());
     }
 }
 
@@ -4568,6 +4603,10 @@ impl qobject::CallBackend {
         // (Its roster went when it rang, `start_call_roster`: what came for
         // this call since is kept for the answer.)
         reset_meeting_policy_state();
+        // Nor its people and state (a list of who attended, for one), nor
+        // the hand raised in a meeting now held.
+        self.as_mut().clear_meeting_state();
+        calling::set_call_hand_raised(false);
         // A new call (a transfer's replacement too, in the same window)
         // starts peer to peer: its camera is the "remote" frame.
         calling::set_call_remote_frame(QString::default());
@@ -4715,6 +4754,7 @@ impl qobject::CallBackend {
             // meeting: what is presented there already).
             let initial_roster = call.initial_roster_event();
             let answered_id = call.call_id().unwrap_or_default();
+            let answered_tag = call.callback_tag();
             let result = async {
                 let auth = CallAuth::load(call.key()).await?;
                 teams_cli::calling::webrtc_audio::with_call_mute(
@@ -4903,7 +4943,8 @@ impl qobject::CallBackend {
                         return;
                     }
                     // Left while it was answered: no error to show.
-                    let cancelled = call_was_cancelled(&e);
+                    let asked = teams_cli::calling::join_checks::AskedFirst::of(&e).is_some();
+                    let cancelled = call_was_cancelled(&e) || withdrawn && asked;
                     if cancelled {
                         tracing::info!("answer withdrawn: {msg}");
                     } else {
@@ -4911,10 +4952,31 @@ impl qobject::CallBackend {
                         // Not answered, maybe still ringing at the service:
                         // its invitation delivered again is the person's
                         // second chance, and rings (TASK-1135).
-                        super::delivered::seen().forget_call(&answered_id);
+                        // (Not one we declined because its meeting asks.)
+                        if !asked {
+                            super::delivered::seen().forget_call(&answered_id);
+                        }
                     }
+                    // The meeting asks something first (its pre-meeting
+                    // consent, a CAPTCHA): declined, nothing of ours opened.
+                    let mut slot = call_slot().lock().await;
+                    let page = join_page(&mut slot, &e, withdrawn, &answered_id, answered_tag);
                     // A waiting call answered over a call: back to that call.
-                    let restored = call_waiting::restore(&qt, &mut *call_slot().lock().await);
+                    let restored = call_waiting::restore(&qt, &mut slot);
+                    drop(slot);
+                    if let Some(asked) = page {
+                        let _ = qt.queue(move |mut this| {
+                            if !restored {
+                                this.as_mut().end_call_ui();
+                            }
+                            this.as_mut().join_checks_asked(
+                                QString::from(asked.join_url.as_str()),
+                                QString::from(asked.title.as_str()),
+                                QString::from(asked.reason()),
+                            );
+                        });
+                        return;
+                    }
                     let _ = qt.queue(move |mut this| {
                         if !cancelled {
                             core_status(QString::from(msg.as_str()));
@@ -5355,6 +5417,7 @@ impl qobject::CallBackend {
         // recorders, nor its roster.)
         reset_meeting_policy_state();
         self.as_mut().start_call_roster();
+        self.as_mut().clear_meeting_state();
         calling::set_call_voicemail(matches!(placement, Placement::Voicemail));
         calling::set_call_attendant_test(matches!(placement, Placement::Attendant));
         let unnamed = peer.to_string().trim().is_empty();
@@ -5366,10 +5429,8 @@ impl qobject::CallBackend {
         calling::set_call_meet_now(false);
         calling::set_call_adhoc_meeting(false);
         calling::set_call_group(false);
-        calling::set_call_ai_indicator(false);
         self.as_mut().show_processing(Default::default());
         self.as_mut().reset_recording_consent();
-        self.as_mut().show_transcript(Vec::new(), true);
         self.as_mut().reset_captions();
         calling::set_call_muted(false);
         calling::set_call_state(QString::from("calling"));
@@ -5622,20 +5683,11 @@ impl qobject::CallBackend {
         calling::set_call_peer_id(QString::default());
         self.as_mut().rust_mut().roster.clear();
         calling::set_call_roster_json(QString::from("[]"));
-        calling::set_call_video_json(QString::from("{}"));
-        calling::set_call_speaker_mri(QString::default());
-        calling::set_call_speakers_json(QString::default());
         self.as_mut().rust_mut().hand_pending = None;
         self.as_mut().rust_mut().roster_hand = false;
-        calling::set_call_speaking_json(QString::from("[]"));
-        self.as_mut().rust_mut().active_signers.clear();
-        calling::set_call_signing_json(QString::from("[]"));
-        calling::set_call_muted_by_meeting(false);
         // (The last meeting's capability doesn't carry over: TASK-0642.)
         reset_meeting_policy_state();
-        calling::set_call_share_mri(QString::default());
-        self.as_mut().rust_mut().lobby_people.clear();
-        calling::set_call_lobby_json(QString::from("[]"));
+        self.as_mut().clear_meeting_state();
         calling::set_call_invite_url(QString::default());
         calling::set_call_thread_id(QString::from(chat_id.as_str()));
         self.as_mut().load_call_chat_members();
@@ -5649,10 +5701,8 @@ impl qobject::CallBackend {
             kind,
             Some(teams_cli::calling::signaling::GroupCallKind::Ring)
         ));
-        calling::set_call_ai_indicator(false);
         self.as_mut().show_processing(Default::default());
         self.as_mut().reset_recording_consent();
-        self.as_mut().show_transcript(Vec::new(), true);
         self.as_mut().reset_captions();
         calling::set_call_meeting(true);
         calling::set_call_video_offered(false);
@@ -6967,8 +7017,39 @@ call.mute_flag().as_ref(),
         }
     }
 
-    /// Show the meeting's lock and attendee restrictions; `notify` for a
-    /// change while we're in it (Teams' locked / unlocked notice).
+    /// What the window keeps of a meeting's people and state: gone before
+    /// another call or meeting is shown, joined, placed or answered (the
+    /// attendance list named the last meeting's people; Codex on #1131). A
+    /// call held meanwhile brings its own back ([`call_waiting`]).
+    fn clear_meeting_state(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().forget_meeting();
+        calling::set_call_end_reason(QString::default());
+        calling::set_call_lobby_json(QString::from("[]"));
+        calling::set_call_video_json(QString::from("{}"));
+        calling::set_call_speaker_mri(QString::default());
+        calling::set_call_speakers_json(QString::default());
+        calling::set_call_speaking_json(QString::from("[]"));
+        calling::set_call_signing_json(QString::from("[]"));
+        calling::set_call_share_mri(QString::default());
+        calling::set_call_muted_by_meeting(false);
+        calling::set_call_speaking_while_muted(false);
+        calling::set_call_meeting_locked(false);
+        calling::set_call_attendee_restrictions(0);
+        calling::set_call_participant_renaming(false);
+        calling::set_call_timer_json(QString::default());
+        calling::set_call_ai_indicator(false);
+        calling::set_call_ai_available(false);
+        calling::set_call_copilot_only(false);
+        calling::set_call_copilot_running(false);
+        calling::set_call_ai_facilitator(false);
+        calling::set_call_ai_facilitator_voice(false);
+        calling::set_call_ai_on(false);
+        calling::set_call_interpreter_json(QString::default());
+        teams_cli::calling::ai_interpreter::set_listening(None);
+        calling::set_call_stream_json(QString::default());
+        self.show_transcript(Vec::new(), true);
+    }
+
     /// The call window set for a meeting about to be joined (or resumed):
     /// its title, links and an empty roster.
     /// (`keep_mute`: a move's, or a meeting shown again: the mic stays as
@@ -6994,23 +7075,13 @@ call.mute_flag().as_ref(),
         // before its roster is cleared and the thread changes, so no mask is
         // made for it from an empty roster (Codex).
         reset_meeting_policy_state();
-        calling::set_call_end_reason(QString::default());
+        self.as_mut().clear_meeting_state();
         calling::set_call_peer(title);
         calling::set_call_peer_id(QString::default());
         self.as_mut().rust_mut().roster.clear();
         calling::set_call_roster_json(QString::from("[]"));
-        calling::set_call_video_json(QString::from("{}"));
-        calling::set_call_speaker_mri(QString::default());
-        calling::set_call_speakers_json(QString::default());
         self.as_mut().rust_mut().hand_pending = None;
         self.as_mut().rust_mut().roster_hand = false;
-        calling::set_call_speaking_json(QString::from("[]"));
-        self.as_mut().rust_mut().active_signers.clear();
-        calling::set_call_signing_json(QString::from("[]"));
-        calling::set_call_muted_by_meeting(false);
-        calling::set_call_share_mri(QString::default());
-        self.as_mut().rust_mut().lobby_people.clear();
-        calling::set_call_lobby_json(QString::from("[]"));
         calling::set_call_invite_url(QString::default());
         calling::set_call_thread_id(QString::from(link.thread_id.as_str()));
         self.as_mut().load_call_chat_members();
@@ -7023,34 +7094,18 @@ call.mute_flag().as_ref(),
         if !keep_mute {
             calling::set_call_muted(false);
         }
-        self.as_mut().rust_mut().attendance = Default::default();
         calling::set_call_scheduled(true);
         calling::set_call_adhoc_meeting(false);
         calling::set_call_group(false);
-        calling::set_call_meeting_locked(false);
-        calling::set_call_attendee_restrictions(0);
         calling::set_call_share_meeting(QString::default());
         calling::set_call_sharing_server_muted(false);
         calling::set_call_cannot_unmute_self(false);
-        calling::set_call_participant_renaming(false);
-        calling::set_call_speaking_while_muted(false);
-        calling::set_call_timer_json(QString::default());
-        calling::set_call_ai_indicator(false);
-        calling::set_call_ai_available(false);
-        calling::set_call_copilot_only(false);
-        calling::set_call_copilot_running(false);
-        calling::set_call_ai_facilitator(false);
         calling::set_call_meet_now(false);
-        calling::set_call_interpreter_json(QString::default());
-        teams_cli::calling::ai_interpreter::set_listening(None);
-        calling::set_call_ai_facilitator_voice(false);
-        calling::set_call_ai_on(false);
         self.as_mut().show_processing(Default::default());
         self.as_mut().reset_recording_consent();
         calling::set_call_meeting_info_json(QString::default());
         calling::set_call_phone_json(QString::default());
         calling::set_call_event_json(QString::default());
-        calling::set_call_stream_json(QString::default());
         stop_stream_proxy();
         calling::set_call_notes_url(QString::default());
         NOTES_OPEN.store(false, Ordering::Relaxed);
@@ -7058,7 +7113,6 @@ call.mute_flag().as_ref(),
         // The meeting left's Meeting options aren't this one's (TASK-1134):
         // the dialog reads this meeting's when it opens.
         calling::set_call_controls_json(QString::default());
-        self.as_mut().show_transcript(Vec::new(), true);
         self.as_mut().reset_captions();
     }
 
@@ -7173,6 +7227,8 @@ call.mute_flag().as_ref(),
         calling::set_call_state(QString::from(if in_lobby { "lobby" } else { "connected" }));
     }
 
+    /// Show the meeting's lock and attendee restrictions; `notify` for a
+    /// change while we're in it (Teams' locked / unlocked notice).
     pub(super) fn show_capability(
         mut self: Pin<&mut Self>,
         cap: teams_cli::calling::meeting_options::MeetingCapability,
@@ -9892,7 +9948,7 @@ call.mute_flag().as_ref(),
         };
         let qt2 = qt.clone();
         runtime().spawn(async move {
-            let result = outgoing_op(|call| call.raise_hand_op(up, tone))
+            let result = raise_hand_op(up, tone)
                 .await
                 .unwrap_or_else(|| Err(anyhow::anyhow!("Raise hand is for meetings")));
             if let Err(e) = result {
@@ -11943,17 +11999,10 @@ call.mute_flag().as_ref(),
             .collect();
         // The attendance list: who else is here now.
         if calling::call_meeting() && !roster.is_empty() {
-            let here: Vec<(String, String)> = roster
-                .iter()
-                .filter(|p| p.id != me && p.active)
-                .map(|p| (p.id.clone(), p.name.clone()))
-                .collect();
             let (mri, name) = (core_user_mri(), core_user_name());
-            self.as_mut().rust_mut().attendance.update(
-                (&mri, &name),
-                &here,
-                teams_cli::clock::local_now(),
-            );
+            self.as_mut()
+                .rust_mut()
+                .note_attendance((&mri, &name), &roster);
         }
         // Whoever we invited and is now in the call stops "Calling...".
         let joined: Vec<String> = roster
@@ -12030,6 +12079,9 @@ call.mute_flag().as_ref(),
             role.as_deref(),
             me.starts_with("8:teamsvisitor:"),
         );
+        // (Admit and Deny go over a join's links: a meeting that called us in
+        // isn't shown its lobby, TASK-1238.)
+        let shown = shown && !self.rust().call_ids.is_answered();
         let people: Vec<serde_json::Value> = if shown {
             self.rust()
                 .lobby_people
@@ -12344,9 +12396,7 @@ call.mute_flag().as_ref(),
         let name = name.to_string();
         let tone = u8::try_from(skin_tone.clamp(0, 5)).unwrap_or(0);
         runtime().spawn(async move {
-            let Some(result) =
-                outgoing_request(|call| call.send_reaction_request(&name, tone)).await
-            else {
+            let Some(result) = send_reaction(&name, tone).await else {
                 return;
             };
             if let Err(e) = result {
@@ -13699,6 +13749,25 @@ pub(crate) fn sort_cameras(cameras: &mut [(String, i64, u32)], focus: &[String],
 /// outgoing's 487 "Call cancelled"), which is no error to show.
 fn call_was_cancelled(e: &anyhow::Error) -> bool {
     format!("{e:#}").contains("Call cancelled")
+}
+
+/// The Join page to open when an answer ended with `e` because the meeting
+/// asks something before it lets anyone in: none for one left meanwhile, nor
+/// for an invitation that names no meeting (the error says it then). The
+/// declined invitation's late events (`id`, `tag`) are no call's of ours.
+pub(super) fn join_page(
+    slot: &mut CallSlot,
+    e: &anyhow::Error,
+    left: bool,
+    id: &str,
+    tag: Option<String>,
+) -> Option<teams_cli::calling::join_checks::AskedFirst> {
+    let asked = teams_cli::calling::join_checks::AskedFirst::of(e)?;
+    if !id.is_empty() {
+        slot.left_calls.push(id.to_string());
+    }
+    slot.left_tags.extend(tag);
+    (!left && !asked.join_url.is_empty()).then(|| asked.clone())
 }
 
 /// Whether Leave came for the call being answered: its cancel, kept as a

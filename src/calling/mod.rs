@@ -270,6 +270,10 @@ pub struct CallNotification {
     /// a join's response has them.
     #[serde(skip)]
     pub conversation: Option<serde_json::Value>,
+    /// What the meeting asks of us before it lets us in, as that answer
+    /// says it.
+    #[serde(skip)]
+    pub join_checks: join_checks::JoinChecks,
     /// That join as it was sent: our participant and the callbacks it
     /// registered, for UpdateConversationLinks (TASK-1041).
     #[serde(skip)]

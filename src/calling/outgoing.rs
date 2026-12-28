@@ -297,7 +297,7 @@ impl Net {
 }
 
 /// A published state's id in a publishState reply.
-fn published_state_id(reply: &serde_json::Value) -> Option<String> {
+pub(super) fn published_state_id(reply: &serde_json::Value) -> Option<String> {
     reply
         .pointer("/publishStateResponse/stateId")
         .or_else(|| reply.pointer("/publishStateResponse/publishedState/stateId"))
@@ -703,17 +703,7 @@ impl OutgoingCall {
             let Some(link) = self.state_links.0.clone() else {
                 return Op::fail(anyhow::anyhow!("This meeting doesn't take raised hands"));
             };
-            let body = serde_json::json!({
-                "from": from,
-                "publishedState": {
-                    "content": { "skinTone": skin_tone.min(5) },
-                    // Teams' publish levels are "user" and "endpoint"; a
-                    // state about yourself has no scope.
-                    "level": "user",
-                    "stateType": "raiseHands",
-                    "sequenceNumber": self.state_seq,
-                },
-            });
+            let body = super::meeting_options::raise_hand_body(&from, skin_tone, self.state_seq);
             return Op::new(
                 async move { net.post(&link, &body, "Raise hand").await },
                 |call: &mut Self, reply| {
@@ -733,7 +723,7 @@ impl OutgoingCall {
         let Some(id) = self.hand.take() else {
             return Op::fail(anyhow::anyhow!("Your raised hand isn't known yet"));
         };
-        let body = serde_json::json!({ "from": from, "sequenceNumber": self.state_seq, "scope": "specified", "stateIds": [id] });
+        let body = super::meeting_options::lower_hand_body(&from, &id, self.state_seq);
         Op::request(async move {
             net.post(&link, &body, "Lower hand").await?;
             Ok(())
@@ -4647,7 +4637,7 @@ pub const SKIN_TONE_REACTIONS: [&str; 6] =
 /// A Reaction message: Teams' `{id, name, count: 1, attributes:
 /// {skinTone}}` (sendMeetingReaction's attributes), the tone only for the
 /// reactions that have one.
-fn reaction_body(
+pub(super) fn reaction_body(
     me: &serde_json::Value,
     name: &str,
     operation: &str,
@@ -6008,6 +5998,21 @@ impl MeetingLink {
             self.thread_id.replace(':', "%3A").replace('@', "%40"),
             self.message_id
         ))
+    }
+
+    /// The join link that names it ([`Self::parse`] reads it back).
+    pub fn join_url(&self) -> String {
+        let path = format!(
+            "https://teams.microsoft.com/l/meetup-join/{}/{}",
+            self.thread_id.replace(':', "%3a").replace('@', "%40"),
+            self.message_id
+        );
+        match (&self.organizer_id, &self.tenant_id) {
+            (Some(o), Some(t)) => {
+                format!("{path}?context=%7b%22Tid%22%3a%22{t}%22%2c%22Oid%22%3a%22{o}%22%7d")
+            }
+            _ => path,
+        }
     }
 
     /// The meeting's chat on Teams on the web (its Notes tab is there).

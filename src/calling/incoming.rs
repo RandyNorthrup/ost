@@ -41,6 +41,9 @@ pub struct IncomingCall {
     /// The sign-in it came to (TASK-1172): its requests go with this
     /// account's token, or its own, never another account's.
     key: super::call_account::CallKey,
+    /// What its meeting has asked for since the attach
+    /// ([`Self::note_join_checks`]).
+    checks: super::join_checks::JoinChecks,
 }
 
 /// A meeting's thread: a meeting's own chat (`19:meeting_…@thread.v2`) or
@@ -92,6 +95,7 @@ impl IncomingCall {
                 group_thread,
                 context,
                 key: super::call_account::CallKey::of_store(),
+                checks: Default::default(),
             });
         }
         let notification = super::parse_call_notification(json)?;
@@ -109,7 +113,68 @@ impl IncomingCall {
             group_thread: group_thread_of(&v),
             context: super::call_toast::ToastContext::from_push(&v),
             key: super::call_account::CallKey::of_store(),
+            checks: Default::default(),
         })
+    }
+
+    /// An update of the meeting's (`update`) while it rings: what it asks
+    /// of us (`me`) before it lets us in counts as the attach's answer
+    /// does. Whether it asks anything.
+    pub fn note_join_checks(&mut self, update: &serde_json::Value, me: &str) -> bool {
+        let asked = super::join_checks::join_checks(update, me);
+        self.checks.merge(&asked);
+        asked.any()
+    }
+
+    /// The Join page of the meeting it calls us into, which asks `checks`:
+    /// its link and title from the attach's answer (`n`), else by the
+    /// meeting's thread.
+    fn asked_first(
+        &self,
+        n: &CallNotification,
+        checks: super::join_checks::JoinChecks,
+    ) -> super::join_checks::AskedFirst {
+        use super::outgoing::MeetingLink;
+        let details = n
+            .meeting_details
+            .as_ref()
+            .map(|d| serde_json::json!({ "meetingDetails": d }));
+        let info = n
+            .conversation
+            .iter()
+            .chain(&details)
+            .find_map(super::meeting_info::from_join_response)
+            .unwrap_or_default();
+        // The post a channel's meeting belongs to (a meeting's own chat
+        // needs none).
+        let post = self
+            .forked
+            .as_ref()
+            .and_then(|v| str_at(v, "/groupChat/messageId"))
+            .filter(|m| !m.is_empty() && m.bytes().all(|b| b.is_ascii_digit()));
+        let link = self.meeting_thread().map(|thread| {
+            let (organizer, tenant) = (&info.organizer_id, &info.tenant_id);
+            let mut link = MeetingLink::for_chat(&thread, &info.full_join_url, organizer, tenant)
+                .unwrap_or_else(|| MeetingLink {
+                    thread_id: thread,
+                    message_id: "0".into(),
+                    organizer_id: None,
+                    tenant_id: None,
+                    meeting_data: None,
+                });
+            if let Some(post) = post
+                && link.message_id == "0"
+                && link.thread_id.ends_with("@thread.tacv2")
+            {
+                link.message_id = post;
+            }
+            link.join_url()
+        });
+        super::join_checks::AskedFirst {
+            checks,
+            join_url: link.unwrap_or_default(),
+            title: info.title,
+        }
     }
 
     /// The sign-in this call came to ([`super::call_account`]).
@@ -1483,6 +1548,19 @@ async fn attach(
         .and_then(|r| r.get("participants"))
         .filter(|p| p.is_object())
         .cloned();
+    // What the meeting asks before it lets us in (its pre-meeting consent, a
+    // CAPTCHA), whichever part of the reply says so.
+    let outputs = reply
+        .get("additionalActionResponses")
+        .and_then(|a| a.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r.get("output"));
+    for part in outputs.chain([&reply]) {
+        notification
+            .join_checks
+            .merge(&super::join_checks::join_checks(part, &me.id));
+    }
     // The join's answer itself: the conversation's links (captions need
     // updateEndpointMetadata and addParticipant) and the recorder's state.
     notification.conversation = reply
@@ -1598,8 +1676,12 @@ pub struct ActiveCall {
     /// stand on it, as a joined meeting keeps it (TASK-1200), from the
     /// attach's answer and the conversation's updates.
     recording_consent: super::recording_consent::Standing,
-    /// The sequence number of our last published state (our consent).
+    /// The sequence number of our last published state (our consent, our
+    /// raised hand).
     state_seq: u64,
+    /// Our raised hand's state id in a meeting we were invited into: lowering
+    /// it names it.
+    hand: Option<String>,
     /// This call's turn for operations that change it (hold and resume,
     /// re-offers): see [`super::call_request`].
     ops: OpQueue,
@@ -1858,6 +1940,7 @@ impl ActiveCall {
             invited: Vec::new(),
             recording_consent: Default::default(),
             state_seq: 0,
+            hand: None,
             ops: Default::default(),
             endpoint_state: None,
             server_muted: Default::default(),
@@ -1984,6 +2067,7 @@ impl ActiveCall {
             invited: Vec::new(),
             recording_consent: Default::default(),
             state_seq: 0,
+            hand: None,
             ops: Default::default(),
             endpoint_state: None,
             server_muted: Default::default(),
@@ -2106,6 +2190,83 @@ impl ActiveCall {
                 Ok(call.recording_consent())
             },
         )
+    }
+
+    /// Raise or lower our hand in a meeting that called us in, as a joined
+    /// meeting does ([`super::outgoing::OutgoingCall::raise_hand_op`]), over
+    /// this call's own conversation links.
+    pub fn raise_hand_op(&mut self, auth: &CallAuth, up: bool, skin_tone: u8) -> Op<Self, ()> {
+        let link = self.conversation_link(if up { "publishState" } else { "removeState" });
+        let Some(link) = link else {
+            return Op::fail(anyhow::anyhow!("This meeting doesn't take raised hands"));
+        };
+        let from = match self.me_json() {
+            Ok(from) => from,
+            Err(e) => return Op::fail(e),
+        };
+        let body = if up {
+            self.state_seq += 1;
+            super::meeting_options::raise_hand_body(&from, skin_tone, self.state_seq)
+        } else {
+            let Some(id) = self.hand.take() else {
+                return Op::fail(anyhow::anyhow!("Your raised hand isn't known yet"));
+            };
+            self.state_seq += 1;
+            super::meeting_options::lower_hand_body(&from, &id, self.state_seq)
+        };
+        let what = if up { "Raise hand" } else { "Lower hand" };
+        let (http, token) = (auth.http.clone(), auth.skype_token.token.clone());
+        Op::new(
+            async move { cc_request(&http, &token, reqwest::Method::POST, &link, &body, what).await },
+            move |call: &mut Self, reply| {
+                let reply = reply?;
+                // (The roster may have named it meanwhile: note_hand.)
+                if up && let Some(id) = super::outgoing::published_state_id(&reply) {
+                    call.hand = Some(id);
+                }
+                tracing::info!(up, has_id = call.hand.is_some(), "hand (answered call)");
+                Ok(())
+            },
+        )
+    }
+
+    /// Our raised hand's state id from the roster, when the publish reply
+    /// didn't carry it.
+    pub fn note_hand(&mut self, id: Option<String>) {
+        if self.hand.is_none() {
+            self.hand = id;
+        }
+    }
+
+    /// Send a meeting reaction in a meeting that called us in, as a joined
+    /// one does ([`super::outgoing::OutgoingCall::send_reaction_request`]).
+    pub fn send_reaction_request(&self, auth: &CallAuth, name: &str, skin_tone: u8) -> Request<()> {
+        let ready = self
+            .conversation_link("sendMessage")
+            .context("This meeting doesn't take reactions")
+            .and_then(|link| Ok((link, self.me_json()?)));
+        let (http, token) = (auth.http.clone(), auth.skype_token.token.clone());
+        let name = name.to_string();
+        Box::pin(async move {
+            let (link, me) = ready?;
+            let body = super::outgoing::reaction_body(
+                &me,
+                &name,
+                &uuid::Uuid::new_v4().to_string(),
+                &uuid::Uuid::new_v4().to_string(),
+                skin_tone,
+            );
+            cc_request(
+                &http,
+                &token,
+                reqwest::Method::POST,
+                &link,
+                &body,
+                "Reaction",
+            )
+            .await?;
+            Ok(())
+        })
     }
 
     /// The meeting's recorder is in the call with a command URL.
@@ -3344,6 +3505,33 @@ pub async fn decline(http: &reqwest::Client, skype_token: &str, call: &IncomingC
     }
 }
 
+/// The invitation `call`, attached as `n`, unless its meeting asks for
+/// something nobody has answered before it lets us in (its pre-meeting
+/// consent, a CAPTCHA): then it's declined, and nothing of ours is sent or
+/// opened. A meeting's Join page asks ([`super::join_checks::AskedFirst`]).
+async fn declined_if_asked_first(
+    http: &reqwest::Client,
+    skype_token: &str,
+    call: &IncomingCall,
+    n: &CallNotification,
+) -> Result<()> {
+    let mut checks = call.checks.clone();
+    checks.merge(&n.join_checks);
+    if !checks.any() {
+        return Ok(());
+    }
+    tracing::info!(
+        consent = checks.consent,
+        captcha = checks.captcha,
+        "the meeting asks before anyone joins: not answered"
+    );
+    if let Err(e) = decline(http, skype_token, call).await {
+        // (Not answered all the same: it rings out.)
+        tracing::warn!("the invitation wasn't declined: {e:#}");
+    }
+    Err(call.asked_first(n, checks).into())
+}
+
 /// Answer a call: send the SDP answer, start audio (and video when asked
 /// for and offered), then accept. `microphone_on` is what the caller is told
 /// about our microphone; the session itself starts unmuted unless it is false.
@@ -3364,7 +3552,7 @@ pub async fn answer(
 pub async fn answer_unless_left(
     http: &reqwest::Client,
     skype_token: &str,
-    call: IncomingCall,
+    mut call: IncomingCall,
     with_video: bool,
     microphone_on: bool,
     left: impl std::future::Future,
@@ -3393,12 +3581,14 @@ pub async fn answer_unless_left(
         Some(v) => local_participant(Some(v), endpoint)?,
         None => local_participant_for(None, call.callback_tag(), endpoint)?,
     });
-    let notification = match (call.notification, call.attached, &call.forked, &me) {
-        (Some(n), _, _, _) => n,
-        (None, Some(n), _, _) => n,
-        (None, None, Some(v), Some(me)) => attach(http, skype_token, v, me).await?,
+    let attached = call.notification.clone().or(call.attached.take());
+    let notification = match (attached, &call.forked, &me) {
+        (Some(n), _, _) => n,
+        (None, Some(v), Some(me)) => attach(http, skype_token, v, me).await?,
         _ => anyhow::bail!("Not a call invitation"),
     };
+    // A meeting that asks before it lets anyone in: not answered.
+    declined_if_asked_first(http, skype_token, &call, &notification).await?;
     // A meeting that needs our agreement to its recording now (one already
     // runs): answered with the mic muted and no camera, before any media
     // starts, until we agree (TASK-1200; Teams stops our audio and video
@@ -3657,6 +3847,7 @@ async fn answer_notification(
         invited: Vec::new(),
         recording_consent: Default::default(),
         state_seq: 0,
+        hand: None,
         ops: OpQueue::default(),
         endpoint_state: None,
         server_muted: Default::default(),
@@ -3793,6 +3984,7 @@ async fn answer_webrtc(
         invited: Vec::new(),
         recording_consent: Default::default(),
         state_seq: 0,
+        hand: None,
         ops: OpQueue::default(),
         endpoint_state: None,
         server_muted: Default::default(),
@@ -3939,6 +4131,7 @@ async fn answer_meeting_offer(
         invited: Vec::new(),
         recording_consent: Default::default(),
         state_seq: 0,
+        hand: None,
         ops: OpQueue::default(),
         endpoint_state: None,
         server_muted: Default::default(),
