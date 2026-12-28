@@ -398,7 +398,9 @@ To choose yourself, set `QTWEBENGINE_CHROMIUM_FLAGS` before OST starts; OST
 then adds nothing of this and says so in that line:
 
 - `QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu-compositing`: web pages without
-  the GPU's help, where OST didn't notice that they stay blank.
+  the GPU's help, where OST didn't notice that they stay blank, and in OST
+  0.6 and earlier, which don't ask the driver. From a terminal:
+  `QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu-compositing ost-desktop`.
   `--disable-gpu` takes the GPU from them altogether.
 - `QTWEBENGINE_CHROMIUM_FLAGS=` (empty): no flags, whatever the driver.
 
