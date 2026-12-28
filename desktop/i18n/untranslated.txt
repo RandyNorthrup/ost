@@ -618,6 +618,26 @@
 "almost %1"		ManageTeam.qml:170	
 "also works with"		ProfileCard.qml:543	
 "less than a minute"		ManageTeam.qml:160	
+"a delete"		user_actions.rs:944	
+"a follow"		user_actions.rs:952	
+"a forward"		user_actions.rs:960	
+"a hide"		user_actions.rs:955	
+"a mute"		user_actions.rs:954	
+"a pin"		user_actions.rs:946	
+"a reaction"		user_actions.rs:942	
+"a rename"		user_actions.rs:953	
+"a save"		user_actions.rs:951	
+"adding people"		user_actions.rs:958	
+"an answer to a chat request"		user_actions.rs:961	
+"an undone delete"		user_actions.rs:945	
+"an unpin"		user_actions.rs:947	
+"clearing the history"		user_actions.rs:957	
+"leaving"		user_actions.rs:956	
+"mark as read"		user_actions.rs:949	
+"mark as unread"		user_actions.rs:948	
+"removing a link preview"		user_actions.rs:950	
+"removing someone"		user_actions.rs:959	
+"your edit"		user_actions.rs:943	
 "more options"		OutlookFormPane.qml:214	
 "over %1"		ManageTeam.qml:170	
 "selected"	x.roomremote:app_remote_layout_option_selected	RoomRemotePane.qml:196	unknown id

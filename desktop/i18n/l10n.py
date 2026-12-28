@@ -351,6 +351,8 @@ RUST_LATER = {
     ],
     # A search domain's heading: (text, id).
     "autosuggest.rs": [r"\(\s*" + _RUST_LIT + r'\s*,\s*"(autosuggest:[^"]*)"\s*,?\s*\)'],
+    # named(): what a waiting action is, by its kind.
+    "user_actions.rs": [r"\bKind::\w+\s*=>\s*" + _RUST_LIT],
 }
 # tr() itself, handed on under another path.
 RUST_WRAPPERS = {"backend.rs": ("source",)}
