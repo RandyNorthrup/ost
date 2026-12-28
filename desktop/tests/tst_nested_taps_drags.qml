@@ -105,12 +105,8 @@ Item {
         }
         function test_a_drag_from_a_card_scrolls_the_list(row) {
             const c = chat(row), steps = 12
-            if (row.touch) {
-                const t = touchEvent(board)
-                t.press(0, board, c.x, c.y).commit()
-                for (let i = 1; i <= steps; ++i) t.move(0, board, c.x, c.y + 10 * i).commit()
-                t.release(0, board, c.x, c.y + 10 * steps).commit()
-            } else {
+            if (row.touch) fingerDrag(board, c.x, c.y, 10 * steps)
+            else {
                 mousePress(board, c.x, c.y)
                 for (let i = 1; i <= steps; ++i) mouseMove(board, c.x, c.y + 10 * i)
                 mouseRelease(board, c.x, c.y + 10 * steps)
