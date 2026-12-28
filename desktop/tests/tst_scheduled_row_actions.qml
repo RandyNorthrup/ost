@@ -56,6 +56,20 @@ Item {
             h.startEdit(m)
             compare(h.editingId, "", "E doesn't open its edit")
         }
+        // One Teams hasn't yet (TASK-1002) has nothing to edit or delete
+        // there; while an edit is on its way, no other one starts.
+        function test_on_its_way_data() {
+            return [{ tag: "scheduling", menu: [] }, { tag: "waiting", menu: [] },
+                    { tag: "saving", menu: ["delete-scheduled"] }, { tag: "unsaved", menu: ["delete-scheduled"] }]
+        }
+        function test_on_its_way(d) {
+            const h = host()
+            const m = row(d.tag)
+            verify(!theme.scheduledEditable(m), "no Edit act")
+            compare(keys(h, m), d.menu)
+            h.startEdit(m)
+            compare(h.editingId, "", "E doesn't open its edit")
+        }
         function test_a_failed_cancel_offers_them_again() {
             const h = host()
             for (const st of ["", "failed"]) {

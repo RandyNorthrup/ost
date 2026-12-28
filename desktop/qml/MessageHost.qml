@@ -371,8 +371,9 @@ Item {
         // A scheduled message (Teams: Delete, which cancels it, and
         // Translation; translating it before it's sent isn't built). Its
         // cancel on its way: nothing until it's answered (TASK-1178); sent
-        // first: Delete takes its note away.
-        if (m.scheduled_at) return m.cancel_state === "cancelling" ? [] : [{ key: "delete-scheduled", label: qsTr("Delete"), icon: "delete-menu-20", keys: "Del" }]
+        // first: Delete takes its note away. One Teams hasn't yet has
+        // nothing to delete there (TASK-1002).
+        if (m.scheduled_at) return ["cancelling", "scheduling", "waiting"].indexOf(m.cancel_state) >= 0 ? [] : [{ key: "delete-scheduled", label: qsTr("Delete"), icon: "delete-menu-20", keys: "Del" }]
         const own = m.mine === true
         const out = []
         const save = m.saved

@@ -166,21 +166,27 @@ QtObject {
     function time(d) { return fmtTime(d, regional.shortTime) }
     /// A scheduled message's line (TASK-1178): when it goes, or what its
     /// cancel came to (cancel_state), and whether its list may be out of
-    /// date (list_stale: the last read failed).
+    /// date (list_stale: the last read failed). One on its way to Teams
+    /// looks scheduled at once, as in Teams ("scheduling"; an edit of one:
+    /// "saving"), and says it isn't yet when that takes long, as Teams
+    /// doesn't (TASK-1002).
     function scheduleLine(m) {
         const when = qsTr("Sending on %1 at %2").arg(fmtDate(new Date(m.scheduled_at), "dddd, MMM d")).arg(time(new Date(m.scheduled_at)))
         switch (m.cancel_state) {
         case "cancelling": return qsTr("Canceling…")
         case "failed": return qsTr("Couldn't cancel. %1").arg(when)
         case "sent": return qsTr("Sent before it could be canceled")
+        case "waiting": return qsTr("Not scheduled yet. %1").arg(when)
+        case "unsaved": return qsTr("Edit not saved yet. %1").arg(when)
         }
         return m.list_stale ? qsTr("%1 (may be out of date)").arg(when) : when
     }
     /// Whether a scheduled message's row offers Edit (TASK-1178): not
     /// while its cancel is on its way (an edit saved then would go onto a
     /// message about to be deleted) nor once it was sent first (only its
-    /// note's Delete is left); a cancel that failed offers it again.
-    function scheduledEditable(m) { return !!m && m.cancel_state !== "cancelling" && m.cancel_state !== "sent" }
+    /// note's Delete is left); a cancel that failed offers it again. Nor
+    /// while the message or an edit of it is on its way (TASK-1002).
+    function scheduledEditable(m) { return !!m && ["", "failed"].indexOf(m.cancel_state || "") >= 0 }
     function longTime(d) { return fmtTime(d, regional.longTime) }
     function date(d) { return fmtDate(d, regional.shortDate) }
     /// This year's dates leave the year out, as Teams.

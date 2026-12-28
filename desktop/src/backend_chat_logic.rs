@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, HashSet, VecDeque};
 use serde_json::{Value, json};
 use teams_cli::{api::messages::MessageView, calling::outgoing};
 
+use super::chat::on_its_way;
 use super::{
     LOCALIZE_AT_ONCE, TeamsClient, api, in_conversation, localize_message, window_channel,
 };
@@ -69,19 +70,27 @@ pub(super) fn displayed(conversation: &str, chat: Option<&str>, channels: &[Stri
 }
 
 /// scheduledJson's rows: `list`'s shown in `chat` or `channels`, each
-/// with what its cancel came to (TASK-1178; `stale`: the last read failed).
+/// with what its cancel came to (TASK-1178; `stale`: the last read failed),
+/// and those still on their way to Teams (TASK-1002).
 pub(super) fn scheduled_json(
     list: &[Scheduled],
     chat: Option<&str>,
     channels: &[String],
     stale: bool,
 ) -> String {
-    let mut rows: Vec<Value> = list
+    let rows = list
         .iter()
         .filter(|s| displayed(&s.conversation, chat, channels))
         .filter_map(|s| serde_json::to_value(s).ok())
         .collect();
-    crate::scheduled_cancels::decorate(&mut rows, stale, |c| displayed(c, chat, channels));
+    decorated(rows, chat, channels, stale)
+}
+
+fn decorated(mut rows: Vec<Value>, chat: Option<&str>, channels: &[String], stale: bool) -> String {
+    let shown = |c: &str| displayed(c, chat, channels);
+    on_its_way::add_rows(&mut rows, shown);
+    crate::scheduled_cancels::decorate(&mut rows, stale, shown);
+    on_its_way::say(&mut rows);
     serde_json::to_string(&rows).unwrap_or_else(|_| "[]".into())
 }
 
@@ -93,14 +102,13 @@ pub(super) fn redecorated(
     channels: &[String],
     stale: bool,
 ) -> String {
-    let mut rows: Vec<Value> = serde_json::from_str::<Vec<Value>>(json)
+    let rows = serde_json::from_str::<Vec<Value>>(json)
         .unwrap_or_default()
         .into_iter()
         // (A sent-first row is put back by decorate while it's kept.)
         .filter(|r| r["cancel"].as_str() != Some("sent"))
         .collect();
-    crate::scheduled_cancels::decorate(&mut rows, stale, |c| displayed(c, chat, channels));
-    serde_json::to_string(&rows).unwrap_or_else(|_| "[]".into())
+    decorated(rows, chat, channels, stale)
 }
 
 /// missedChannelsJson: your posts that some of their channels didn't get,

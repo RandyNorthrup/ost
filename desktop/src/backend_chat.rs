@@ -10098,6 +10098,8 @@ impl qobject::ChatBackend {
             self.as_mut().rust_mut().scheduled_chat = id.clone();
             self.as_mut().rust_mut().scheduled_stale = false;
             self.as_mut().set_scheduled_json(QString::from("[]"));
+            // (Its own on their way are known: TASK-1002.)
+            self.as_mut().redecorate_scheduled();
         }
         self.as_mut().rust_mut().scheduled_after_load = true;
         if self.is_channel_conversation(&id) {
@@ -10192,6 +10194,8 @@ impl qobject::ChatBackend {
         crate::scheduled_cancels::open(state_file(CANCELS_STEM));
         let started = crate::scheduled_cancels::tick();
         let started_ms = teams_cli::clock::now_ms();
+        // (Those on their way show now: under a hold the read waits too.)
+        self.as_mut().redecorate_scheduled();
         let me = my_mri().unwrap_or_default();
         let name = core_user_name();
         let qt = self.qt_thread();
@@ -10236,6 +10240,7 @@ impl qobject::ChatBackend {
                     // now, once per sign-in session, TASK-1178.)
                     this.as_mut().resume_cancels(&page);
                 }
+                on_its_way::listed(started);
                 let (windows, chat_current) = this.rust().scheduled_loads.current(revision);
                 let chat = chat
                     .filter(|id| chat_current && *id == this.rust().current_chat_id.to_string());
@@ -10868,13 +10873,17 @@ impl qobject::ChatBackend {
             return;
         }
         let qt = self.qt_thread();
+        // (Teams' throttling can keep it for minutes: its row says so and
+        // offers no other edit until it's answered, TASK-1002.)
+        let on_its_way = on_its_way::keep_edit(&id);
+        self.redecorate_scheduled();
         // (A refusal's restart waits for it until its answer is shown, or
         // what was sent is back: SEND_HOLD_MAX into the wait at most,
         // TASK-1188.)
         let held = crate::account_restart::hold(crate::account_restart::HoldKind::Unkept);
         runtime().spawn(async move {
             let mut o = o;
-            let result = async {
+            let saving = async {
                 let client = TeamsClient::new().await?;
                 // (A live check's hold, test-harness builds only.)
                 #[cfg(feature = "test-harness")]
@@ -10888,11 +10897,18 @@ impl qobject::ChatBackend {
                     &client, &id, &mut o, at_ms, was_at_ms, keep_clips, keep_loop,
                 )
                 .await
-            }
-            .await;
+            };
+            let late = || {
+                on_its_way.late();
+                let _ = qt.queue(|this| this.redecorate_scheduled());
+            };
+            let result = on_its_way::told_when_late(saving, late).await;
             let _ = qt.queue(move |mut this| {
                 // (Ends once this has run.)
                 let _held = held;
+                // (Answered: its row offers Edit again.)
+                drop(on_its_way);
+                this.as_mut().redecorate_scheduled();
                 // (Saved, its kept edit goes; not saved, it's kept and
                 // the person told where to find it, as for any edit; after
                 // a sign-out, neither.)
@@ -10935,28 +10951,43 @@ impl qobject::ChatBackend {
         // what was sent is back: SEND_HOLD_MAX into the wait at most,
         // TASK-1188.)
         let held = crate::account_restart::hold(crate::account_restart::HoldKind::Unkept);
-        // (Teams' throttling can keep it for minutes: a quit meanwhile puts
-        // it into its chat's draft, TASK-1002.)
-        let mut on_its_way = Some(on_its_way::keep(back.as_ref()));
+        // (Teams' throttling can keep it for minutes: its row shows at once,
+        // and a quit meanwhile puts it into its chat's draft, TASK-1002.)
+        let on_its_way = on_its_way::keep(back.as_ref(), &o, at_ms);
+        self.redecorate_scheduled();
+        let (pictures, mut view) = (on_its_way.pictures(), on_its_way::view(&o));
+        let shown = qt.clone();
+        runtime().spawn(async move {
+            // (Its pictures, as the listed ones': beside the request.)
+            let Ok(client) = TeamsClient::new().await else {
+                return;
+            };
+            localize_message(&client, &mut view).await;
+            pictures.put(&view);
+            let _ = shown.queue(|this| this.redecorate_scheduled());
+        });
         runtime().spawn(async move {
             let mut o = o;
-            let result = async {
+            let scheduling = async {
                 let client = TeamsClient::new().await?;
                 schedule_with_banner(&client, &mut o, at_ms).await
-            }
-            .await;
+            };
+            let late = || {
+                on_its_way.late();
+                let _ = qt.queue(|this| this.redecorate_scheduled());
+            };
+            let result = on_its_way::told_when_late(scheduling, late).await;
             // (Its banner picture still not uploaded: nothing reached Teams.)
             let banner_failed = result.is_err() && needs_banner_upload(&o);
             // (In Teams' drafts now: its device copies are done with,
             // TASK-0995. Not scheduled: they stay for the box it's back in.)
-            if result.is_ok() {
+            if let Ok(id) = &result {
                 outbox().release_files_of(&o);
-                on_its_way = None;
+                on_its_way.taken(id);
             }
             let _ = qt.queue(move |mut this| {
                 // (Ends once this has run.)
                 let _held = held;
-                let _on_its_way = on_its_way;
                 match result {
                     Ok(_) => {
                         this.as_mut().picture_told_over(&o.conversation_id);
@@ -10965,6 +10996,9 @@ impl qobject::ChatBackend {
                     Err(e) => {
                         tracing::warn!("schedule failed: {}", short_error(&e));
                         let kept = back.is_some_and(|b| this.as_mut().give_back(b));
+                        // (Back in its box: its row goes.)
+                        drop(on_its_way);
+                        this.as_mut().redecorate_scheduled();
                         // (The request may have reached Teams all the same (a
                         // timeout, a lost answer): if it did, it's listed with
                         // the scheduled messages too, to delete one of the two.)
@@ -18744,7 +18778,7 @@ mod picture_prefetch_tests {
 mod files_post;
 use files_post::{FilesMessage, FilesWith, window_lists};
 #[path = "backend_chat_on_its_way.rs"]
-mod on_its_way;
+pub(super) mod on_its_way;
 pub(crate) use on_its_way::drafts_at_quit;
 #[cfg(test)]
 #[path = "backend_chat_clip_tests.rs"]

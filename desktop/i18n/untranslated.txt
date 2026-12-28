@@ -254,6 +254,7 @@
 "Downloaded %1"		backend.rs:25819	
 "Downloading %1…"		backend.rs:10638	
 "Draft to %1"		DraftsView.qml:119	
+"Edit not saved yet. %1"		Theme.qml:180	
 "Drag and drop files here or paste an image from your clipboard"		FeedbackWindow.qml:137	
 "Duplicate menu."		ClipEditOverlay.qml:322	
 "End date, %1"		MeetingForm.qml:5296	
@@ -393,6 +394,7 @@
 "No shortcuts match"		KeyboardShortcuts.qml:324	
 "No, don't contact me"		FeedbackWindow.qml:231	
 "No, don't share"		FeedbackWindow.qml:222	
+"Not scheduled yet. %1"		Theme.qml:179	
 "Not useful"		RecapWindow.qml:973	
 "Notifications couldn't be turned off. %1"		DetailsPane.qml:68	
 "Notifications couldn't be turned on. %1"		DetailsPane.qml:68	

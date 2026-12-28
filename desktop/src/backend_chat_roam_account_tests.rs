@@ -269,6 +269,7 @@ fn the_scheduled_messages_reader_asks_whose_list_it_is() {
         assert_eq!(f.matches(kept).count(), 1);
     }
     for row in [
+        "on_its_way::listed(started);",
         "scheduled_stale = false",
         "show_window_scheduled(&list)",
         "show_chat_scheduled(id, &list)",

@@ -35,6 +35,11 @@ Item {
             compare(theme.scheduleLine({ scheduled_at: at, cancel_state: "failed" }), "Couldn't cancel. " + when)
             compare(theme.scheduleLine({ scheduled_at: at, cancel_state: "sent" }), "Sent before it could be canceled")
             compare(theme.scheduleLine({ scheduled_at: at, list_stale: true }), when + " (may be out of date)")
+            // On its way to Teams (TASK-1002): as scheduled at first, as in
+            // Teams; then it says that it isn't yet, and when it is to go.
+            for (const st of ["scheduling", "saving"]) compare(theme.scheduleLine({ scheduled_at: at, cancel_state: st }), when, st)
+            compare(theme.scheduleLine({ scheduled_at: at, cancel_state: "waiting" }), "Not scheduled yet. " + when)
+            compare(theme.scheduleLine({ scheduled_at: at, cancel_state: "unsaved" }), "Edit not saved yet. " + when)
         }
     }
 }
