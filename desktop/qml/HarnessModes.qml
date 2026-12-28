@@ -194,6 +194,7 @@ QtObject {
         ["HarnessMode_hide_chats.qml", ["--hide-chats"]],
         ["HarnessMode_hold_test.qml", ["--hold-test"]],
         ["HarnessMode_hovercard_test.qml", ["--hovercard-test"]],
+        ["HarnessMode_inner_pages_test.qml", ["--inner-pages-test"]],
         ["HarnessMode_join_admit_each.qml", ["--join-admit-each"]],
         ["HarnessMode_join_chat_bubble.qml", ["--join-chat-bubble", "--join-watch-reaction"]],
         ["HarnessMode_join_frames.qml", ["--join-frames"]],
