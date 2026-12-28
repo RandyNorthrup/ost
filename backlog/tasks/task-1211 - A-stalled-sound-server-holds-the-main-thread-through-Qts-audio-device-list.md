@@ -2,9 +2,10 @@
 id: TASK-1211
 title: A stalled sound server holds the main thread through Qt's audio device list
 status: In Progress
-assignee: []
+assignee:
+  - '@close-out-agent'
 created_date: '2026-12-26T12:26:00Z'
-updated_date: '2026-12-27T17:46:00Z'
+updated_date: '2026-12-28T02:50:00Z'
 labels:
   - audio
   - calls
@@ -23,6 +24,14 @@ With PipeWire stopped, a ring held OST's main thread about 2.5 s (linuxlt 2026-1
 - [ ] #1 A ring and a device list holds the main thread for at most 200 ms with the sound server stopped, measured on linuxlt
 - [ ] #2 The callers that reach Qt's device list on the main thread are listed in the notes, each with its measured wait
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. No view and no ring asks the sound server on the main thread (#1199).
+2. Measured on linuxlt with a release build and a private PipeWire that is stopped: how long a ring and a device list hold the main thread.
+3. The numbers go into the notes; what still holds it longer than 200 ms gets its own fix.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
