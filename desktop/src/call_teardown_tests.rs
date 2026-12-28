@@ -422,6 +422,59 @@ async fn an_exit_waits_for_a_call_a_task_is_leaving() {
     );
 }
 
+/// Leave room just before Quit, the room slow to answer: the main meeting
+/// that comes back once it has is still in the slot, so the exit leaves it
+/// within the limit, and the room's hang-up is waited for too (TASK-1361).
+#[tokio::test]
+async fn an_exit_leaves_the_meeting_that_waits_for_a_slow_room() {
+    let _turn = EXIT_WAITS.lock().await;
+    let _here = open_calls::count_here();
+    let server = MockServer::start();
+    let (room_leg, main_leg) = (test_call::leg("callLeg2"), test_call::leg("callLeg"));
+    // Answered only once the test says so.
+    let (answer, told) = std::sync::mpsc::channel::<()>();
+    let told = std::sync::Mutex::new(told);
+    server.on("DELETE", &room_leg, move |_| {
+        let _ = told.lock().unwrap().recv();
+        Reply::json(200, serde_json::json!({}))
+    });
+    server.json("DELETE", &main_leg, 200, serde_json::json!({}));
+    let mut slot = Box::<CallSlot>::default();
+    slot.outgoing = Some(test_call::call());
+    // (The room's leg, told apart from the main meeting's.)
+    let moved = serde_json::json!({
+        "callAgentPath": "call/mediaAcknowledgement/",
+        "body": { "links": { "callLeg": room_leg } },
+    })
+    .to_string();
+    let links = teams_cli::calling::outgoing::leg_retarget(&moved).expect("a moved leg");
+    let _ = call_handover_logic::leg_moved(&mut slot, links, &moved);
+    slot.held_main = Some((test_call::call(), QString::default(), QString::default()));
+
+    let (room, main) = call_handover_logic::leave_from_room(&mut slot, true);
+    assert!(room.is_some() && main.is_none());
+    let back_to = slot.way_back.clone().expect("the main meeting comes back");
+    let leaving_room = tokio::spawn(call_handover_logic::leave_room_call(room));
+    tokio::time::timeout(LEAVES_WITHIN, sent(&server, &room_leg))
+        .await
+        .expect("the room's hang-up went out");
+    let exit = within(leave_everything(take_every_call(&mut slot)), LEAVES_WITHIN);
+    tokio::pin!(exit);
+    tokio::select! {
+        _ = &mut exit => panic!("the exit ended without the main meeting's leave"),
+        () = sent(&server, &main_leg) => {}
+    }
+    let early = tokio::time::timeout(std::time::Duration::from_millis(100), &mut exit).await;
+    assert!(early.is_err(), "the exit waits for the room's answer too");
+    answer.send(()).expect("the room's hang-up is waiting");
+    assert!(exit.await, "within the limit");
+    leaving_room.await.expect("the room is left");
+    assert!(
+        call_handover_logic::comes_back(&mut slot, &back_to).is_none(),
+        "nothing comes back as OST quits"
+    );
+}
+
 /// Where a call isn't there to count itself for a moment, its task holds
 /// the exit's guard (Codex on #1170): a consult or a transfer to someone
 /// from before its call is placed, the main meeting between its leave and

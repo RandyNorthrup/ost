@@ -240,6 +240,51 @@ pub(super) fn consult_replaced(slot: &mut CallSlot) -> Option<OutgoingCall> {
     slot.consult.take()
 }
 
+/// Whether Leave room was pressed already and the room's answer is out: a
+/// second click has nothing more to leave. (A room joined since is left.)
+pub(super) fn on_the_way_back(slot: &CallSlot) -> bool {
+    slot.way_back.is_some() && slot.outgoing.is_none()
+}
+
+/// Leave room (`back`) or Leave meeting from a breakout room: what is left
+/// now, the room's call (its own end isn't the main meeting's) and, for
+/// Leave meeting, the main meeting held behind it. For Leave room that one
+/// stays in the slot, on hold, until the room has answered
+/// ([`comes_back`]): OST quitting meanwhile finds it there and leaves it
+/// too, and its end and its changes still reach it (TASK-1361).
+pub(super) fn leave_from_room(
+    slot: &mut CallSlot,
+    back: bool,
+) -> (Option<OutgoingCall>, Option<OutgoingCall>) {
+    let room = slot.outgoing.take();
+    slot.left_tags
+        .extend(room.as_ref().map(|r| r.call_tag().to_string()));
+    let main = slot.held_main.take_if(|_| !back).map(|(call, _, _)| call);
+    slot.way_back = slot
+        .held_main
+        .as_ref()
+        .map(|(call, _, _)| call.call_tag().to_string());
+    (room, main)
+}
+
+/// The room has answered: the main meeting with `tag`, taken to be the call
+/// shown again, with its link and title. None when it ended or was left
+/// meanwhile, and when another call is shown by now (a transfer that went
+/// through): that one keeps the window, the meeting stays on hold.
+pub(super) fn comes_back(
+    slot: &mut CallSlot,
+    tag: &str,
+) -> Option<(OutgoingCall, QString, QString)> {
+    if slot.way_back.as_deref() == Some(tag) {
+        slot.way_back = None;
+    }
+    if slot.outgoing.is_some() || slot.active.is_some() {
+        return None;
+    }
+    slot.held_main
+        .take_if(|(call, _, _)| call.call_tag() == tag)
+}
+
 /// The breakout room's call (none when the room never came) hung up.
 pub(super) async fn leave_room_call(room: Option<OutgoingCall>) {
     if let Some(room) = room

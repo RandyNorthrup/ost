@@ -369,6 +369,163 @@ async fn the_main_meetings_leave_waits_for_no_answer_to_the_rooms() {
     assert_eq!(server.requests_to(&main_leg).len(), 1);
 }
 
+/// In a breakout room, the main meeting on hold behind it. (On the heap: a
+/// slot holds its calls whole.)
+fn in_a_room() -> Box<CallSlot> {
+    let mut slot = Box::<CallSlot>::default();
+    slot.outgoing = Some(test_call::call());
+    slot.held_main = Some((
+        test_call::call(),
+        QString::from("https://example.com/main"),
+        QString::from("Main"),
+    ));
+    slot
+}
+
+/// The callback tag of the main meeting in [`in_a_room`].
+fn main_tag(slot: &CallSlot) -> String {
+    let (main, _, _) = slot.held_main.as_ref().expect("held");
+    main.call_tag().to_string()
+}
+
+/// Leave room: the room is left, and the main meeting stays in the slot, on
+/// hold, until the room has answered; then it's taken with its link and
+/// title. A second click meanwhile has nothing more to leave (TASK-1361).
+#[test]
+fn the_main_meeting_stays_in_the_slot_until_the_room_answered() {
+    let _server = MockServer::start();
+    let mut slot = in_a_room();
+    let tag = main_tag(&slot);
+    assert!(!on_the_way_back(&slot), "Leave room isn't pressed yet");
+    let (room, main) = leave_from_room(&mut slot, true);
+    let room = room.expect("the room is left");
+    assert!(main.is_none(), "the main meeting isn't left");
+    assert!(slot.is_left_call_event(Some(room.call_tag())));
+    assert!(slot.held_main.is_some(), "an exit finds it here");
+    assert!(slot.busy(), "a call coming in doesn't take the window");
+    assert!(on_the_way_back(&slot), "a second click does nothing");
+    // Another way back's meeting isn't this one.
+    assert!(comes_back(&mut slot, "another").is_none());
+    assert!(on_the_way_back(&slot) && slot.held_main.is_some());
+
+    let (main, url, title) = comes_back(&mut slot, &tag).expect("the way back");
+    assert_eq!(main.call_tag(), tag);
+    assert_eq!(url.to_string(), "https://example.com/main");
+    assert_eq!(title.to_string(), "Main");
+    assert!(!on_the_way_back(&slot) && !slot.busy());
+}
+
+/// The room refused us: there is no call of it to leave, the main meeting
+/// comes back at once.
+#[test]
+fn back_from_a_room_that_refused_us() {
+    let _server = MockServer::start();
+    let mut slot = in_a_room();
+    slot.outgoing = None;
+    let tag = main_tag(&slot);
+    let (room, main) = leave_from_room(&mut slot, true);
+    assert!(room.is_none() && main.is_none());
+    assert!(slot.left_tags.is_empty());
+    assert!(comes_back(&mut slot, &tag).is_some());
+}
+
+/// Leave meeting takes both, also when Leave room was pressed first and the
+/// room hasn't answered: nothing comes back then.
+#[test]
+fn leave_meeting_takes_the_main_meeting_also_on_the_way_back() {
+    let _server = MockServer::start();
+    let mut slot = in_a_room();
+    let (room, main) = leave_from_room(&mut slot, false);
+    assert!(room.is_some() && main.is_some());
+    assert!(!on_the_way_back(&slot) && !slot.busy());
+
+    let mut slot = in_a_room();
+    let tag = main_tag(&slot);
+    let (room, _) = leave_from_room(&mut slot, true);
+    assert!(room.is_some());
+    let (room, main) = leave_from_room(&mut slot, false);
+    assert!(room.is_none(), "it's being left already");
+    assert!(main.is_some(), "the main meeting is left now");
+    assert!(comes_back(&mut slot, &tag).is_none());
+    assert!(!slot.busy(), "the window ends");
+}
+
+/// The main meeting ends while the room's answer is out: its end reaches it
+/// in the slot, and there is nothing to go back to.
+#[test]
+fn the_main_meeting_that_ends_meanwhile_doesnt_come_back() {
+    let _server = MockServer::start();
+    let mut slot = in_a_room();
+    let tag = main_tag(&slot);
+    let _ = leave_from_room(&mut slot, true);
+    let end = json!({ "callAgentPath": "conversation/conversationEnd/", "callTag": tag });
+    assert!(tagged_call_logic::is_held_main(&slot, &tag));
+    assert!(tagged_call_logic::held_main_ended(
+        &mut slot,
+        &end.to_string()
+    ));
+    assert!(comes_back(&mut slot, &tag).is_none());
+    assert!(!on_the_way_back(&slot) && !slot.busy(), "the window ends");
+}
+
+/// A transfer that goes through while the room's answer is out: its call is
+/// the one shown and isn't dropped for the main meeting, which stays on
+/// hold. Leave room then leaves that call and goes back.
+#[test]
+fn a_transfer_that_goes_through_meanwhile_keeps_the_window() {
+    let _server = MockServer::start();
+    let mut slot = in_a_room();
+    let tag = main_tag(&slot);
+    let _ = leave_from_room(&mut slot, true);
+    slot.transfer_hand_over(&AtomicBool::new(false));
+    assert!(slot.held_main.is_some(), "not the call transferred");
+    slot.outgoing = Some(test_call::call());
+    assert!(comes_back(&mut slot, &tag).is_none());
+    assert!(slot.outgoing.is_some() && slot.held_main.is_some());
+    assert!(!on_the_way_back(&slot));
+    let (transferred, main) = leave_from_room(&mut slot, true);
+    assert!(transferred.is_some() && main.is_none());
+    assert!(comes_back(&mut slot, &tag).is_some());
+}
+
+/// A call answered meanwhile keeps the window too.
+#[test]
+fn a_call_answered_meanwhile_keeps_the_window() {
+    let _server = MockServer::start();
+    let mut slot = in_a_room();
+    let tag = main_tag(&slot);
+    let _ = leave_from_room(&mut slot, true);
+    slot.active = Some(answered());
+    assert!(comes_back(&mut slot, &tag).is_none());
+    assert!(slot.active.is_some() && slot.held_main.is_some());
+}
+
+/// Leave room leaves the room first. The main meeting then goes into the
+/// slot under one lock, with the mute and the audio the window shows.
+#[test]
+fn leave_room_goes_back_only_once_the_room_answered() {
+    let calling = include_str!("backend_calling.rs");
+    let leave = &calling[calling.find("    pub fn leave_room(").unwrap()..];
+    let leave = &leave[..leave.find("\n    }\n").unwrap()];
+    let mut from = 0;
+    for step in [
+        "call_handover_logic::on_the_way_back(&slot)",
+        "call_handover_logic::leave_from_room(&mut slot, resume);",
+        "drop(slot);",
+        "call_handover_logic::leave_room_call(room).await;",
+        "let mut slot = call_slot().lock().await;",
+        "call_handover_logic::comes_back(&mut slot, &back_to)",
+        "as_window_shows(&main, true);",
+        "window_shows_audio(main.audio_on());",
+        "slot.outgoing = Some(main);",
+    ] {
+        let at = leave[from..]
+            .find(step)
+            .unwrap_or_else(|| panic!("missing, or too early: {step}"));
+        from += at + step.len();
+    }
+}
+
 const ASKED: Turns = Turns {
     camera: 4,
     share: 7,
