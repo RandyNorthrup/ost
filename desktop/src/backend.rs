@@ -2007,10 +2007,7 @@ struct CallSlot {
     roster_legs: std::collections::HashMap<String, serde_json::Value>,
     cancel_consult: Option<tokio::sync::oneshot::Sender<()>>,
     /// The screen picked to share, waiting for Teams to take our re-offer.
-    share_pending: Option<(
-        teams_cli::calling::screencast::ScreenCapture,
-        std::sync::mpsc::Receiver<teams_cli::calling::camera::YuvFrame>,
-    )>,
+    share_pending: Option<PendingShare>,
     /// The meeting the pre-join window shows, joined hidden (Teams'
     /// preheat) until Join now or Cancel.
     preheat: Option<Preheat>,
@@ -2040,6 +2037,18 @@ struct CallSlot {
     /// The window went back to the held call: when, and that call (the
     /// second call's late ends are its own).
     waiting_restored: Option<call_waiting::Restored>,
+}
+
+/// A share that is starting in a 1:1 call: its capture runs, and sending
+/// starts when the call answers our re-offer ([`calling::reoffer_reply`]).
+struct PendingShare {
+    /// The call it was offered to, by its operations' queue.
+    queue: OpQueue,
+    /// The capture (a screen, or content from a camera) and its frames.
+    media: (
+        teams_cli::calling::screencast::ScreenCapture,
+        std::sync::mpsc::Receiver<teams_cli::calling::camera::YuvFrame>,
+    ),
 }
 
 /// How many calls that rang while busy are remembered.
@@ -3030,6 +3039,9 @@ async fn offer_capture(
         let mut call = MediaCall::of(slot)
             .filter(|c| is_expected(c, expected) && c.queue().same(&queue))
             .context("The call has ended")?;
+        // Held by us meanwhile: our hold ends a share that is starting too,
+        // and Resume doesn't bring it back (TASK-1220).
+        anyhow::ensure!(!call.is_held(), "The call is on hold");
         if call.describes_media() {
             // The policy as it is now: it may have changed while the token
             // and the call's turn were awaited (TASK-0642).
@@ -3064,19 +3076,23 @@ async fn offer_capture(
     // The call whose capture waits for its answer.
     let mut waiting = None;
     let offered = media_op(|slot, queue| {
-        let mut call = shown_media(slot, queue).filter(|c| is_expected(c, expected))?;
+        let mut call =
+            shown_media(slot, queue).filter(|c| is_expected(c, expected) && !c.is_held())?;
         let op = call.offer_media_op(&auth, Reoffer::Share(true));
         // What the answer starts waits from now: the answer may come
         // before the request's own reply. A re-offer that couldn't be made
         // (another one still waits for its answer) leaves that one's alone.
         if !op.is_failed() {
             waiting = Some(call.queue().clone());
-            slot.share_pending = share.take();
+            slot.share_pending = share.take().map(|media| PendingShare {
+                queue: queue.clone(),
+                media,
+            });
         }
         Some(op)
     })
     .await
-    .context("The call has ended")?;
+    .context("The call has ended or is on hold")?;
     if offered.is_err()
         && let Some(queue) = waiting
     {
@@ -6638,32 +6654,53 @@ async fn outlasts(task: tokio::task::JoinHandle<()>, wait: std::time::Duration) 
 /// safety net behind it (TASK-1220).
 async fn end_share_for_hold(expected: Option<&str>) -> Option<tokio::task::JoinHandle<()>> {
     let ended = {
-        let mut guard = call_slot().lock().await;
-        let slot = &mut *guard;
-        let ended = match MediaCall::of(slot).filter(|c| is_expected(c, expected)) {
-            Some(mut call) if call.is_sharing() => {
-                call.stop_share();
-                Some(call.queue().clone())
-            }
-            _ => None,
-        };
-        if ended.is_some() {
-            slot.share_pending = None;
-        }
-        ended
+        let mut slot = call_slot().lock().await;
+        end_share_now(&mut slot, expected)
     };
-    let queue = ended?;
-    tracing::info!("hold: our share ended first");
+    let (queue, running) = ended?;
+    tracing::info!(running, "hold: our share ended first");
     // A turn of its own: a share asked before it doesn't show again.
     SHARE_TURNS.fetch_add(1, Ordering::SeqCst);
     if let Some(qt) = call_qt() {
         let _ = qt.queue(|_| calling::set_call_sharing(false));
+    }
+    // One that was starting still has its re-offer out, and no other goes
+    // before that one's answer: the answer takes it back
+    // ([`calling::reoffer_reply`]), and the hold doesn't wait for it.
+    if !running {
+        return None;
     }
     Some(tokio::spawn(async move {
         if let Err(e) = stop_screen_on(queue).await {
             tracing::warn!("hold: share's re-offer: {}", short_error(&e));
         }
     }))
+}
+
+/// Ends our share in the call `expected` (None: the call shown): the one
+/// it sends, and the one still starting there, whose re-offer waits for its
+/// answer. Which call that was, by its queue, and whether it was sent;
+/// None when there was neither. A share starting in another call goes on.
+fn end_share_now(slot: &mut CallSlot, expected: Option<&str>) -> Option<(OpQueue, bool)> {
+    let mut call = MediaCall::of(slot).filter(|c| is_expected(c, expected))?;
+    let queue = call.queue().clone();
+    let running = call.is_sharing();
+    if running {
+        call.stop_share();
+    }
+    let starting = share_waits_on(slot, &queue);
+    if starting {
+        slot.share_pending = None;
+    }
+    (running || starting).then_some((queue, running))
+}
+
+/// Whether a share waits for the answer of the call whose operations go
+/// through `queue`.
+fn share_waits_on(slot: &CallSlot, queue: &OpQueue) -> bool {
+    slot.share_pending
+        .as_ref()
+        .is_some_and(|p| p.queue.same(queue))
 }
 
 /// Our share's end told to the call whose operations go through `queue`,

@@ -14,6 +14,10 @@ use teams_cli::calling::webrtc_audio::Reoffer;
 pub(crate) enum ReofferStep<S> {
     /// Our screen: start the share that waited; sharing shows on.
     StartShare(S),
+    /// The call takes our screen, but the share that waited is gone (our
+    /// hold ended it, TASK-1220): nothing starts, sharing shows off, and
+    /// the call is told, or its sharing line stays open with nothing on it.
+    ShareGone,
     /// Our camera: start it; camera shows on (one that doesn't start counts
     /// as Teams counts a busy camera: `camera_start_failed`).
     StartCamera,
@@ -31,7 +35,10 @@ pub(crate) enum ReofferStep<S> {
 pub(crate) fn reoffer_step<S>(reoffer: Reoffer, taken: bool, share: Option<S>) -> ReofferStep<S> {
     match (reoffer, taken, share) {
         (Reoffer::Share(true), true, Some(share)) => ReofferStep::StartShare(share),
-        (Reoffer::Share(true), _, _) => ReofferStep::Refused("The call didn't take your screen"),
+        (Reoffer::Share(true), true, None) => ReofferStep::ShareGone,
+        (Reoffer::Share(true), false, _) => {
+            ReofferStep::Refused("The call didn't take your screen")
+        }
         (Reoffer::Share(false), _, _) => ReofferStep::Show(None, Some(false)),
         (Reoffer::Camera(true), true, _) => ReofferStep::StartCamera,
         (Reoffer::Camera(true), false, _) => {
@@ -466,14 +473,22 @@ mod tests {
     fn a_reoffers_answer_starts_what_the_call_took_and_shows_the_rest() {
         use ReofferStep::*;
         // Our screen: the share that waited starts only when the call took
-        // it; without one waiting, or not taken, it's refused.
+        // it; not taken, it's refused. Taken with none waiting any more (our
+        // hold ended it), nothing starts and the call is told.
         assert_eq!(
             reoffer_step(Reoffer::Share(true), true, Some(7)),
             StartShare(7)
         );
         let screen = Refused("The call didn't take your screen");
-        assert_eq!(reoffer_step(Reoffer::Share(true), true, None::<u8>), screen);
+        assert_eq!(
+            reoffer_step(Reoffer::Share(true), true, None::<u8>),
+            ShareGone
+        );
         assert_eq!(reoffer_step(Reoffer::Share(true), false, Some(7)), screen);
+        assert_eq!(
+            reoffer_step(Reoffer::Share(true), false, None::<u8>),
+            screen
+        );
         // Sharing off shows off, taken or not (a share waiting is let go).
         assert_eq!(
             reoffer_step(Reoffer::Share(false), false, Some(7)),

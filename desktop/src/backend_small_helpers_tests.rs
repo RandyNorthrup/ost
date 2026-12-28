@@ -108,13 +108,102 @@ fn our_hold_ends_the_share_locally_before_its_re_offer() {
     };
     let end = body("async fn end_share_for_hold(");
     let pos = |s: &str| end.find(s).unwrap_or_else(|| panic!("{s}"));
-    assert!(pos("call.stop_share()") < pos("set_call_sharing(false)"));
+    assert!(body("\nfn end_share_now(").contains("call.stop_share()"));
+    assert!(pos("end_share_now(") < pos("set_call_sharing(false)"));
     assert!(pos("set_call_sharing(false)") < pos("stop_screen_on(queue)"));
     // Only the slot's lock is awaited before it.
-    assert_eq!(end[..pos("call.stop_share()")].matches(".await").count(), 1);
-    assert!(end[..pos("call.stop_share()")].contains("call_slot().lock().await"));
+    assert_eq!(end[..pos("end_share_now(")].matches(".await").count(), 1);
+    assert!(end[..pos("end_share_now(")].contains("call_slot().lock().await"));
     let set = body("async fn set_first_held_in(");
     assert!(set.find("end_share_for_hold(").unwrap() < set.find("media_op(").unwrap());
+}
+
+/// TASK-1220: a share still starting when Hold is pressed (its re-offer
+/// waits for its answer, so the call isn't sharing yet) ends then and there
+/// as a running one does, so its answer finds nothing to start; found by
+/// its call's queue: one starting in another call goes on.
+#[test]
+fn our_hold_ends_a_share_still_starting_in_its_call_only() {
+    use teams_cli::calling::screencast::ScreenCapture;
+    let starting = |queue: &OpQueue| {
+        let (capture, frames, stopped) = ScreenCapture::for_tests();
+        let share = PendingShare {
+            queue: queue.clone(),
+            media: (capture, frames),
+        };
+        (Some(share), stopped)
+    };
+    let call = ActiveCall::answered_for_tests(json!({}));
+    let queue = call.queue().clone();
+    let mut slot = CallSlot {
+        active: Some(call),
+        ..Default::default()
+    };
+    assert!(end_share_now(&mut slot, None).is_none(), "nothing to end");
+
+    let (share, stopped) = starting(&queue);
+    slot.share_pending = share;
+    assert!(share_waits_on(&slot, &queue));
+    // A Hold of another call than the one shown ends nothing here.
+    assert!(end_share_now(&mut slot, Some("another call")).is_none());
+    assert!(!stopped.load(Ordering::SeqCst));
+    let (ended, running) =
+        end_share_now(&mut slot, None).expect("a share still starting ends with the hold");
+    assert!(ended.same(&queue));
+    assert!(!running, "it wasn't sent yet");
+    assert!(slot.share_pending.is_none() && !share_waits_on(&slot, &queue));
+    assert!(stopped.load(Ordering::SeqCst), "its capture stopped");
+
+    let (share, stopped) = starting(&OpQueue::default());
+    slot.share_pending = share;
+    assert!(
+        end_share_now(&mut slot, None).is_none(),
+        "a share starting in another call isn't this one's"
+    );
+    assert!(slot.share_pending.is_some() && !stopped.load(Ordering::SeqCst));
+}
+
+/// TASK-1220: a share whose start is still on its way when Hold is pressed
+/// (its picker, a token, its turn in the call's queue) isn't offered to the
+/// held call, nor started in a held meeting: Resume would send it.
+#[test]
+fn a_share_is_not_offered_to_a_call_we_hold() {
+    let src = include_str!("backend.rs");
+    let at = src.find("async fn offer_capture(").unwrap();
+    let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+    let pos = |s: &str| body.find(s).unwrap_or_else(|| panic!("{s}"));
+    // A meeting's, looked at in the lock that starts it.
+    let held = pos("ensure!(!call.is_held()");
+    assert!(held < pos("call.start_share("));
+    assert!(!body[held..pos("call.start_share(")].contains(".await"));
+    // A 1:1 call's, looked at in the lock that offers it.
+    let held = pos("&& !c.is_held()");
+    assert!(pos("media_op(") < held && held < pos("Reoffer::Share(true)"));
+    assert!(pos("Reoffer::Share(true)") < pos("slot.share_pending = share.take()"));
+}
+
+/// TASK-1220: the call takes our screen after our hold ended the share that
+/// was starting: nothing starts, and that call (by its queue) is told once
+/// its answer is acknowledged, or its sharing line stays open with nothing
+/// on it. One refused for glare isn't offered again.
+#[test]
+fn a_share_that_ended_before_its_answer_is_taken_back() {
+    let src = include_str!("backend_calling.rs");
+    let body = |name: &str| {
+        let at = src.find(name).unwrap_or_else(|| panic!("{name}"));
+        &src[at..at + src[at..].find("\n}\n").unwrap()]
+    };
+    let reply = body("pub(crate) async fn reoffer_reply(");
+    let pos = |s: &str| reply.find(s).unwrap_or_else(|| panic!("{s}"));
+    let gone = pos("Ok(ReofferStep::ShareGone) =>");
+    let arm = &reply[gone..gone + reply[gone..].find("}\n").unwrap()];
+    assert!(arm.contains("share_gone = Some(call.queue().clone())"));
+    assert!(arm.contains("Ok((None, Some(false)))"), "sharing shows off");
+    assert!(pos("acknowledge_answer_request(") < pos("if let Some(queue) = share_gone"));
+    assert!(pos("if let Some(queue) = share_gone") < pos("stop_screen_on(queue)"));
+    let glare = body("pub(crate) async fn resend_after_glare(");
+    let pos = |s: &str| glare.find(s).unwrap_or_else(|| panic!("{s}"));
+    assert!(pos("!share_waits_on(slot, queue)") < pos(".offer_media_op(&auth, change)"));
 }
 
 /// TASK-1220: a breakout room's main meeting (a local hold) ends our share
