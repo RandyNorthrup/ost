@@ -14304,8 +14304,14 @@ pub(crate) fn kept_is_current(chat_id: &str, newest: Option<&str>, row_last: Opt
     // nothing behind in it. The live check of 2026-12-21.)
     // (Nor a write of ours to the chat since: an edit's or a delete's
     // reload reads it; Codex on #824.)
-    let row = match row_last.filter(|r| !r.is_empty()) {
-        Some(r) => newest == Some(r) || f.row_at_load.get(chat_id).is_some_and(|l| l == r),
+    // (A listed row may name no message: a meeting chat with only calls in
+    // it has an empty lastMessage, as in Teams' own store, 2026-12-24. It
+    // agrees while it named none at the load too; a chat with no row reads
+    // in full.)
+    let at_load = f.row_at_load.get(chat_id);
+    let row = match row_last {
+        Some("") => at_load.is_some_and(|l| l.is_empty()),
+        Some(r) => newest == Some(r) || at_load.is_some_and(|l| l == r),
         None => false,
     };
     let loaded = f.loaded_at_losses.get(chat_id).copied();
@@ -14398,7 +14404,8 @@ fn note_loaded(chat_id: &str, seq: u64, losses: u64, writes: u64, row_last: Opti
     }
     f.loaded_at_losses
         .insert(chat_id.to_string(), (losses, writes));
-    match row_last.filter(|r| !r.is_empty()) {
+    // (An empty one too: the row named no message then.)
+    match row_last {
         Some(r) => f.row_at_load.insert(chat_id.to_string(), r.to_string()),
         None => f.row_at_load.remove(chat_id),
     };

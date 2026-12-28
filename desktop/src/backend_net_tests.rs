@@ -2444,14 +2444,15 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
     };
     let newest = Some("1797800000101".to_string());
     let row = |last: Option<String>| RowNow { last, thread: None };
+    // (Each on the heap: this many loads in one test's own state overflow
+    // its thread's stack in a debug build.)
+    let open = |last: Option<String>| Box::pin(load_messages(chat.into(), false, false, row(last)));
     // The chat list read in this run.
     note_list_read(losses_now());
 
     // A full read the first time, kept on disk with what an open needs.
     let before = reads();
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!((pages(), horizons()), (1, 1));
     assert!(full(before), "{:?}", reads());
     let after_full = reads();
@@ -2472,10 +2473,7 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
     // select_chat forgot its page time, and the warm open sets it again to
     // when the messages were read; Codex on #824.)
     kept_pages().lock().unwrap().remove(chat);
-    let json = load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap()
-        .0;
+    let json = open(newest.clone()).await.unwrap().0;
     assert_eq!((pages(), horizons(), reads()), (1, 2, after_full));
     assert!(json.contains("m1797800000101"), "{json}");
     assert!(kept_pages().lock().unwrap().contains_key(chat));
@@ -2484,84 +2482,58 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
     // or deleted while OST was closed, so it is read in full.
     new_start();
     let before = reads();
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 2);
     assert!(full(before), "{:?}", reads());
 
     // A newer message while it wasn't open (the row's newest is another):
     // read in full.
     let before = reads();
-    load_messages(chat.into(), false, false, row(Some("1797800000102".into())))
-        .await
-        .unwrap();
+    open(Some("1797800000102".into())).await.unwrap();
     assert_eq!(pages(), 3);
     assert!(full(before), "{:?}", reads());
     // A push named it: read in full, and current again after that read.
     note_chats_pushed(&[chat.to_string()]);
     let before = reads();
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 4);
     assert!(full(before), "{:?}", reads());
     let after_full = reads();
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!((pages(), reads()), (4, after_full));
     // Pushes lost since the copy's load: read in full; that read is current
     // until another loss (no list read needed: the loss every start's first
     // Trouter connect reports came before it, the live check of 2026-12-21).
     note_pushes_lost();
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 5);
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 5);
     note_pushes_lost();
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 6);
     // A write of ours to the chat (a delete here; an edit the same): its
     // reload reads in full, not the copy from before it (Codex on #824).
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 6);
     server.json("DELETE", &format!("{conv}/messages/"), 200, json!({}));
     api::messages::delete_message(&_client, chat, "1797800000100")
         .await
         .unwrap();
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 7);
-    load_messages(chat.into(), false, false, row(newest))
-        .await
-        .unwrap();
+    open(newest).await.unwrap();
     assert_eq!(pages(), 7);
 
     // A row naming a message no page returns (the 2026-12-21 14:12
     // re-check: 3 of 5 chats): its copy is current while the row still
     // names what it named at the load; a newer one there reads in full.
     let hidden = Some("1797800000150".to_string());
-    load_messages(chat.into(), false, false, row(hidden.clone()))
-        .await
-        .unwrap();
+    open(hidden.clone()).await.unwrap();
     assert_eq!(pages(), 8);
-    load_messages(chat.into(), false, false, row(hidden))
-        .await
-        .unwrap();
+    open(hidden).await.unwrap();
     assert_eq!(pages(), 8);
-    load_messages(chat.into(), false, false, row(Some("1797800000160".into())))
-        .await
-        .unwrap();
+    open(Some("1797800000160".into())).await.unwrap();
     assert_eq!(pages(), 9);
 
     // Remove chat history (Codex on #824): the write alone makes the copy
@@ -2569,18 +2541,14 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
     // kept of the messages, in memory and on disk, so a save on its way from
     // before can't bring the file back.
     let newest = Some("1797800000160".to_string());
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 9);
     server.json("PUT", &format!("{conv}/properties"), 200, json!({}));
     let at = 1_797_800_000_160;
     api::msgactions::clear_chat_history(&_client, chat, at)
         .await
         .unwrap();
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 10);
     let owner = format!("8:orgid:{ME_OID}");
     for _ in 0..50 {
@@ -2612,6 +2580,24 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
         crate::timeline_cache::load(chat, &owner).is_none(),
         "a save from before the removal brought the file back"
     );
+
+    // A row naming no message (a meeting chat with only calls in it: its
+    // lastMessage is empty, in Teams' own store too; the re-check of
+    // 2026-12-22 read 3 of 5 warm opens in full for it): its copy is
+    // current while the row still names none.
+    let nothing = || Some(String::new());
+    open(nothing()).await.unwrap();
+    assert_eq!(pages(), 11);
+    open(nothing()).await.unwrap();
+    assert_eq!(pages(), 11);
+    // A message there since: read in full.
+    open(Some("1797800000170".into())).await.unwrap();
+    assert_eq!(pages(), 12);
+    // No row at all (a chat the list doesn't hold): read in full, always.
+    for read in [13, 14] {
+        open(None).await.unwrap();
+        assert_eq!(pages(), read);
+    }
 
     *crate::timeline_cache::TEST_DIR.lock().unwrap() = None;
     let _ = std::fs::remove_dir_all(&dir);
