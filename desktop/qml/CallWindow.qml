@@ -6,6 +6,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Window
 import com.ost.desktop
+import "work_area.mjs" as WorkArea
 import "raised_hands.mjs" as RaisedHands
 import "meeting_stage.mjs" as Stage
 import "call_bar.mjs" as CallBar
@@ -221,8 +222,6 @@ Window {
     /// minimize_on_share: a window always, a screen when it covers this
     /// window, as ECS says).
     onSharingChanged: {
-        // The shared screen's size (Teams' screen sharer attributes, Annotate's board).
-        if (sharing) Backends.call.setShareScreen(Screen.width, Screen.height, Screen.desktopAvailableHeight, Screen.devicePixelRatio)
         // Stopping the screen share stops Annotate (Teams' stopAnnotationFromSharer).
         if (!sharing && annotating) Backends.call.contentShareStop()
         // Teams' sharer border around the shared screen (ShareBorder.qml).
@@ -230,6 +229,11 @@ Window {
         // chat or an app, not only the share tray.)
         var source = sharing ? shareHost.sharedSourceType() : ""
         sharedScreen = source === "screen" ? findSharedScreen() : null
+        // Its size (Teams' screen sharer attributes, Annotate's board).
+        if (sharing) {
+            sharedFrom = sharedScreen || theme.screens.find(s => s.name === Screen.name) || null
+            Backends.call.setShareScreen(shareMonitor.width, shareMonitor.height, WorkArea.monitorWorkArea(windowTool, shareMonitor).height, shareMonitor.devicePixelRatio)
+        }
         // A window's frame comes from KWin as it moves.
         sharedWindowFrame = null
         if (source === "window") shareHost.trackSharedWindow()
@@ -248,6 +252,11 @@ Window {
     /// shared screen is, or the only screen there is (a screen share's);
     /// else null.
     property var sharedScreen: null
+    /// The monitor a share is about: the shared one, else the one this
+    /// window was on as it began. (One of theme.screens: `screen` is gone
+    /// when the window changes monitors.)
+    property var sharedFrom: null
+    readonly property var shareMonitor: sharedFrom || win.screen
     // (The app's backend for sharing, read once here: qmllint counts every
     // read of a global, #364.)
     readonly property var shareHost: Backends.core
@@ -6676,6 +6685,7 @@ Window {
     property bool unseen: false
     property int unseenChecks: 0
     function exposedForTest() { return windowTool.exposed() }
+    function windowToolForTest() { return windowTool }
     WindowTool { id: windowTool }
     Timer {
         interval: 250; repeat: true
@@ -6691,6 +6701,7 @@ Window {
     CompactCallWindow {
         id: compactView
         call: win
+        screen: win.screen
         // "Hide Call Monitor when minimizing" (Accessibility) keeps it
         // away, except while you share (as Teams says).
         visible: (win.meeting || win.smallView || win.sharing) && win.state === "connected" && win.minimizedNow && !putAway
@@ -6711,7 +6722,7 @@ Window {
     }
     function showMonitorSuggestion() {
         if (!monitorSuggestion) {
-            var m = monitorSuggestionComponent.createObject(win) as CallMonitorSuggestion
+            var m = monitorSuggestionComponent.createObject(win, { screen: compactView.screen }) as CallMonitorSuggestion
             m.hideWindow.connect(() => win.updateAccessibility(JSON.stringify({ hideCallMonitorOnMinimize: true })))
             m.closing.connect(() => win.closeMonitorSuggestion())
             monitorSuggestion = m

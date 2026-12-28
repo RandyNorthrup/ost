@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import "work_area.mjs" as WorkArea
 
 // Teams' "Don't need the floating window?" (the floating UFD the call
 // monitor opens after its Minimize has been clicked 4 times, Teams 26304:
@@ -32,8 +33,9 @@ Window {
     // Teams' floating UFD: centred, 70 down from the work area's top.
     readonly property int topGap: 70
     readonly property var scr: sw.screen
-    x: sw.scr ? sw.scr.virtualX + Math.round((sw.scr.desktopAvailableWidth - width) / 2) : 0
-    y: sw.scr ? sw.scr.virtualY + topGap : 0
+    readonly property var workArea: WorkArea.monitorWorkArea(sw.windowTool, sw.scr)
+    x: sw.workArea.x + Math.round((sw.workArea.width - width) / 2)
+    y: sw.workArea.y + topGap
     property bool layered: false
     // The window's layer-shell handle (OST's WindowTool, made here so the
     // window needs no import of the app's module).
