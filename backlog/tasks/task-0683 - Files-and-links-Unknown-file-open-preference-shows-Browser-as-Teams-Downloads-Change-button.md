@@ -3,10 +3,11 @@ id: TASK-0683
 title: >-
   Files and links: Unknown file-open preference shows Browser as Teams;
   Downloads Change button
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@calendar-agent'
 created_date: '2026-12-11T23:57:00Z'
-updated_date: '2026-12-26T05:48:00Z'
+updated_date: '2026-12-28T03:34:00Z'
 labels:
   - parity
   - desktop
@@ -38,4 +39,6 @@ Built so far (2026-12-25 clean-up): branch parked/task-0683-files-links in ~/cod
 Task state (2026-12-26, calendar agent): no criterion is met on main. The work in the note above is only on the local branch parked/task-0683-files-links: not rebased, not in a PR, none of it on origin/main. So nothing is ticked and the status stays To Do until that branch is taken up again. What's missing is listed in the note above.
 
 2026-12-26 (calendar agent): the branch is now on the fork as parked/task-0683-files-links at dbb8baedd324e9ceb6b4c96eed337a83a8d447b0, exactly as it was, not rebased. It stays parked: the work is real and what's missing is in the notes above. It is the first of the four to be taken up.
+
+2026-12-28 (calendar agent): the parked branch is taken up again, on main of the day, together with TASK-0682. Its rule (Unknown is always Browser) was only half of Teams': read in the scripts of Teams web 26334.1703.5459.7547 (settings app, GetUserFileOpenSettings), the default is Browser while the file open experiment and its web default are on (ECS' files settings enableFileOpenExperimentInMultiWindow, or InBIM with showPreferenceDialog, and enableWebAsDefaultFileOpenPreferenceInMultiWindow; both on in Teams' own settings for work and school), or when Teams is turned off (disableTeamsFileOpenPreference); else Teams. A synced word Teams doesn't know, 'desktop' too, counts as Unknown. OST now does the same in one place for the page and for opening a file (files_logic::file_open_default, three tests; tst_settings_files_page.qml, 11). Before, opening a file didn't look at the synced choice at all. Not taken over: removeFileOpenInTeamsOption (off in Teams' settings) and Flora, the value Office on Windows shares with Teams. Open: #3 and the live side by side for #1 and #2 (slot on testpc2, 2026-12-30).
 <!-- SECTION:NOTES:END -->
