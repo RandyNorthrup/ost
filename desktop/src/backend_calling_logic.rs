@@ -428,7 +428,7 @@ mod tests {
             (
                 "the screen's lock",
                 part(backend, "\npub fn machine_lock_changed(", "\n}\n"),
-                "this.as_mut().mute_mic();",
+                "        }\n        this.as_mut().mute_mic();",
             ),
             (
                 "the phone that joined",
