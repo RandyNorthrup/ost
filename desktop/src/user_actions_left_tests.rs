@@ -1255,6 +1255,51 @@ async fn a_kept_reaction_waits_for_the_reaction_on_its_way() {
     done_with(&path);
 }
 
+// A quick reaction from a notification takes its turn with the window's: it
+// waits for the one on its way, and holds the next one up while it goes
+// (TASK-1394).
+#[tokio::test]
+async fn a_banners_reaction_takes_its_turn_with_the_windows() {
+    static HELD: AtomicBool = AtomicBool::new(false);
+    let _one = TEST_LOCK.lock().await;
+    open_gate().await;
+    let path = temp_path();
+    let ids = ["1797000012062", "1797000012063"];
+    let service = Service::start(&ids);
+    reset_for_test(Some(path.clone()));
+    let react = |id| {
+        let w = kept(Kind::Reaction).on_message(id).reaction("fire", true);
+        banner_reaction(press(Some(w)), CHAT, id, "fire")
+    };
+    let under_way = REACTIONS.lock().await;
+    let look = async {
+        // (Time enough for it to come in: five requests of others.)
+        for _ in 0..5 {
+            service.read(ids[0]).await;
+        }
+        assert!(service.writes().is_empty(), "beside the one under way");
+        drop(under_way);
+    };
+    let (r, ()) = tokio::join!(react(ids[0]), look);
+    assert!(r.is_ok(), "{r:?}");
+    assert_eq!(service.writes(), [format!("{} +fire", ids[0])]);
+    // The other way round: looked at as its request comes in.
+    service.change(|k| {
+        k.meanwhile = Some(|| HELD.store(REACTIONS.try_lock().is_err(), Ordering::SeqCst));
+    });
+    let r = react(ids[1]).await;
+    assert!(r.is_ok(), "{r:?}");
+    assert!(
+        HELD.load(Ordering::SeqCst),
+        "the window's could go beside it"
+    );
+    // The notification's button takes this way.
+    let chat = include_str!("backend_chat.rs");
+    let f = item(chat, "    pub fn banner_react(", "\n    }\n");
+    assert!(f.contains("user_actions::banner_reaction(waiting,"), "{f}");
+    done_with(&path);
+}
+
 // One worker at a time: a refresh while it runs starts no second, it makes
 // the first look again at once.
 #[tokio::test]
