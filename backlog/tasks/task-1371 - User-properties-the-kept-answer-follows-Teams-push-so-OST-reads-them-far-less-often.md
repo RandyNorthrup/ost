@@ -3,7 +3,7 @@ id: TASK-1371
 title: >-
   User properties: the kept answer follows Teams' push, so OST reads them far
   less often
-status: To Do
+status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-28T01:58:00Z'
@@ -32,12 +32,12 @@ Found with it: a changed setting that is merged into the saved ones (Settings, l
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A change merged into saved settings (Settings' JSON properties, the personal settings, the call accessibility settings) starts from a fresh read, one change at a time; when that read fails nothing is written and the error is shown as now
+- [x] #1 A change merged into saved settings (Settings' JSON properties, the personal settings, the call accessibility settings) starts from a fresh read, one change at a time; when that read fails nothing is written and the error is shown as now
 - [ ] #2 A pushed change of a user property (CustomUserProperties) reaches the kept answer: the next reader sees the new value; the echo of OST's own write costs no read
 - [ ] #3 While the push socket is connected the kept answer lasts 30 minutes, as Teams' own; without it a minute, as now. A new connection, lost or missed pushes, a sign-out and the chat list's Retry drop it
 - [ ] #4 A test replays a chat list read every 30 s for half an hour with the socket connected and counts one read of the properties; it fails on the code before the change
 - [ ] #5 Seen live with two clients on one test account: the push comes for a pinned chat, a team move, a setting and a recent reaction changed in Teams, and OST shows or uses the new value; a property that isn't pushed keeps the short time
-- [ ] #6 Twelve settings changed right after each other cost at most two reads, and all twelve are saved: a saved value goes into the kept answer, and changes within 10 seconds share the first one's read
+- [x] #6 Twelve settings changed right after each other cost at most two reads, and all twelve are saved: a saved value goes into the kept answer, and changes within 10 seconds share the first one's read
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -63,4 +63,14 @@ Reads in the same two runs, replayed (first run: 3 setting changes; second run: 
 What the push looks like: 30 of them in 29 older logs of OST's own socket (2026-12-22 and 23), each {"resourceType": "CustomUserProperties", "resourceLink": "/v1/users/ME/properties", "resource": {"placesSettings": "…", "inQuarantine": false}}, 0.2 to 7 s after OST wrote that property, and once at the next start for a change made 84 s before it. Teams 26334 applies the named properties to its stored ones and reads all of them again every 30 minutes.
 
 Not seen yet: the push for a favorite, the team order, a setting or a recent reaction, one for a change made in Teams itself, and any on a personal account.
+
+Built, 2026-12-28 (step 1, criteria #1 and #6; the rest follows the live look):
+- src/api/user_props.rs: change() reads, then writes, holding the account's turn, so changes are made one after the other; write() is the one way to save a property and puts the saved value into the kept answer. A failed write, one that crossed another, and Retry (read_again()) make the next read ask the service. A change within 10 s (SHARED_FOR) of the last fresh read starts from that answer.
+- preferences.rs (all four merged settings), emoticons.rs, messages.rs, channels.rs and personal_files.rs save through it. When the read before a change fails nothing is written and the reader's error is shown.
+- backend_chat.rs: the chat list's Retry drops the kept answer (the Retry part of #3; the push and the 30 minutes are still to come).
+
+Evidence, 2026-12-28 (cloud runs on this code):
+- #1: a_setting_changed_here_leaves_another_devices_as_they_are, two_settings_changed_at_once_are_both_saved and a_setting_isnt_written_when_the_fresh_read_fails go through the JSON settings, the personal settings and the call accessibility settings; red with a change that starts from the kept answer. The flow settings-elsewhere shows it in the app, red with the same drill.
+- #6: twelve_settings_changed_in_a_row_cost_one_read (one read, all twelve saved); red when changes share no read and when a saved value stays out of the kept answer. The flow has two changes in a row and is red when they share no read.
+- The whole engine and app tests (5,142 and 1,614) and all 21 flows passed; settings-elsewhere 6 of 6 again after its last step was made to wait for the save.
 <!-- SECTION:NOTES:END -->
