@@ -428,16 +428,21 @@ fn files_are_shared_after_the_uploads_and_before_the_message() {
     let attach = body("    pub fn start_attach_upload(");
     assert!(attach.contains("api::files::upload_for_chat("));
     assert!(!attach.contains("share_with_chat("));
-    for (head, last) in [
-        ("    pub(super) fn send_files_in(", "message.send(&client"),
+    for (head, upload, last) in [
+        (
+            "    pub(super) fn send_files_in(",
+            "api::files::upload_opened_for_chat(",
+            "message.send(&client",
+        ),
         (
             "    pub fn edit_message_with(",
+            "api::files::upload_for_chat(",
             "api::messages::edit_message_with(",
         ),
     ] {
         let b = body(head);
         let order: Vec<usize> = [
-            "api::files::upload_for_chat(",
+            upload,
             "api::files::share_with_chat(",
             "api::cloud_attach::send_record_in(",
             last,
@@ -1286,21 +1291,32 @@ fn a_held_messages_files_say_where_it_went() {
 }
 
 // A held message's file that leads elsewhere by then (a link put in its
-// place) is asked for right before it's read, and doesn't come back into the
-// box as one to send again (what held::stands answers: held_tests.rs).
+// place) is asked for right before it's read, of the open file that's read
+// then, and doesn't come back into the box as one to send again (what
+// held::stands and held::opened answer: held_tests.rs).
 #[test]
 fn a_held_messages_file_is_asked_for_right_before_its_upload() {
     let src = include_str!("backend_chat.rs");
     let at = src.find("fn send_files_in(").unwrap();
     let body = &src[at..at + src[at..].find("\n    }\n").unwrap()];
     let asked = body
-        .find("held_file_stands(id, line)")
+        .find("(Part::Local(_), None, Some(id)) => Some(held_file_opened(id, line)?),")
         .expect("asked before its upload");
-    let read = body.find("api::files::upload_for_chat(").unwrap();
+    let read = body
+        .find("api::files::upload_opened_for_chat(&client, &chat_id, p, opened)")
+        .expect("the open file isn't what's uploaded");
     assert!(asked < read, "read before it's asked for");
     assert!(
         !body[asked..read].contains(".await"),
         "something is waited for between the check and the upload"
+    );
+    assert!(
+        !body.contains("api::files::upload_for_chat("),
+        "a file is read by its path"
+    );
+    assert!(
+        body.contains("(Part::Local(_), Some(f)) => stamp_of(f.metadata()),"),
+        "its size and time are the path's"
     );
     let left_out = body
         .find("held_file_stands(id, l)")

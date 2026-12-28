@@ -148,6 +148,34 @@ pub(crate) fn stands(known: &Leads, id: &str, path: &str) -> bool {
     }
 }
 
+/// The held item `id`'s file `path`, open for its upload: only if the file
+/// that is open is the one it was held with ([`stands`], asked of the open
+/// file, not of its path once more). So nothing put in the path's place
+/// between that check and the upload's read is ever read.
+pub(crate) fn opened(known: &Leads, id: &str, path: &str) -> anyhow::Result<std::fs::File> {
+    use anyhow::Context;
+    use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
+    let led = known.get(id).and_then(|files| files.get(path));
+    // (Not known where it led: no link itself. And a pipe put in its place
+    // isn't waited for.)
+    let unknown = led.is_some_and(|at| at.is_empty());
+    let no_link = if unknown { libc::O_NOFOLLOW } else { 0 };
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | no_link)
+        .open(crate::link_gate::file_url_to_path(path))
+        .with_context(|| format!("Cannot read {path}"))?;
+    anyhow::ensure!(file.metadata()?.is_file(), "Not a file: {path}");
+    if let Some(at) = led.filter(|at| !at.is_empty()) {
+        let is = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))?;
+        anyhow::ensure!(
+            is.to_string_lossy() == at.as_str(),
+            "a held message's file is gone"
+        );
+    }
+    Ok(file)
+}
+
 /// Of `paths` (the held item `id`'s local files and recording), those no
 /// longer there or leading elsewhere now ([`stands`]); empty ones are left
 /// out. Where one led that wasn't known is noted: the next check asks for

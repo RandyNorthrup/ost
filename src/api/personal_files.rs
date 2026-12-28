@@ -385,11 +385,11 @@ fn ext_of(name: &str) -> String {
 
 /// Upload a file to your Teams chat files and make the chat's record for
 /// it, as Teams free does (a picture also goes to the media store for its
-/// preview). A name that is taken gets a new one from OneDrive ("x 1.txt"),
-/// as the compose box's upload does. The record has no link yet: Send makes
-/// it ([`super::files::share_with_chat`], TASK-1373).
-pub async fn upload(client: &TeamsClient, chat_id: &str, path: &Path) -> Result<Value> {
-    let (item, preview) = put_file(client, chat_id, path, None, Conflict::Rename).await?;
+/// preview), called `name` there. A name that is taken gets a new one from
+/// OneDrive ("x 1.txt"), as the compose box's upload does. The record has no
+/// link yet: Send makes it ([`super::files::share_with_chat`], TASK-1373).
+pub async fn upload(client: &TeamsClient, chat_id: &str, path: &Path, name: &str) -> Result<Value> {
+    let (item, preview) = put_file(client, chat_id, path, Some(name), Conflict::Rename).await?;
     Ok(upload_record(&item, ("", ""), preview.as_ref()))
 }
 

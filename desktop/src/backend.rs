@@ -20110,6 +20110,13 @@ fn held_file_stands(id: &str, path: &str) -> bool {
     crate::held::stands(&leads, id, path)
 }
 
+/// That file, open for its upload, if it's still the one it was held with
+/// (`held::opened`).
+fn held_file_opened(id: &str, path: &str) -> anyhow::Result<std::fs::File> {
+    let leads = HELD_LEADS.lock().unwrap_or_else(|e| e.into_inner());
+    crate::held::opened(&leads, id, path)
+}
+
 /// Messages you pressed Send on that hadn't gone when OST closed
 /// (`held`, TASK-1083).
 const HELD_STEM: &str = "held";

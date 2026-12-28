@@ -218,6 +218,15 @@ impl Attached {
     fn stands(&self, f: &str) -> bool {
         stands(&self.leads, "1", &self.path(f))
     }
+    /// What an upload of `f` begun now reads, `then` done once it's open;
+    /// None when it's refused.
+    fn read(&self, f: &str, then: impl Fn(&Self)) -> Option<String> {
+        let mut file = opened(&self.leads, "1", &self.path(f)).ok()?;
+        then(self);
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut file, &mut text).unwrap();
+        Some(text)
+    }
 }
 
 impl Drop for Attached {
@@ -260,6 +269,87 @@ fn a_held_file_that_leads_elsewhere_doesnt_stand_before_its_upload() {
     std::fs::remove_file(a.dir.join("link.pdf")).unwrap();
     assert!(!a.stands("link.pdf"), "not there");
     assert!(a.stands("secret"), "not one of its files");
+}
+
+// And between that check and the read: what's asked is the file that's open,
+// and that one is read, whatever is put in its path's place meanwhile.
+#[test]
+fn a_held_file_is_read_from_the_one_that_was_asked_for() {
+    let mut a = Attached::new("leads-read");
+    a.restart();
+    let swapped = a.read("report.pdf", |a| a.swap("report.pdf"));
+    assert_eq!(swapped.as_deref(), Some("report.pdf"));
+    assert_eq!(a.read("report.pdf", |_| ()), None, "the link is read");
+    let swapped = a.read("link.pdf", Attached::swap_folder);
+    assert_eq!(swapped.as_deref(), Some("kept/report.pdf"));
+    assert_eq!(a.read("link.pdf", |_| ()), None, "another folder's file");
+    std::fs::write(a.dir.join("notes.pdf"), "edited").unwrap();
+    assert_eq!(a.read("notes.pdf", |_| ()).as_deref(), Some("edited"));
+    std::fs::remove_file(a.dir.join("notes.pdf")).unwrap();
+    assert_eq!(a.read("notes.pdf", |_| ()), None, "not there");
+    // (Not known where it led: only as no link itself.)
+    let b = Attached::new("leads-read-unknown");
+    let bare = b.item(&["report.pdf", "link.pdf"]);
+    let b = Attached {
+        dir: b.dir.clone(),
+        leads: read_leads(bare.as_array().unwrap()),
+    };
+    assert_eq!(b.read("report.pdf", |_| ()).as_deref(), Some("report.pdf"));
+    assert_eq!(b.read("link.pdf", |_| ()), None, "a link nobody noted");
+}
+
+// The same while somebody swaps the two all the time: each try reads the
+// file it was held with, or nothing. Never the other one.
+#[test]
+fn a_held_files_swap_at_any_moment_never_reads_the_other_one() {
+    let mut a = Attached::new("leads-race");
+    a.restart();
+    let (own, place) = (a.dir.join("own"), a.dir.join("report.pdf"));
+    std::fs::hard_link(&place, &own).unwrap();
+    let (secret, next) = (a.dir.join("secret"), a.dir.join("next"));
+    let over = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            while !over.load(std::sync::atomic::Ordering::Relaxed) {
+                std::os::unix::fs::symlink(&secret, &next).unwrap();
+                std::fs::rename(&next, &place).unwrap();
+                std::fs::hard_link(&own, &next).unwrap();
+                std::fs::rename(&next, &place).unwrap();
+            }
+        });
+        let (mut read, mut refused, mut other) = (0, 0, None);
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while other.is_none()
+            && (read < 200 || refused < 200 || read + refused < 20_000)
+            && std::time::Instant::now() < end
+        {
+            match a.read("report.pdf", |_| ()).as_deref() {
+                Some("report.pdf") => read += 1,
+                None => refused += 1,
+                Some(t) => other = Some(t.to_string()),
+            }
+        }
+        over.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(other, None, "read after {read} times its own");
+        assert!(read > 0 && refused > 0, "{read} read, {refused} refused");
+    });
+}
+
+// A pipe in a held file's place: refused, and not waited for (opening one
+// waits for its writer, and the send with it).
+#[test]
+fn a_pipe_in_a_held_files_place_is_refused_at_once() {
+    let mut a = Attached::new("leads-pipe");
+    a.restart();
+    std::fs::remove_file(a.dir.join("notes.pdf")).unwrap();
+    let pipe = std::ffi::CString::new(a.path("notes.pdf")).unwrap();
+    // SAFETY: mkfifo with a NUL-terminated path; its result is checked.
+    assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
+    let (said, answer) = std::sync::mpsc::channel();
+    let (leads, path) = (a.leads.clone(), a.path("notes.pdf"));
+    std::thread::spawn(move || said.send(opened(&leads, "1", &path).is_err()));
+    let refused = answer.recv_timeout(std::time::Duration::from_secs(20));
+    assert_eq!(refused, Ok(true), "taken, or waited for (Timeout)");
 }
 
 // The held file is written again on every change: where a file led when it

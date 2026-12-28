@@ -193,7 +193,7 @@ const SHAREPOINT: [&str; 16] = [
 ];
 
 /// Functions elsewhere that pass such an error on.
-const PASS_ON: [&str; 10] = [
+const PASS_ON: &[&str] = &[
     "drive_place(",
     "drive::by_people(",
     "drive::favorite_ids(",
@@ -204,6 +204,7 @@ const PASS_ON: [&str; 10] = [
     "drive::set_favorite_by_url(",
     "drive::shared_with_me(",
     "files::upload_for_chat(",
+    "files::upload_opened_for_chat(",
 ];
 
 /// Reviewed: (file, how many) errors of other services, logged as they are

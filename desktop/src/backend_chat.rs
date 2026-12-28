@@ -3610,7 +3610,12 @@ pub(super) fn reply_channel(chat: &str) -> &str {
 /// record of what it was. (The time goes to the box as a string: in
 /// JavaScript a number above 2^53 isn't kept exactly.)
 pub(super) fn file_stamp(path: &std::path::Path) -> Option<(u64, u64)> {
-    let m = std::fs::metadata(path).ok()?;
+    stamp_of(std::fs::metadata(path))
+}
+
+/// [`file_stamp`] of a file whose size and time were read already.
+fn stamp_of(read: std::io::Result<std::fs::Metadata>) -> Option<(u64, u64)> {
+    let m = read.ok()?;
     let at = m
         .modified()
         .ok()?
@@ -17499,23 +17504,29 @@ impl qobject::ChatBackend {
                 let client = TeamsClient::new().await?;
                 for (line, p) in &parts {
                     message.still_ours()?;
+                    // (Uploaded as it was attached, as Teams does.)
+                    let up = match p {
+                        Part::Local(p) => uploaded.iter().find(|(q, _)| q == p),
+                        _ => None,
+                    };
+                    // (A held message's: only the file it was held with,
+                    // asked of the one that's open, which is what's read.)
+                    let opened = match (p, up, &held_id) {
+                        (Part::Local(_), None, Some(id)) => Some(held_file_opened(id, line)?),
+                        _ => None,
+                    };
                     // (A file's size and time as it's uploaded.)
-                    stamps.push(match p {
-                        Part::Local(p) => file_stamp(p),
+                    stamps.push(match (p, &opened) {
+                        (Part::Local(_), Some(f)) => stamp_of(f.metadata()),
+                        (Part::Local(p), None) => file_stamp(p),
                         _ => None,
                     });
                     files.push(match p {
-                        // (Uploaded as it was attached, as Teams does.)
-                        Part::Local(p) => match uploaded.iter().find(|(q, _)| q == p) {
+                        Part::Local(p) => match up {
                             Some((_, record)) => record.clone(),
                             None => {
-                                // (A held message's: still the file it was
-                                // held with, asked right before it's read.)
-                                anyhow::ensure!(
-                                    held_id.as_ref().is_none_or(|id| held_file_stands(id, line)),
-                                    "a held message's file is gone"
-                                );
-                                api::files::upload_for_chat(&client, &chat_id, p).await?
+                                api::files::upload_opened_for_chat(&client, &chat_id, p, opened)
+                                    .await?
                             }
                         },
                         Part::Uploaded(r) => r.clone(),

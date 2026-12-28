@@ -2196,8 +2196,11 @@ fn a_held_messages_swapped_file_is_found_at_the_restart_and_at_its_upload() {
     assert!(set_held_at(&path, &read));
     assert!(!held_file_stands("held-swapped", &at("a.pdf")));
     assert!(held_file_stands("held-swapped", &at("b.pdf")));
+    assert!(held_file_opened("held-swapped", &at("a.pdf")).is_err());
+    assert!(held_file_opened("held-swapped", &at("b.pdf")).is_ok());
     swap("b.pdf");
     assert!(!held_file_stands("held-swapped", &at("b.pdf")));
+    assert!(held_file_opened("held-swapped", &at("b.pdf")).is_err());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

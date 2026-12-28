@@ -148,7 +148,8 @@ test("a returned file uploaded already starts no second upload, as it comes back
     const send = rs.slice(rs.indexOf("Uploaded(serde_json::Value),"), rs.indexOf("\"message with files not sent\""));
     // Only a local path is looked up among the attach uploads or uploaded.
     assert.ok(/Part::Local\(p\) => \{\s*take_attach_record\(/.test(send));
-    assert.ok(/Part::Local\(p\) => match uploaded\.iter\(\)\.find\(\|\(q, _\)\| q == p\) \{\s*Some\(\(_, record\)\) => record\.clone\(\),\s*None => \{(?:(?!\bPart::)[\s\S])*?api::files::upload_for_chat\(/.test(send));
+    assert.ok(/let up = match p \{\s*Part::Local\(p\) => uploaded\.iter\(\)\.find\(\|\(q, _\)\| q == p\),\s*_ => None,\s*\};/.test(send));
+    assert.ok(/Part::Local\(p\) => match up \{\s*Some\(\(_, record\)\) => record\.clone\(\),\s*None => \{(?:(?!\bPart::)[\s\S])*?api::files::upload_opened_for_chat\(/.test(send));
     assert.ok(send.indexOf("Part::Uploaded(r) => r.clone(),") > 0);
-    assert.equal(send.split("upload_for_chat(").length - 1, 1, "uploads in the send");
+    assert.equal((send.match(/\bupload\w*_for_chat\(/g) || []).length, 1, "uploads in the send");
 });

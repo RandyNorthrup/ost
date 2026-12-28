@@ -27,6 +27,11 @@ fn personal(server: &MockServer, cid: &str) -> TeamsClient {
     server.sign_in_with(c)
 }
 
+/// An upload as the message box asks for it: under the file's own name.
+async fn upload(client: &TeamsClient, chat_id: &str, path: &Path) -> Result<Value> {
+    super::super::files::upload_for_chat(client, chat_id, path).await
+}
+
 /// A new, empty folder of this test's own under the temp folder.
 fn scratch(name: &str) -> std::path::PathBuf {
     let d = std::env::temp_dir().join(format!("ost-test-pfiles-{name}-{}", std::process::id()));
@@ -83,6 +88,29 @@ fn png() -> Vec<u8> {
     png.extend_from_slice(&48u32.to_be_bytes());
     png.extend_from_slice(&[0; 16]);
     png
+}
+
+// A file its sender has opened (a held message's, TASK-1083) is what goes
+// up here too, under its path's name, whatever the path leads to by then.
+#[tokio::test]
+async fn an_open_file_goes_up_whatever_its_path_leads_to_by_then() {
+    let dir = scratch("opened");
+    let path = dir.join("notes.txt");
+    std::fs::write(&path, b"its own").unwrap();
+    let file = std::fs::File::open(&path).unwrap();
+    std::fs::write(dir.join("secret"), b"another file").unwrap();
+    std::fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(dir.join("secret"), &path).unwrap();
+    let server = MockServer::start();
+    let client = personal(&server, "fd1a00000012");
+    mock_upload(&server, "notes.txt");
+    super::super::files::upload_opened_for_chat(&client, "19:p1@thread.v2", &path, Some(file))
+        .await
+        .unwrap();
+    let put = server.requests_to(&format!("{GRAPH}/me/drive/root:/"));
+    assert!(put[0].path().ends_with("/notes.txt:/content"));
+    assert_eq!(put[0].body, b"its own");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
