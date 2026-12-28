@@ -195,16 +195,16 @@ Item {
                     Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: row.modelData.name; photoId: row.modelData.group ? "" : (row.modelData.mri || "") }
                     Column {
                         x: 56; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 68
-                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bolden(row.modelData.name); font.family: root.th.font; font.pixelSize: 14; color: root.th.textStrong }
+                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bolden(row.modelData.name); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(row, root.th.textStrong) }
                         Row {
                             spacing: 4
-                            FluentIcon { visible: root.kind === "rooms"; name: row.modelData.availability === "Free" ? "checkmark-circle-16" : "clock-12"; size: 12; color: row.modelData.availability === "Free" ? root.th.greenForeground1 : root.th.textSecondary; anchors.verticalCenter: parent.verticalCenter }
+                            FluentIcon { visible: root.kind === "rooms"; name: row.modelData.availability === "Free" ? "checkmark-circle-16" : "clock-12"; size: 12; color: root.th.onFill(row, row.modelData.availability === "Free" ? root.th.greenForeground1 : root.th.textSecondary); anchors.verticalCenter: parent.verticalCenter }
                             Text {
                                 textFormat: Text.StyledText
                                 text: root.kind === "rooms"
-                                    ? "<font color=\"" + (row.modelData.availability === "Free" ? root.th.greenForeground1 : root.th.textSecondary) + "\">" + (row.modelData.availability === "Free" ? qsTr("Available") : row.modelData.availability === "Busy" ? qsTr("Busy") : root.th.esc(row.modelData.availability || qsTr("Unknown"))) + "</font> · " + root.th.esc(row.modelData.email)
+                                    ? "<font color=\"" + root.th.onFill(row, row.modelData.availability === "Free" ? root.th.greenForeground1 : root.th.textSecondary) + "\">" + (row.modelData.availability === "Free" ? qsTr("Available") : row.modelData.availability === "Busy" ? qsTr("Busy") : root.th.esc(row.modelData.availability || qsTr("Unknown"))) + "</font> · " + root.th.esc(row.modelData.email)
                                     : root.bolden(row.modelData.detail || row.modelData.email)
-                                font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
+                                font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(row, root.th.textSecondary)
                             }
                         }
                     }

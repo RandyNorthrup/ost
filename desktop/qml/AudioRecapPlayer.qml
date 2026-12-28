@@ -176,7 +176,7 @@ Window {
                     function next() { const r = [1, 1.25, 1.5, 2, 0.75]; player.playbackRate = r[(r.indexOf(player.playbackRate) + 1) % r.length] }
                     y: 8.4; width: 24; height: 23.3; radius: 4
                     color: spH.hovered && controls.live ? win.th.rowHover : "transparent"
-                    Text { id: speedText; anchors.centerIn: parent; textFormat: Text.PlainText; text: qsTr("%1x").arg(player.playbackRate); font.family: win.th.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: controls.live ? win.th.textStrong : controls.dim }
+                    Text { id: speedText; anchors.centerIn: parent; textFormat: Text.PlainText; text: qsTr("%1x").arg(player.playbackRate); font.family: win.th.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: win.th.onFill(speedBtn, controls.live ? win.th.textStrong : controls.dim) }
                     HoverHandler { id: spH; cursorShape: controls.live ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     TapHandler { enabled: controls.live; onTapped: speedBtn.next() }
                     FocusOutline {}
@@ -231,7 +231,7 @@ Window {
         signal clicked()
         width: 24; height: 28; radius: 4
         color: sbh.hovered ? win.th.rowHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: sb.icon; size: sb.iconSize; color: win.th.textStrong }
+        FluentIcon { anchors.centerIn: parent; name: sb.icon; size: sb.iconSize; color: win.th.onFill(sb, win.th.textStrong) }
         HoverHandler { id: sbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: sb.clicked() }
         activeFocusOnTab: stop  // focus-stop: fixed per button
@@ -250,7 +250,7 @@ Window {
         signal clicked()
         width: 32; height: 31.3; radius: 4
         color: cbh.hovered && controls.live ? win.th.rowHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: cb.icon; size: 20; color: controls.live ? win.th.textStrong : controls.dim }
+        FluentIcon { anchors.centerIn: parent; name: cb.icon; size: 20; color: win.th.onFill(cb, controls.live ? win.th.textStrong : controls.dim) }
         HoverHandler { id: cbh; cursorShape: controls.live ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: controls.live; onTapped: cb.clicked() }
         FocusOutline {}

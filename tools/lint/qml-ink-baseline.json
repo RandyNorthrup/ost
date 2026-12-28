@@ -1,17 +1,10 @@
 {
- "desktop/qml/AudioRecapPlayer.qml": 3,
  "desktop/qml/CalendarView.qml": 16,
- "desktop/qml/ChannelMeetingsPane.qml": 6,
- "desktop/qml/EventPeoplePicker.qml": 3,
  "desktop/qml/EventsView.qml": 15,
  "desktop/qml/MeetingForm.qml": 27,
  "desktop/qml/MeetingRecapsView.qml": 32,
  "desktop/qml/OutlookEmailReminder.qml": 3,
  "desktop/qml/OutlookFormPane.qml": 6,
  "desktop/qml/OutlookNewCategory.qml": 3,
- "desktop/qml/PersonalEventPage.qml": 7,
- "desktop/qml/RecapCard.qml": 2,
- "desktop/qml/RecapShareDialog.qml": 3,
- "desktop/qml/RecapTab.qml": 1,
- "desktop/qml/RecapWindow.qml": 5
+ "desktop/qml/PersonalEventPage.qml": 7
 }

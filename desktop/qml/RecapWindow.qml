@@ -501,11 +501,12 @@ Window {
                 visible: win.hasAttendance
                 // Teams' two-column file grid (226.2 in the 495.7 column,
                 // 609 across a transcript-only recap's full width).
+                id: attendanceItem
                 x: 15.7; y: 42.7; width: (files.width - 43.3) / 2; height: 32; radius: 4
                 color: attHover.hovered ? win.th.rowHover : win.th.surface
                 border.color: win.th.pick("#F0F0F0", "#333333", "#FFFFFF"); border.width: 0.67
-                FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: "people-list-20"; size: 20; color: win.th.brand }
-                Text { x: 44.6; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Attendance"); font.family: win.th.font; font.pixelSize: 12; color: win.th.text }
+                FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: "people-list-20"; size: 20; color: win.th.onFill(attendanceItem, win.th.brand) }
+                Text { x: 44.6; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Attendance"); font.family: win.th.font; font.pixelSize: 12; color: win.th.onFill(attendanceItem, win.th.text) }
                 HoverHandler { id: attHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: win.openAttendance() }
                 activeFocusOnTab: true
@@ -1358,14 +1359,15 @@ Window {
         Row {
             id: pillRow
             anchors.centerIn: parent; spacing: 4
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pill.label; font.family: win.th.font; font.pixelSize: 13; font.weight: pill.chosen ? Font.DemiBold : Font.Normal; color: pill.chosen ? win.th.pick("#4F52B2", "#A6A7DC", "#FFFF00") : win.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pill.label; font.family: win.th.font; font.pixelSize: 13; font.weight: pill.chosen ? Font.DemiBold : Font.Normal; color: win.th.onFill(pill, pill.chosen ? win.th.pick("#4F52B2", "#A6A7DC", "#FFFF00") : win.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
             Rectangle {
+                id: newBadge
                 visible: pill.isNew
                 anchors.verticalCenter: parent.verticalCenter
-                width: 32.6; height: 20; radius: 10; color: win.th.pick("#5B5FC7", "#7F85F5", "#FFFF00")
-                Text { anchors.centerIn: parent; text: qsTr("New"); font.family: win.th.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: "#FFFFFF" }
+                width: 32.6; height: 20; radius: 10; color: win.th.onFill(pill, win.th.pick("#5B5FC7", "#7F85F5", "#FFFF00"))
+                Text { anchors.centerIn: parent; text: qsTr("New"); font.family: win.th.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: win.th.onFill(newBadge, "#FFFFFF") }
             }
-            FluentIcon { visible: pill.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: win.th.textSecondary }
+            FluentIcon { visible: pill.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: win.th.onFill(pill, win.th.textSecondary) }
         }
         HoverHandler { id: ph; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pill.clicked() }

@@ -497,22 +497,22 @@ Rectangle {
                 TapHandler { onTapped: pane.openMeeting(pane.withOrganizer(card.m)) }
                 Rectangle {
                     x: 17; y: 15; width: 40; height: 40; radius: 4
-                    color: "transparent"; border.width: 1; border.color: pane.th.pick("#D1D1D1", "#666666", "#FFFFFF")
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 1; height: 22; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: card.m.start ? new Date(card.m.start).getDate() : ""; font.family: pane.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pane.th.textStrong }
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 23; textFormat: Text.PlainText; text: card.m.start ? pane.th.fmtDate(new Date(card.m.start), "MMM").toUpperCase() : ""; font.family: pane.th.font; font.pixelSize: 10; color: pane.th.textSecondary }
+                    color: "transparent"; border.width: 1; border.color: pane.th.onFill(cardFill, pane.th.pick("#D1D1D1", "#666666", "#FFFFFF"))
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 1; height: 22; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: card.m.start ? new Date(card.m.start).getDate() : ""; font.family: pane.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pane.th.onFill(cardFill, pane.th.textStrong) }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 23; textFormat: Text.PlainText; text: card.m.start ? pane.th.fmtDate(new Date(card.m.start), "MMM").toUpperCase() : ""; font.family: pane.th.font; font.pixelSize: 10; color: pane.th.onFill(cardFill, pane.th.textSecondary) }
                 }
                 Text {
                     x: 73; y: 13; width: (editButton.visible ? editButton.x : chatButton.visible ? chatButton.x : moreButton.x) - 8 - 73; elide: Text.ElideRight
                     textFormat: Text.PlainText
                     text: card.m.cancelled ? qsTr("Canceled: %1").arg(card.m.subject || qsTr("Untitled event")) : (card.m.subject || qsTr("Untitled event"))
-                    font.family: pane.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: pane.th.textStrong
+                    font.family: pane.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: pane.th.onFill(cardFill, pane.th.textStrong)
                     font.strikeout: !!card.m.cancelled
                 }
                 Column {
                     x: 73; y: 37; spacing: 6
-                    Text { textFormat: Text.PlainText; text: pane.timeText(card.m); font.family: pane.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: pane.th.textSecondary }
-                    Text { visible: !!card.m.location; width: card.width - 73 - 20; elide: Text.ElideRight; textFormat: Text.PlainText; text: card.m.location || ""; font.family: pane.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: pane.th.textSecondary }
-                    Text { visible: !!text; textFormat: Text.PlainText; text: pane.invitedBy(card.m); font.family: pane.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: pane.th.textSecondary }
+                    Text { textFormat: Text.PlainText; text: pane.timeText(card.m); font.family: pane.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: pane.th.onFill(cardFill, pane.th.textSecondary) }
+                    Text { visible: !!card.m.location; width: card.width - 73 - 20; elide: Text.ElideRight; textFormat: Text.PlainText; text: card.m.location || ""; font.family: pane.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: pane.th.onFill(cardFill, pane.th.textSecondary) }
+                    Text { visible: !!text; textFormat: Text.PlainText; text: pane.invitedBy(card.m); font.family: pane.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: pane.th.onFill(cardFill, pane.th.textSecondary) }
                 }
                 // Your own meeting: Edit (calv2-edit-button, 65 x 24,
                 // outlined, Edit 16 at 11 and "Edit" 12/16 semibold at 33),

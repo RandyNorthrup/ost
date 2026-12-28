@@ -151,7 +151,7 @@ Rectangle {
                     Text {
                         x: 45; anchors.verticalCenter: parent.verticalCenter
                         text: qsTr("Attendance")
-                        font.family: root.th.font; font.pixelSize: 12; color: root.th.text
+                        font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(attendanceItem, root.th.text)
                     }
                     HoverHandler { id: attHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.openAttendance() }

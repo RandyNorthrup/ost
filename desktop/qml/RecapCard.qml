@@ -226,8 +226,8 @@ Item {
         Row {
             id: chipRow
             x: 8.6; anchors.verticalCenter: parent.verticalCenter; spacing: 6
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "document-text-20"; size: 20; color: root.th.textStrong }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Transcript", "artifactsPlatform:k1tttxcnb"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "document-text-20"; size: 20; color: root.th.onFill(chip, root.th.textStrong) }
+            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Transcript", "artifactsPlatform:k1tttxcnb"); font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(chip, root.th.textStrong) }
         }
         HoverHandler { id: chipHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.openRecap("transcript") }
