@@ -888,25 +888,56 @@ async fn serve_filter_page(stream: tokio::net::TcpStream, path: &str) -> anyhow:
     let (mut ws, _busy) = crate::loopback_ws::accept(stream, path, origin_ok, &FILTER_BUSY).await?;
     let mut after = 0u64;
     loop {
-        let frame = tokio::task::spawn_blocking(move || {
+        // The page is heard while no frame comes too: once it's gone the
+        // next one can connect, and an answer it sends late is still used.
+        let mut next = tokio::task::spawn_blocking(move || {
             ost_vfx::filter::next_frame(after, Duration::from_millis(500))
-        })
-        .await?;
-        let Some(frame) = frame else { continue };
+        });
+        let frame = loop {
+            tokio::select! {
+                f = &mut next => break f?,
+                m = ws.next() => if !page_said(after, m)? { return Ok(()) },
+            }
+        };
+        let Some(frame) = frame else {
+            // (With the filter off, next_frame doesn't wait.)
+            if !ost_vfx::filter::active() {
+                tokio::time::sleep(crate::loopback_ws::OFF_REST).await;
+            }
+            continue;
+        };
         after = frame.seq;
         ws.send(Message::Binary(encode_frame(&frame).into()))
             .await?;
         // The app's result (or give up on this frame after a second).
-        match tokio::time::timeout(Duration::from_secs(1), ws.next()).await {
-            Ok(Some(Ok(Message::Binary(b)))) => {
-                if let Some(f) = answer_to(frame.seq, &b) {
-                    ost_vfx::filter::put_processed(f);
-                }
-            }
-            Ok(Some(Ok(Message::Close(_)))) | Ok(None) => return Ok(()),
-            Ok(Some(Err(e))) => return Err(e.into()),
-            _ => {}
+        if let Ok(m) = tokio::time::timeout(Duration::from_secs(1), ws.next()).await
+            && !page_said(after, m)?
+        {
+            return Ok(());
         }
+    }
+}
+
+/// Take what the page sent when `sent` was the last frame it was given: a
+/// processed frame goes to the camera, anything else nowhere. Whether the
+/// page is still there.
+fn page_said(
+    sent: u64,
+    m: Option<
+        Result<tokio_tungstenite::tungstenite::Message, tokio_tungstenite::tungstenite::Error>,
+    >,
+) -> anyhow::Result<bool> {
+    use tokio_tungstenite::tungstenite::Message;
+    match m {
+        Some(Ok(Message::Binary(b))) => {
+            if let Some(f) = answer_to(sent, &b) {
+                ost_vfx::filter::put_processed(f);
+            }
+            Ok(true)
+        }
+        Some(Ok(Message::Close(_))) | None => Ok(false),
+        Some(Ok(_)) => Ok(true),
+        Some(Err(e)) => Err(e.into()),
     }
 }
 
