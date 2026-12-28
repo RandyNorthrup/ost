@@ -33,7 +33,7 @@
 use serde_json::Value;
 
 use super::roster::Processing;
-use super::update_order::{UpdateOrder, is_unnumbered};
+use super::update_order::{UpdateOrder, is_unnumbered, is_update};
 
 /// Your agreement's published state type.
 pub const CONSENT_STATE: &str = "consentToRecording";
@@ -250,6 +250,100 @@ impl Standing {
         } else {
             Consent::Declined
         };
+    }
+}
+
+/// What the updates for a call that isn't there yet (answered or joined just
+/// now) say of its recording consent, until it takes them (TASK-1200).
+///
+/// Not a list that drops its oldest: eight updates about other people
+/// pushed out the one that asks (Codex on #1139). Kept is only what a call
+/// that takes every update in turn ([`Standing::apply`]) would still have of
+/// them in the end, five short updates at most however many come:
+///
+/// - what the meeting asks, twice: the newest update by its number, and the
+///   last that counts whatever its number. Which of the two holds is known
+///   only once the call is there: the service's answer to our join or attach
+///   may be newer than the first;
+/// - the meeting's AI (the notice's words), twice in the same way;
+/// - our own last Yes or No. Other people's aren't kept, and no answer at
+///   all takes none back.
+///
+/// An update that says several of these is kept once, for as long as any of
+/// them holds, in the order they came.
+#[derive(Debug, Clone, Default)]
+pub struct Kept {
+    /// The newest of them that says what the meeting asks.
+    said: UpdateOrder,
+    updates: Vec<(Vec<Says>, Value)>,
+}
+
+/// What a kept update is kept for. `always`: it counts whatever the call
+/// knows by then; else only if the call has had no newer one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Says {
+    Asks { always: bool },
+    Ai { always: bool },
+    OwnAnswer,
+}
+
+impl Kept {
+    /// Keep what `json` says of it, for us (`me`). Whether it says anything
+    /// that counts.
+    pub fn note(&mut self, json: &Value, me: &str) -> bool {
+        let details = consent_details(json);
+        let unplaced = is_unnumbered(json) && asks(json);
+        // As Standing::apply decides it; one older than another kept here is
+        // older than what the call will know too.
+        let older = details.is_some() && self.said.is_late(json);
+        let always = details.is_none() || unplaced || !is_update(json);
+        let mut says = Vec::new();
+        let mut meeting = serde_json::Map::new();
+        let mut body = serde_json::Map::new();
+        if !older || unplaced {
+            if let Some(d) = details {
+                says.push(Says::Asks { always });
+                meeting.insert("recordingConsentDetails".into(), d.clone());
+            }
+            if let Some(ai) = meeting_details(json)
+                .and_then(|m| m.get("meetingCapability"))
+                .filter(|c| c.is_object())
+            {
+                says.push(Says::Ai { always });
+                meeting.insert("meetingCapability".into(), ai.clone());
+            }
+        }
+        if !meeting.is_empty() {
+            body.insert("meetingDetails".into(), meeting.into());
+        }
+        let own = match own_consent(json, me) {
+            Some(Consent::Agreed) => Some(CONSENT_STATE),
+            Some(Consent::Declined) => Some(DENY_STATE),
+            Some(Consent::None) | None => None,
+        };
+        if let Some(own) = own {
+            says.push(Says::OwnAnswer);
+            let states = serde_json::json!({ "publishedStates": [{ "stateType": own }] });
+            body.insert("participants".into(), serde_json::json!({ me: states }));
+        }
+        if says.is_empty() {
+            return false;
+        }
+        if let Some(n) = json.pointer("/body/sequenceNumber") {
+            body.insert("sequenceNumber".into(), n.clone());
+        }
+        for (had, _) in &mut self.updates {
+            had.retain(|s| !says.contains(s));
+        }
+        self.updates.retain(|(had, _)| !had.is_empty());
+        let short = serde_json::json!({ "callAgentPath": json["callAgentPath"], "body": body });
+        self.updates.push((says, short));
+        true
+    }
+
+    /// The updates to apply to the call, in the order they came.
+    pub fn into_updates(self) -> impl Iterator<Item = Value> {
+        self.updates.into_iter().map(|(_, update)| update)
     }
 }
 
@@ -546,6 +640,133 @@ mod tests {
         let mut s = Standing::of_reply(&serde_json::json!({ "sequenceNumber": 5 }), ME);
         assert!(s.apply(&numbered(Some(4), asks(true)), ME));
         assert!(s.required(), "nobody is asked");
+    }
+
+    // TASK-1200: whatever comes while a call is set up, in whatever order:
+    // the call has the same of it from what was kept as if it had taken
+    // every update itself, and goes on the same from there. All rows of up
+    // to three updates, after each answer the service may have given.
+    #[test]
+    fn a_call_has_the_same_from_what_was_kept_as_from_every_update() {
+        let with = |mut a: Value, more: Value| {
+            let more = more["meetingDetails"]["meetingCapability"].clone();
+            a["meetingDetails"]["meetingCapability"] = more;
+            a
+        };
+        let ai = |on: bool| {
+            let capability = serde_json::json!({ "isRecapEnabled": on });
+            serde_json::json!({ "meetingDetails": { "meetingCapability": capability } })
+        };
+        let state = |who: &str, state: Option<&str>| {
+            let states: Vec<_> = state
+                .iter()
+                .map(|s| serde_json::json!({ "stateType": s }))
+                .collect();
+            serde_json::json!({ "callAgentPath": "conversation/rosterUpdate/", "body": {
+                "participants": { who: { "publishedStates": states } } } })
+        };
+        let updates = [
+            numbered(Some(4), asks(true)),
+            numbered(Some(6), asks(false)),
+            numbered(Some(6), with(asks(true), ai(true))),
+            numbered(Some(8), with(asks(false), ai(false))),
+            numbered(None, asks(true)),
+            numbered(None, with(asks(false), ai(true))),
+            numbered(Some(5), ai(false)),
+            // (Not a conversationUpdate: it has no place in their order.)
+            with(asks(true), ai(true)),
+            state(ME, Some(CONSENT_STATE)),
+            state(ME, Some(DENY_STATE)),
+            state(ME, None),
+            state(ANN, Some(CONSENT_STATE)),
+        ];
+        let answers = [None, Some(5), Some(7), Some(9)].map(|n| {
+            let mut a = asks(n != Some(7));
+            if let Some(n) = n {
+                a["sequenceNumber"] = n.into();
+            }
+            Standing::of_reply(&a, ME)
+        });
+        let answers = [answers.as_slice(), &[Standing::default()]].concat();
+        let n = updates.len();
+        for len in 1..=3 {
+            for row in 0..n.pow(len) {
+                let row: Vec<_> = (0..len).map(|i| row / n.pow(i) % n).collect();
+                let mut kept = Kept::default();
+                for &i in &row {
+                    kept.note(&updates[i], ME);
+                }
+                for answer in &answers {
+                    let (mut every, mut from_kept) = (*answer, *answer);
+                    for &i in &row {
+                        every.apply(&updates[i], ME);
+                    }
+                    for u in kept.clone().into_updates() {
+                        from_kept.apply(&u, ME);
+                    }
+                    // (Its order too: what comes next counts the same.)
+                    assert_eq!(from_kept, every, "{row:?} after {answer:?}");
+                }
+            }
+        }
+    }
+
+    // TASK-1200: other people's answers, however many, push nothing out
+    // (Codex on #1139), and only what counts is kept of a long update.
+    #[test]
+    fn other_peoples_answers_never_push_out_that_were_asked() {
+        let mut kept = Kept::default();
+        assert!(kept.note(&numbered(Some(3), asks(true)), ME));
+        for i in 0..200 {
+            let who = format!("8:orgid:{i}");
+            let theirs = serde_json::json!({ "callAgentPath": "conversation/rosterUpdate/", "body": {
+                "participants": { who: { "publishedStates": [{ "stateType": CONSENT_STATE }] } } } });
+            assert!(!kept.note(&theirs, ME));
+        }
+        let mut s = Standing::default();
+        for u in kept.clone().into_updates() {
+            s.apply(&u, ME);
+        }
+        assert!(s.required(), "the recording asks nobody");
+        // Our own Yes in a roster of many: that alone.
+        let none = serde_json::json!({ "publishedStates": [], "state": "active" });
+        let mut all: serde_json::Map<String, Value> = (0..200)
+            .map(|i| (format!("8:orgid:{i}"), none.clone()))
+            .collect();
+        let mut agreed = none;
+        agreed["publishedStates"] = serde_json::json!([{ "stateType": CONSENT_STATE }]);
+        all.insert(ME.to_uppercase(), agreed);
+        let roster = serde_json::json!({ "body": { "participants": all } });
+        assert!(kept.note(&roster, ME));
+        let updates: Vec<_> = kept.into_updates().collect();
+        assert_eq!(updates.len(), 2);
+        assert!(updates[1].to_string().len() < 200, "{}", updates[1]);
+        s.apply(&updates[1], ME);
+        assert!(!s.required(), "our own Yes is lost");
+    }
+
+    // TASK-1200: it stays short whatever comes, each kind over and over.
+    #[test]
+    fn what_is_kept_of_a_calls_consent_stays_short() {
+        let ai = serde_json::json!({ "meetingDetails": { "meetingCapability": {} } });
+        let mut kept = Kept::default();
+        for n in 0..100 {
+            let mut both = asks(n % 2 == 0);
+            both["meetingDetails"]["meetingCapability"] = serde_json::json!({});
+            for update in [
+                numbered(Some(2 * n), both.clone()),
+                numbered(Some(2 * n + 1), asks(n % 2 == 1)),
+                numbered(None, both),
+                numbered(None, asks(true)),
+                numbered(Some(1), ai.clone()),
+                asks(false),
+                ours(&[CONSENT_STATE]),
+                ours(&[DENY_STATE]),
+            ] {
+                kept.note(&update, ME);
+                assert!(kept.updates.len() <= 5, "{}: {kept:?}", kept.updates.len());
+            }
+        }
     }
 
     fn name(id: &str) -> String {

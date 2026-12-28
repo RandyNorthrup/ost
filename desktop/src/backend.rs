@@ -2006,11 +2006,11 @@ struct CallSlot {
     /// those of the joined call is applied once the join shows
     /// (`replay_early_rosters`).
     early_rosters: Vec<(std::time::Instant, String, String)>,
-    /// Recording consent changes that came while a call was answered or
-    /// joined (no call here yet to take them), with when and their call's
-    /// callback tag: the call takes its own once it's stored
+    /// What the updates that came while a call was answered or joined (no
+    /// call here yet to take them) say of its recording consent, by the
+    /// call's callback tag: the call takes its own once it's stored
     /// (`early_consent_for`, TASK-1200).
-    early_consent: Vec<(std::time::Instant, String, String)>,
+    early_consent: Vec<(String, teams_cli::calling::recording_consent::Kept)>,
     /// A placed or joined call took kept consent changes as it was stored
     /// (`adopt_early_consent_placed`): the window is told its consent once
     /// the join shows (`replay_early_rosters`).
@@ -2210,16 +2210,28 @@ impl CallSlot {
             || call_waiting::held_count(self) > 0
     }
 
-    /// A recording consent change that came while no call was here to take
-    /// it (one being answered or joined): kept, as early rosters are, for
-    /// the call with `tag` (`early_consent_for`).
-    fn keep_early_consent(&mut self, now: std::time::Instant, tag: String, json: &str) {
-        self.early_consent
-            .retain(|(at, _, _)| now.duration_since(*at) < EARLY_ROSTER_MAX_AGE);
-        if self.early_consent.len() >= EARLY_ROSTERS_KEPT {
-            self.early_consent.remove(0);
+    /// A recording consent change (`v`) that came while no call was here to
+    /// take it (one being answered or joined), kept for the call with `tag`
+    /// (`early_consent_for`): what counts of it for us (`me`), whatever else
+    /// comes and however long the call rings (it's attached, with its
+    /// callbacks, as it begins to: RING_TIMEOUT). Early rosters are limited
+    /// by number and age; a change lost here would leave a recording that
+    /// asks nobody (Codex on #1139). A call that never comes, or is over,
+    /// leaves no more than a few short updates. Whether any of it was kept.
+    fn keep_early_consent(&mut self, tag: String, v: &serde_json::Value, me: &str) -> bool {
+        let kept = self
+            .early_consent
+            .iter_mut()
+            .find(|(of, _)| of.eq_ignore_ascii_case(&tag));
+        if let Some((_, kept)) = kept {
+            return kept.note(v, me);
         }
-        self.early_consent.push((now, tag, json.to_string()));
+        let mut kept = teams_cli::calling::recording_consent::Kept::default();
+        let counts = kept.note(v, me);
+        if counts {
+            self.early_consent.push((tag, kept));
+        }
+        counts
     }
 
     /// Whether `id` is the call ringing or answered now (an invitation can
@@ -6207,7 +6219,6 @@ fn consent_update(
 fn consent_event(
     slot: &mut CallSlot,
     tag: Option<String>,
-    json: &str,
     v: &serde_json::Value,
 ) -> Option<(
     teams_cli::calling::recording_consent::Details,
@@ -6216,11 +6227,12 @@ fn consent_event(
     let empty = slot.outgoing.is_none() && slot.active.is_none();
     // Another call's (one answered or joined while this one is still in
     // the slot, such as a transfer's replacement): kept for it, never
-    // taken by the call here. Without a tag on either side, as before.
+    // taken by the call here. One without a tag is taken here, as before.
     if empty || tag.as_deref().is_some_and(|t| !slot_owns_tag(slot, t)) {
-        if let Some(tag) = tag {
+        if let Some(tag) = tag
+            && slot.keep_early_consent(tag, v, &user_mri_any_thread())
+        {
             tracing::info!("recording consent: kept for the call being set up");
-            slot.keep_early_consent(std::time::Instant::now(), tag, json);
         }
         return None;
     }
@@ -6228,15 +6240,17 @@ fn consent_event(
 }
 
 /// Whether an event's callback tag `tag` is the call's in the slot (the
-/// placed call's, else the answered call's), or the call there has none to
-/// tell by.
+/// placed call's, else the answered call's). An answered call without one
+/// (its invitation named no call id) gave the service callbacks without
+/// one, so an event with a tag is never its own, as [`tag_owns`] has it:
+/// it's another call's, one being answered over it (Codex on #1139).
 fn slot_owns_tag(slot: &CallSlot, tag: &str) -> bool {
     let own = match (slot.outgoing.as_ref(), slot.active.as_ref()) {
         (Some(c), _) => Some(c.call_tag()),
         (None, Some(c)) => c.call_tag(),
         (None, None) => None,
     };
-    own.is_none_or(|own| own.eq_ignore_ascii_case(tag))
+    own.is_some_and(|own| own.eq_ignore_ascii_case(tag))
 }
 
 /// The consent the window is told once a join shows: always the one the
@@ -6295,16 +6309,14 @@ fn adopt_early_consent_back(slot: &mut CallSlot, call: &mut OutgoingCall) {
 
 /// The recording consent changes kept for the call with `tag`
 /// ([`CallSlot::keep_early_consent`]), its own only, in the order they
-/// came; the others go (TASK-1200).
+/// came; another call's stay for it (TASK-1200).
 fn early_consent_for(slot: &mut CallSlot, tag: Option<&str>) -> Vec<serde_json::Value> {
-    let early = std::mem::take(&mut slot.early_consent);
-    let Some(tag) = tag else {
-        return Vec::new();
-    };
-    early_rosters_for(early, tag, std::time::Instant::now())
+    let own = slot
+        .early_consent
         .iter()
-        .filter_map(|json| serde_json::from_str(json).ok())
-        .collect()
+        .position(|(of, _)| tag.is_some_and(|t| of.eq_ignore_ascii_case(t)));
+    own.map(|i| slot.early_consent.remove(i).1.into_updates().collect())
+        .unwrap_or_default()
 }
 
 /// Our agreement to the recording of the call `queue` is for is needed and
@@ -15830,7 +15842,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         && let Ok(v) = serde_json::from_str::<serde_json::Value>(json)
     {
         let mut slot = call_slot().lock().await;
-        if let Some(state) = consent_event(&mut slot, call_tag.clone(), json, &v) {
+        if let Some(state) = consent_event(&mut slot, call_tag.clone(), &v) {
             tracing::info!(?state, "recording consent changed");
             // Queued while the slot is ours: the window hears consent
             // changes in the order the call took them.

@@ -60,7 +60,7 @@ pub(super) fn is_unnumbered(event: &Value) -> bool {
     is_update(event) && number(event.pointer("/body/sequenceNumber")) == NONE
 }
 
-fn is_update(event: &Value) -> bool {
+pub(super) fn is_update(event: &Value) -> bool {
     event
         .get("callAgentPath")
         .and_then(Value::as_str)

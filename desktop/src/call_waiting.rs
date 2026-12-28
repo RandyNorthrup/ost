@@ -2277,21 +2277,14 @@ mod tests {
     fn a_consent_change_while_answering_is_kept_for_the_call() {
         let mut slot = CallSlot::default();
         let asks = recording_asks();
-        let json = asks.to_string();
         assert!(
-            super::super::consent_event(&mut slot, Some("a1b2c3d4e5f6".into()), &json, &asks)
-                .is_none()
+            super::super::consent_event(&mut slot, Some("a1b2c3d4e5f6".into()), &asks).is_none()
         );
         // (Another call's, and one with no tag: not ours.)
         let theirs = serde_json::json!({ "meetingDetails": { "recordingConsentDetails": {
             "explicitRecordingConsentEnabled": false } } });
-        super::super::consent_event(
-            &mut slot,
-            Some("ffffffffffff".into()),
-            &theirs.to_string(),
-            &theirs,
-        );
-        super::super::consent_event(&mut slot, None, &json, &asks);
+        super::super::consent_event(&mut slot, Some("ffffffffffff".into()), &theirs);
+        super::super::consent_event(&mut slot, None, &asks);
         let mut call = invited(false);
         assert!(!call.recording_consent_required());
         super::super::adopt_early_consent(&mut slot, &mut call);
@@ -2497,8 +2490,8 @@ mod tests {
     // TASK-1200: a consent change tagged for another call (one answered
     // while this one is still in the slot, such as a transfer's
     // replacement) is kept for that call: the call here isn't gated by it,
-    // and the other takes it once stored. Without a tag on either side, the
-    // call here takes it as before.
+    // and the other takes it once stored. So it is when the call here has no
+    // tag: its own updates have none either. One without a tag is taken here.
     #[test]
     fn another_calls_consent_change_is_kept_for_it_not_taken_here() {
         // A in the slot (tag a1b2c3d4e5f6); B being answered (bbbbbbbbbbbb).
@@ -2507,10 +2500,8 @@ mod tests {
             ..Default::default()
         };
         let asks = recording_asks();
-        let json = asks.to_string();
         assert!(
-            super::super::consent_event(&mut slot, Some("bbbbbbbbbbbb".into()), &json, &asks)
-                .is_none()
+            super::super::consent_event(&mut slot, Some("bbbbbbbbbbbb".into()), &asks).is_none()
         );
         let a = slot.active.as_ref().unwrap();
         assert!(
@@ -2529,8 +2520,7 @@ mod tests {
 
         // A's own tag, in either case: taken by A.
         assert!(
-            super::super::consent_event(&mut slot, Some("A1B2C3D4E5F6".into()), &json, &asks)
-                .is_some()
+            super::super::consent_event(&mut slot, Some("A1B2C3D4E5F6".into()), &asks).is_some()
         );
         assert!(consent_blocks(&slot));
         // No tag on the event: taken here, as before.
@@ -2538,16 +2528,62 @@ mod tests {
             active: Some(invited(false)),
             ..Default::default()
         };
-        assert!(super::super::consent_event(&mut slot, None, &json, &asks).is_some());
-        // No tag on the call here: taken here, as before.
+        assert!(super::super::consent_event(&mut slot, None, &asks).is_some());
+        // No tag on the call here: B's is still B's (Codex on #1139). Taken
+        // here, B's mic and camera went on unasked, and this call was shut
+        // for a recording that isn't its own, with no way to answer it.
         let mut slot = CallSlot {
             active: Some(invited(false).tagged_for_tests(None)),
             ..Default::default()
         };
         assert!(
-            super::super::consent_event(&mut slot, Some("bbbbbbbbbbbb".into()), &json, &asks)
-                .is_some()
+            super::super::consent_event(&mut slot, Some("bbbbbbbbbbbb".into()), &asks).is_none(),
+            "a call without a tag took another call's consent"
         );
+        let a = slot.active.as_ref().unwrap();
+        assert!(!a.recording_consent_required() && !a.mic_muted_for_tests());
+        let mut b = invited(false).tagged_for_tests(Some("bbbbbbbbbbbb"));
+        super::super::adopt_early_consent(&mut slot, &mut b);
+        assert!(
+            b.recording_consent_required(),
+            "B never heard of its consent"
+        );
+        // Its own have no tag: it's asked by them.
+        assert!(super::super::consent_event(&mut slot, None, &asks).is_some());
+        assert!(consent_blocks(&slot));
+    }
+
+    // TASK-1200: what a call being set up is told of its consent stays until
+    // it takes it, however many updates about other people come after it and
+    // whatever another call takes meanwhile (Codex on #1139: a list of eight
+    // dropped the one that asks, and the call was stored unasked).
+    #[test]
+    fn a_kept_consent_change_isnt_pushed_out_nor_taken_by_another_call() {
+        let mut slot = CallSlot::default();
+        let (b, c) = ("bbbbbbbbbbbb", "cccccccccccc");
+        for tag in [b, c] {
+            super::super::consent_event(&mut slot, Some(tag.into()), &recording_asks());
+        }
+        for i in 0..40 {
+            let who = format!("8:orgid:{i}");
+            let agrees = serde_json::json!({ "callAgentPath": "conversation/rosterUpdate/",
+                "body": { "participants": { who: { "publishedStates": [
+                    { "stateType": "consentToRecording" }
+                ] } } } });
+            super::super::consent_event(&mut slot, Some(b.into()), &agrees);
+        }
+        // A call without a tag, then C, are stored first: neither takes B's.
+        let mut a = invited(false).tagged_for_tests(None);
+        super::super::adopt_early_consent(&mut slot, &mut a);
+        assert!(!a.recording_consent_required());
+        for tag in [c, b] {
+            let mut call = invited(false).tagged_for_tests(Some(tag));
+            super::super::adopt_early_consent(&mut slot, &mut call);
+            assert!(
+                call.recording_consent_required(),
+                "{tag}: the recording asks nobody"
+            );
+        }
         assert!(slot.early_consent.is_empty());
     }
 
@@ -2566,15 +2602,7 @@ mod tests {
             "consentActivelyRequired": false,
         } } });
         // While it joins: an older change, kept for it.
-        assert!(
-            super::super::consent_event(
-                &mut slot,
-                Some(tag.clone()),
-                &not_asked.to_string(),
-                &not_asked
-            )
-            .is_none()
-        );
+        assert!(super::super::consent_event(&mut slot, Some(tag.clone()), &not_asked).is_none());
         // Stored: it takes what was kept, there and then.
         super::super::adopt_early_consent_placed(&mut slot, &mut call);
         assert!(
@@ -2585,10 +2613,7 @@ mod tests {
         slot.outgoing = Some(call);
         // A newer change: our agreement is asked.
         let asks = recording_asks();
-        assert!(
-            super::super::consent_event(&mut slot, Some(tag.clone()), &asks.to_string(), &asks)
-                .is_some()
-        );
+        assert!(super::super::consent_event(&mut slot, Some(tag.clone()), &asks).is_some());
         assert!(consent_blocks(&slot));
         // Nothing older is left to undo it once the join shows.
         assert!(super::super::early_consent_for(&mut slot, Some(&tag)).is_empty());
@@ -2627,8 +2652,7 @@ mod tests {
         let read_before = call.recording_consent();
         slot.outgoing = Some(call);
         let asks = recording_asks();
-        let told = consent_event(&mut slot, Some(tag), &asks.to_string(), &asks)
-            .expect("a change of the call shown");
+        let told = consent_event(&mut slot, Some(tag), &asks).expect("a change of the call shown");
         assert!(told.0.required(told.1) && told != read_before);
         assert_eq!(
             consent_once_shown(&mut slot),
@@ -2729,9 +2753,7 @@ mod tests {
         let tag = main.call_tag().to_string();
         // The room is being left, the slot is empty: the main meeting asks.
         let asks = recording_asks();
-        assert!(
-            super::super::consent_event(&mut slot, Some(tag), &asks.to_string(), &asks).is_none()
-        );
+        assert!(super::super::consent_event(&mut slot, Some(tag), &asks).is_none());
         assert!(!main.recording_consent_required());
         super::super::adopt_early_consent_back(&mut slot, &mut main);
         assert!(main.recording_consent_required(), "the change is lost");
