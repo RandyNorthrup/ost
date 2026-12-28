@@ -727,6 +727,12 @@ jobs:
         run: |
           sh tools/ci/apt-install.sh install -y -q --no-install-recommends xvfb libpipewire-0.3-modules pipewire-bin
           timeout 400 sh tools/ci/audio-start-test.sh target/debug/ost-desktop
+      # What a refused sign-in set aside (the kept chat list, names and
+      # timelines) keeps to its 15 minutes over OST's restart to the sign-in
+      # page: there before the deadline, gone after it, with no sign-in
+      # (TASK-0917; tools/ci/kept-aside-start-test.sh).
+      - name: What an ended sign-in set aside goes at its deadline (offscreen)
+        run: timeout 600 sh tools/ci/kept-aside-start-test.sh target/debug/ost-desktop
       # A meeting that hides attendees' names (TASK-0642): a stand-in one,
       # its people fed through the backend's masking, every view walked;
       # any hidden person's name, address, id or photo on screen fails it
