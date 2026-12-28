@@ -408,7 +408,9 @@ async fn the_keyring_is_there_again_after_the_message_bus_was_restarted() {
     };
     let mut bus = Bus::start_in(dir).await;
     let daemon = keyring_on(&bus).await;
-    let (_one, account, entry) = fresh("restarted");
+    // (Alone in a process of its own: no other test to keep out while it waits.)
+    let (one, account, entry) = fresh("restarted");
+    drop(one);
     SecretStore::set(&entry, "before").expect("saved");
     assert_eq!(stored(&account), ["before"]);
     drop(daemon);
