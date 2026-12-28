@@ -11063,6 +11063,7 @@ icons/animal-dog-20-filled.svg: 1.1.347 assets/Animal Dog/SVG/ic_fluent_animal_d
 icons/animal-dog-20.svg: 1.1.347 assets/Animal Dog/SVG/ic_fluent_animal_dog_20_regular.svg
 icons/apl-check-20.svg: 1.1.347 assets/Checkmark/SVG/ic_fluent_checkmark_20_filled.svg
 icons/app-folder-20.svg: 1.1.347 assets/App Folder/SVG/ic_fluent_app_folder_20_regular.svg
+icons/app-generic-20.svg: 1.1.347 assets/App Generic/SVG/ic_fluent_app_generic_20_regular.svg
 icons/apps-20-filled.svg: 1.1.347 assets/Apps/SVG/ic_fluent_apps_20_filled.svg
 icons/apps-20.svg: 1.1.347 assets/Apps/SVG/ic_fluent_apps_20_regular.svg
 icons/apps-add.svg: 1.1.347 assets/Apps Add In/SVG/ic_fluent_apps_add_in_24_regular.svg
@@ -11073,6 +11074,7 @@ icons/app-title-20.svg: 1.1.347 assets/App Title/SVG/ic_fluent_app_title_20_regu
 icons/archive-20.svg: 1.1.347 assets/Archive/SVG/ic_fluent_archive_20_regular.svg
 icons/archive-arrow-back-20.svg: 1.1.347 assets/Archive Arrow Back/SVG/ic_fluent_archive_arrow_back_20_regular.svg
 icons/arrow-autofit-height-20.svg: 1.1.347 assets/Arrow Autofit Height/SVG/ic_fluent_arrow_autofit_height_20_regular.svg
+icons/arrow-circle-left-20.svg: 1.1.347 assets/Arrow Circle Left/SVG/ic_fluent_arrow_circle_left_20_regular.svg
 icons/arrow-clockwise-16.svg: 1.1.347 assets/Arrow Clockwise/SVG/ic_fluent_arrow_clockwise_16_regular.svg
 icons/arrow-clockwise-20-filled.svg: 1.1.347 assets/Arrow Clockwise/SVG/ic_fluent_arrow_clockwise_20_filled.svg
 icons/arrow-clockwise-20.svg: 1.1.347 assets/Arrow Clockwise/SVG/ic_fluent_arrow_clockwise_20_regular.svg
@@ -11087,6 +11089,7 @@ icons/arrow-down-left-16.svg: 1.1.347 assets/Arrow Down Left/SVG/ic_fluent_arrow
 icons/arrow-download-16.svg: 1.1.347 assets/Arrow Download/SVG/ic_fluent_arrow_download_16_regular.svg
 icons/arrow-download-20.svg: 1.1.347 assets/Arrow Download/SVG/ic_fluent_arrow_download_20_regular.svg
 icons/arrow-enter-20.svg: 1.1.347 assets/Arrow Enter/SVG/ic_fluent_arrow_enter_20_regular.svg
+icons/arrow-enter-left-20.svg: 1.1.347 assets/Arrow Enter Left/SVG/ic_fluent_arrow_enter_left_20_regular.svg
 icons/arrow-exit-20-filled.svg: 1.1.272 assets/Arrow Exit/SVG/ic_fluent_arrow_exit_20_filled.svg
 icons/arrow-forward-16.svg: 1.1.347 assets/Arrow Forward/SVG/ic_fluent_arrow_forward_16_regular.svg
 icons/arrow-forward-20.svg: 1.1.347 assets/Arrow Forward/SVG/ic_fluent_arrow_forward_20_regular.svg
@@ -11145,6 +11148,7 @@ icons/board-20-filled.svg: 1.1.347 assets/Board/SVG/ic_fluent_board_20_filled.sv
 icons/board-20.svg: 1.1.347 assets/Board/SVG/ic_fluent_board_20_regular.svg
 icons/board-person-20.svg: 1.1.347 assets/Chart Person/SVG/ic_fluent_chart_person_20_regular.svg
 icons/book-add-20.svg: 1.1.347 assets/Book Add/SVG/ic_fluent_book_add_20_regular.svg
+icons/book-contacts-20.svg: 1.1.347 assets/Book Contacts/SVG/ic_fluent_book_contacts_20_regular.svg
 icons/book-contacts-32.svg: 1.1.347 assets/Book Contacts/SVG/ic_fluent_book_contacts_32_regular.svg
 icons/bookmark-16-filled.svg: 1.1.347 assets/Bookmark/SVG/ic_fluent_bookmark_20_filled.svg
 icons/bookmark-20-filled.svg: 1.1.347 assets/Bookmark/SVG/ic_fluent_bookmark_20_filled.svg
@@ -11289,6 +11293,7 @@ icons/chat-filled.svg: 1.1.347 assets/Chat/SVG/ic_fluent_chat_24_filled.svg
 icons/chat-multiple-20-filled.svg: 1.1.347 assets/Chat Multiple/SVG/ic_fluent_chat_multiple_20_filled.svg
 icons/chat-multiple-20.svg: 1.1.347 assets/Chat Multiple/SVG/ic_fluent_chat_multiple_20_regular.svg
 icons/chat-multiple-checkmark-20-filled.svg: 1.1.347 assets/Chat Multiple Checkmark/SVG/ic_fluent_chat_multiple_checkmark_20_filled.svg
+icons/chat-multiple-checkmark-20.svg: 1.1.347 assets/Chat Multiple Checkmark/SVG/ic_fluent_chat_multiple_checkmark_20_regular.svg
 icons/chat-multiple-minus-20.svg: 1.1.347 assets/Chat Multiple Minus/SVG/ic_fluent_chat_multiple_minus_20_regular.svg
 icons/chat-sparkle-20.svg: 1.1.347 assets/Chat Sparkle/SVG/ic_fluent_chat_sparkle_20_regular.svg
 icons/chat.svg: 1.1.347 assets/Chat/SVG/ic_fluent_chat_24_regular.svg
@@ -11530,6 +11535,7 @@ icons/guest-20.svg: 1.1.347 assets/Guest/SVG/ic_fluent_guest_20_regular.svg
 icons/hand-left-24.svg: 1.1.347 assets/Hand Left/SVG/ic_fluent_hand_left_24_regular.svg
 icons/hand-multiple-16-filled.svg: 1.1.347 assets/Hand Multiple/SVG/ic_fluent_hand_multiple_16_filled.svg
 icons/hand-multiple-stack-20-filled.svg: 1.1.347 assets/Hand Multiple Stack/SVG/ic_fluent_hand_multiple_stack_20_filled.svg
+icons/hand-multiple-stack-20.svg: 1.1.347 assets/Hand Multiple Stack/SVG/ic_fluent_hand_multiple_stack_20_regular.svg
 icons/hand-point-20.svg: 1.1.347 assets/Hand Point/SVG/ic_fluent_hand_point_20_regular.svg
 icons/hand-right-20-filled.svg: 1.1.347 assets/Hand Right/SVG/ic_fluent_hand_right_20_filled.svg
 icons/hand-right-20.svg: 1.1.347 assets/Hand Right/SVG/ic_fluent_hand_right_20_regular.svg
@@ -11573,6 +11579,7 @@ icons/keyboard-20.svg: 1.1.347 assets/Keyboard/SVG/ic_fluent_keyboard_20_regular
 icons/laptop-20.svg: 1.1.347 assets/Laptop/SVG/ic_fluent_laptop_20_regular.svg
 icons/layer-diagonal-add-20-filled.svg: 1.1.347 assets/Layer Diagonal Add/SVG/ic_fluent_layer_diagonal_add_20_filled.svg
 icons/layer-diagonal-add-20.svg: 1.1.347 assets/Layer Diagonal Add/SVG/ic_fluent_layer_diagonal_add_20_regular.svg
+icons/leaf-one-20.svg: 1.1.347 assets/Leaf One/SVG/ic_fluent_leaf_one_20_regular.svg
 icons/library-20.svg: 1.1.347 assets/Library/SVG/ic_fluent_library_20_regular.svg
 icons/lightbulb-20-filled.svg: 1.1.347 assets/Lightbulb/SVG/ic_fluent_lightbulb_20_filled.svg
 icons/lightbulb-20.svg: 1.1.347 assets/Lightbulb/SVG/ic_fluent_lightbulb_20_regular.svg
@@ -11864,6 +11871,7 @@ icons/radio-on-20.svg: 1.1.347 assets/Radio Button/SVG/ic_fluent_radio_button_20
 icons/read-aloud-20.svg: 1.1.347 assets/Read Aloud/SVG/ic_fluent_read_aloud_20_regular.svg
 icons/read-receipt-20.svg: 1.1.347 assets/Eye/SVG/ic_fluent_eye_20_regular.svg
 icons/real-time-text-20.svg: 1.1.347 assets/Slide Text Call/SVG/ic_fluent_slide_text_call_20_regular.svg
+icons/receipt-20.svg: 1.1.347 assets/Receipt/SVG/ic_fluent_receipt_20_regular.svg
 icons/record-20-filled.svg: 1.1.347 assets/Record/SVG/ic_fluent_record_20_filled.svg
 icons/record-20.svg: 1.1.347 assets/Record/SVG/ic_fluent_record_20_regular.svg
 icons/record-stop-20.svg: 1.1.347 assets/Record Stop/SVG/ic_fluent_record_stop_20_regular.svg
@@ -12070,6 +12078,7 @@ icons/video-person-20-filled.svg: 1.1.347 assets/Video Person/SVG/ic_fluent_vide
 icons/video-person-20.svg: 1.1.347 assets/Video Person/SVG/ic_fluent_video_person_20_regular.svg
 icons/video-person-call-20.svg: 1.1.347 assets/Video Person Call/SVG/ic_fluent_video_person_call_20_regular.svg
 icons/video-person-off-20.svg: 1.1.347 assets/Video Person Off/SVG/ic_fluent_video_person_off_20_regular.svg
+icons/video-person-sparkle-20.svg: 1.1.347 assets/Video Person Sparkle/SVG/ic_fluent_video_person_sparkle_20_regular.svg
 icons/video-prohibited-20-filled.svg: 1.1.347 assets/Video Prohibited/SVG/ic_fluent_video_prohibited_20_filled.svg
 icons/video-prohibited-20.svg: 1.1.310 assets/Video Prohibited/SVG/ic_fluent_video_prohibited_20_regular.svg
 icons/video.svg: 1.1.347 assets/Video/SVG/ic_fluent_video_24_regular.svg

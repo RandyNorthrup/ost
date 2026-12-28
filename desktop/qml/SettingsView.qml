@@ -1057,7 +1057,7 @@ Rectangle {
             // thumbs-down feedback form (OST's, sent to its GitHub).
             SettingsParts.Card {
                 visible: root.page === "general" && !root.subPage
-                icon: "video-20"; title: qsTr("Meeting")
+                icon: "calendar-20"; title: qsTr("Meeting")
                 SettingsParts.SwitchRow {
                     id: newControlsRow
                     label: qsTr("New meeting controls")
@@ -1175,7 +1175,7 @@ Rectangle {
             // Windows' own).
             SettingsParts.Card {
                 visible: root.page === "general" && !root.subPage
-                icon: "globe-20"; title: qsTr("Time zone")
+                icon: "calendar-clock-20"; title: qsTr("Time zone")
                 subtitle: qsTr("You can adjust the time zone from your OS settings.")
                 SettingsParts.SubHeading { textFormat: Text.PlainText; text: qsTr("Current time zone: %1").arg(Backends.core.timeZoneName()) }
                 // Teams' "Manage Windows settings": the desktop's own date
@@ -1198,7 +1198,7 @@ Rectangle {
             SettingsParts.Card {
                 id: translationCard
                 visible: root.page === "general" && !root.subPage
-                icon: "translate-20-filled"; title: qsTr("Translation")
+                icon: "translate-20"; title: qsTr("Translation")
                 property var settings: JSON.parse(Backends.settings.translationSettingsJson())
                 property var languages: JSON.parse(Backends.settings.translationLanguagesJson())
                 Connections {
@@ -1383,7 +1383,7 @@ Rectangle {
             }
             SettingsParts.Card {
                 visible: root.page === "general" && !root.subPage && !root.personal
-                icon: "calendar-arrow-right-20"; title: qsTr("Out of office")
+                icon: "arrow-circle-left-20"; title: qsTr("Out of office")
                 subtitle: qsTr("Schedule out of office and set automatic replies")
                 trailing: Component { SettingsParts.Button { label: qsTr("Schedule"); onClicked: root.subPage = "oof" } }
             }
@@ -1417,7 +1417,7 @@ Rectangle {
             // the chat list's Up / Down then only move, Enter or Space opens.
             SettingsParts.Card {
                 visible: root.page === "general" && !root.subPage
-                icon: "keyboard-20"; title: qsTr("Use Enter or Spacebar to show content")
+                icon: "arrow-enter-left-20"; title: qsTr("Use Enter or Spacebar to show content")
                 subtitle: qsTr("Press Enter or Spacebar to open an item in a list (like @mentions, chats, or channels) and view its content.")
                 trailing: Component {
                     SettingsParts.Toggle {
@@ -1459,7 +1459,7 @@ Rectangle {
             SettingsParts.Card {
                 id: efficiencyCard
                 visible: root.page === "general" && !root.subPage && !root.personal
-                icon: "top-speed-20"; title: qsTr("Efficiency mode")
+                icon: "leaf-one-20"; title: qsTr("Efficiency mode")
                 bodyGap: 26
                 subtitle: qsTr("This mode reduces processor, memory and network usage and is ideal for lower performance devices or those under heavy load. Turning this on may affect some functionality such as camera resolution.")
                 property string mode: root.local("efficiencyMode", "auto")
@@ -1574,7 +1574,7 @@ Rectangle {
             }
             SettingsParts.Card {
                 visible: root.page === "appearance"
-                icon: "emoji-hand-20"; title: qsTr("Skin tone preference"); subtitle: qsTr("Reactions and emoji will appear with this skin tone.")
+                icon: "thumb-like-20"; title: qsTr("Skin tone preference"); subtitle: qsTr("Reactions and emoji will appear with this skin tone.")
                 // Teams' skin tone radios (measured on winpc 2026-11-14): 42 x
                 // 50 each from 8 left of the text, a 30 px swatch 6 in and the
                 // chosen one's 30 x 4 brand bar at 40.
@@ -1592,7 +1592,10 @@ Rectangle {
                             required property int index
                             readonly property bool on: Backends.core.skinTone === toneDot.index
                             width: 42; height: 50
-                            Rectangle { x: 6; y: 6; width: 30; height: 30; radius: 15; color: ["#FFC83D", "#F7D7C4", "#D8B094", "#BB9167", "#8E562E", "#613D30"][toneDot.index] }
+                            // Teams 26304's swatches (skin-tone-icon-N, testpc1 2026-12-12,
+                            // TASK-0682): a radial gradient from the tone's light to its
+                            // dark (its 1 px inner highlight left out).
+                            Image { x: 6; y: 6; width: 30; height: 30; sourceSize: Qt.size(60, 60); source: "../assets/settings/skin-tone-" + toneDot.index + ".svg" }
                             Rectangle { visible: parent.on; x: 6; y: 40; width: 30; height: 4; radius: 2; color: root.th.brand }
                             TapHandler { onTapped: { Backends.settings.changeSetting("prop", "preferredSkinToneIndex", JSON.stringify(String(toneDot.index))); Backends.core.skinTone = toneDot.index } }
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -1630,7 +1633,7 @@ Rectangle {
             // simpleCollabUserSettings.
             SettingsParts.Card {
                 visible: root.page === "chats" && !root.personal
-                icon: "window-layout-20"; title: qsTr("Viewing chats, teams, and channels")
+                icon: "app-generic-20"; title: qsTr("Viewing chats, teams, and channels")
                 bodyGap: 28
                 subtitle: qsTr("See all conversations in a combined view, or keep chats separate from teams and channels.")
                 Row {
@@ -1685,7 +1688,7 @@ Rectangle {
             SettingsParts.Card {
                 id: autoFollowCard
                 visible: root.page === "chats" && !root.personal
-                icon: "chat-bubbles-question-20"; title: qsTr("Automatically follow threads in channels")
+                icon: "chat-multiple-checkmark-20"; title: qsTr("Automatically follow threads in channels")
                 subtitle: qsTr("To choose how you get notified, go to <0>Replies to followed threads and posts</0>").replace("<0>", "<a href=\"followed\">").replace("</0>", "</a>")
                 // Teams' link: Notifications, at Replies to followed threads
                 // and posts (launchSection with that setting id).
@@ -1711,7 +1714,7 @@ Rectangle {
             SettingsParts.Card {
                 id: enterCard
                 visible: root.page === "chats" && !root.personal
-                icon: "keyboard-20"; title: qsTr("Compose")
+                icon: "edit-20"; title: qsTr("Compose")
                 // Roamed as Teams' composeUserSettings.enterKeyBehavior
                 // ("Default" / "CreateNewLine"), kept here too for the
                 // compose box (TASK-0617).
@@ -1751,20 +1754,20 @@ Rectangle {
             }
             SettingsParts.Card {
                 visible: root.page === "chats"
-                icon: "eye-20"; title: qsTr("Read receipts")
+                icon: "receipt-20"; title: qsTr("Read receipts")
                 subtitle: qsTr("Let people know when you’ve seen their messages and know when they’ve seen yours. Close and reopen any chat windows for the setting to take effect in those chats.")
                 trailing: Component { SettingsParts.Toggle { on: Backends.settings.readReceipts; accessibleName: qsTr("Read receipts"); onToggled: v => Backends.settings.changeReadReceipts(v) } }
             }
             SettingsParts.Card {
                 visible: root.page === "chats" && !root.personal
-                icon: "arrow-sort-20"; title: qsTr("In post channels, show recent activity")
+                icon: "people-team-20"; title: qsTr("In post channels, show recent activity")
                 bodyGap: 26
                 SettingsParts.RadioRow { label: qsTr("At the top"); checked: Backends.chat.channelPostsAtTop; onPicked: Backends.chat.channelAction("posts-at-top", "", "", "") }
                 SettingsParts.RadioRow { label: qsTr("At the bottom"); checked: !Backends.chat.channelPostsAtTop; onPicked: Backends.chat.channelAction("posts-at-bottom", "", "", "") }
             }
             SettingsParts.Card {
                 visible: root.page === "chats" && !root.personal
-                icon: "chat-sparkle-20"; title: qsTr("Suggested replies"); subtitle: qsTr("Show suggested replies in chat")
+                icon: "arrow-reply-20"; title: qsTr("Suggested replies"); subtitle: qsTr("Show suggested replies in chat")
                 trailing: Component { SettingsParts.Toggle { on: root.prop("suggestedRepliesSettings", ["suggestionsEnabled"], true) !== false; accessibleName: qsTr("Suggested replies"); onToggled: v => root.setProp("suggestedRepliesSettings", "suggestionsEnabled", v) } }
             }
 
@@ -2070,7 +2073,7 @@ Rectangle {
             Repeater {
                 id: notifTypeCards
                 model: [
-                    { icon: "arrow-reply-20", title: qsTr("Replies to followed threads and posts"), keys: ["Reply", "ReplyToReply"] },
+                    { icon: "chat-multiple-checkmark-20", title: qsTr("Replies to followed threads and posts"), keys: ["Reply", "ReplyToReply"] },
                     { icon: "heart-20", title: qsTr("Likes and reactions"), keys: ["Like", "LikeInChat_v2"] },
                     // Teams' Reminders (its "Remind me" reminders: Reminder,
                     // Show in Activity and banner unless changed).
@@ -2132,7 +2135,7 @@ Rectangle {
             SectionTitle { visible: root.page === "notifications" && !root.subPage && !root.personal; text: qsTr("Presence") }
             SettingsParts.Card {
                 visible: root.page === "notifications" && !root.subPage && !root.personal
-                icon: "person-available-20"; title: qsTr("Presence")
+                icon: "people-20"; title: qsTr("Presence")
                 subtitle: qsTr("Keep track of someone's status and get notified when they appear available or offline.")
                 pad: 15.7; bottomPad: 15.6; minHeader: 0; iconX: 16.7; titleX: 58.7; textWidth: 494.2; subtitleSize: 14
                 trailing: Component { SettingsParts.Button { label: qsTr("Manage notifications"); onClicked: root.subPage = "status" } }
@@ -2997,7 +3000,7 @@ Rectangle {
             }
             SettingsParts.Card {
                 visible: root.page === "privacy" && !root.subPage && !root.personal
-                icon: "presence-dnd-20"; title: qsTr("Do not disturb")
+                icon: "alert-snooze-20"; title: qsTr("Do not disturb")
                 subtitle: qsTr("You can still receive notifications from people who have priority access when your status is set to Do not disturb.")
                 trailing: Component { SettingsParts.Button { label: qsTr("Manage priority contacts"); onClicked: root.subPage = "priority" } }
                 SettingsParts.CheckRow {
@@ -3009,7 +3012,7 @@ Rectangle {
             }
             SettingsParts.Card {
                 visible: root.page === "privacy" && !root.subPage && !root.personal
-                icon: "person-prohibited-20"; title: qsTr("Blocked contacts")
+                icon: "book-contacts-20"; title: qsTr("Blocked contacts")
                 subtitle: qsTr("Blocked contacts will be unable to call you, message you, or see your presence.")
                 trailing: Component { SettingsParts.Button { label: qsTr("Manage blocked contacts"); onClicked: root.subPage = "blocked" } }
                 SettingsParts.CheckRow {
@@ -3043,7 +3046,7 @@ Rectangle {
             }
             SettingsParts.Card {
                 visible: root.page === "privacy" && !root.subPage && !root.personal
-                icon: "clipboard-task-list-20"; title: qsTr("Surveys"); subtitle: qsTr("Participate in surveys from OST.")
+                icon: "form-20"; title: qsTr("Surveys"); subtitle: qsTr("Participate in surveys from OST.")
                 trailing: Component { SettingsParts.Toggle { on: root.prop("userEnableSurveysNotification", [], "true") !== "false"; accessibleName: qsTr("Surveys"); onToggled: v => root.setProp("userEnableSurveysNotification", "", v ? "true" : "false") } }
                 // OST's opt-in for Teams' post-call "How was the call
                 // quality?" and its network indicator's "Was this accurate?"
@@ -3176,7 +3179,7 @@ Rectangle {
             }
             SettingsParts.Card {
                 visible: root.page === "privacy" && !root.subPage && !root.personal
-                icon: "people-list-20"; title: qsTr("Identify me in attendance reports"); subtitle: qsTr("Let meeting or event organizer know your attendance information.")
+                icon: "document-text-20"; title: qsTr("Identify me in attendance reports"); subtitle: qsTr("Let meeting or event organizer know your attendance information.")
                 trailing: Component { SettingsParts.Toggle { on: root.prop("showInMeetingReport", [], "true") !== "false"; accessibleName: qsTr("Identify me in attendance reports"); onToggled: v => root.setProp("showInMeetingReport", "", v ? "true" : "false") } }
             }
             // Teams' E2EE card (settings-app m4, measured on winpc): its
@@ -3208,7 +3211,7 @@ Rectangle {
             }
             SettingsParts.Card {
                 visible: root.page === "privacy" && !root.subPage && !root.personal
-                icon: "mic-20"; title: qsTr("Keyboard shortcut to unmute"); subtitle: qsTr("Press and hold Ctrl + Spacebar to temporarily unmute your mic during a meeting.")
+                icon: "alert-off-20"; title: qsTr("Keyboard shortcut to unmute"); subtitle: qsTr("Press and hold Ctrl + Spacebar to temporarily unmute your mic during a meeting.")
                 trailing: Component { SettingsParts.Toggle { on: root.prop("enablePushToTalk", [], "true") !== "false"; accessibleName: qsTr("Keyboard shortcut to unmute"); onToggled: v => root.setProp("enablePushToTalk", "", v ? "true" : "false") } }
             }
             // Teams free's "Experiences that analyze your content" (the
@@ -3492,7 +3495,7 @@ Rectangle {
                 visible: root.page === "accessibility" && !root.subPage
                 readonly property bool on: root.prop("callAccessibilitySettings", ["accessibilityModeEnabledV2"], false) === true
                 readonly property bool signer: root.prop("callAccessibilitySettings", ["signLanguageModeSelection"], "SIGNER") !== "INTERPRETER"
-                icon: "hand-wave-20"; title: qsTr("Sign language mode"); subtitle: qsTr("Enable features that provide an enhanced experience for sign language users.")
+                icon: "hand-multiple-stack-20"; title: qsTr("Sign language mode"); subtitle: qsTr("Enable features that provide an enhanced experience for sign language users.")
                 bodyGap: 30.3
                 trailing: Component { SettingsParts.Toggle { on: signCard.on; accessibleName: qsTr("Sign language mode"); onToggled: v => root.setProp("callAccessibilitySettings", "accessibilityModeEnabledV2", v) } }
                 SettingsParts.RadioRow {
@@ -3905,7 +3908,7 @@ Rectangle {
             SettingsParts.Card {
                 id: videoCard
                 visible: root.page === "devices" && !root.subPage
-                icon: "video-20"; title: qsTr("Video settings")
+                icon: "video-person-sparkle-20"; title: qsTr("Video settings")
                 readonly property bool showing: visible && root.visible
                 /// Green Screen is on and the policy offers it (TASK-0721).
                 readonly property bool greenScreen: videoEffects.greenScreen && videoEffects.greenScreenShown
@@ -4799,7 +4802,7 @@ Rectangle {
             }
             SettingsParts.Card {
                 visible: root.page === "calls" && !root.subPage
-                icon: "voicemail-arrow-back-20"; title: qsTr("Out-of-office voicemail")
+                icon: "voicemail-20"; title: qsTr("Out-of-office voicemail")
                 SettingsParts.SubHeading { text: qsTr("When should your greeting play") }
                 SettingsParts.Gap { size: 15 }
                 SettingsParts.CheckRow { label: qsTr("All the time"); checked: calls.vm.vmUseOof === true; onToggled: v => calls.setVm("vmUseOof", v) }
@@ -5781,7 +5784,7 @@ Rectangle {
                 height: 64.7 + permList.height + 10
                 radius: 8; color: "transparent"
                 border.width: 0.67; border.color: root.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF")
-                FluentIcon { x: 18.7; y: 22.7; size: 20; name: "shield-20"; color: root.th.text }
+                FluentIcon { x: 18.7; y: 22.7; size: 20; name: "shield-keyhole-20"; color: root.th.text }
                 Text { x: 68.5; y: 5.5; text: qsTr("App permissions"); font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                 Text {
                     x: 68.5; y: 25.5; width: parent.width - 68.5 - 1
@@ -5961,7 +5964,7 @@ Rectangle {
             }
             SettingsParts.Card {
                 visible: root.page === "files" && !root.personal
-                icon: "image-20"; title: qsTr("File previews")
+                icon: "glasses-20"; title: qsTr("File previews")
                 subtitle: qsTr("Show preview cards for files shared in chats, channels, and groups, including files you share.")
                 trailing: Component { SettingsParts.Toggle { on: root.prop("userPersonalSettings", ["filesSettings", "enableThumbnailPreview"], true) !== false; accessibleName: qsTr("File previews"); onToggled: v => root.setProp("userPersonalSettings", "filesSettings.enableThumbnailPreview", v) } }
             }
