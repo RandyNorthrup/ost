@@ -1,0 +1,40 @@
+---
+id: TASK-1369
+title: >-
+  Calls: a share still starting when its call ends goes on capturing the screen,
+  and a share that never starts leaves an empty sharing line
+status: To Do
+assignee:
+  - '@calls-agent'
+created_date: '2026-12-28T01:29:00Z'
+updated_date: '2026-12-28T01:33:00Z'
+labels:
+  - bug
+  - calls
+  - privacy
+dependencies: []
+priority: medium
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+A share in a 1:1 call starts in two steps: the capture runs once you have picked a screen, and sending starts when the other side answers our re-offer. #1211 ends a share between the two steps when you press Hold. Four things around it are left; nothing of the screen is sent in any of them.
+
+- The call ends (either side hangs up, it is transferred or parked) before the answer: nothing ends the capture. The desktop goes on being captured, with its sharing indicator on, until another share starts or a later re-offer is answered. It is the most important of the four. Read in the code: every release from 0.6.0 to 0.6.11 has this one; nothing is sent, and it hasn't been seen on a running OST.
+- The other side takes our screen but nothing starts: your meeting policy no longer allows it, the capture doesn't start, or recording consent is asked meanwhile (#1139). Its window keeps an empty share. After a Hold the call is told that we don't share; the same way fits here.
+- You join a breakout room while the main meeting is still being told of your new share: the share ends, but the room's window can show that you're sharing.
+- Hold ended a share that was starting, and the other side then refuses the re-offer or never answers it: the status line says that the call didn't take your screen, though you ended the share yourself.
+
+An open question, with no code until it is answered: when Camera was pressed just before Hold and the other side answers during the hold, OST opens the camera then, sends nothing, and the picture comes after Resume. Does Teams open the camera during the hold, or only after Resume?
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 However a call ends while its share is still starting, the capture stops with the call, before anything else is shared or offered; a share starting in another call goes on
+- [ ] #2 A call that takes our screen when nothing starts (policy, a capture that doesn't start, recording consent) is told at once that we don't share, and its sharing line closes
+- [ ] #3 A breakout room joined while the main meeting's share is still being announced never shows that you're sharing
+- [ ] #4 After Hold ended a share that was starting, a refusal or no answer shows no message about it; without a Hold the message stays
+- [ ] #5 Each of the four has a test that fails without its fix
+- [ ] #6 What Teams does with a camera whose turn on is still pending at Hold is looked at and written in the notes; if OST should differ from today, it has a task of its own
+<!-- AC:END -->
