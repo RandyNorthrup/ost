@@ -46,6 +46,7 @@
 "%1: %2. %3: %4."		AgendaTimerRow.qml:472	
 "%1m %2s"		MeetingRecapsView.qml:1280	
 "%n bytes"		MeetingForm.qml:3587	
+"%n changes that were waiting weren't saved: another account signed in."		user_actions.rs:1058	
 "%n days before"		OutlookEmailReminder.qml:64	
 "%n hours before"		OutlookEmailReminder.qml:63	
 "%n mention(s) of you"		MeetingRecapsView.qml:1693	
@@ -74,6 +75,7 @@
 "60 minutes - Least space for details"		CalendarView.qml:260	
 "<0>Early Access</0> through"		SettingsView.qml:4938	
 "A chat or channel can only be shared to by itself"		ShareFileDialog.qml:171 backend_files_logic.rs:114	
+"A change that was waiting wasn't saved: another account signed in."		user_actions.rs:1056	
 "A message is waiting to be sent"		Conversation.qml:6056	
 "About to leave meeting ..."		RoomAutoExit.qml:94	
 "Accept the proposed time"		CalendarView.qml:1884	
@@ -475,6 +477,8 @@
 "Split Clip"		VideoClipRecorder.qml:1306	
 "Sprint"		CalendarView.qml:269	
 "Start a call with %1"		CallWindow.qml:5548	
+"These changes may not have been saved:"		user_actions.rs:987	
+"These changes weren't saved:"		user_actions.rs:980	
 "Steel"		OutlookNewCategory.qml:42	
 "Stock images"		OutlookFormPane.qml:145 OutlookFormPane.qml:271	
 "Stop consulting and resume"		CallWindow.qml:5630	
@@ -565,15 +569,19 @@
 "Your calls will show up here."		CallsView.qml:366	
 "Your content passes all checks for accessibility issues."		OutlookFormPane.qml:476	
 "Your current status message: %1"		TitleBar.qml:919	
+"Your edit is back in its edit box."		user_actions.rs:997	
+"Your edits are back in their edit boxes."		user_actions.rs:1000	
 "Your favorite files will show up here"		OneDriveView.qml:1052	
 "Your feedback opens as a public issue on GitHub (%1)."		SmartReplyFeedback.qml:146	
 "Your photos and videos will show up here"		OneDriveView.qml:1053	
 "You’ll pick a screen, window, or tab. Recording will start automatically. For optimal quality, ensure this tab is in view while recording."		VideoClipRecorder.qml:609	
 "[Me]"		OneDriveView.qml:755	
+"a chat"		user_actions.rs:925	
 "about %1"		ManageTeam.qml:163 ManageTeam.qml:166 ManageTeam.qml:170	
 "about 1 hour"		ManageTeam.qml:162	
 "almost %1"		ManageTeam.qml:170	
 "also works with"		ProfileCard.qml:543	
+"and %n more"		user_actions.rs:971	
 "less than a minute"		ManageTeam.qml:160	
 "more options"		OutlookFormPane.qml:214	
 "over %1"		ManageTeam.qml:170	
