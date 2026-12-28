@@ -7865,9 +7865,13 @@ impl qobject::CallBackend {
 
     pub fn end_meeting(mut self: Pin<&mut Self>) {
         self.as_mut().end_call_ui();
-        runtime().spawn(async {
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
             let mut slot = call_slot().lock().await;
-            let Some(call) = slot.outgoing.take() else {
+            // A call held behind the meeting comes back, as after Leave.
+            let Some(call) = call_waiting::take_ended_meeting(&mut slot, |slot| {
+                call_waiting::restore(&qt, slot)
+            }) else {
                 return;
             };
             drop(slot);

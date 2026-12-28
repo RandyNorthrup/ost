@@ -1045,6 +1045,30 @@ pub(super) fn restore(
     true
 }
 
+/// End meeting: the meeting shown is out of the slot with its media
+/// stopped, and only then the call held behind it comes back (`restore`,
+/// as after Leave), still on hold. Before the service is asked: a refused
+/// End changes nothing about it. Returns the meeting, to be ended for
+/// everyone.
+pub(super) fn take_ended_meeting(
+    slot: &mut CallSlot,
+    restore: impl FnOnce(&mut CallSlot) -> bool,
+) -> Option<OutgoingCall> {
+    let mut meeting = slot.outgoing.take()?;
+    if slot.waiting_held.is_some() {
+        // The meeting's late events (its end too) aren't the held call's,
+        // nor are its people's legs; the held call keeps the echo
+        // canceller and send estimate.
+        slot.left_tags.push(meeting.call_tag().to_string());
+        slot.replaced_peer = None;
+        slot.roster_legs.clear();
+        meeting.supersede_media();
+    }
+    meeting.stop_media();
+    restore(slot);
+    Some(meeting)
+}
+
 /// Show the held call `held` in the window again, on hold. `swapped`: the
 /// call that was shown didn't end but was just held in its place (Resume
 /// of a held call), so its ends are still its own.
@@ -3011,6 +3035,99 @@ mod tests {
         let later = begin_merge(&mut slot, "8:orgid:aaa".into(), None, "B, A".into(), None);
         assert!(merge_still_for_shown(&slot, later));
         assert!(!merge_still_for_shown(&slot, token));
+    }
+
+    // End meeting with a 1:1 call held behind the meeting: that call is the
+    // slot's again before the service is asked, so also when it refuses, and
+    // the meeting's late events aren't its own.
+    #[tokio::test]
+    async fn the_call_held_behind_a_meeting_is_back_once_the_meeting_is_ended() {
+        use teams_cli::calling::outgoing::test_call;
+        use teams_cli::test_support::MockServer;
+        let server = MockServer::start();
+        for (nth, status) in [(1, 200), (2, 403)] {
+            server.json("DELETE", test_call::CONV, status, serde_json::json!({}));
+            let asked = || server.requests_to(test_call::CONV).len();
+            let one_to_one =
+                ActiveCall::invited_for_tests(serde_json::json!({ "links": {} }), None)
+                    .tagged_for_tests(Some("bbbbbbbbbbbb"));
+            let queue = one_to_one.queue().clone();
+            let mut slot = CallSlot {
+                outgoing: Some(test_call::call()),
+                replaced_peer: Some("8:orgid:abc".into()),
+                ..Default::default()
+            };
+            slot.roster_legs
+                .insert("8:orgid:abc".into(), serde_json::json!({}));
+            push_held(&mut slot, Held::for_tests(Some(one_to_one), None));
+            // (`restore`'s own part in the slot: the window's needs Qt.)
+            let ended = take_ended_meeting(&mut slot, |slot| {
+                assert!(slot.outgoing.is_none(), "the meeting is still shown");
+                slot.active = slot.waiting_held.take().and_then(|held| held.active);
+                slot.active.is_some()
+            });
+            let ended = ended.expect("the meeting shown is the one to end");
+            let back = slot.active.as_ref().expect("the held call is lost");
+            assert!(back.queue().same(&queue), "another call came back");
+            assert_eq!(asked(), nth - 1, "the service was asked first");
+            assert!(slot.is_left_call_event(Some(ended.call_tag())));
+            assert!(!slot.is_left_call_event(back.call_tag()));
+            assert!(slot.replaced_peer.is_none() && slot.roster_legs.is_empty());
+
+            let answer = ended.end_for_everyone().await;
+            assert_eq!(answer.is_ok(), status == 200, "HTTP {status}");
+            assert_eq!(asked(), nth);
+        }
+        // Nothing held: the meeting just goes. No meeting: nothing is done.
+        let mut slot = CallSlot {
+            outgoing: Some(test_call::call()),
+            ..Default::default()
+        };
+        assert!(take_ended_meeting(&mut slot, |_| false).is_some());
+        assert!(slot.outgoing.is_none() && slot.left_tags.is_empty());
+        assert!(take_ended_meeting(&mut slot, |_| panic!("no meeting ended")).is_none());
+    }
+
+    // The step End meeting takes back to the held call is Leave's; the
+    // meeting's media has stopped by then, and the service is asked last.
+    #[test]
+    fn end_meeting_goes_back_to_the_held_call_as_leave_does() {
+        let calling = include_str!("backend_calling.rs");
+        let waiting = include_str!("call_waiting.rs");
+        let body = |source: &'static str, from: &str, to: &str| {
+            let at = source.find(from).unwrap_or_else(|| panic!("{from}"));
+            &source[at..at + source[at..].find(to).unwrap()]
+        };
+        let in_order = |body: &str, steps: &[&str]| {
+            let mut from = 0;
+            for step in steps {
+                let at = body[from..].find(step);
+                from += at.unwrap_or_else(|| panic!("missing, or too early: {step}"));
+            }
+        };
+        let end = body(calling, "    pub fn end_meeting(mut self", "\n    }\n");
+        in_order(
+            end,
+            &[
+                "end_call_ui();",
+                "call_waiting::take_ended_meeting(&mut slot, |slot| {",
+                "call_waiting::restore(&qt, slot)",
+                "drop(slot);",
+                "call.end_for_everyone().await",
+            ],
+        );
+        let leave = body(calling, "    pub fn hang_up(mut self", "\n    }\n");
+        assert!(leave.contains("call_waiting::restore(&qt, &mut slot)"));
+        let step = body(waiting, "fn take_ended_meeting(", "\n}\n");
+        in_order(
+            step,
+            &[
+                "slot.outgoing.take()?;",
+                "meeting.supersede_media();",
+                "meeting.stop_media();",
+                "restore(slot);",
+            ],
+        );
     }
 
     /// Up to three held calls (Teams desktop): the newest on top, then
