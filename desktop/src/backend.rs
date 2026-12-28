@@ -10578,7 +10578,7 @@ fn load_emoticon_catalog(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
         return;
     }
     runtime().spawn(async move {
-        match api::emoticons::load_catalog(&cache_base(), "en-us").await {
+        match api::emoticons::load_catalog(&cache_base()).await {
             Ok(c) => {
                 *emoticon_catalog().write().unwrap() = Some(std::sync::Arc::new(c));
                 let _ = qt.queue(|mut this| {
@@ -18996,7 +18996,7 @@ async fn catalog_loaded() -> Option<std::sync::Arc<api::emoticons::Catalog>> {
     if let Some(c) = emoticon_catalog().read().unwrap().clone() {
         return Some(c);
     }
-    match api::emoticons::load_catalog(&cache_base(), "en-us").await {
+    match api::emoticons::load_catalog(&cache_base()).await {
         Ok(c) => {
             let c = std::sync::Arc::new(c);
             *emoticon_catalog().write().unwrap() = Some(c.clone());

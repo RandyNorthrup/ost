@@ -252,7 +252,12 @@ impl Catalog {
             if exact_word || f > 0.0 {
                 t += 1000.0;
             }
-            if e.keywords.iter().any(|k| k.starts_with(&g)) {
+            // (Other languages' words come with capitals and stray spaces:
+            // " Augen".)
+            if e.keywords
+                .iter()
+                .any(|k| k.trim_start().to_lowercase().starts_with(&g))
+            {
                 t += utf16_len(&g) as f64;
             }
             if recent.contains(&e.id) {
@@ -657,25 +662,76 @@ pub fn asset_size(named: &str, hidpi: bool) -> u32 {
     }
 }
 
-/// The catalogue, downloaded once and kept in `cache_dir`.
-pub async fn load_catalog(cache_dir: &Path, locale: &str) -> Result<Catalog> {
-    let file = cache_dir.join(format!("emoticons-{ASSET_VERSION}-{locale}.json"));
-    if let Ok(b) = std::fs::read(&file)
-        && let Ok(c) = Catalog::from_json(&b)
-    {
+/// The catalogue Teams takes when a language has none of its own.
+const DEFAULT_CATALOG: &str = "default";
+
+/// The catalogue in the app language, downloaded once per language and kept
+/// in `cache_dir`: names, search words and the picker's headings. A language
+/// Teams has none for gets its default one, which is English (317926).
+///
+/// The language is chosen here and nowhere else: the one OST's texts are in
+/// ([`crate::i18n::locale`]). It changes only with a restart.
+pub async fn load_catalog(cache_dir: &Path) -> Result<Catalog> {
+    let locale = crate::i18n::locale();
+    let locale = if locale.is_empty() { "en-us" } else { &locale };
+    load_catalog_with(cache_dir, locale, |url| async move {
+        tokio::time::timeout(
+            REMOTE_IMAGE_TIMEOUT,
+            fetch_anonymous(&url, REMOTE_IMAGE_MAX_BYTES),
+        )
+        .await
+        .map_err(|_| anyhow::anyhow!("emoticon metadata took too long"))?
+    })
+    .await
+}
+
+fn catalog_file(cache_dir: &Path, name: &str) -> PathBuf {
+    cache_dir.join(format!("emoticons-{ASSET_VERSION}-{name}.json"))
+}
+
+fn kept_catalog(cache_dir: &Path, name: &str) -> Option<Catalog> {
+    Catalog::from_json(&std::fs::read(catalog_file(cache_dir, name)).ok()?).ok()
+}
+
+/// Downloads the catalogue `name` through `fetch` and keeps it.
+async fn download_catalog<F, D>(cache_dir: &Path, name: &str, fetch: &F) -> Result<Catalog>
+where
+    F: Fn(String) -> D,
+    D: Future<Output = Result<Vec<u8>>>,
+{
+    let url = format!("{STATICS}{METADATA_PATH}{ASSET_VERSION}/{name}.json");
+    let bytes = fetch(url).await.context("emoticon metadata")?;
+    let catalog = Catalog::from_json(&bytes)?;
+    crate::private_fs::write_private(&catalog_file(cache_dir, name), &bytes)?;
+    Ok(catalog)
+}
+
+/// [`load_catalog`] for `locale`, downloading through `fetch`.
+async fn load_catalog_with<F, D>(cache_dir: &Path, locale: &str, fetch: F) -> Result<Catalog>
+where
+    F: Fn(String) -> D,
+    D: Future<Output = Result<Vec<u8>>>,
+{
+    if let Some(c) = kept_catalog(cache_dir, locale) {
         return Ok(c);
     }
-    let url = format!("{STATICS}{METADATA_PATH}{ASSET_VERSION}/{locale}.json");
-    let bytes = tokio::time::timeout(
-        REMOTE_IMAGE_TIMEOUT,
-        fetch_anonymous(&url, REMOTE_IMAGE_MAX_BYTES),
-    )
-    .await
-    .map_err(|_| anyhow::anyhow!("emoticon metadata took too long"))?
-    .context("emoticon metadata")?;
-    let catalog = Catalog::from_json(&bytes)?;
-    crate::private_fs::write_private(&file, &bytes)?;
-    Ok(catalog)
+    let e = match download_catalog(cache_dir, locale, &fetch).await {
+        Ok(c) => return Ok(c),
+        Err(e) => e,
+    };
+    if let Some(c) = kept_catalog(cache_dir, DEFAULT_CATALOG) {
+        return Ok(c);
+    }
+    // No answer at all (offline) says nothing about the language: the next
+    // name asked for tries again.
+    let answered = e
+        .downcast_ref::<reqwest::Error>()
+        .is_some_and(|e| e.status().is_some());
+    if !answered {
+        return Err(e);
+    }
+    tracing::info!("no emoticon names in {locale}: the default ones");
+    download_catalog(cache_dir, DEFAULT_CATALOG, &fetch).await
 }
 
 /// The most a remote card picture (or bot icon) may weigh. Teams' own
@@ -1459,6 +1515,33 @@ mod tests {
         let recent = c.shortcode_search("smi", false, &["smile".to_string()]);
         assert_eq!(recent[0].id, "smile");
         assert!(c.shortcode_search("  ", false, &[]).is_empty());
+    }
+
+    /// Teams' catalogues in other languages have search words with capitals
+    /// and stray spaces; the shortcuts are the same everywhere.
+    #[test]
+    fn shortcode_search_finds_words_of_the_app_language() {
+        let c = Catalog::from_json(
+            serde_json::json!({"categories": [{"id": "f", "title": "F", "emoticons": [
+                {"id": "smile", "description": "Lachen", "shortcuts": [":)", "(smile)"],
+                 "keywords": [" Augen", "Fröhlich", "Mund"]},
+                {"id": "dog", "description": "Hund", "shortcuts": ["(dogface)"],
+                 "keywords": ["Haustier", "tier"]}]}]})
+            .to_string()
+            .as_bytes(),
+        )
+        .unwrap();
+        for (typed, id) in [
+            ("aug", "smile"),
+            ("FRÖ", "smile"),
+            ("mund", "smile"),
+            ("haus", "dog"),
+            ("smi", "smile"),
+            ("dogf", "dog"),
+        ] {
+            assert_eq!(ids(&c.shortcode_search(typed, false, &[])), [id], "{typed}");
+        }
+        assert!(c.shortcode_search("katze", false, &[]).is_empty());
     }
 
     #[test]

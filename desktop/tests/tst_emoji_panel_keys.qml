@@ -156,6 +156,21 @@ Item {
             keyClick(Qt.Key_Space)
             compare(picks.signalArguments[0][0], "a7")
         }
+        // Teams' catalogues in other languages have search words with capitals
+        // and stray spaces (TASK-1387).
+        function test_words_of_the_app_language() {
+            backend.catalog = JSON.stringify([{ id: "s", title: "Gesichter", emoticons: [
+                { id: "smile", description: "Lachen", diverse: false, keywords: [" Augen", "Fröhlich"], shortcuts: ["(smile)"] },
+                { id: "dog", description: "Hund", diverse: false, keywords: ["Haustier"], shortcuts: ["(dogface)"] }] }])
+            backend.recentReactionsJson = "[]"
+            for (const [typed, found] of [["aug", "Lachen"], ["FRÖH", "Lachen"], ["hund", "Hund"], ["tier", "Hund"], ["dogf", "Hund"], ["smi", "Lachen"]]) {
+                start()
+                focused().text = typed
+                tabs([cust, found])
+                picker.close()
+                tryVerify(() => !picker.visible)
+            }
+        }
         function test_nothing_found() {
             start()
             for (const c of "qqq") keyClick(c)

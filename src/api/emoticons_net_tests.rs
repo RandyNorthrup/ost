@@ -195,18 +195,101 @@ fn refused_pictures_are_described_without_their_bytes() {
     assert!(!microsoft_static("https://127.0.0.1/x.svg"));
 }
 
+/// A catalogue of one emoticon called `name`.
+fn catalog_named(name: &str) -> Vec<u8> {
+    json!({"categories": [{"id": "people", "title": "T",
+        "emoticons": [{"id": "smile", "description": name}]}]})
+    .to_string()
+    .into_bytes()
+}
+
+fn catalog_path(dir: &TempDir, name: &str) -> PathBuf {
+    dir.0.join(format!("emoticons-{ASSET_VERSION}-{name}.json"))
+}
+
 #[tokio::test]
 async fn the_catalogue_is_read_from_its_cache_file() {
     let dir = TempDir::new("catalog");
-    let file = dir.0.join(format!("emoticons-{ASSET_VERSION}-en-us.json"));
-    std::fs::write(
-        &file,
-        br#"{"categories":[{"id":"people","title":"People","emoticons":[{"id":"smile","description":"Smile"}]}]}"#,
-    )
-    .unwrap();
-    let c = load_catalog(&dir.0, "en-us").await.unwrap();
-    assert_eq!(c.categories[0].title, "People");
+    // (The tests' language is English.)
+    std::fs::write(catalog_path(&dir, "en-us"), catalog_named("Smile")).unwrap();
+    let c = load_catalog(&dir.0).await.unwrap();
+    assert_eq!(c.categories[0].title, "T");
     assert_eq!(c.get("smile").unwrap().description, "Smile");
+}
+
+/// Teams' servers for one test: what they were asked for, and a catalogue
+/// for each of `has`; any other language is answered 404, and with
+/// `offline` there's no answer.
+async fn catalog_from(
+    dir: &TempDir,
+    locale: &str,
+    has: &'static [&'static str],
+    offline: bool,
+) -> (Result<String>, Vec<String>) {
+    use crate::net::mock::{client, serve};
+    let missing = serve(
+        "HTTP/1.1 404 Not Found\r\ncontent-length: 0",
+        vec![],
+        std::time::Duration::from_millis(1),
+    )
+    .await;
+    let asked = std::sync::Mutex::new(Vec::new());
+    let out = load_catalog_with(&dir.0, locale, |url| {
+        let folder = format!("{STATICS}{METADATA_PATH}{ASSET_VERSION}/");
+        let name = url.strip_prefix(&folder).unwrap().to_string();
+        asked.lock().unwrap().push(name.clone());
+        let missing = missing.clone();
+        async move {
+            anyhow::ensure!(!offline, "no network");
+            let name = name.strip_suffix(".json").unwrap();
+            if has.contains(&name) {
+                return Ok(catalog_named(name));
+            }
+            fetch_capped(&client(), &format!("{missing}{name}"), 100).await
+        }
+    })
+    .await;
+    let name = out.map(|c| c.get("smile").unwrap().description.clone());
+    (name, asked.into_inner().unwrap())
+}
+
+#[tokio::test]
+async fn the_catalogue_is_in_the_app_language_else_the_default_one() {
+    // A language Teams has: its own, downloaded once.
+    let dir = TempDir::new("catalog-de");
+    let (name, asked) = catalog_from(&dir, "de-de", &["de-de", "default"], false).await;
+    assert_eq!(name.unwrap(), "de-de");
+    assert_eq!(asked, ["de-de.json"]);
+    let (name, asked) = catalog_from(&dir, "de-de", &[], true).await;
+    assert_eq!(name.unwrap(), "de-de");
+    assert!(asked.is_empty(), "{asked:?}");
+    // Another language never gets the one that is kept.
+    let (name, asked) = catalog_from(&dir, "fr-fr", &["fr-fr"], false).await;
+    assert_eq!(name.unwrap(), "fr-fr");
+    assert_eq!(asked, ["fr-fr.json"]);
+    assert!(catalog_path(&dir, "de-de").exists() && catalog_path(&dir, "fr-fr").exists());
+
+    // A language without one: the default, kept under its own name, also
+    // without a network the next time.
+    let dir = TempDir::new("catalog-ms");
+    let (name, asked) = catalog_from(&dir, "ms-my", &["default"], false).await;
+    assert_eq!(name.unwrap(), "default");
+    assert_eq!(asked, ["ms-my.json", "default.json"]);
+    assert!(!catalog_path(&dir, "ms-my").exists());
+    let (name, asked) = catalog_from(&dir, "ms-my", &[], true).await;
+    assert_eq!(name.unwrap(), "default");
+    assert_eq!(asked, ["ms-my.json"]);
+    // Teams adds the language later: it is used from then on.
+    let (name, _) = catalog_from(&dir, "ms-my", &["ms-my", "default"], false).await;
+    assert_eq!(name.unwrap(), "ms-my");
+
+    // Offline with nothing kept: an error, and nothing is kept either, so
+    // the next name asked for tries again.
+    let dir = TempDir::new("catalog-offline");
+    let (name, asked) = catalog_from(&dir, "de-de", &[], true).await;
+    assert!(name.is_err());
+    assert_eq!(asked, ["de-de.json"]);
+    assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 0);
 }
 
 #[tokio::test]
