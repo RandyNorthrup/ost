@@ -3,9 +3,11 @@ id: TASK-1331
 title: >-
   After the message bus or the keyring was restarted, a renewed sign-in is saved
   again and signing out removes it
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@ci-agent'
 created_date: '2026-12-28T08:34:00Z'
+updated_date: '2026-12-28T10:38:00Z'
 labels:
   - security
   - reliability
@@ -21,8 +23,20 @@ OST keeps its sign-in in the desktop's keyring (the Secret Service), on one conn
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A sign-in renewed after the message bus was restarted is in the keyring, without a restart of OST
-- [ ] #2 Signing out after such a restart removes the saved sign-in from the keyring
-- [ ] #3 The same after only the keyring was restarted, on the same message bus
-- [ ] #4 A test on a private bus that is restarted under the running store, red without the fix
+- [x] #1 A sign-in renewed after the message bus was restarted is in the keyring, without a restart of OST
+- [x] #2 Signing out after such a restart removes the saved sign-in from the keyring
+- [x] #3 The same after only the keyring was restarted, on the same message bus
+- [x] #4 A test on a private bus that is restarted under the running store, red without the fix
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+The vendored store (vendor/zbus-secret-service-keyring-store) notices that its connection or its session has ended, opens a new one and asks again. The test restarts the bus and then only the keyring, a stand-in for the Secret Service, under the running store; without the change it is red at the first request after the restart.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+After a restart of the message bus, or of the keyring alone, a renewed sign-in is saved again and signing out removes it, without a restart of OST. It has a test on a private bus that is restarted.
+<!-- SECTION:FINAL_SUMMARY:END -->

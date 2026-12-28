@@ -3,9 +3,11 @@ id: TASK-1306
 title: >-
   What OST follows on the message bus survives a restart of the bus: the screen
   lock, sleep, the network, Do not disturb, nearby rooms
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@ci-agent'
 created_date: '2026-12-27T15:18:00Z'
+updated_date: '2026-12-28T10:37:00Z'
 labels:
   - desktop
   - reliability
@@ -39,8 +41,16 @@ Not OST's code: what Qt itself follows (the desktop's colours and theme). OST ha
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 After the system bus was restarted, OST follows the screen lock again by itself, and a lock that happened meanwhile turns off camera and mic in a call as the setting says (test on a private bus, red without the fix)
-- [ ] #2 The network state, work location, nearby rooms, Do not disturb and the taskbar count work again after a lost connection
-- [ ] #3 The log says when the lock or the network isn't followed and when it is again; a bus that is gone or keeps dropping OST gives neither a busy loop nor a log full of lines (tests for the pauses and the lines)
+- [x] #1 After the system bus was restarted, OST follows the screen lock again by itself, and a lock that happened meanwhile turns off camera and mic in a call as the setting says (test on a private bus, red without the fix)
+- [x] #2 The network state, work location, nearby rooms, Do not disturb and the taskbar count work again after a lost connection
+- [x] #3 The log says when the lock or the network isn't followed and when it is again; a bus that is gone or keeps dropping OST gives neither a busy loop nor a log full of lines (tests for the pauses and the lines)
 - [ ] #4 Seen in the running app on a private system bus: restart the bus in a call, lock, camera and mic go off
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far: the lock, sleep, the network state, work location, nearby rooms, Do not disturb and the taskbar count are followed again after a lost connection (desktop/src/message_bus.rs). Tests on a private message bus that is stopped and started again under the running code: the lock (also one that happened meanwhile) and sleep, the network state, work location. Nearby rooms, Do not disturb and the taskbar count ask on a connection that is replaced once it was lost; that part has its test, those three have none of their own on a restarted bus. Eight drills, each taking one part of the fix out, turn the tests red that name it.
+What the tests show for #1 is that the lock is reported again; that the report turns off camera and mic in a call is #4.
+Left: #4, a look at the running app in a call on a private system bus.
+<!-- SECTION:NOTES:END -->
