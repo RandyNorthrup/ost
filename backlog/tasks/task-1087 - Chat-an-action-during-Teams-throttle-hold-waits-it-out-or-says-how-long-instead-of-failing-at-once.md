@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-24T09:38:00Z'
-updated_date: '2026-12-28T00:29:00Z'
+updated_date: '2026-12-28T02:43:00Z'
 labels:
   - desktop
   - chat
@@ -54,4 +54,11 @@ Start-up itself causes the chat service's 429 hold: in a run started 09:34:01 UT
 Built so far: the properties, the Activity feed, the settings, the teams list and a group chat's members are each read once in a start, held by the flow start-fresh. Open: the comparison with Teams' own start-up calls (#2, #3) and a restart without a 429 on a test account (#5).
 
 2026-12-27, after Codex's review of #1192: a group chat's picture uses the members read for its name only within a minute of that read; later the chat's thread is read again, as somebody else may have changed the picture. The same after a person is added or removed in OST, and after the chat tells of a changed picture. Tests: a_picture_someone_else_changed_is_asked_for_by_its_new_address, the_members_kept_of_a_chat_go_with_a_change_of_them, a_changed_pictures_thread_is_read_again; five faults put in on purpose each turned the tests meant for them red (cloud machine).
+
+2026-12-28 (shell), the quota on the user's properties, measured with two test accounts in OST's build of 0.6.7's code, which hasn't the shared read (s1140g, 01:10–01:40 UTC, testpc2):
+- The service's answer names it: 429 "API calls quota exceeded! 10Per30Minutes" on /v1/users/ME/properties, with a wait of 180 s. The refusals didn't come at the 11th read every time: on one account at the 11th (96 s after the start, Teams signed in to the same account beside it) and at the 16th after that hold, on the other at the 14th (13 minutes after the start) and at the 13th after that hold. Counted are the reads that went out, not those OST refused itself during a hold; whether a write counts too was not measured (two went through).
+- A start made 9 of these reads within a second, and every read of the chat list one more.
+- OST then holds every call to the chat service for 180 s: the chat list, the unread state, a chat's messages, the settings, deletes and a message with a file failed meanwhile. All four holds of 180 s came from the properties. A text message, which OST sends during a hold, was taken by the service 100 s into one. A setting changed at the end wasn't saved: the read a save starts with was the one refused.
+- Apart from that, four thread reads at one start were refused at the same moment, with a wait of 8 s.
+- Still possible on main: the kept answer is good for a minute, so a chat list read every minute may ask up to 30 times in 30 minutes, three times the quota. Two ways out, neither built: keep the answer longer (a write already makes the next read ask again), and let a 429 on this path hold this path only.
 <!-- SECTION:NOTES:END -->
