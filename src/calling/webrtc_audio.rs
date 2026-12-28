@@ -2591,8 +2591,11 @@ pub struct WebRtcAudioSession {
     /// controller ends the call (OfferContentTypeNotConsistent, TASK-0480).
     offer_content_type: std::sync::Mutex<String>,
     /// A new session took over the call (the media moved): ending this one
-    /// leaves the call's echo canceller and send estimate to it.
+    /// leaves the call's send estimate to it.
     superseded: AtomicBool,
+    /// Our share in the calls' echo canceller.
+    #[cfg(feature = "audio")]
+    _processing: super::apm::InUse,
     /// Both sides asked for an end-to-end encrypted call (`a=x-e2ee` in the
     /// offer and the answer) and its keys come from our DTLS handshake.
     e2ee: AtomicBool,
@@ -2638,10 +2641,6 @@ impl Drop for WebRtcAudioSession {
             super::webrtc_video::set_native_camera(false);
         }
         self.tasks.abort_all();
-        #[cfg(feature = "audio")]
-        if last {
-            super::apm::stop();
-        }
         #[cfg(feature = "video")]
         if let Some((_, fwd)) = self.camera.take() {
             fwd.abort();
@@ -2796,7 +2795,7 @@ impl WebRtcAudioSession {
     }
 
     /// A new session takes over this call: ending this one leaves the
-    /// call's echo canceller and send estimate alone.
+    /// call's send estimate alone.
     pub fn supersede(&self) {
         self.superseded.store(true, Ordering::Relaxed);
     }
@@ -3959,9 +3958,7 @@ impl WebRtcAudioSession {
 
         // Echo cancellation, noise suppression and gain for this call.
         #[cfg(feature = "audio")]
-        if super::apm::start().is_none() && !super::apm::call_tty_mode() {
-            tracing::warn!("Audio processing unavailable: no echo cancellation");
-        }
+        let processing = super::apm::InUse::start();
         // The microphone and the speaker open side by side, off the async
         // threads: each waits for its stream to start (as long as the open
         // takes, up to audio::OPEN_WAIT; one after the other, a call's
@@ -4795,6 +4792,8 @@ impl WebRtcAudioSession {
                 super::signaling::OFFER_CONTENT_TYPE.to_string(),
             ),
             superseded: AtomicBool::new(false),
+            #[cfg(feature = "audio")]
+            _processing: processing,
             e2ee: AtomicBool::new(false),
             security_numbers,
             dtls_role: if dtls_client { "active" } else { "passive" },

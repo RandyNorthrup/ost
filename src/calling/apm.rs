@@ -206,25 +206,74 @@ fn reconfigure() {
     }
 }
 
-fn slot() -> &'static Mutex<Option<Shared>> {
-    static S: Mutex<Option<Shared>> = Mutex::new(None);
-    &S
+/// The processor the calls share, and how many media sessions run.
+struct Running {
+    sessions: usize,
+    processor: Option<Shared>,
+}
+
+impl Running {
+    /// A session ended: the last one takes the processor with it.
+    fn ended(&mut self) {
+        self.sessions = self.sessions.saturating_sub(1);
+        if self.sessions == 0 {
+            self.processor = None;
+        }
+    }
+}
+
+fn running() -> std::sync::MutexGuard<'static, Running> {
+    static S: Mutex<Running> = Mutex::new(Running {
+        sessions: 0,
+        processor: None,
+    });
+    S.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A media session's share in the processor, held as long as it runs.
+/// Sessions overlap (the meeting held behind a breakout room, a move between
+/// meetings, a second call), and one that ends must not take the processor
+/// from the one that goes on: only the last one stops it.
+pub struct InUse(());
+
+impl InUse {
+    /// A session starts, with a fresh processor.
+    pub fn start() -> Self {
+        // Counted first: a session that ends just now isn't the last.
+        running().sessions += 1;
+        let in_use = Self(());
+        if start().is_none() && !call_tty_mode() {
+            tracing::warn!("Audio processing unavailable: no echo cancellation");
+        }
+        in_use
+    }
+}
+
+impl Drop for InUse {
+    fn drop(&mut self) {
+        let (sessions, on) = {
+            let mut r = running();
+            r.ended();
+            (r.sessions, r.processor.is_some())
+        };
+        tracing::info!(sessions, on, "a call's media ended: audio processing");
+    }
 }
 
 /// The running call's processor.
 pub fn current() -> Option<Shared> {
-    slot().lock().unwrap_or_else(|e| e.into_inner()).clone()
+    running().processor.clone()
 }
 
-/// Start processing for a call (dropping the returned handle's last copy
-/// and calling [`stop`] ends it).
+/// Start processing for a call, in place of what ran (it ends with the last
+/// session, [`InUse`]).
 pub fn start() -> Option<Shared> {
     // The call takes TTY mode as it is now (Teams applies a change to the
     // next call).
     CALL_TTY.store(tty_mode(), std::sync::atomic::Ordering::Relaxed);
     if call_tty_mode() {
         tracing::info!("TTY mode: the microphone goes out unprocessed");
-        stop();
+        running().processor = None;
         return None;
     }
     // OST_APM=off: no processing (diagnostics).
@@ -235,12 +284,8 @@ pub fn start() -> Option<Shared> {
     let (echo, noise, gain) = wanted();
     p.configure(echo, noise, gain);
     let shared = Arc::new(Mutex::new(p));
-    *slot().lock().unwrap_or_else(|e| e.into_inner()) = Some(shared.clone());
+    running().processor = Some(shared.clone());
     Some(shared)
-}
-
-pub fn stop() {
-    *slot().lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 #[cfg(test)]
@@ -271,6 +316,20 @@ mod tests {
         // SAFETY: a null module is refused, not dereferenced.
         let r = unsafe { ost_apm_render(std::ptr::null_mut(), frame.as_mut_ptr(), CHUNK) };
         assert_eq!(r, -1);
+    }
+
+    /// The processor stays while any session runs, and goes with the last.
+    #[test]
+    fn the_last_session_that_ends_takes_the_processor() {
+        let processor = Arc::new(Mutex::new(Processor::new().expect("apm")));
+        let mut r = Running {
+            sessions: 2,
+            processor: Some(processor),
+        };
+        r.ended();
+        assert!(r.processor.is_some(), "one session still runs");
+        r.ended();
+        assert!(r.processor.is_none(), "no session runs any more");
     }
 
     /// A tone played and picked up again is cancelled from the microphone
@@ -320,10 +379,11 @@ mod tests {
         set_auto_gain(true);
         assert!(auto_gain());
         // A call's processor follows a change made while it runs.
-        assert!(start().is_some());
+        let call = InUse::start();
+        assert!(current().is_some());
         set_noise_level(NoiseLevel::Off);
         assert_eq!(noise_level(), NoiseLevel::Off);
-        stop();
+        drop(call);
         set_noise_level(NoiseLevel::High);
         assert_eq!(noise_level(), NoiseLevel::High);
     }

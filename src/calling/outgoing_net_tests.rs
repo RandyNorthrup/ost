@@ -498,6 +498,45 @@ async fn back_from_a_room_muted_there_the_meeting_is_muted() {
     assert_audio_both_ways(&da, &db).await;
 }
 
+/// Leave room: the main meeting, held while we were in the room, goes on
+/// with the echo canceller although the room's session ended after it
+/// started (TASK-1410).
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn back_from_a_room_the_echo_canceller_runs() {
+    let _server = server();
+    let (main, _da, _db, peer) = joined_meeting(true).await;
+    main.set_held(true);
+    let (room, _ra, _rb, room_peer) = joined_meeting(true).await;
+    // (Only our own sessions count here.)
+    drop((peer, room_peer));
+    room.hang_up().await.unwrap();
+    main.shown_again(None, Some(true), true);
+    assert!(!main.is_held());
+    assert!(
+        super::super::apm::current().is_some(),
+        "the room took the echo canceller with it"
+    );
+}
+
+/// A move to another meeting, and being let in from the main meeting's
+/// lobby: the one we leave ends once the next one runs, which keeps its
+/// echo canceller (TASK-1410).
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn moved_to_another_meeting_the_echo_canceller_runs() {
+    let _server = server();
+    let (from, _da, _db, peer) = joined_meeting(true).await;
+    let (to, _ta, _tb, to_peer) = joined_meeting(true).await;
+    drop((peer, to_peer));
+    from.hang_up().await.unwrap();
+    assert!(to.audio_on() && !to.is_held());
+    assert!(
+        super::super::apm::current().is_some(),
+        "the meeting we left took the echo canceller with it"
+    );
+}
+
 /// A recording that asks for our agreement in the main meeting while we talk
 /// in a breakout room: back from it, the window shows the room's open mic,
 /// and nothing of ours reaches the meeting unasked (TASK-1321). The app

@@ -1319,8 +1319,8 @@ fn bring_back(
     if let Some(call) = slot.outgoing.as_ref() {
         watch_meeting_pushes(qt, call, roster_push_watch::PushWatch::resumed());
     }
-    // The second call's media may have taken the echo canceller with it
-    // (a session that ends stops it): the held call gets it back.
+    // The second call may have run without the echo canceller (in TTY
+    // mode, which takes it from both): the held call gets it back.
     if teams_cli::calling::apm::current().is_none() {
         let _ = teams_cli::calling::apm::start();
     }
