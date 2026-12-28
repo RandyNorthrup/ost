@@ -132,14 +132,15 @@ Popup {
             model: !root.visible ? [] : root.query ? [{ name: qsTr("Results"), items: root.shown }]
                 : (root.recent.length ? [{ name: qsTr("Recent"), items: root.recent.map(e => [e, ""]) }] : []).concat(root.categories)
             delegate: Column {
+                id: catCol
                 required property var modelData
                 width: grid.width
                 spacing: 4
-                Text { textFormat: Text.PlainText; text: parent.modelData.name; font.family: root.th.font; font.pixelSize: root.th.small; font.weight: Font.DemiBold; color: root.th.textSecondary }
+                Text { textFormat: Text.PlainText; text: catCol.modelData.name; font.family: root.th.font; font.pixelSize: root.th.small; font.weight: Font.DemiBold; color: root.th.textSecondary }
                 Flow {
                     width: parent.width
                     Repeater {
-                        model: parent.parent.modelData.items
+                        model: catCol.modelData.items
                         Rectangle {
                             required property var modelData
                             width: 41; height: 36; radius: root.th.radius

@@ -44,64 +44,66 @@ Item {
         implicitHeight: lines.length * lineH
         function measure() {
             let m = 0
-            for (let i = 0; i < lineRep.count; i++) { const r = lineRep.itemAt(i); if (r) m = Math.max(m, r.lineW) }
+            for (let i = 0; i < lineRep.count; i++) { const r = lineRep.itemAt(i) as TextLine; if (r) m = Math.max(m, r.lineW) }
             maxW = m
         }
         Repeater {
             id: lineRep
             model: tb.lines
-            delegate: Item {
-                id: lineItem
-                required property string modelData
-                required property int index
-                readonly property real lineW: metrics.advanceWidth
-                onLineWChanged: Qt.callLater(tb.measure)
-                Component.onCompleted: Qt.callLater(tb.measure)
-                y: index * tb.lineH
-                width: tb.maxW; height: tb.lineH
-                readonly property real lx: tb.it.align === "left" ? 0 : tb.it.align === "right" ? tb.maxW - lineW : (tb.maxW - lineW) / 2
-                TextMetrics { id: metrics; font: label.font; text: lineItem.modelData }
-                // The background: a rounded box per line, padded by the style.
-                Rectangle {
-                    visible: !!tb.it.bg && lineItem.modelData.length > 0
-                    x: lineItem.lx - tb.st.px * canvasLayer.fx.k; y: -tb.st.py * canvasLayer.fx.k
-                    width: lineItem.lineW + 2 * tb.st.px * canvasLayer.fx.k; height: tb.lineH + 2 * tb.st.py * canvasLayer.fx.k
-                    radius: Math.min(tb.st.radius * canvasLayer.fx.k, height / 2)
-                    color: tb.it.bg || "transparent"
-                }
-                // Personal's shadow: 2 px to the right.
-                Text {
-                    visible: !!tb.it.shadow
-                    x: lineItem.lx + 2 * canvasLayer.fx.k; height: tb.lineH; verticalAlignment: Text.AlignVCenter
-                    textFormat: Text.PlainText
-                    text: lineItem.modelData; font: label.font; color: tb.it.shadow || "transparent"
-                }
-                Text {
-                    id: label
-                    x: lineItem.lx; height: tb.lineH; verticalAlignment: Text.AlignVCenter
-                    textFormat: Text.PlainText
+            delegate: TextLine { body: tb }
+        }
+    }
+    component TextLine: Item {
+        id: lineItem
+        required property TextBody body
+        required property string modelData
+        required property int index
+        readonly property real lineW: metrics.advanceWidth
+        onLineWChanged: Qt.callLater(body.measure)
+        Component.onCompleted: Qt.callLater(body.measure)
+        y: index * body.lineH
+        width: body.maxW; height: body.lineH
+        readonly property real lx: body.it.align === "left" ? 0 : body.it.align === "right" ? body.maxW - lineW : (body.maxW - lineW) / 2
+        TextMetrics { id: metrics; font: label.font; text: lineItem.modelData }
+        // The background: a rounded box per line, padded by the style.
+        Rectangle {
+            visible: !!lineItem.body.it.bg && lineItem.modelData.length > 0
+            x: lineItem.lx - lineItem.body.st.px * canvasLayer.fx.k; y: -lineItem.body.st.py * canvasLayer.fx.k
+            width: lineItem.lineW + 2 * lineItem.body.st.px * canvasLayer.fx.k; height: lineItem.body.lineH + 2 * lineItem.body.st.py * canvasLayer.fx.k
+            radius: Math.min(lineItem.body.st.radius * canvasLayer.fx.k, height / 2)
+            color: lineItem.body.it.bg || "transparent"
+        }
+        // Personal's shadow: 2 px to the right.
+        Text {
+            visible: !!lineItem.body.it.shadow
+            x: lineItem.lx + 2 * canvasLayer.fx.k; height: lineItem.body.lineH; verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
+            text: lineItem.modelData; font: label.font; color: lineItem.body.it.shadow || "transparent"
+        }
+        Text {
+            id: label
+            x: lineItem.lx; height: lineItem.body.lineH; verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
+            text: lineItem.modelData
+            font.family: lineItem.body.st.family; font.pixelSize: lineItem.body.fontPx
+            color: lineItem.body.it.fill
+            visible: !lineItem.body.it.stroke
+        }
+        // With a stroke: the glyphs filled, then outlined over (Fabric
+        // paints the fill first), 3 px on Stream's canvas.
+        Shape {
+            visible: !!lineItem.body.it.stroke
+            x: lineItem.lx; width: lineItem.lineW; height: lineItem.body.lineH
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+                fillColor: lineItem.body.it.fill
+                strokeColor: lineItem.body.it.stroke || "transparent"
+                strokeWidth: 3 * canvasLayer.fx.k
+                joinStyle: ShapePath.RoundJoin
+                PathText {
                     text: lineItem.modelData
-                    font.family: tb.st.family; font.pixelSize: tb.fontPx
-                    color: tb.it.fill
-                    visible: !tb.it.stroke
-                }
-                // With a stroke: the glyphs filled, then outlined over (Fabric
-                // paints the fill first), 3 px on Stream's canvas.
-                Shape {
-                    visible: !!tb.it.stroke
-                    x: lineItem.lx; width: lineItem.lineW; height: tb.lineH
-                    preferredRendererType: Shape.CurveRenderer
-                    ShapePath {
-                        fillColor: tb.it.fill
-                        strokeColor: tb.it.stroke || "transparent"
-                        strokeWidth: 3 * canvasLayer.fx.k
-                        joinStyle: ShapePath.RoundJoin
-                        PathText {
-                            text: lineItem.modelData
-                            font: label.font
-                            y: (tb.lineH - metrics.height) / 2
-                        }
-                    }
+                    font: label.font
+                    y: (lineItem.body.lineH - metrics.height) / 2
                 }
             }
         }

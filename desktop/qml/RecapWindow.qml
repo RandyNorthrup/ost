@@ -977,56 +977,7 @@ Window {
                             // (By number: a card stays, the keyboard on it, when
                             // the templates are read again. None before they have come.)
                             model: win.templates === null ? 0 : cards.pageCards.length
-                            Rectangle {
-                                id: card
-                                required property int index
-                                readonly property var modelData: cards.pageCards[index] || ({})
-                                readonly property bool chosen: !modelData.create && win.summaryKey === modelData.key
-                                readonly property bool menuShown: !!modelData.odb && (cardHover.hovered || win.menuFor === modelData.key || activeFocus || moreBtn.activeFocus)
-                                readonly property Item moreButton: moreBtn
-                                width: cards.cardWidth; height: 50.7; radius: 4
-                                color: chosen ? win.th.pick("#EBEBEB", "#383838") : cardHover.hovered ? win.th.rowHover : win.th.surface
-                                FluentSurface { z: -1; anchors.fill: parent; depth: 2; radius: 4 }
-                                Row {
-                                    x: 16; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-                                    FluentIcon { visible: !!card.modelData.create; anchors.verticalCenter: parent.verticalCenter; name: "add-20"; size: 20; color: win.th.onFill(card, win.th.text) }
-                                    Text { width: card.width - 16 - (card.modelData.create ? 44 : 40); elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: card.modelData.t; font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: win.th.onFill(card, win.th.text) }
-                                }
-                                HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
-                                function press() {
-                                    if (card.modelData.create) templateEditor.openNew(win.templates || [])
-                                    else win.choose(card.modelData.key, !!card.modelData.odb)
-                                }
-                                TapHandler { onTapped: card.press() }
-                                FocusOutline {}
-                                Accessible.onPressAction: card.press()
-                                Item {
-                                    visible: !card.modelData.create
-                                    anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
-                                    width: 32; height: 32
-                                    FluentIcon { visible: card.chosen && !card.menuShown; anchors.centerIn: parent; name: "checkmark-20"; size: 20; color: win.th.onFill(card, win.th.brandForeground1) }
-                                    Rectangle {
-                                        id: moreBtn
-                                        visible: card.menuShown
-                                        anchors.centerIn: parent; width: 25; height: 25; radius: 4
-                                        color: moreHover.hovered ? win.th.menuHover : "transparent"
-                                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 16; color: win.th.onFill([moreBtn, card], win.th.textStrong) }
-                                        HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
-                                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: win.openTemplateMenu(moreBtn, card.modelData) }
-                                        // (A Tab stop after its card, which shows it.)
-                                        activeFocusOnTab: true
-                                        FocusOutline {}
-                                        Accessible.description: card.modelData.t || ""
-                                        Accessible.onPressAction: { win.openTemplateMenu(moreBtn, card.modelData); templateMenu.focusRing = true }
-                                        Accessible.role: Accessible.Button; Accessible.name: qsTr("Actions")
-                                    }
-                                }
-                                ToolTip.visible: cardHover.hovered && !card.menuShown && !!card.modelData.d
-                                ToolTip.text: card.modelData.d || ""
-                                ToolTip.delay: 500
-                                Accessible.role: Accessible.PageTab; Accessible.name: modelData.t || ""
-                                Accessible.selected: chosen
-                            }
+                            TemplateCard {}
                         }
                     }
                     IconBtn { id: previousCards; visible: cards.page > 0; x: -12; y: 12.8; width: 25; height: 25; icon: "chevron-left-20"; tip: qsTr("Previous templates"); onClicked: cards.turn(-1, previousCards, nextCards) }
@@ -1406,7 +1357,7 @@ Window {
     function templateActionForTest(action, id) { const t = (win.templates || []).find(x => x.id === id); win.templateAction(action, id, t ? t.name : "") }
     function templateMenuForTest(id) {
         for (let i = 0; i < cardRepeater.count; i++) {
-            const c = cardRepeater.itemAt(i)
+            const c = cardRepeater.itemAt(i) as TemplateCard
             if (c && c.modelData.key === id) { win.openTemplateMenu(c.moreButton, c.modelData); return true }
         }
         return false
@@ -1425,4 +1376,56 @@ Window {
     }
     function stateForTest() { return JSON.stringify({ loading: win.loading, pill: win.rightPill, attendance: win.hasAttendance, player: !!(win.data_ && win.data_.player), recording: win.recording, audio: !!(win.data_ && win.data_.audioRecap), transcript: win.data_ ? (win.data_.transcript || []).length : -1, thread: win.recap.thread_id || "", link: win.data_ ? win.data_.link : "" }) }
     function shareDialogForTest() { return shareDialog }
+
+    component TemplateCard: Rectangle {
+        id: card
+        // keyboard-group: cards, the Group it stands in: Enter and Space press the card or its Actions
+        required property int index
+        readonly property var modelData: cards.pageCards[index] || ({})
+        readonly property bool chosen: !modelData.create && win.summaryKey === modelData.key
+        readonly property bool menuShown: !!modelData.odb && (cardHover.hovered || win.menuFor === modelData.key || activeFocus || moreBtn.activeFocus)
+        readonly property Item moreButton: moreBtn
+        width: cards.cardWidth; height: 50.7; radius: 4
+        color: chosen ? win.th.pick("#EBEBEB", "#383838") : cardHover.hovered ? win.th.rowHover : win.th.surface
+        FluentSurface { z: -1; anchors.fill: parent; depth: 2; radius: 4 }
+        Row {
+            x: 16; anchors.verticalCenter: parent.verticalCenter; spacing: 8
+            FluentIcon { visible: !!card.modelData.create; anchors.verticalCenter: parent.verticalCenter; name: "add-20"; size: 20; color: win.th.onFill(card, win.th.text) }
+            Text { width: card.width - 16 - (card.modelData.create ? 44 : 40); elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: card.modelData.t; font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: win.th.onFill(card, win.th.text) }
+        }
+        HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
+        function press() {
+            if (card.modelData.create) templateEditor.openNew(win.templates || [])
+            else win.choose(card.modelData.key, !!card.modelData.odb)
+        }
+        TapHandler { onTapped: card.press() }
+        FocusOutline {}
+        Accessible.onPressAction: card.press()
+        Item {
+            visible: !card.modelData.create
+            anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
+            width: 32; height: 32
+            FluentIcon { visible: card.chosen && !card.menuShown; anchors.centerIn: parent; name: "checkmark-20"; size: 20; color: win.th.onFill(card, win.th.brandForeground1) }
+            Rectangle {
+                id: moreBtn
+                visible: card.menuShown
+                anchors.centerIn: parent; width: 25; height: 25; radius: 4
+                color: moreHover.hovered ? win.th.menuHover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 16; color: win.th.onFill([moreBtn, card], win.th.textStrong) }
+                HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: win.openTemplateMenu(moreBtn, card.modelData) }
+                // (A Tab stop after its card, which shows it.)
+                activeFocusOnTab: true
+                FocusOutline {}
+                Accessible.description: card.modelData.t || ""
+                Accessible.onPressAction: { win.openTemplateMenu(moreBtn, card.modelData); templateMenu.focusRing = true }
+                Accessible.role: Accessible.Button; Accessible.name: qsTr("Actions")
+            }
+        }
+        ToolTip.visible: cardHover.hovered && !card.menuShown && !!card.modelData.d
+        ToolTip.text: card.modelData.d || ""
+        ToolTip.delay: 500
+        Accessible.role: Accessible.PageTab; Accessible.name: modelData.t || ""
+        Accessible.selected: chosen
+    }
 }
