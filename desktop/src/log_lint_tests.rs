@@ -42,7 +42,6 @@ const REVIEWED: &[(&str, &str, usize)] = &[
     ("desktop/src/call_waiting.rs", "%text", 1),
     ("desktop/src/launcher_badge.rs", ".display()", 1),
     ("desktop/src/room_remote.rs", "name=%", 1),
-    ("desktop/src/timeline_cache.rs", ".display()", 1),
     ("src/api/biometric.rs", "%text", 1),
     ("src/api/biometric.rs", "body=%", 1),
     ("src/api/calendar.rs", "%text", 1),
