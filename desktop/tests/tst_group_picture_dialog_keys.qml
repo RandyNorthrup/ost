@@ -36,6 +36,7 @@ Item {
         signal photoReady(string id)
         signal personNameReady(string id, string name)
         function photoFor(id, name) { return "" }
+        function photoKept(id, name) { return "" }
         function photoAbsent(id, name) { return true }
         function knownPersonName(id) { return "" }
         function fileSize(path) { return 1 }
