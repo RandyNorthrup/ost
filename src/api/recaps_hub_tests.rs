@@ -130,3 +130,30 @@ async fn the_hubs_refusals_and_errors_fail_the_summary() {
     let e = summarize().await.unwrap_err();
     assert_eq!(e.to_string(), "No summary");
 }
+
+/// The connection ends in the middle of a summary: the part that came isn't
+/// handed on as the whole.
+#[tokio::test]
+async fn a_summary_that_breaks_off_isnt_a_summary() {
+    for part in [Some("Decisions were ma"), None] {
+        let server = MockServer::start();
+        server.sign_in();
+        server.mint_tokens();
+        server.websocket(move |mut peer: WsPeer| {
+            peer.recv_text();
+            peer.send_text(&format!("{{}}{RS}"));
+            // (The chat call.)
+            peer.recv_text();
+            if let Some(part) = part {
+                peer.send_text(&format!("{}{RS}", delta(part)));
+            }
+            peer.close_and_drain();
+        });
+        let e = summarize().await.unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "Copilot didn't finish the summary",
+            "{part:?}"
+        );
+    }
+}

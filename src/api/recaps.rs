@@ -642,8 +642,8 @@ pub async fn meetings(region: &str, from_days_ago: i64, days: i64) -> Result<Val
 
 /// The local days `from_days_ago..from_days_ago + days` back from `today`,
 /// each with its first and last moment (00:00:00.000 and 23:59:59.999
-/// local) in UTC; a day whose bounds a DST change makes ambiguous is left
-/// out.
+/// local) in UTC. Where clocks go back around midnight (Chile, Cuba,
+/// Egypt) one of them comes twice: its first, as Teams reads it.
 pub fn local_days(
     today: jiff::civil::Date,
     from_days_ago: i64,
@@ -662,9 +662,9 @@ pub fn days_in(
     let mut asks = Vec::new();
     for i in from_days_ago..from_days_ago + days {
         let day = crate::clock::add_days(today, -i);
-        let start = crate::clock::single(zone, day.at(0, 0, 0, 0)).map(|d| d.timestamp());
+        let start = crate::clock::earliest(zone, day.at(0, 0, 0, 0)).map(|d| d.timestamp());
         let end =
-            crate::clock::single(zone, day.at(23, 59, 59, 999_000_000)).map(|d| d.timestamp());
+            crate::clock::earliest(zone, day.at(23, 59, 59, 999_000_000)).map(|d| d.timestamp());
         if let (Some(a), Some(b)) = (start, end) {
             asks.push((day, a, b));
         }
@@ -1747,6 +1747,9 @@ pub async fn custom_summary(
     if let Some(e) = &summary.error {
         anyhow::bail!("Copilot: {e}");
     }
+    // (The connection ended before the hub said it was through: what came
+    // is a part of the summary. Teams never marks such a one complete.)
+    anyhow::ensure!(summary.done, "Copilot didn't finish the summary");
     let text = summary.summary();
     anyhow::ensure!(!text.is_empty(), "No summary");
     Ok(text)
@@ -2289,6 +2292,49 @@ mod tests {
                     (86_400 + i64::from(shift)) * 1000
                 );
             }
+        }
+    }
+
+    /// Cuba's clocks go back at 01:00, Chile's and Egypt's at midnight: the
+    /// day starts or ends in an hour that comes twice, and is listed all
+    /// the same. By each country's rule of 2026, not the machine's zone data.
+    #[test]
+    fn the_day_the_clocks_go_back_at_midnight_is_listed() {
+        for (zone, d, first, last) in [
+            (
+                "CST5CDT,M3.2.0/0,M11.1.0/1",
+                jiff::civil::date(2026, 11, 1),
+                "2026-11-01T04:00:00.000Z",
+                "2026-11-02T04:59:59.999Z",
+            ),
+            (
+                "<-04>4<-03>,M9.1.6/24,M4.1.6/24",
+                jiff::civil::date(2026, 4, 4),
+                "2026-04-04T03:00:00.000Z",
+                "2026-04-05T02:59:59.999Z",
+            ),
+            (
+                "EET-2EEST,M4.5.5/0,M10.5.4/24",
+                jiff::civil::date(2026, 10, 29),
+                "2026-10-28T21:00:00.000Z",
+                "2026-10-29T20:59:59.999Z",
+            ),
+        ] {
+            let tz = jiff::tz::TimeZone::posix(zone).unwrap();
+            let days = days_in(&tz, crate::clock::add_days(d, 1), 0, 3);
+            assert_eq!(
+                days.iter().map(|x| x.0).collect::<Vec<_>>(),
+                [1, 0, -1].map(|n| crate::clock::add_days(d, n)),
+                "{zone}"
+            );
+            assert_eq!(
+                (
+                    crate::clock::iso_ms(days[1].1),
+                    crate::clock::iso_ms(days[1].2)
+                ),
+                (first.to_string(), last.to_string()),
+                "{zone}"
+            );
         }
     }
 
