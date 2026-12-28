@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
-//! A recording's recap resolved from its day's contents: its own thread
+//! A recap resolved from its day's contents. A recording's: its own thread
 //! and file kept, the service's file address taken, its transcript not
-//! made its recap.
+//! made its recap. One without a recording: the meeting's own thread and
+//! the transcript's file, if there is one.
 
 use super::*;
 use crate::test_support::MockServer;
@@ -59,4 +60,54 @@ async fn a_recordings_recap_keeps_its_file_and_gets_the_services_address() {
     };
     resolve_contents("", &mut kept).await.unwrap();
     assert_eq!(kept.file_url, "https://kept.example/rec.mp4");
+}
+
+#[tokio::test]
+async fn a_recap_without_a_recording_gets_the_meetings_thread_and_transcript() {
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    server.mint_tokens();
+    let thread = "19:meeting_1@thread.v2";
+    let meeting = |resources: serde_json::Value| json!({ "value": [{ "threadInfo": { "iCalUid": "ICAL3", "threadId": thread }, "resources": resources }] });
+    let contents = format!("{MCPS}/us/user/meetings/contents");
+    // Opened from a chat beside the meeting, its id known already.
+    let card = RecapRef {
+        ical_uid: "ical3".into(),
+        thread_id: "19:beside@thread.v2".into(),
+        recap_id: "already".into(),
+        ..Default::default()
+    };
+    server.json(
+        "GET",
+        &contents,
+        200,
+        meeting(json!([{ "type": "TranscriptV2", "driveId": "b!D", "driveItemId": "TR9" }])),
+    );
+    let mut r = card.clone();
+    resolve("", &mut r).await.unwrap();
+    assert_eq!(
+        r,
+        RecapRef {
+            thread_id: thread.into(),
+            drive_id: "b!D".into(),
+            item_id: "TR9".into(),
+            recap_type: "ODSPTranscript".into(),
+            ..card.clone()
+        }
+    );
+    // Neither a recording nor a transcript: no file, and no id made of one.
+    server.json("GET", &contents, 200, meeting(json!([])));
+    let mut r = RecapRef {
+        recap_id: String::new(),
+        ..card.clone()
+    };
+    resolve("", &mut r).await.unwrap();
+    assert_eq!(
+        r,
+        RecapRef {
+            thread_id: thread.into(),
+            recap_id: String::new(),
+            ..card
+        }
+    );
 }
