@@ -291,10 +291,14 @@ async fn a_post_for_other_channels_goes_through_the_cross_post_call() {
         }
     );
     server.json("POST", url, 400, json!({"error": "nope"}));
-    match post(&o).await {
-        PostResult::Failed { status: None, body } => assert!(body.contains("Cross-post"), "{body}"),
-        r => panic!("{r:?}"),
-    }
+    // (One line, without the request's URL and the reply a second time.)
+    assert_eq!(
+        post(&o).await,
+        PostResult::Failed {
+            status: None,
+            body: r#"Cross-post: 400 Bad Request {"error":"nope"}"#.into()
+        }
+    );
 }
 
 #[tokio::test]

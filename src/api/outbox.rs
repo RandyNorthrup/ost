@@ -765,9 +765,10 @@ pub async fn post(o: &Outgoing) -> PostResult {
                 status: Some(500),
                 body: "InvalidResponse".into(),
             },
+            // (Its one line: the error inside holds the whole reply.)
             Err(e) => PostResult::Failed {
                 status: None,
-                body: format!("{e:#}"),
+                body: e.to_string(),
             },
         };
     }
