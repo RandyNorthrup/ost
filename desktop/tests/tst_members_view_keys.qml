@@ -67,6 +67,26 @@ Item {
         }
         Connections { target: t.v; function onAddMember() { t.added++ } }
 
+        // The members arrive while the keyboard is on the second heading: it
+        // stays in sight under the owners' rows.
+        function test_the_members_arrive_above_the_focus() {
+            made.active = false
+            made.active = true
+            before.forceActiveFocus()
+            keyClick(Qt.Key_Tab)
+            keyClick(Qt.Key_Tab)
+            tabs(["Owners (0)", "Members and guests (0)"])
+            verify(waitForPolish(top.Window.window), "laid out")
+            const head = focused()
+            let flick = head.parent
+            while (!(flick instanceof Flickable)) flick = flick.parent
+            roster(Array.from({ length: 40 }, (_, i) => ({ mri: "8:orgid:o" + i, name: "Owner " + i, role: "Admin" })).concat(everyone.slice(2)))
+            on("Members and guests (3)")
+            const y = head.mapToItem(flick, 0, 0).y
+            verify(flick.contentHeight > flick.height * 2, "a page longer than its view")
+            verify(y >= 0 && y + head.height <= flick.height, "in sight: " + y + " of " + flick.height)
+        }
+
         function test_tab_order() {
             keyClick(Qt.Key_Tab)
             on("Add member")

@@ -10,7 +10,7 @@ import "../qml" as Ost
 // (FocusFollow.qml, TASK-0857).
 Item {
     id: top
-    width: 400; height: 300
+    width: 800; height: 300
 
     Rectangle { id: before; y: 250; width: 20; height: 20; activeFocusOnTab: true }
     Flickable {
@@ -26,6 +26,19 @@ Item {
         }
     }
 
+    // A page whose list arrives later.
+    Flickable {
+        id: loading
+        x: 400; width: 400; height: 200; contentHeight: loaded.height; clip: true
+        Ost.FocusFollow { view: loading }
+        Column {
+            id: loaded
+            Repeater { id: rows; Rectangle { width: 400; height: 45 } }
+            Rectangle { id: below; width: 400; height: 40; activeFocusOnTab: true }
+            Rectangle { width: 400; height: 300 }
+        }
+    }
+
     TestCase {
         id: t
         name: "FocusFollow"
@@ -37,7 +50,11 @@ Item {
             before.forceActiveFocus()
             field.deselect()
             clicks = 0
+            rows.model = 0
+            loading.contentY = 0
+            laidOut()
         }
+        function laidOut() { verify(waitForPolish(top.Window.window), "laid out") }
 
         function test_tab_brings_what_it_reaches_into_sight() {
             for (let i = 0; i < 5; i++) keyClick(Qt.Key_Tab)
@@ -86,6 +103,55 @@ Item {
             last.forceActiveFocus()
             compare(flick.contentY, 40, "while any button is down")
             mouseRelease(flick, 60, 10, Qt.RightButton)
+        }
+
+        function test_a_list_that_arrives_above_leaves_it_in_sight() {
+            below.forceActiveFocus(Qt.TabFocusReason)
+            laidOut()
+            rows.model = 10
+            laidOut()
+            compare(loading.contentY, 298, "10 rows, itself and 8 px below it")
+            rows.model = 12
+            laidOut()
+            compare(loading.contentY, 388)
+        }
+
+        // (Qt Quick has placed nothing yet: it's still at the top.)
+        function test_the_focus_comes_before_the_layout() {
+            rows.model = 10
+            below.forceActiveFocus(Qt.TabFocusReason)
+            compare(loading.contentY, 0)
+            laidOut()
+            compare(loading.contentY, 298)
+        }
+
+        function test_a_page_scrolled_by_hand_stays_there() {
+            rows.model = 10
+            below.forceActiveFocus(Qt.TabFocusReason)
+            laidOut()
+            mouseWheel(loading, 100, 100, 0, 120)
+            tryVerify(() => !loading.moving)
+            const y = loading.contentY
+            verify(y < 298, "scrolled up: " + y)
+            rows.model = 20
+            laidOut()
+            compare(loading.contentY, y)
+        }
+
+        // (A click that opens a row above it, say: the page would move away
+        // from what was clicked.)
+        function test_a_pressed_page_stays_there() {
+            below.forceActiveFocus(Qt.TabFocusReason)
+            laidOut()
+            mousePress(loading, 100, 150)
+            rows.model = 10
+            laidOut()
+            compare(loading.contentY, 0, "under the pointer")
+            mouseRelease(loading, 100, 150)
+            rows.model = 12
+            laidOut()
+            compare(loading.contentY, 0, "after a click")
+            verify(below.activeFocus)
         }
     }
 }

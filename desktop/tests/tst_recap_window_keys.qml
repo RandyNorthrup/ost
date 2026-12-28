@@ -83,6 +83,8 @@ Item {
             start()
             tabs(["Audio recap", "Manage", "Speakers", "Attendance", "AI summary", "Copy all", "Expand all", "Topic 0 Summary", "Are these notes useful? Like"])
             const like = focused(), flick = (() => { let at = like.parent; while (at && !(at instanceof Flickable)) at = at.parent; return at })()
+            // (The topics may be placed only now, after the keys.)
+            verify(waitForPolish(win), "laid out")
             verify(flick && flick.contentHeight > flick.height * 2, "a page longer than its view")
             const y = like.mapToItem(flick, 0, 0).y
             verify(flick.contentY > 0 && y >= 0 && y + like.height <= flick.height + 0.5, "in sight: " + y + " of " + flick.height)
