@@ -3,10 +3,11 @@ id: TASK-1376
 title: >-
   After a start's report of lost pushes, every kept thread counts as old until
   the chat list is read again
-status: To Do
+status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-28T02:43:00Z'
+updated_date: '2026-12-28T06:30:00Z'
 labels:
   - performance
   - chat
@@ -22,7 +23,19 @@ OST keeps a chat's thread (members, pins, tabs, meeting, picture) and takes it a
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Measured live over at least five starts: when the report comes after the start's chat list read, how long it takes until the list is read again, and how many opens in between read a thread that hadn't changed
-- [ ] #2 Decided from that and written down here: the list is read once more after such a report, or it stays as it is
+- [x] #1 Measured live over at least five starts: when the report comes after the start's chat list read, how long it takes until the list is read again, and how many opens in between read a thread that hadn't changed
+- [x] #2 Decided from that and written down here: the list is read once more after such a report, or it stays as it is
 - [ ] #3 If it is read once more: a start asks for the chat list at most twice, and an open after it takes an unchanged thread as kept (a test or a coverage flow counts both)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built in #1240, not merged yet.
+
+#1, live on testpc2, 2026-12-28 05:27-05:58 UTC: ten starts (debug builds of #1240's branch and of main; eight as ost-test4, two as ost-test5). In all ten the report of lost pushes came after the start's chat list read, 0.5 to 2.9 s after it. In six of them the list was read again 5 to 70 s later, because group chats were being made just then. In the other four nobody changed a chat, and the list wasn't read again in the 65 s to 6 min they were watched. Two of those four had five chats opened: each of the ten first opens read a thread that hadn't changed.
+
+#2, decided: the list is read once more after such a report. It costs one request in a start and saves one in the first open of every chat that didn't change. One read for a burst of reports, none while Teams has asked OST to wait, and the settings aren't read with it. The same after a break in the middle of a run.
+
+#3, in #1240: the flow start-fresh counts two reads of the chat list in a start; chat_load counts them too, and that an open after the second read takes the thread as kept.
+<!-- SECTION:NOTES:END -->
