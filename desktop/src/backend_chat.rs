@@ -3115,7 +3115,22 @@ pub(super) async fn schedule_with_banner(
     at_ms: i64,
 ) -> anyhow::Result<String> {
     upload_banner(client, o).await?;
-    api::scheduled::schedule(client, o, at_ms).await
+    schedule_as(client, o, at_ms).await
+}
+
+/// `api::scheduled::schedule` as `client`'s account: each try goes with the
+/// sign-in as it is then (its tokens renewed if they lapsed in a long
+/// wait), and only if it is still that account's, as a cancel's does
+/// ([`cancel_client`]).
+pub(super) async fn schedule_as(
+    client: &TeamsClient,
+    o: &api::outbox::Outgoing,
+    at_ms: i64,
+) -> anyhow::Result<String> {
+    let me = client.self_mri().unwrap_or_default();
+    let account = me.as_str();
+    let renew = move || cancel_client(account);
+    api::scheduled::schedule(client, renew, o, at_ms).await
 }
 
 /// A returned message's or a box's channel post fields (`v["post"]`, the
@@ -10892,9 +10907,13 @@ impl qobject::ChatBackend {
                 // (its files, link previews, cards, a post's subject and
                 // announcement) carried over: TASK-1165. Sent, cancelled
                 // or not found: no PUT, and the edit comes back as a
-                // refused one does.
+                // refused one does. (Each try as this account, with the
+                // sign-in as it is then: schedule_as.)
+                let me = client.self_mri().unwrap_or_default();
+                let account = me.as_str();
+                let renew = move || cancel_client(account);
                 api::scheduled::edit_draft(
-                    &client, &id, &mut o, at_ms, was_at_ms, keep_clips, keep_loop,
+                    &client, renew, &id, &mut o, at_ms, was_at_ms, keep_clips, keep_loop,
                 )
                 .await
             };

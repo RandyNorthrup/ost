@@ -56,7 +56,7 @@ async fn schedule_posts_the_draft_and_reads_its_id() {
     server.on("POST", DRAFTS, |_| {
         Reply::json(201, json!({})).header("location", &format!("{DRAFTS}/1794321304556/"))
     });
-    let id = schedule(&client, &outgoing(), 1_794_326_400_000)
+    let id = schedule(&client, fresh(&server), &outgoing(), 1_794_326_400_000)
         .await
         .unwrap();
     assert_eq!(id, "1794321304556");
@@ -66,13 +66,32 @@ async fn schedule_posts_the_draft_and_reads_its_id() {
 
     // Else from the body: the message's id, or a numeric id.
     server.json("POST", DRAFTS, 201, json!({"message": {"id": "111"}}));
-    assert_eq!(schedule(&client, &outgoing(), 1).await.unwrap(), "111");
+    assert_eq!(
+        schedule(&client, fresh(&server), &outgoing(), 1)
+            .await
+            .unwrap(),
+        "111"
+    );
     server.json("POST", DRAFTS, 201, json!({"id": 222}));
-    assert_eq!(schedule(&client, &outgoing(), 1).await.unwrap(), "222");
+    assert_eq!(
+        schedule(&client, fresh(&server), &outgoing(), 1)
+            .await
+            .unwrap(),
+        "222"
+    );
     server.on("POST", DRAFTS, |_| Reply::status(201));
-    assert_eq!(schedule(&client, &outgoing(), 1).await.unwrap(), "");
+    assert_eq!(
+        schedule(&client, fresh(&server), &outgoing(), 1)
+            .await
+            .unwrap(),
+        ""
+    );
     server.on("POST", DRAFTS, |_| Reply::status(400));
-    assert!(schedule(&client, &outgoing(), 1).await.is_err());
+    assert!(
+        schedule(&client, fresh(&server), &outgoing(), 1)
+            .await
+            .is_err()
+    );
 }
 
 /// TASK-1079: a post for other channels too is refused before any
@@ -90,7 +109,9 @@ async fn a_post_for_other_channels_is_never_scheduled() {
     o.conversation_id = "19:general@thread.tacv2".into();
     o.subject = "Plans".into();
     o.cross_post_channels = vec!["19:other@thread.tacv2".into()];
-    let err = schedule(&client, &o, 1_794_326_400_000).await.unwrap_err();
+    let err = schedule(&client, fresh(&server), &o, 1_794_326_400_000)
+        .await
+        .unwrap_err();
     assert!(err.to_string().contains("other channels"), "{err}");
     assert!(
         edit(
@@ -112,7 +133,9 @@ async fn a_post_for_other_channels_is_never_scheduled() {
     // This channel alone: scheduled as before.
     o.cross_post_channels.clear();
     assert_eq!(
-        schedule(&client, &o, 1_794_326_400_000).await.unwrap(),
+        schedule(&client, fresh(&server), &o, 1_794_326_400_000)
+            .await
+            .unwrap(),
         "333"
     );
     assert_eq!(server.requests_to(DRAFTS).len(), 1);
@@ -284,7 +307,17 @@ async fn an_edit_is_put_only_onto_its_waiting_draft() {
         server.on("GET", DRAFTS, move |_| Reply::json(200, p.clone()));
         server.on("PUT", &url, |_| Reply::status(200));
         let mut o = outgoing();
-        let r = edit_draft(&client, "1794321304559", &mut o, future, at, true, true).await;
+        let r = edit_draft(
+            &client,
+            fresh(&server),
+            "1794321304559",
+            &mut o,
+            future,
+            at,
+            true,
+            true,
+        )
+        .await;
         let puts = server.requests_to(&url);
         match made {
             Ok(()) => {
@@ -338,8 +371,8 @@ fn later() -> i64 {
     crate::clock::now_ms() + 3_600_000
 }
 
-/// The client each try of a cancel takes (TASK-1178): the test's sign-in,
-/// as it is then.
+/// The client each try of a cancel, a schedule or an edit takes (TASK-1178):
+/// the test's sign-in, as it is then.
 fn fresh(server: &MockServer) -> impl Fn() -> std::future::Ready<Result<TeamsClient>> + '_ {
     move || std::future::ready(Ok(server.sign_in()))
 }
@@ -605,7 +638,9 @@ async fn scheduling_waits_out_a_429_and_schedules_once() {
     });
     let started = std::time::Instant::now();
     let at = later();
-    let id = schedule(&client, &outgoing(), at).await.unwrap();
+    let id = schedule(&client, fresh(&server), &outgoing(), at)
+        .await
+        .unwrap();
     assert_eq!(id, "1794321304556");
     assert!(started.elapsed() >= std::time::Duration::from_secs(1));
     assert_eq!(*made.lock().unwrap(), [schedule_body(&outgoing(), at)]);
@@ -624,7 +659,9 @@ async fn scheduling_under_a_hold_waits_it_out() {
     server.json("POST", DRAFTS, 201, json!({"id": 7}));
     chat_gate::note(DRAFTS, 429, Some(std::time::Duration::from_secs(3)));
     let started = std::time::Instant::now();
-    let id = schedule(&client, &outgoing(), later()).await.unwrap();
+    let id = schedule(&client, fresh(&server), &outgoing(), later())
+        .await
+        .unwrap();
     assert_eq!(id, "7");
     assert!(started.elapsed() >= std::time::Duration::from_secs(3));
     assert_eq!(server.requests_to(DRAFTS).len(), 1);
@@ -645,7 +682,7 @@ async fn scheduling_gives_up_where_a_send_does() {
     ] {
         let calls = std::cell::Cell::new(0);
         let started = tokio::time::Instant::now();
-        let e = past_throttle(&client, later(), || {
+        let e = past_throttle(&client, fresh(&server), later(), |_| {
             calls.set(calls.get() + 1);
             std::future::ready(Err::<(), _>(refused(asked)))
         })
@@ -674,7 +711,7 @@ async fn scheduling_never_asks_again_after_an_error_that_may_have_scheduled_it()
         let server = MockServer::start();
         let client = server.sign_in();
         server.on("POST", DRAFTS, move |_| Reply::status(status));
-        let r = schedule(&client, &outgoing(), later()).await;
+        let r = schedule(&client, fresh(&server), &outgoing(), later()).await;
         assert!(r.is_err(), "{status}");
         assert_eq!(server.requests_to(DRAFTS).len(), 1, "{status}");
     }
@@ -706,13 +743,78 @@ async fn a_wait_to_schedule_ends_with_its_time_or_its_sign_in() {
                 _ => {}
             }
         };
-        let (r, ()) = tokio::join!(schedule(&client, &o, at), meanwhile);
+        let (r, ()) = tokio::join!(schedule(&client, fresh(&server), &o, at), meanwhile);
         assert_eq!(server.requests_to(DRAFTS).len(), sent, "{what}");
         match r {
             Ok(id) => assert_eq!((id.as_str(), sent), ("7", 1), "{what}"),
             Err(e) => assert!(sent == 0 && user_action::stopped(&e), "{what}: {e:#}"),
         }
     }
+}
+
+/// The Skype token a message, or an edit of a scheduled one, began its wait
+/// with has run out by the time it may go, and another task has renewed the
+/// sign-in meanwhile: it goes, once, with the new token. Before, it failed
+/// with "Skype token expired" and nothing went (TASK-1002).
+#[tokio::test]
+async fn a_try_after_the_wait_takes_the_sign_in_as_it_is_then() {
+    use crate::api::client::chat_gate;
+    let id = "1794321304559";
+    let with = |token: &str, lasts: u64| {
+        let mut c = crate::test_support::signed_in_config();
+        c.set_skype_token(token.into(), Some(lasts));
+        c
+    };
+    for edits in [false, true] {
+        let server = MockServer::start();
+        let client = server.sign_in_with(with("run-out", 0));
+        let draft = json!({"id": id, "content": "<p>at two</p>"});
+        server.json("GET", DRAFTS, 200, json!({ "drafts": [draft] }));
+        server.json("POST", DRAFTS, 201, json!({"id": 7}));
+        server.on("PUT", &format!("{DRAFTS}/{id}"), |_| Reply::status(200));
+        chat_gate::note(DRAFTS, 429, Some(std::time::Duration::from_secs(3)));
+        let (mut o, at) = (outgoing(), later());
+        let going = async {
+            if edits {
+                edit_draft(&client, TeamsClient::new, id, &mut o, at, at, true, true).await
+            } else {
+                let made = schedule(&client, TeamsClient::new, &o, at).await;
+                made.map(|id| assert_eq!(id, "7"))
+            }
+        };
+        // (Asked for once the wait has begun: join polls in this order.)
+        let renewed = async {
+            let _ = server.sign_in_with(with("renewed", 3600));
+        };
+        let (r, ()) = tokio::join!(going, renewed);
+        r.unwrap();
+        let all = server.requests();
+        let made = if edits { "PUT" } else { "POST" };
+        assert_eq!(all.iter().filter(|r| r.method == made).count(), 1, "{made}");
+        for r in &all {
+            let token = r.header("authentication");
+            assert_eq!(token, Some("skypetoken=renewed"), "{} {}", r.method, r.url);
+        }
+    }
+}
+
+/// Signed out while a try renews its sign-in: nothing goes out, though the
+/// client it was given would still do (TASK-1002).
+#[tokio::test]
+async fn nothing_goes_once_signed_out_while_the_sign_in_is_renewed() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.json("POST", DRAFTS, 201, json!({"id": 7}));
+    let renew = || {
+        let client = server.sign_in();
+        server.sign_out();
+        std::future::ready(Ok(client))
+    };
+    let e = schedule(&client, renew, &outgoing(), later())
+        .await
+        .unwrap_err();
+    assert!(user_action::stopped(&e), "{e:#}");
+    assert!(server.requests().is_empty());
 }
 
 /// An edit of a scheduled message waits out a 429 as well (TASK-1002),
@@ -740,7 +842,17 @@ async fn an_edit_waits_out_a_429_and_looks_at_the_draft_again() {
         );
         let mut o = outgoing();
         let at = later();
-        let r = edit_draft(&client, "1794321304559", &mut o, at, at, true, true).await;
+        let r = edit_draft(
+            &client,
+            fresh(&server),
+            "1794321304559",
+            &mut o,
+            at,
+            at,
+            true,
+            true,
+        )
+        .await;
         let sent = server.requests_to(&url);
         assert_eq!(sent.len(), puts);
         let content = sent[puts - 1].json()["message"]["content"].clone();

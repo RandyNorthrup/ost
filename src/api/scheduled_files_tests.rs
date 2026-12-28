@@ -63,7 +63,7 @@ async fn an_edit_keeps_the_files_ost_scheduled() {
         json!({"fileName": "a \"b\".txt", "sharepointIds": {"z": 1, "a": null}}),
         json!({"fileName": "ü.docx"}),
     ];
-    schedule(&client, &o, AT).await.unwrap();
+    schedule(&client, TeamsClient::new, &o, AT).await.unwrap();
     let body = server.requests_to(DRAFTS)[0].json();
     assert_eq!(body["draftType"], "ScheduledDraft");
     assert_eq!(body["draftDetails"]["sendAt"], AT.to_string());

@@ -241,7 +241,7 @@ impl FilesMessage {
         *posted = true;
         match self.schedule_ms {
             Some(ms) => {
-                api::scheduled::schedule(client, o, ms).await?;
+                schedule_as(client, o, ms).await?;
             }
             None => api::outbox::post_once(client, o).await?,
         }

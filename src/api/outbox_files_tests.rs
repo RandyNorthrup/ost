@@ -126,7 +126,7 @@ async fn a_banners_picture_joins_the_posts_others() {
         post_once(&client, &o).await.unwrap();
         let posted = server.requests_to(&messages).pop().unwrap().json();
         assert_eq!(posted["amsreferences"], all, "posted, files {files}");
-        super::super::scheduled::schedule(&client, &o, 4_000_000_000_000)
+        super::super::scheduled::schedule(&client, TeamsClient::new, &o, 4_000_000_000_000)
             .await
             .unwrap();
         let later = server.requests_to(&drafts).pop().unwrap().json();

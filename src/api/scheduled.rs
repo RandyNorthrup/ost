@@ -61,12 +61,26 @@ fn ensure_one_channel(o: &Outgoing) -> Result<()> {
 }
 
 /// Schedule `o` to go at `send_at_ms`; the draft's id. Under the chat
-/// service's throttling it waits as a send does (`past_throttle`).
-pub async fn schedule(client: &TeamsClient, o: &Outgoing, send_at_ms: i64) -> Result<String> {
+/// service's throttling it waits as a send does, each try with the client
+/// `renew` gives (`past_throttle`).
+pub async fn schedule<R, RF>(
+    client: &TeamsClient,
+    renew: R,
+    o: &Outgoing,
+    send_at_ms: i64,
+) -> Result<String>
+where
+    R: Fn() -> RF,
+    RF: std::future::Future<Output = Result<TeamsClient>>,
+{
     ensure_one_channel(o)?;
     let url = format!("{}/v1/users/ME/drafts", client.chat_service_url());
     let body = schedule_body(o, send_at_ms);
-    let resp = past_throttle(client, send_at_ms, || client.chat_post(&url, &body)).await?;
+    let (to, draft) = (&url, &body);
+    let resp = past_throttle(client, renew, send_at_ms, |client| async move {
+        client.chat_post(to, draft).await
+    })
+    .await?;
     let from_location = resp
         .headers()
         .get("location")
@@ -97,12 +111,24 @@ pub async fn schedule(client: &TeamsClient, o: &Outgoing, send_at_ms: i64) -> Re
 /// been taken, whether the service knows a draft sent twice isn't known,
 /// and a second draft is a second message.
 ///
+/// Each try goes with the client `renew` gives at that moment, as a
+/// cancel's does ([`cancel_waiting`]): the tokens `client` began with may
+/// run out during the wait. `client` only names the chat service.
+///
 /// The wait ends with nothing sent ([`user_action::Stopped`]) once this
 /// account is signed out or another is signed in, and once the time chosen
-/// has come: the message goes back to its box, never out at another time.
-async fn past_throttle<T, F, Fut>(client: &TeamsClient, send_at_ms: i64, mut call: F) -> Result<T>
+/// has come, also while `renew` renews its tokens: the message goes back
+/// to its box, never out at another time.
+async fn past_throttle<T, R, RF, F, Fut>(
+    client: &TeamsClient,
+    renew: R,
+    send_at_ms: i64,
+    call: F,
+) -> Result<T>
 where
-    F: FnMut() -> Fut,
+    R: Fn() -> RF,
+    RF: std::future::Future<Output = Result<TeamsClient>>,
+    F: Fn(TeamsClient) -> Fut,
     Fut: std::future::Future<Output = Result<T>>,
 {
     let in_time = || crate::clock::now_ms() < send_at_ms;
@@ -115,7 +141,20 @@ where
         let asked = asked.map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
         transport_retry(tries, Some(429), &mut counts, asked)
     };
-    user_action::run_by(&client.chat_service_url(), still, outbox_rule, |_| call()).await
+    let (renew, call, still) = (&renew, &call, &still);
+    user_action::run_by(
+        &client.chat_service_url(),
+        still,
+        outbox_rule,
+        |_| async move {
+            let client = renew().await?;
+            if !still() {
+                return Err(user_action::Stopped.into());
+            }
+            call(client).await
+        },
+    )
+    .await
 }
 
 /// The size of the drafts page asked for (`api::drafts::page`,
@@ -408,21 +447,27 @@ impl std::error::Error for NotWaiting {}
 /// and only a draft still waiting changed (edit_onto), with what it holds
 /// kept (onto_draft); else no PUT, and the error is NotWaiting.
 /// `was_at_ms`: its own time as listed. Under the chat service's
-/// throttling it waits as a send does (`past_throttle`), and each try
-/// reads the list again: while it waited the message may have been sent,
-/// cancelled, or changed on another device.
-pub async fn edit_draft(
+/// throttling it waits as a send does, each try with the client `renew`
+/// gives (`past_throttle`), and each try reads the list again: while it
+/// waited the message may have been sent, cancelled, or changed on another
+/// device.
+pub async fn edit_draft<R, RF>(
     client: &TeamsClient,
+    renew: R,
     id: &str,
     o: &mut Outgoing,
     send_at_ms: i64,
     was_at_ms: i64,
     keep_clips: bool,
     keep_loop: bool,
-) -> Result<()> {
+) -> Result<()>
+where
+    R: Fn() -> RF,
+    RF: std::future::Future<Output = Result<TeamsClient>>,
+{
     let typed = &*o;
-    let made = past_throttle(client, send_at_ms, || async {
-        let page = super::drafts::page(client).await?;
+    let made = past_throttle(client, renew, send_at_ms, |client| async move {
+        let page = super::drafts::page(&client).await?;
         let d = match edit_onto(&page, id, was_at_ms, crate::clock::now_ms()) {
             EditOnto::Draft(d) => d,
             EditOnto::Gone => return Err(NotWaiting { gone: true }.into()),
@@ -431,7 +476,7 @@ pub async fn edit_draft(
         // (Onto the edit as typed, each time: a clip is put back once.)
         let mut o = typed.clone();
         let kept = onto_draft(&mut o, d, keep_clips, keep_loop);
-        edit(client, id, &o, send_at_ms, &kept).await?;
+        edit(&client, id, &o, send_at_ms, &kept).await?;
         Ok(o)
     })
     .await?;

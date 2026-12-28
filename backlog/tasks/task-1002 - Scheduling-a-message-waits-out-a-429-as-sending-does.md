@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@test-infra-agent'
 created_date: '2026-12-22T16:42:00Z'
-updated_date: '2026-12-28T09:03:00Z'
+updated_date: '2026-12-28T13:50:00Z'
 labels:
   - compose
 dependencies: []
@@ -37,6 +37,8 @@ Wait by the outbox's own rule (transport_retry) around the scheduling request, o
 Closing sweep 2026-12-24: not on main or release/0.6.4: api::scheduled::schedule and edit (src/api/scheduled.rs:50, 89) post once, no Retry-After wait; no 429-then-200 test.
 
 Teams 26334 also tries again after a lost answer or a server error; OST doesn't, as that try may have been taken and a second draft is a second message. Teams writes the scheduled message into the chat before its request goes and never says that it waits; OST says so after five seconds. Checked in the cloud on Ubuntu 26.04: 6,980 tests of the engine and the desktop, both Clippy runs, the QML lint, every QML test file. An older test expected a scheduled message with files to give up at its first 429; it now gets one that asks for 301 s, more than OST waits out, and passes in half a second. 25 single changes to the waiting, the row and the quit each turned the expected test red, 5 more to the line and the row's actions too. Not tried against Teams itself.
+
+Each try, of a schedule or an edit, goes with the account's sign-in as it is then, as a cancel's does (cancel_client): the waits can add up to longer than the Skype token OST began with lasts, and the try after them failed with 'Skype token expired' though the sign-in had been renewed. Signed out, another account's sign-in or the time come while it is renewed: nothing goes, and the message is back in its box.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
