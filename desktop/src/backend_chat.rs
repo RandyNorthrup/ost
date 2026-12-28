@@ -3679,19 +3679,23 @@ pub(super) fn files_not_sent_text(
     let first = match why {
         _ if maybe_sent => tr("Couldn't confirm that the message with files was sent."),
         Some(e) => {
-            // (Its files are up, but nobody could have opened them.)
-            let action = if e.is::<api::files::NotShared>() {
-                "The message wasn't sent, because its files couldn't be shared with the chat"
-            } else {
-                "Couldn't send the message with files"
-            };
             // (What failed is said already: only why it did.)
             let cause = |e: &anyhow::Error| {
                 let all = short_error(e);
                 let why = all.strip_prefix(&format!("{}: ", api::files::NotShared));
                 why.unwrap_or(&all).to_string()
             };
-            let told = crate::failed_actions::told(action, e, &cause);
+            // (Its files are up, but nobody could have opened them. Both texts
+            // stand in the call: tools/lint/text_ids.py reads them there.)
+            let told = crate::failed_actions::told(
+                if e.is::<api::files::NotShared>() {
+                    "The message wasn't sent, because its files couldn't be shared with the chat"
+                } else {
+                    "Couldn't send the message with files"
+                },
+                e,
+                &cause,
+            );
             format!("{}.", told.trim_end().trim_end_matches('.'))
         }
         None => tr("Couldn't send the message with files."),
