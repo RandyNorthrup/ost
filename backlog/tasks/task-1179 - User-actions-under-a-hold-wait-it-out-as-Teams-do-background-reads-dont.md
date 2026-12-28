@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-26T00:10:00Z'
-updated_date: '2026-12-27T21:30:00Z'
+updated_date: '2026-12-28T08:08:00Z'
 labels:
   - chat
 dependencies: []
@@ -56,4 +56,10 @@ Built so far: the code for all four criteria (desktop/src/user_actions.rs, the c
 
 - At a sign-out and at another account's sign-in the waiting actions go through the one list of TASK-0967 (forget_what_is_held), which hands them back so that the notice counts them; its test has an action and its file (what_a_run_holds_of_its_account_goes_from_memory_and_disk). teams-cli logout names the files itself and had left out user-actions.json, scheduled-cancels.json and account.json: they stayed until OST's next start. All are on its list, and teams_cli_logout_removes_every_state_file_a_sign_out_does ties the two lists together. PRIVACY.md and docs/security/data-flows.md name the three files.
 - Criterion 4 stays open: the 429-then-200 run for the other kinds, and the live check of an edit's print.
+
+- Criterion 4's runs (2026-12-28): each of the 20 kinds of waiting action, in 25 calls, meets a 429 and then a 200 through the real calls (each_kind_waits_out_a_429_and_goes_through). It waits what the service asked (3 s in the tests, never less), says once that it waits, and sends what it should: every request the service took goes out once, the refused one twice. A new kind can't be left out (every_kind_of_action_is_tried reads the list of kinds in user_actions.rs).
+- Two faults found that way and mended. (1) An edit of a post that is in other channels too went again after 1 s, whatever the service had asked: the cross-post call dropped its Retry-After (cross_post_calls_report_csas_refusal has it now). (2) For a forward to people picked by name, finding or making their group chat stood outside the wait: a hold there failed the forward at once, or made a second group of the same people, because a group whose members couldn't be read was passed over. Such a refusal now ends the search, the forward waits it out, and a group it made is kept for the next try (a_forward_to_people_makes_no_second_group: their group there with its members held, and no group with the new one held; the forward itself held in both). The same search finds the group for a call to several people and for sharing an app's card or a file: there a refusal is shown as an error, as before, and makes no second group either.
+- Runs in the cloud: clippy clean, all 1756 desktop unit tests and 160 engine tests green. Drills, each red only where it was expected: the asked wait dropped (the post's edit again after 1.0 s); a refusal no longer told as one (a plain edit fails at once, and a second group is made); an action sent once more after its success (an undone delete three times, a forward's group twice).
+- A work account's answer to a chat request goes to the middle tier, not the chat service. Teams 26334 fails a 429 there at once, and so does OST: nothing to wait out. What Teams does there after a lost connection is a task of its own.
+- Criterion 4 stays open for one thing: an edited message read back from the real service and compared with the print kept at the press.
 <!-- SECTION:NOTES:END -->
