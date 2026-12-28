@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-23T16:52:00Z'
-updated_date: '2026-12-25T19:40:00Z'
+updated_date: '2026-12-28T03:47:00Z'
 labels:
   - compose
   - drafts
@@ -29,6 +29,14 @@ When another device's draft arrives for a chat or channel that has a draft here,
 - [ ] #4 Tests for each option kept or named, and for the fields-only case; red drills
 <!-- AC:END -->
 
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. roam_step: a draft here with no text (post_fields_only) takes the other device's text, in both places where it is a conflict now.
+2. Rows for it in the test table; written text here still asks.
+3. Red drills: the rule taken out, and each option dropped in taken_draft.
+<!-- SECTION:PLAN:END -->
+
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
@@ -40,4 +48,6 @@ Teams' side, live 2026-12-24 03:51-03:56 UTC (testpc1, Teams desktop as OST Test
 - Drafts lists it as "You: Quoted message T1034Q draft", with no schedule mark.
 
 2026-12-25 check: #1 ticked: Teams' side is recorded above (live 2026-12-24 03:51-03:56 UTC, testpc1: roaming is off in this tenant, so Teams shows no other device's draft and no conflict; what its drafts keep). The code is c3fcd51ec (taken_draft keeps quote, schedule, delivery option and post fields), Released in v0.6.5 (#939, merged into main by #960). #2-#4 not ticked yet: the tests and red drills for each option and for the fields-only case are not recorded here.
+
+2026-12-28, what is left (read in the code): #2's code is on main, taken_draft in backend.rs with a test of each option; the decision is roam_step in backend_roam_step.rs. #3 is not: a draft here with a post's fields and no text still becomes a conflict. Local branch parked/local-1058 (be55bfeadb, on the 0.6.4 line) has it in 35173c46c0 and d114d49e1c: roam_step takes the other device's text when post_fields_only holds for the draft here, with its rows in the test table. To port: that rule and its rows; then the red drills for #4.
 <!-- SECTION:NOTES:END -->
