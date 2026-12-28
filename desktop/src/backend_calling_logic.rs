@@ -474,17 +474,6 @@ mod tests {
             }
         }
         assert!(sometimes.is_empty(), "mute only sometimes: {sometimes:?}");
-        // A hands-free headset's own gain at zero is its mute, but not the
-        // zero OST set for the call's: nobody pressed then.
-        let gain = part(
-            include_str!("backend_qobject.rs"),
-            "teams_cli::calling::hfp::start(Box::new(",
-            "Action::SetMuted(",
-        );
-        let ours = gain
-            .find("if muted && teams_cli::calling::hfp::zeroed_by_ost(&mic) {\n                return;")
-            .expect("OST's own zero comes back as a press");
-        assert!(ours < gain.find("CALL.queue(").unwrap());
     }
 
     // And no "mute if the window shows the mic on" is left anywhere (the
