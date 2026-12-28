@@ -495,6 +495,32 @@ pub fn username(data: &[u8]) -> Option<String> {
     None
 }
 
+/// Whether a STUN request carries USE-CANDIDATE: the controlling agent
+/// nominating the pair the check came on (RFC 8445 7.1.1). Only a check
+/// already found signed with our password counts as the peer's.
+pub fn has_use_candidate(data: &[u8]) -> bool {
+    if !is_stun_message(data) {
+        return false;
+    }
+    let msg_len = u16::from_be_bytes([data[2], data[3]]) as usize;
+    let end = std::cmp::min(STUN_HEADER_SIZE + msg_len, data.len());
+    let mut pos = STUN_HEADER_SIZE;
+    while pos + 4 <= end {
+        let attr_type = u16::from_be_bytes([data[pos], data[pos + 1]]);
+        let attr_len = u16::from_be_bytes([data[pos + 2], data[pos + 3]]) as usize;
+        if attr_type == ATTR_USE_CANDIDATE {
+            return true;
+        }
+        // (Attributes after MESSAGE-INTEGRITY aren't covered by it: only
+        // FINGERPRINT may follow, so a nomination there doesn't count.)
+        if attr_type == ATTR_MESSAGE_INTEGRITY {
+            return false;
+        }
+        pos = pos + 4 + ((attr_len + 3) & !3);
+    }
+    false
+}
+
 /// Whether an ICE check came from the peer whose ufrag is `remote_ufrag`
 /// (its USERNAME's sender part). A call that rang several devices gets
 /// checks from each one that sent an early answer; only the one that
@@ -1170,6 +1196,24 @@ mod tests {
         assert!(check_is_from(&req, "web1"));
         assert!(!check_is_from(&req, "desk"));
         assert!(check_is_from(&req, ""));
+    }
+
+    #[test]
+    fn only_a_controlling_check_nominates() {
+        let txn = generate_transaction_id();
+        let controlling = build_ice_binding_request(&txn, "ours:peer", b"pwd", 1, true, 7);
+        let controlled = build_ice_binding_request(&txn, "ours:peer", b"pwd", 1, false, 7);
+        assert!(has_use_candidate(&controlling));
+        assert!(!has_use_candidate(&controlled));
+        // Not STUN, or cut short: no nomination.
+        assert!(!has_use_candidate(&[0x16, 0xfe, 0xfd]));
+        assert!(!has_use_candidate(&controlling[..20]));
+        // A USE-CANDIDATE after MESSAGE-INTEGRITY isn't covered by it.
+        let mut tail = controlled.clone();
+        tail.extend_from_slice(&[0x00, 0x25, 0x00, 0x00]);
+        let len = (tail.len() - 20) as u16;
+        tail[2..4].copy_from_slice(&len.to_be_bytes());
+        assert!(!has_use_candidate(&tail));
     }
 
     use super::*;
