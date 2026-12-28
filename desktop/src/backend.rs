@@ -2047,6 +2047,10 @@ struct CallSlot {
     /// The main meeting on hold while its organizer is in a breakout room
     /// (Teams' Join on a room's menu), with its link and title.
     held_main: Option<(OutgoingCall, QString, QString)>,
+    /// Leave room was pressed and the room hasn't answered yet: the callback
+    /// tag of the main meeting that comes back then. Until then it stays in
+    /// `held_main` (TASK-1361).
+    way_back: Option<String>,
     /// Going back from a breakout room into a main meeting that holds us in
     /// its lobby: Teams stays in the room (its window and call) until the
     /// main meeting lets us in, then leaves it (watched on winpc

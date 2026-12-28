@@ -6004,39 +6004,55 @@ impl qobject::CallBackend {
 
     pub fn leave_room(self: Pin<&mut Self>, resume: bool) {
         let qt = self.qt_thread();
+        let generation = call_generation();
+        // The window ends, unless it was ended meanwhile (Leave pressed) or
+        // shows another call.
+        let over = move |mut this: Pin<&mut Self>| {
+            if call_generation() == generation {
+                calling::set_call_held_meeting_json(QString::default());
+                this.as_mut().end_call_ui();
+            }
+        };
         runtime().spawn(async move {
             let mut slot = call_slot().lock().await;
-            let room = slot.outgoing.take();
-            let held = slot.held_main.take();
+            if resume && call_handover_logic::on_the_way_back(&slot) {
+                tracing::info!("Leave room again: the room's answer is still out");
+                return;
+            }
             // A participant's main meeting held under a refused room: its
             // breakout state comes back with it.
             let (breakout, breakout_room) = slot.held_breakout.take().unwrap_or_default();
-            // The room's own end is that call's, not the main meeting's.
-            slot.left_tags
-                .extend(room.as_ref().map(|r| r.call_tag().to_string()));
+            let (room, main) = call_handover_logic::leave_from_room(&mut slot, resume);
+            let back_to = slot.way_back.clone();
             drop(slot);
-            let Some((mut main, url, title)) = held else {
-                call_handover_logic::leave_room_call(room).await;
-                let _ = qt.queue(|mut this| this.as_mut().end_call_ui());
-                return;
-            };
-            if !resume {
+            if let Some(main) = main {
                 held_main_compliance().clear();
                 call_handover_logic::leave_room_and_main(room, main).await;
-                let _ = qt.queue(|mut this| {
-                    calling::set_call_held_meeting_json(QString::default());
-                    this.as_mut().end_call_ui();
-                });
+                let _ = qt.queue(over);
                 return;
             }
             call_handover_logic::leave_room_call(room).await;
+            let Some(back_to) = back_to else {
+                let _ = qt.queue(over);
+                return;
+            };
             // The mute and the audio as the window shows them (the room's,
             // or the main meeting's if the room never came), set before
             // it's resumed, in the slot at once so a click reaches it.
-            let (view, id, roster, reduced) = {
+            let (view, id, roster, reduced, url, title) = {
                 let mut slot = call_slot().lock().await;
-                // Consent changes that came while the room was being left
-                // (in no slot then): taken before anything is sent again.
+                let Some((mut main, url, title)) =
+                    call_handover_logic::comes_back(&mut slot, &back_to)
+                else {
+                    // It ended or was left while the room answered. Another
+                    // call, if one came, keeps the window.
+                    tracing::info!(busy = slot.busy(), "the room is left; no way back");
+                    if !slot.busy() {
+                        let _ = qt.queue(over);
+                    }
+                    return;
+                };
+                // (Under the lock it goes into the slot with, as every call.)
                 adopt_early_consent_placed(&mut slot, &mut main);
                 as_window_shows(&main, true);
                 tracing::info!(
@@ -6050,7 +6066,7 @@ impl qobject::CallBackend {
                 window_shows_audio(main.audio_on());
                 let reduced = main.reduced_bots();
                 slot.outgoing = Some(main);
-                (view, id, roster, reduced)
+                (view, id, roster, reduced, url, title)
             };
             // The window becomes the main meeting's again, then its people
             // and state (queued in that order).
