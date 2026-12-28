@@ -281,8 +281,10 @@ Item {
             keyClick(Qt.Key_Escape)
             on("Cancel")
             named(dlg.contentItem, "Team name")[0].forceActiveFocus()
-            // (Once in CI no question came, and nothing said why: the count
-            // tells a click that Cancel didn't get from a question that failed.)
+            // (A clone's form has no Cancel: the row of buttons puts it beside
+            // Create again at the next frame only, and until then a click at
+            // its middle is on Create.)
+            verify(waitForPolish(top.Window.window), "laid out")
             compare(named(top.Window.contentItem, "No, go back").length, 0, "the question is gone")
             cancels.target = named(dlg.contentItem, "Cancel")[0]
             cancels.clear()
