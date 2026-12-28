@@ -1770,6 +1770,7 @@ impl qobject::Backend {
                     // TASK-0917.)
                     teams_cli::api::missing::forget_all();
                     super::note_pushes_lost();
+                    let _ = qt.queue(|this| this.reload_chats_after_loss());
                     // A call push may be among the lost ones: the other-device
                     // banner reads the call store again (TASK-0910).
                     tracing::info!("calls on other devices read again: pushes may have been lost");
@@ -2368,7 +2369,11 @@ impl qobject::Backend {
             let _ = qt.queue(move |mut this| {
                 this.as_mut().set_busy(false);
                 match result {
-                    Ok((name, chats)) => {
+                    Ok(super::Overview {
+                        name,
+                        chats,
+                        losses,
+                    }) => {
                         this.as_mut().rust_mut().reload_after_renewal = false;
                         this.as_mut().rust_mut().renewed_after_refusal = false;
                         // Signed out meanwhile (the start's silent renewal
@@ -2445,6 +2450,9 @@ impl qobject::Backend {
                         let shown = std::time::Instant::now();
                         CHAT.with(|mut c| {
                             c.as_mut().rust_mut().chats = chats;
+                            if let Some(losses) = losses {
+                                super::note_list_read(losses);
+                            }
                             c.as_mut().publish_chats();
                         });
                         tracing::info!(

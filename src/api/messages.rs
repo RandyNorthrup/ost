@@ -8850,6 +8850,15 @@ pub async fn favorites(client: &TeamsClient) -> Result<Vec<String>> {
     Ok(favorites_from_value(&v))
 }
 
+/// [`favorites`] as last read, however long ago, with no request (none
+/// before the first read).
+pub fn favorites_known(client: &TeamsClient) -> Vec<String> {
+    let Some(kept) = super::user_props::known(client, "favorites") else {
+        return Vec::new();
+    };
+    favorites_from_value(&serde_json::json!({ "favorites": kept }))
+}
+
 /// The favourites list from a `/users/ME/properties` reply; its
 /// `favorites` value is itself JSON text.
 pub fn favorites_from_properties(json: &str) -> Vec<String> {

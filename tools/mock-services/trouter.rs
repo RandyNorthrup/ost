@@ -27,7 +27,9 @@
 //! step): the open socket sends it as the next request, and the mock
 //! appends what happened to `<state>/trouter.jsonl`: `{"socket": epid}` for
 //! each socket, `{"pushed": name, "id": n}` and `{"confirmed": n, "status":
-//! s}` when OST answers it.
+//! s}` when OST answers it. `{"lost": [tag, …]}` instead is another
+//! `trouter.message_loss`, as after a break, confirmed by OST's
+//! acknowledgement of it.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -45,6 +47,8 @@ const SURL: &str = "https://pub-ent-mock-f.trouter.teams.microsoft.com:3443/v4/f
 const SESSION: &str = "flowchecksession";
 /// The tags a connect reports lost, in the captured order.
 const LOSS_TAGS: [&str; 5] = ["", "messaging", "messagingsync", "pinnedchannel", "tps"];
+/// A flow's own report of lost pushes: its etag's start, its id after it.
+const LOST_ETAG: &str = "flow-lost-";
 /// A push's first request id (OST answers each by its id).
 const FIRST_PUSH_ID: u64 = 1001;
 
@@ -160,7 +164,20 @@ fn serve_socket(mut peer: WsPeer, dir: &Path) {
                 .unwrap_or_default()
                 .to_string();
             let _ = std::fs::rename(&path, path.with_extension("sent"));
-            peer.send_text(&format!("3:::{}", request(next_id, &push)));
+            if let Some(tags) = push["lost"].as_array() {
+                event += 1;
+                let etag = format!("{LOST_ETAG}{next_id}");
+                let dropped: Vec<Value> = tags
+                    .iter()
+                    .map(|t| json!({ "tag": t, "etag": etag }))
+                    .collect();
+                peer.send_text(&format!(
+                    "5:{event}::{}",
+                    json!({"name": "trouter.message_loss", "args": [{"droppedIndicators": dropped}]})
+                ));
+            } else {
+                peer.send_text(&format!("3:::{}", request(next_id, &push)));
+            }
             record(dir, json!({ "pushed": name, "id": next_id }));
             next_id += 1;
         }
@@ -209,6 +226,22 @@ fn request(id: u64, push: &Value) -> Value {
     })
 }
 
+/// The flow's report of lost pushes `event` acknowledges
+/// (`trouter.processed_message_loss`), by its id.
+fn lost_acknowledged(event: &str) -> Option<u64> {
+    let (_, event) = event.split_once("::")?;
+    let event: Value = serde_json::from_str(event).ok()?;
+    if event["name"] != "trouter.processed_message_loss" {
+        return None;
+    }
+    event
+        .pointer("/args/0/droppedIndicators/0/etag")?
+        .as_str()?
+        .strip_prefix(LOST_ETAG)?
+        .parse()
+        .ok()
+}
+
 /// A client frame answered: a user activity report acked, a heartbeat
 /// echoed, a push's delivery confirmation recorded.
 fn answer(peer: &mut WsPeer, dir: &Path, text: &str) {
@@ -218,6 +251,9 @@ fn answer(peer: &mut WsPeer, dir: &Path, text: &str) {
         // "5:<n>+::{…}": an event asking for its ack.
         if let Some((id, _)) = rest.split_once("+::") {
             peer.send_text(&format!("6:::{id}+[]"));
+        }
+        if let Some(id) = lost_acknowledged(rest) {
+            record(dir, json!({ "confirmed": id, "status": 200 }));
         }
     } else if let Some(reply) = text
         .strip_prefix("3:::")

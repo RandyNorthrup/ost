@@ -76,7 +76,7 @@ fn open_as(chat: &str, row: &RowNow) -> thread_read::OpenBegun {
     thread_read::begin_opening(
         chat,
         row.thread.as_deref().unwrap_or_default(),
-        list_is_current(),
+        row.is_current(),
     )
 }
 
@@ -125,7 +125,7 @@ pub(super) fn opened_from_disk(chat: &str, late: bool) {
 /// the chat the same, and no push named the chat since the start (a pin or
 /// a member change may be on its way to the list; Codex on #824).
 pub(super) fn thread_stands(chat: &str, kept: &str, row: &RowNow) -> bool {
-    list_is_current()
+    row.is_current()
         && !pushed_since_load(chat)
         && !kept.is_empty()
         && row.thread.as_deref() == Some(kept)
@@ -137,7 +137,7 @@ pub(super) fn thread_stands(chat: &str, kept: &str, row: &RowNow) -> bool {
 /// pushed).
 pub(super) fn conversation_waits(chat: &str, row: &RowNow) -> bool {
     row.last.is_some()
-        && list_is_current()
+        && row.is_current()
         && !pushed_since_load(chat)
         && api::messages::known_read_position(chat).is_some()
 }

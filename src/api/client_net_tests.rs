@@ -723,7 +723,9 @@ async fn issue_671_a_long_throttle_is_capped_and_a_refused_open_shows_why() {
         Reply::text(429, "slow down").header("retry-after", "180")
     });
     server.json("GET", &open, 200, json!({ "messages": [] }));
+    assert!(!client.chat_held());
     assert!(client.chat_get(&list).await.is_err());
+    assert!(client.chat_held(), "what isn't needed asks nothing now");
     let left = chat_gate::remaining(&open);
     assert!(
         left <= Duration::from_secs(144) && left > Duration::from_secs(140),

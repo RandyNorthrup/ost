@@ -1158,6 +1158,11 @@ impl TeamsClient {
         }
     }
 
+    /// Whether the chat service has asked for a wait that isn't over.
+    pub fn chat_held(&self) -> bool {
+        !chat_gate::remaining(&self.chat_service_url()).is_zero()
+    }
+
     /// Send a chat-service request through the service's shared throttle
     /// ([`chat_gate`]): while the service has asked for a wait (a 429), a
     /// call waits out the last two seconds of it or is refused at once as
