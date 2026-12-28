@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-19T15:42:00Z'
-updated_date: '2026-12-27T15:20:00Z'
+updated_date: '2026-12-28T06:10:00Z'
 labels:
   - performance
   - 0.6.1
@@ -64,4 +64,10 @@ Built so far (#824): options A and B as planned. A chat's newest page, thread pr
 - c3ae3721b: the test cold_and_warm_opens_send_exactly_these_requests, which holds the exact requests of a cold and a warm open of three chats (#4's test half).
 - 3c801d3ba: the kept timelines follow the kept chat list when a refresh token is refused: set aside for the same account for 15 minutes, gone for another account, at the deadline and at a sign-out (#3). On main src/auth/kept_aside.rs moves only the chat list, its older slices and the names.
 Both are being ported to today's main, together with the tasks about what opening a chat asks the service for.
+
+Live 2026-12-28 05:48-05:58 UTC on testpc2 (#1240 at 345b57c63, debug builds, ost-test4, five group chats it shares with ost-test5; one start, its five first opens and the same five again, each for the branch and for main; every request of an open counted, writes too): cold 7, 6, 6, 6, 6 on both; warm 2 each on the branch, 4 each on main. Teams (ost-test5, the same five chats): one read of the read horizons per open, cold and warm; its opens weren't confirmed on screen in that run, so that number is to be taken again.
+
+Why cold was no better than main: in all four starts of that evening the push service's report of lost pushes came 1.3 to 1.8 s after the start's chat list read, so nothing kept of a thread counted and each cold open read it. #1240 now has the list read once more for that report; to be counted live again.
+
+What a cold open then still sends, 5: what changed in the messages since the kept copy (the delta), the conversation, the read horizons, the saved marks (rcmetadata), and the write of where you have read to. Teams sends the read horizons alone: it opens from its own store, which its pushes and its sync at the start keep whole for every chat, opened or not. So #4 stays open: no higher than Teams would need the conversation and the saved marks of every chat kept up to date by pushes and one sync, and the delta left out where the start's sync names no change.
 <!-- SECTION:NOTES:END -->
