@@ -3,11 +3,11 @@ id: TASK-1173
 title: >-
   Tab in a list item nests it, Shift+Tab takes it back, and the indent buttons
   act on the item, as in Teams' editor
-status: To Do
+status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-25T22:25:00Z'
-updated_date: '2026-12-26T10:33:00Z'
+updated_date: '2026-12-28T02:52:00Z'
 labels:
   - compose
   - rich-text
@@ -28,11 +28,17 @@ Step 2, the keys and the bar: Tab and Shift+Tab in a list item as Teams' editor 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Tab in a list item with an item before it at its level nests it under that one and the keyboard stays in the box; Tab in a first item, of a list or of a nested list, leaves the box as today; Shift+Tab in a nested item takes it back a level; Shift+Tab at depth 1 takes the item out of the list as a plain paragraph and the keyboard stays in the box
-- [ ] #2 No keyboard trap from a list item at any depth: F6 / Ctrl+F6 move to the next section and Shift+F6 / Ctrl+Shift+F6 to the one before, as in Teams; Ctrl+Tab does nothing in the box, as in Teams'; Escape keeps doing nothing in the box (no discard dialog until Teams' rule for it is read)
-- [ ] #3 The format bar's Increase/Decrease indent act on the item the caret is in, as Teams' do, not on the whole list
+- [x] #1 Tab in a list item with an item before it at its level nests it under that one and the keyboard stays in the box; Tab in a first item, of a list or of a nested list, leaves the box as today; Shift+Tab in a nested item takes it back a level; Shift+Tab at depth 1 takes the item out of the list as a plain paragraph and the keyboard stays in the box
+- [x] #2 No keyboard trap from a list item at any depth: F6 / Ctrl+F6 move to the next section and Shift+F6 / Ctrl+Shift+F6 to the one before, as in Teams; Ctrl+Tab does nothing in the box, as in Teams'; Escape keeps doing nothing in the box (no discard dialog until Teams' rule for it is read)
+- [x] #3 The format bar's Increase/Decrease indent act on the item the caret is in, as Teams' do, not on the whole list
 - [ ] #4 Measured against Teams on a test PC (Tab, Shift+Tab, the indent buttons), the readings in the notes
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Steps 1 to 5 as listed in the notes; step 3 as corrected there from compose5's readings. Left: the four Teams readings for #4 (slot tab1173, testpc2, 2026-12-28 18:25 UTC), then the code or the spec follows them if Teams differs.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
@@ -56,4 +62,23 @@ Criteria corrected 2026-12-26 (coordinator) from compose5's readings of Teams 26
 - The plan above changes in step 3: Shift+Tab at depth 1 applies "outdent" to a paragraph and stays in the box, and Escape takes no part (no "Escape then Tab"). The prepared tst_compose_list_tab.qml cases for "Shift+Tab at depth 1 leaves" and "Escape then Tab leaves" are rewritten to the new #1 and #2.
 
 Prepared tests rewritten to the corrected criteria (2026-12-26, local on ost-1173, not pushed until TASK-1171 is on main): tst_compose_list_tab.qml, 15 cases. #1's 6 are red on main (Tab nests at depth 1/2/3; Shift+Tab takes back at depth 2/3; Shift+Tab at depth 1 makes a paragraph and stays). #2's 5 pass already: Escape, Ctrl+Tab and Ctrl+Shift+Tab do nothing at depth 1/2/3, and F6, Ctrl+F6, Shift+F6 and Ctrl+Shift+F6 reach the sections at depth 1/3. Tab in a first item, of a list or of a nested list, leaves (2 pass).
+
+Built so far (#1220): Tab, Shift+Tab and the format bar's indent buttons move the item the caret is in, not the whole list, with what is nested under it.
+- #1: tst_compose_list_tab.qml: Tab nests an item with one before it, at each depth tested, and the keyboard stays; in a first item, of a list or of a nested one, Tab leaves the box; Shift+Tab takes a nested item back a level and makes a paragraph of one at the top level.
+- #2: same file: Escape, Ctrl+Tab and Ctrl+Shift+Tab do nothing at any depth; F6, Ctrl+F6, Shift+F6 and Ctrl+Shift+F6 reach the sections.
+- #3: the buttons and the keys run the same two steps in richtext.cpp (moveItems). rich_text::tests::exported_code_blocks does 20 moves and compares the box's HTML after each: alone, with nested items, joining a list, out of the list, several marked, undo, typing on, two cells of a table.
+- Drills: six changes to the C++ and three to the QML each turned their own tests red (the whole list moving as before: 17 of the 20 moves).
+- Runs: a cloud machine, 2026-12-28 00:02 UTC (on a29a71b2c): 1585 desktop tests, clippy, the C++ and QML lint green. On main 1c6bd9828d: all 23 QML files that use the box, green on Qt 6.10 and 6.11.
+#4 stays open. Read for single items (compose5, in TASK-1171's notes): Tab, Shift+Tab, the indent buttons. Not read in Teams yet, and OST's own choice until then: Tab in a list inside a table's cell goes to the next cell; with several items marked the first one decides; an item that joins a nested list takes that list's kind; after an item leaves the middle of a numbered list the rest starts at 1 again.
+
+After Codex's review of #1220 (2026-12-28, 3db7534a87), two more:
+- In a table the cells come before the list: Shift+Tab goes to the cell before, and from the first cell out of the box, as before #1220. Its list part had taken the first cell's item out of the list. tst_compose_list_tab.qml has Tab and Shift+Tab in the first and the second cell.
+- A numbered list that moves whole with the item above it keeps the number it starts at (it went back to 1); one that is split behaves as described above. exported_code_blocks has 26 moves now, 26 of 26 right on Qt 6.11 here; on Qt 6.10 they run in the PR's CI. The 23 QML files are green on both.
+The four Teams readings for #4 take in both: a list in the first and in the second cell, and a list from 3 that goes along with its item.
+
+Codex's third finding (2026-12-28, f65a402f15): lists side by side under a moved item were put into one, so a numbered item became a bullet.
+- Only the items that are moved themselves join the list at their new level now. The lists nested under them go along as they are, each with its kind, its numbers and its start; the same for Tab and Shift+Tab, and for two numbered lists with different starts.
+- Found with it: after Shift+Tab, the items that followed in the same numbered list became a second list. They now go on in the list before them.
+- exported_code_blocks has 33 moves; five of the seven new ones are red on 3db7534a87. All 33 are right here on Qt 6.11 and 6.10.2. 3,600 random moves keep order, levels, kinds and numbers, and one undo takes each back.
+- CKEditor 5 itself (44.3.0, its list code run in node) puts such lists into one and drops the start of a list that goes along. Teams' box is built on CKEditor, so Teams may do so too: the reading for #4 has these cases (18 in all). If it does, keeping the numbers is OST's own choice.
 <!-- SECTION:NOTES:END -->
