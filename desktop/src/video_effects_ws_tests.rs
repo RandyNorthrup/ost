@@ -131,3 +131,21 @@ async fn a_page_gone_between_frames_frees_the_socket() {
     }
     ost_vfx::filter::set_active(false);
 }
+
+/// With the filter off, asking for the camera's next frame doesn't wait: the
+/// server rests between two askings, or it takes about a processor core for
+/// as long as the page is there.
+#[tokio::test]
+async fn the_server_rests_while_the_filter_is_off() {
+    let _ws = test_roots::ws_lock().await;
+    let mut ws = crate::loopback_ws::connect_as(&filter_socket_for(APP), APP)
+        .await
+        .unwrap();
+    let asked = || ASKED.load(std::sync::atomic::Ordering::Relaxed);
+    let before = asked();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let n = asked() - before;
+    // (Ten with the rest, thousands without.)
+    assert!((1..=40).contains(&n), "asked {n} times in a second");
+    let _ = ws.close(None).await;
+}

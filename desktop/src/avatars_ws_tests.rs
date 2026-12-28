@@ -124,3 +124,20 @@ async fn a_page_gone_without_a_goodbye_has_its_connection_closed() {
         "the connection is still open"
     );
 }
+
+/// With the avatar off, asking for the camera's next request doesn't wait:
+/// the server rests between two askings, or it takes more than a processor
+/// core for as long as the page is there.
+#[tokio::test]
+async fn the_server_rests_while_the_avatar_is_off() {
+    let _turn = TURN.lock().await;
+    ost_vfx::avatar::set_active(false);
+    let mut ws = connect_page().await;
+    let asked = || ASKED.load(std::sync::atomic::Ordering::Relaxed);
+    let before = asked();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let n = asked() - before;
+    // (Ten with the rest, thousands without.)
+    assert!((1..=40).contains(&n), "asked {n} times in a second");
+    let _ = ws.close(None).await;
+}
