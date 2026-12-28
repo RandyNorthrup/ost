@@ -589,8 +589,13 @@ pub fn post_body(o: &Outgoing) -> serde_json::Value {
         if let Some(theme) = &o.banner_theme {
             p["cards"] = banner_card(theme, o.banner_image.as_ref()).into();
         }
-        if let Some(i) = o.banner_image.as_ref().filter(|i| !i.id.is_empty()) {
-            body["amsreferences"] = serde_json::json!([i.id]);
+        // (After the pasted pictures' and the files' previews': the message
+        // lists every picture it uses, TASK-1330.)
+        if let Some(i) = o.banner_image.as_ref().filter(|i| !i.id.is_empty())
+            && let Some(refs) = body["amsreferences"].as_array_mut()
+            && !refs.iter().any(|r| r == i.id.as_str())
+        {
+            refs.push(i.id.clone().into());
         }
         if !o.threads_layout {
             body["postType"] = if o.banner_theme.is_some() {

@@ -71,3 +71,79 @@ async fn a_post_with_files_goes_once() {
     assert!(post_once(&client, &o).await.is_err());
     assert_eq!(server.requests_to(&messages).len(), 2, "not the writer's");
 }
+
+/// An announcement lists every picture it uses, its banner's after the
+/// pasted ones and the files' previews, each once (TASK-1330): with files
+/// and without, posted now and scheduled.
+#[tokio::test]
+async fn a_banners_picture_joins_the_posts_others() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let messages = format!("{CHAT}/v1/users/ME/conversations/");
+    let drafts = format!("{CHAT}/v1/users/ME/drafts");
+    server.json("POST", &messages, 201, json!({}));
+    server.json("POST", &drafts, 201, json!({}));
+    let mut o = super::body_tests::chat_message();
+    o.conversation_id = "19:0123456789abcdef0123456789abcdef@thread.tacv2".into();
+    o.sender_mri = String::new();
+    o.banner_theme = Some("0".into());
+    o.banner_image = Some(BannerImage {
+        path: "/tmp/banner.png".into(),
+        width: 1200,
+        height: 300,
+        id: "0-wus-d1-banner".into(),
+        src: "https://us-api.asm.skype.com/v1/objects/0-wus-d1-banner/views/imgpsh_fullsize".into(),
+    });
+    let file = json!({ "fileName": "p.png",
+        "filePreview": { "previewUrl": "https://us-api.asm.skype.com/v1/objects/0-wus-d1-abc/views/imgo" } });
+    let pasted = ["0-wus-d1-one", "0-wus-d1-two"];
+    let cases = [
+        (&pasted[..0], false, json!(["0-wus-d1-banner"])),
+        (
+            &pasted[..],
+            false,
+            json!(["0-wus-d1-one", "0-wus-d1-two", "0-wus-d1-banner"]),
+        ),
+        (
+            &pasted[..],
+            true,
+            json!([
+                "0-wus-d1-one",
+                "0-wus-d1-two",
+                "0-wus-d1-abc",
+                "0-wus-d1-banner"
+            ]),
+        ),
+    ];
+    for (pictures, files, all) in cases {
+        o.ams_references = pictures.iter().map(|p| p.to_string()).collect();
+        o.files = if files {
+            vec![file.clone()]
+        } else {
+            Vec::new()
+        };
+        post_once(&client, &o).await.unwrap();
+        let posted = server.requests_to(&messages).pop().unwrap().json();
+        assert_eq!(posted["amsreferences"], all, "posted, files {files}");
+        super::super::scheduled::schedule(&client, &o, 4_000_000_000_000)
+            .await
+            .unwrap();
+        let later = server.requests_to(&drafts).pop().unwrap().json();
+        assert_eq!(
+            later["message"]["amsreferences"], all,
+            "scheduled, files {files}"
+        );
+    }
+    // Its reference there already: not twice.
+    o.ams_references.push("0-wus-d1-banner".into());
+    assert_eq!(
+        post_body(&o)["amsreferences"],
+        json!([
+            "0-wus-d1-one",
+            "0-wus-d1-two",
+            "0-wus-d1-banner",
+            "0-wus-d1-abc"
+        ])
+    );
+}
