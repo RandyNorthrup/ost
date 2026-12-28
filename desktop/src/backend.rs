@@ -227,6 +227,8 @@ unsafe extern "C" {
     fn ost_banner_prepare(title: *const core::ffi::c_char) -> bool;
     /// Let the banner window take the keyboard, or refuse it (src/native.cpp).
     fn ost_banner_keys(title: *const core::ffi::c_char, on: bool, exclusive: bool);
+    /// Whether the pointer is over a banner's quick-reply target (src/native.cpp).
+    fn ost_banner_reply_hover(title: *const core::ffi::c_char, hovered: bool);
     /// Put the banner window in a corner, on the output Settings pins
     /// where the desktop has no primary one (src/native.cpp).
     fn ost_banner_place(
@@ -1442,6 +1444,11 @@ pub mod qobject {
         /// go, TASK-0802).
         #[qinvokable]
         fn banner_window_keys(self: &Backend, on: bool, exclusive: bool);
+        /// Whether the pointer is over a banner's quick-reply target (wlroots:
+        /// arms on-demand only over the reply box so hovering the rest of the
+        /// banner never takes the keyboard, TASK-0802).
+        #[qinvokable]
+        fn banner_window_reply_hover(self: &Backend, hovered: bool);
         /// Put the banner window in Teams' place for `corner` (BR, TR, BL,
         /// TL).
         #[qinvokable]

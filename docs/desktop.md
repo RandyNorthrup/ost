@@ -154,7 +154,11 @@ Microsoft branding.
   places the window itself; on Wayland it is a layer-shell surface through
   KDE's LayerShellQt (KDE, Hyprland, sway and other wlroots desktops).
   A banner takes the keyboard only when asked: a click in Send a quick
-  reply, or Ctrl+Alt+T (TASK-0802). Limit: a banner that appears under a
+  reply, or Ctrl+Alt+T (TASK-0802). How it asks differs by compositor
+  (KWin, Hyprland, sway: the rules are at ost_banner_keys_step in
+  native.cpp). On sway, pointing at Send a quick reply already takes it
+  if focus follows the mouse there; on Hyprland a reply loses it as the
+  pointer leaves the banner. Limit: a banner that appears under a
   pointer that isn't moving gets the pointer only with the pointer's next
   event, so a click without moving first goes to the window below; a
   small move first (1 px is enough) and the click reaches the banner and

@@ -6197,6 +6197,11 @@ impl qobject::Backend {
         unsafe { ost_banner_keys(BANNER_WINDOW_TITLE.as_ptr(), on, exclusive) }
     }
 
+    pub fn banner_window_reply_hover(&self, hovered: bool) {
+        // SAFETY: on the Qt thread; the title is a C string.
+        unsafe { ost_banner_reply_hover(BANNER_WINDOW_TITLE.as_ptr(), hovered) }
+    }
+
     pub fn prepare_annotation_overlay(&self, title: &QString) -> bool {
         let t = std::ffi::CString::new(title.to_string()).unwrap_or_default();
         // SAFETY: on the Qt thread; the title is a C string.

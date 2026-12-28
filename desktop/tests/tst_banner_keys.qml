@@ -32,6 +32,7 @@ Item {
 
     Component { id: bannersComponent; Ost.NotificationBanners { } }
     Component { id: otherWindow; Window { width: 200; height: 200 } }
+    Component { id: frameSpyComponent; SignalSpy { signalName: "frameSwapped" } }
 
     TestCase {
         name: "BannerKeys"
@@ -169,6 +170,98 @@ Item {
             tryVerify(() => !b.toasts["bk-x"], 6000, "expired")
             letGo(b, "expired")
             verify(b.visible, "the other banner still shows")
+        }
+        function test_take_keys_asks_for_a_frame() {
+            const b = banners()
+            const spy = createTemporaryObject(frameSpyComponent, top, { target: b })
+            verify(spy)
+            waitForRendering(b.contentItem)
+            spy.clear()
+            const f = reply(b)
+            verify(f)
+            b.takeKeys(f)
+            tryVerify(() => spy.count > 0, 2000, "the new keyboard interactivity goes out with a frame")
+        }
+        function test_let_go_says_so_once() {
+            const b = banners()
+            held(b)
+            backend.mockCalls = []
+            b.letGo()
+            tryVerify(() => !b.takesKeys && !b.byKeyboard, 2000)
+            compare(keyCalls(), ["false,false"], "no step in between, which would ask for the keyboard again")
+        }
+        function replyHoverCalls() { return backend.mockCalls.filter(c => c[0] === "bannerWindowReplyHover").map(c => c[1]) }
+        function findByName(rootItem, label) {
+            if (!rootItem) return null
+            if (rootItem.Accessible && rootItem.Accessible.name === label && rootItem.visible) return rootItem
+            for (let i = 0; i < rootItem.children.length; i++) {
+                const found = findByName(rootItem.children[i], label)
+                if (found) return found
+            }
+            return null
+        }
+        function test_only_the_reply_wants_the_click() {
+            const b = banners()
+            waitForRendering(b.contentItem)
+            backend.mockCalls = []
+            // The card's header.
+            mouseMove(b, 80, 24)
+            compare(b.replyHovered, false, "not over the header")
+            compare(replyHoverCalls(), [])
+            // Send a quick reply.
+            const f = reply(b)
+            verify(f)
+            const pt = f.mapToItem(null, f.width / 2, f.height / 2)
+            mouseMove(b, pt.x, pt.y)
+            tryVerify(() => b.replyHovered, 2000, "over the reply")
+            compare(replyHoverCalls(), [true])
+            // Back to the header.
+            mouseMove(b, 80, 24)
+            tryVerify(() => !b.replyHovered, 2000, "off the reply")
+            compare(replyHoverCalls(), [true, false])
+            // Dismissed under the pointer.
+            mouseMove(b, pt.x, pt.y)
+            tryVerify(() => b.replyHovered, 2000)
+            b.dismiss("bk-1")
+            tryVerify(() => !b.replyHovered, 2000, "the card is gone")
+            compare(replyHoverCalls().pop(), false)
+        }
+        // (With the last banner the window goes, and that says so too.)
+        function test_a_dismissed_card_under_the_pointer_no_longer_counts() {
+            const b = banners()
+            const plain = toast("bk-plain"); plain.quickReply = false
+            b.add(plain)
+            tryVerify(() => b.onScreen.length === 2, 2000, "both banners shown")
+            waitForRendering(b.contentItem)
+            const f = reply(b)
+            verify(f)
+            const pt = f.mapToItem(null, f.width / 2, f.height / 2)
+            mouseMove(b, pt.x, pt.y)
+            tryVerify(() => b.replyHovered, 2000, "over the reply")
+            b.dismiss("bk-1")
+            tryVerify(() => !b.replyHovered, 2000, "its card is gone")
+            compare(replyHoverCalls().pop(), false)
+            verify(b.visible, "the other banner still shows")
+        }
+        function test_compact_reply_takes_the_keyboard_before_the_button_goes() {
+            const b = banners()
+            b.compact = true
+            waitForRendering(b.contentItem)
+            // (The compact card shows Reply while the pointer is over it.)
+            mouseMove(b, 80, 24)
+            let btn = null
+            tryVerify(() => { btn = findByName(b.contentItem, "Reply"); return !!btn }, 2000, "Reply shows")
+            const pt = btn.mapToItem(null, btn.width / 2, btn.height / 2)
+            mouseMove(b, pt.x, pt.y)
+            tryVerify(() => b.replyHovered, 2000, "over Reply")
+            backend.mockCalls = []
+            mouseClick(b, pt.x, pt.y)
+            tryVerify(() => b.takesKeys, 2000, "the click takes the keyboard")
+            const events = backend.mockCalls.filter(c => c[0] === "bannerWindowKeys" || c[0] === "bannerWindowReplyHover").map(c => c.join(":"))
+            const takeIdx = events.indexOf("bannerWindowKeys:true:false")
+            const hoverOffIdx = events.indexOf("bannerWindowReplyHover:false")
+            verify(takeIdx >= 0, "asked for: " + JSON.stringify(events))
+            verify(hoverOffIdx < 0 || takeIdx < hoverOffIdx, "asked for before the pointer is off the button: " + JSON.stringify(events))
         }
     }
 }
