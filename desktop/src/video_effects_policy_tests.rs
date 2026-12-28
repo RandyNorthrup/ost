@@ -86,8 +86,9 @@ async fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
 async fn ecs_flags_and_enforcement_modes_follow_teams_rules() {
     let (_held, _scratch) = own_folders().await;
 
-    // Without a document of the test's own: the process's ECS, never loaded
-    // in a test.
+    // ECS not loaded: every flag its default. (Said here: another test of
+    // this process may have loaded the process's own ECS.)
+    test_roots::set_ecs(Some(None));
     assert!(!ecs_is_loaded());
     assert!(!ecs_wait_loaded(Duration::ZERO).await);
     assert!(ecs_flag("enableMandatoryBackground", true));
