@@ -1659,6 +1659,21 @@ pub(crate) fn draft_roams_as(
 }
 const DRAFTS_LEFT_ALONE: &str =
     "not the drafts' own account's sign-in, or not told yet: left alone";
+/// Whether a drafts list read for the account `reader` may be used now, its
+/// drafts and its scheduled messages: only while that account is the one
+/// signed in, by the sign-in stored now (TASK-1327), and not while `sealed`
+/// (given for what is kept here; rows only shown need the account alone).
+/// Asked on the Qt thread, right before each use: another one may have
+/// signed in during any wait.
+fn drafts_list_still_ours(reader: &str, sealed: bool) -> bool {
+    let stored = teams_cli::config::Config::shared().ok();
+    let signed = stored.as_ref().and_then(|c| c.identity());
+    let ours = draft_roams_as(signed, reader, sealed);
+    if !ours {
+        tracing::warn!("drafts list: {DRAFTS_LEFT_ALONE}");
+    }
+    ours
+}
 /// Signed in: drafts written again (`unseal_drafts`), and this account's
 /// shown.
 pub(crate) fn unseal_drafts_signed_in() {
@@ -10111,13 +10126,26 @@ impl qobject::ChatBackend {
                 }
             };
             let mut list = api::scheduled::scheduled_from(&page, &me, &name);
+            // Whose list it is: the request's own account. (Not the window's,
+            // `my_mri`: a chat of the kept list can be open before that is
+            // known.)
+            let reader = client.self_mri().unwrap_or_default();
             let _ = qt.queue(move |mut this| {
-                this.as_mut().apply_roamed(&page);
-                this.as_mut().return_gone_scheduled_edits(&page);
-                crate::scheduled_cancels::forget_cancelled(&page, started, started_ms);
-                // (An answered list: cancels kept from an earlier run go
-                // now, once per sign-in session, TASK-1178.)
-                this.as_mut().resume_cancels(&page);
+                if !drafts_list_still_ours(&reader, false) {
+                    return;
+                }
+                // (Sealed: a chat opened before the window was told its
+                // account. Its rows show, as no list is read when the seal
+                // goes; what is kept here may still be the account before's,
+                // and waits for the next list.)
+                if !drafts_sealed() {
+                    this.as_mut().apply_roamed(&page);
+                    this.as_mut().return_gone_scheduled_edits(&page);
+                    crate::scheduled_cancels::forget_cancelled(&page, started, started_ms);
+                    // (An answered list: cancels kept from an earlier run go
+                    // now, once per sign-in session, TASK-1178.)
+                    this.as_mut().resume_cancels(&page);
+                }
                 let (windows, chat_current) = this.rust().scheduled_loads.current(revision);
                 let chat = chat
                     .filter(|id| chat_current && *id == this.rust().current_chat_id.to_string());
@@ -10144,6 +10172,9 @@ impl qobject::ChatBackend {
                 runtime().spawn(async move {
                     chat_logic::localize_scheduled(&client, &mut list).await;
                     let _ = qt.queue(move |mut this| {
+                        if !drafts_list_still_ours(&reader, false) {
+                            return;
+                        }
                         let (windows, chat_current) = this.rust().scheduled_loads.current(revision);
                         if windows {
                             this.as_mut().show_window_scheduled(&list);
@@ -14223,12 +14254,8 @@ impl qobject::ChatBackend {
                 Ok(page) => {
                     // Asked again after the reply's wait: a list read for
                     // the account before isn't taken into another's.
-                    let stored = teams_cli::config::Config::load().ok();
-                    let signed = stored.as_ref().and_then(|c| c.identity());
-                    if draft_roams_as(signed, &reader, drafts_sealed()) {
+                    if drafts_list_still_ours(&reader, drafts_sealed()) {
                         this.apply_roamed(&page);
-                    } else {
-                        tracing::warn!("drafts list: {DRAFTS_LEFT_ALONE}");
                     }
                 }
                 Err(e) => tracing::debug!("drafts unavailable: {}", short_error(&e)),
