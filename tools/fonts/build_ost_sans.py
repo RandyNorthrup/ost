@@ -18,9 +18,14 @@ of the app's own strings (TASK-0724: OST's Qt layout against Teams desktop
   Sans stands in for Segoe UI in web pages (TASK-0975), a character that no
   font on the system has drew as a blank, and the reader couldn't tell that
   something was missing. It is now an outlined box up to the cap height,
-  with its advance width unchanged.
+  with its advance width unchanged;
+- the stored bounding boxes of the low quotation mark (U+201E) and the
+  ellipsis (U+2026) corrected. Each is made of the same shape two or three
+  times, and Selawik's box covers only one of them. A renderer moves a glyph
+  so that its box begins at its side bearing, so U+201E was drawn 0.12 to
+  0.22 em too far left, on the word before it.
 
-Every other glyph keeps Selawik's metrics and outlines byte for byte.
+Every outline and every metric but these stays Selawik's byte for byte.
 
 Usage (from the repository root, with fontTools from requirements.txt):
 
@@ -38,6 +43,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import struct
 import sys
 from pathlib import Path
 
@@ -68,17 +74,18 @@ FILES = {
 # Selawik Semibold's width over Segoe UI Semibold's (TASK-0724: 1.0188, 1.0161
 # and 1.0171 at 12, 14 and 16 px).
 SEMIBOLD_SCALE = 1 / 1.0165
-VERSION = "OST Sans 1.1"
+VERSION = "OST Sans 1.2"
 COPYRIGHT_ADD = (
     " Modifications (OST Sans: renamed, Semibold advance widths scaled, "
-    "a missing-glyph box) "
+    "a missing-glyph box, two bounding boxes corrected) "
     "copyright (c) 2026 Randy Northrup."
 )
 DESCRIPTION = (
     "OST Sans is a modified version of Selawik 1.01 by Microsoft Corporation, "
     "made for OST (https://github.com/RandyNorthrup/ost). The Semibold's advance "
-    "widths are scaled by 1/1.0165 to match Segoe UI Semibold, and .notdef is a "
-    "visible box; other outlines are unchanged. Not affiliated with Microsoft."
+    "widths are scaled by 1/1.0165 to match Segoe UI Semibold, .notdef is a "
+    "visible box, and the bounding boxes of two glyphs are corrected; other "
+    "outlines are unchanged. Not affiliated with Microsoft."
 )
 
 
@@ -146,19 +153,42 @@ def notdef_box(font: TTFont) -> None:
     font["hmtx"].metrics[".notdef"] = (adv, glyph.xMin)
 
 
+# The glyphs whose bounding box in Selawik covers only one of their parts.
+WRONG_BOXES = ("quotedblbase", "ellipsis")
+
+
+def correct_boxes(font: TTFont, data: bytes) -> None:
+    """The box of the whole outline for WRONG_BOXES, and nothing else changed.
+
+    Measured in a second copy of the font: measuring a glyph makes fontTools
+    write it, and the glyphs it is made of, anew.
+    """
+    copy = TTFont(io.BytesIO(data))["glyf"]
+    for name in WRONG_BOXES:
+        whole = copy[name]
+        whole.recalcBounds(copy)
+        glyph = font["glyf"].glyphs[name]
+        box = struct.pack(">hhhh", whole.xMin, whole.yMin, whole.xMax, whole.yMax)
+        if glyph.data[2:10] == box:
+            raise SystemExit(f"{name}: upstream's bounding box is right, no correction needed")
+        glyph.data = glyph.data[:2] + box + glyph.data[10:]
+
+
 def build() -> dict[str, str]:
     out: dict[str, str] = {}
     for src, (dst, style) in FILES.items():
         data = (UPSTREAM / src).read_bytes()
         if sha256(data) != UPSTREAM_SHA256[src]:
             raise SystemExit(f"{src}: SHA-256 {sha256(data)} isn't the pinned upstream file")
-        # (No bounding box or maxp recalculation: that would recompile every
-        # glyph. The box is inside the head bbox and under maxp's limits.)
+        # (No general bounding box or maxp recalculation: that would recompile
+        # every glyph. The missing-glyph box and the corrected boxes are inside
+        # the head bbox and under maxp's limits.)
         font = TTFont(io.BytesIO(data), recalcTimestamp=False, recalcBBoxes=False)
         if "DSIG" in font:
             del font["DSIG"]
         rename(font, style)
         notdef_box(font)
+        correct_boxes(font, data)
         if style == "Semibold":
             scale_advances(font, SEMIBOLD_SCALE)
         buf = io.BytesIO()

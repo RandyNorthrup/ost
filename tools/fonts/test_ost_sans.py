@@ -7,8 +7,11 @@
   and the upstream inputs are the pinned Selawik 1.01 files.
 - Regular, Bold, Semilight and Light keep Selawik's advance widths byte for byte
   (their hmtx tables are upstream's but for .notdef's side bearing), every
-  file keeps Selawik's outlines but for .notdef, and no shipped name says
-  "Selawik" outside the copyright and licence notices.
+  file keeps Selawik's outlines but for .notdef and two bounding boxes, and
+  no shipped name says "Selawik" outside the copyright and licence notices.
+- A glyph made of other glyphs has a bounding box around all of them, and every
+  glyph's box begins at its side bearing: a renderer moves the glyph by the
+  difference, so Selawik's low quotation mark stood on the word before it.
 - .notdef, the missing-glyph shape, is a visible hollow box in every file
   (Selawik's is empty: a blank where web pages fall back to it, TASK-0975),
   with Selawik's advance width.
@@ -39,6 +42,8 @@ PAIRS = {
     "OSTSans-Semilight.ttf": "selawksl.ttf",
     "OSTSans-Light.ttf": "selawkl.ttf",
 }
+# The low quotation mark and the ellipsis: Selawik's boxes cover one of their parts.
+CORRECTED = (0x201E, 0x2026)
 
 
 def tables(data: bytes) -> dict[str, bytes]:
@@ -97,6 +102,49 @@ def cmap(t: dict[str, bytes]) -> dict[int, int]:
     raise AssertionError("no (3, 1) format 4 cmap")
 
 
+def box(glyph: bytes) -> tuple[int, int, int, int]:
+    """The bounding box stored with a glyph: x and y of its two corners."""
+    x_min, y_min, x_max, y_max = struct.unpack(">hhhh", glyph[2:10])
+    return x_min, y_min, x_max, y_max
+
+
+def parts(glyph: bytes) -> list[tuple[int, int, int]] | None:
+    """The glyphs a composite glyph is made of: (glyph id, x, y) each. None
+    when it isn't a composite, or when a part is scaled or placed by points."""
+    if not glyph or struct.unpack(">h", glyph[:2])[0] >= 0:
+        return None
+    glyph += bytes(8)  # glyphs() drops the zeros at the end
+    out, at = [], 10
+    while True:
+        flags, gid = struct.unpack(">HH", glyph[at : at + 4])
+        if flags & 0xC8 or not flags & 0x02:
+            return None
+        words = flags & 0x01
+        x, y = struct.unpack(">hh" if words else ">bb", glyph[at + 4 : at + (8 if words else 6)])
+        out.append((gid, x, y))
+        at += 8 if words else 6
+        if not flags & 0x20:
+            return out
+
+
+def wrong_boxes(t: dict[str, bytes]) -> set[int]:
+    """The composite glyphs whose stored box isn't the one around their parts."""
+    all_glyphs = glyphs(t)
+    wrong = set()
+    for gid, glyph in enumerate(all_glyphs):
+        placed = [(box(all_glyphs[g]), x, y) for g, x, y in parts(glyph) or []]
+        if placed:
+            whole = (
+                min(b[0] + x for b, x, _ in placed),
+                min(b[1] + y for b, _, y in placed),
+                max(b[2] + x for b, x, _ in placed),
+                max(b[3] + y for b, _, y in placed),
+            )
+            if box(glyph) != whole:
+                wrong.add(gid)
+    return wrong
+
+
 def names(t: dict[str, bytes]) -> list[tuple[int, str]]:
     data = t["name"]
     count, string_offset = struct.unpack(">HH", data[2:6])
@@ -110,6 +158,12 @@ def names(t: dict[str, bytes]) -> list[tuple[int, str]]:
 
 def load(path: Path) -> dict[str, bytes]:
     return tables(path.read_bytes())
+
+
+def outlines(t: dict[str, bytes]) -> list[bytes]:
+    """Every glyph but .notdef, without the boxes that build_ost_sans.py corrects."""
+    corrected = {cmap(t)[c] for c in CORRECTED}
+    return [g[:2] + g[10:] if i in corrected else g for i, g in enumerate(glyphs(t))][1:]
 
 
 class OstSans(unittest.TestCase):
@@ -133,11 +187,11 @@ class OstSans(unittest.TestCase):
             a, b = load(FONTS / ours), load(UPSTREAM / theirs)
             self.assertEqual(advances(a), advances(b), ours)
             self.assertEqual(a["hmtx"][4:], b["hmtx"][4:], ours)
-            self.assertEqual(glyphs(a)[1:], glyphs(b)[1:], ours)
+            self.assertEqual(outlines(a), outlines(b), ours)
 
     def test_semibold_keeps_outlines_and_scales_advances(self) -> None:
         a, b = load(FONTS / "OSTSans-Semibold.ttf"), load(UPSTREAM / "selawksb.ttf")
-        self.assertEqual(glyphs(a)[1:], glyphs(b)[1:])
+        self.assertEqual(outlines(a), outlines(b))
         self.assertEqual(a["GPOS"], b["GPOS"])
         for ours, theirs in zip(advances(a), advances(b), strict=True):
             self.assertEqual(ours, round(theirs / 1.0165))
@@ -156,6 +210,23 @@ class OstSans(unittest.TestCase):
             # Inside the font's bounding box (head isn't recalculated).
             hx0, hy0, hx1, hy1 = struct.unpack(">hhhh", a["head"][36:44])
             self.assertTrue(hx0 <= x_min and hy0 <= y_min and x_max <= hx1 and y_max <= hy1, ours)
+
+    def test_a_box_holds_all_of_its_glyph(self) -> None:
+        for ours, theirs in PAIRS.items():
+            a, b = load(FONTS / ours), load(UPSTREAM / theirs)
+            self.assertEqual(wrong_boxes(b), {cmap(b)[c] for c in CORRECTED}, theirs)
+            self.assertEqual(wrong_boxes(a), set(), ours)
+
+    def test_a_glyph_stands_at_its_side_bearing(self) -> None:
+        for ours in PAIRS:
+            t = load(FONTS / ours)
+            count = struct.unpack(">H", t["hhea"][34:36])[0]
+            for gid, glyph in enumerate(glyphs(t)):
+                if glyph:
+                    at = 4 * gid + 2 if gid < count else 4 * count + 2 * (gid - count)
+                    bearing = struct.unpack(">h", t["hmtx"][at : at + 2])[0]
+                    # (One unit: a rounding in Selawik Semilight.)
+                    self.assertAlmostEqual(bearing, box(glyph)[0], delta=1, msg=f"{ours} glyph {gid}")
 
     def test_names_are_ost_sans(self) -> None:
         for ours in PAIRS:
