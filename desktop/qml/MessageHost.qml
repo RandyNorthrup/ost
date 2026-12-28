@@ -307,7 +307,7 @@ Item {
     // A pill's name, with its skin tones when it has them (Teams' `Fe`).
     readonly property var toneWords: ["", qsTr("light"), qsTr("medium light"), qsTr("medium"), qsTr("medium dark"), qsTr("dark")]
     function pillLabel(r) {
-        const name = Backends.core.emoticonName(r.key)
+        const name = EmojiNames.nameOf(r.key)
         const n = r.count
         const tones = (r.variants || [r.key]).map(k => { var m = /-tone(\d)$/.exec(k); return m ? Number(m[1]) : 0 })
         if (tones.length === 1 && tones[0] === 0) return qsTr("%n %1 reactions.", "", n).arg(name)
@@ -862,7 +862,7 @@ Item {
                     HoverHandler { id: stripHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: stripBtn.activate() }
                     Accessible.role: Accessible.Button
-                    Accessible.name: Backends.core.emoticonName(modelData)
+                    Accessible.name: EmojiNames.nameOf(modelData)
                 }
             }
             BarButton { id: stripMore; focusRingShown: activeFocus && root.messageMenuNow().focusRing; icon: "emoji-add-20"; tip: qsTr("More reactions"); onClicked: { const m = root.messageMenuNow().message; const a = root.messageMenuNow().parent; root.messageMenuNow().close(); root.openReactionPicker(m.id, a) } }
@@ -970,7 +970,7 @@ Item {
                 root.insertPicked({
                     // (A skin tone is the base emoticon's "_s{tone+1}" file.)
                     src: (m => "https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/" + (m ? m[1] : id) + "/default/20_f" + (m ? "_s" + (Number(m[2]) + 1) : "") + ".png")(/^(.+)-tone([1-5])$/.exec(id)),
-                    kind: "emoji", id: id, title: Backends.core.emoticonName(id), unicode: Backends.core.emoticonUnicode(id) })
+                    kind: "emoji", id: id, title: EmojiNames.nameOf(id), unicode: Backends.core.emoticonUnicode(id) })
             }
             onAddCustomEmoji: root.customEmojiAddNow().start()
             onPickedGif: g => root.pickGif(g)

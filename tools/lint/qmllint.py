@@ -180,7 +180,7 @@ SINGLETON = re.compile(r"^\s*pragma\s+Singleton\b", re.M)
 def qmldir_for(directory):
     """The qmldir `directory`'s QML types have in the build (TASK-0816): each
     type, and as a singleton each file that says `pragma Singleton` (the ones
-    desktop/build.rs registers as singletons: IconCache, Mri, Presence).
+    desktop/build.rs registers as singletons: EmojiNames, IconCache, Mri, Presence).
     Without it qmllint takes a singleton for an ordinary type, and every file
     that uses one gets an [import] finding and its members as missing. None
     when the directory has no QML types."""

@@ -637,7 +637,7 @@ Window {
                         MouseArea { anchors.fill: parent; onClicked: { reactMenu.close(); rb.reacted(parent.key) } }
                         Accessible.role: Accessible.Button
                         // (Teams' words; Teams puts the reaction's id in them, "yes".)
-                        Accessible.name: qsTr("%1 emoji").arg(Backends.core.emoticonName(quick.key))
+                        Accessible.name: qsTr("%1 emoji").arg(EmojiNames.nameOf(quick.key))
                     }
                 }
             }

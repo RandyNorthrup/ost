@@ -3090,24 +3090,7 @@ impl qobject::Backend {
         let catalog = emoticon_catalog().read().unwrap().clone();
         let qt = self.qt_thread();
         let Some(catalog) = catalog else {
-            static LOADING: AtomicBool = AtomicBool::new(false);
-            if !LOADING.swap(true, Ordering::SeqCst) {
-                runtime().spawn(async move {
-                    match api::emoticons::load_catalog(&cache_base(), "en-us").await {
-                        Ok(c) => {
-                            *emoticon_catalog().write().unwrap() = Some(std::sync::Arc::new(c));
-                            let _ = qt.queue(|mut this| {
-                                let v = this.rust().emoticons_version + 1;
-                                this.as_mut().set_emoticons_version(v);
-                            });
-                        }
-                        Err(e) => {
-                            tracing::warn!("emoticons unavailable: {}", short_error(&e));
-                            LOADING.store(false, Ordering::SeqCst);
-                        }
-                    }
-                });
-            }
+            load_emoticon_catalog(qt);
             return QString::default();
         };
         let Some(url) = catalog.image_url(&key.to_string(), size.max(16) as u32, false) else {
@@ -3564,7 +3547,11 @@ impl qobject::Backend {
         }
         let name = match emoticon_catalog().read().unwrap().as_ref() {
             Some(c) => c.reaction_name(&key),
-            None => api::emoticons::parse_key(&key).0,
+            None => {
+                // (The caller is told to ask again: emoticonsVersion.)
+                load_emoticon_catalog(self.qt_thread());
+                api::emoticons::name_without_catalog(&key)
+            }
         };
         QString::from(name.as_str())
     }

@@ -352,6 +352,28 @@ pub struct Catalog {
     by_id: HashMap<String, Emoticon>,
 }
 
+/// The six classic reactions' names, in the app language
+/// (`icons_${id}_reactions`). They need no catalogue.
+fn classic_name(id: &str) -> Option<String> {
+    use crate::i18n::tr_id;
+    Some(match id {
+        "like" | "yes" => tr_id("Like", "messaging:k4e5xa0ih"),
+        "heart" => tr_id("Heart", "messaging:kaxpfkm2m"),
+        "laugh" => tr_id("Laugh", "messaging:kbg81yub9"),
+        "surprised" => tr_id("Surprised", "messaging:k7tq6d4o3"),
+        "sad" => tr_id("Sad", "messaging:kbhybxwjq"),
+        "angry" => tr_id("Angry", "messaging:k27xecwgd"),
+        _ => return None,
+    })
+}
+
+/// A reaction's name while the catalogue isn't there: a classic one's, else
+/// the bare id.
+pub fn name_without_catalog(key: &str) -> String {
+    let (id, _) = parse_key(key);
+    classic_name(&id).unwrap_or(id)
+}
+
 impl Catalog {
     pub fn from_json(json: &[u8]) -> Result<Self> {
         let m: Metadata = serde_json::from_slice(json).context("emoticon metadata")?;
@@ -372,20 +394,12 @@ impl Catalog {
     }
 
     /// A reaction's name as Teams shows it: the six classic ones by name,
-    /// otherwise the emoticon's description (226455); the six in the app
-    /// language (`icons_${id}_reactions`).
+    /// otherwise the emoticon's description (226455).
     pub fn reaction_name(&self, key: &str) -> String {
-        use crate::i18n::tr_id;
         let (id, _) = parse_key(key);
-        match id.as_str() {
-            "like" | "yes" => tr_id("Like", "messaging:k4e5xa0ih"),
-            "heart" => tr_id("Heart", "messaging:kaxpfkm2m"),
-            "laugh" => tr_id("Laugh", "messaging:kbg81yub9"),
-            "surprised" => tr_id("Surprised", "messaging:k7tq6d4o3"),
-            "sad" => tr_id("Sad", "messaging:kbhybxwjq"),
-            "angry" => tr_id("Angry", "messaging:k27xecwgd"),
-            _ => self.get(&id).map(|e| e.description.clone()).unwrap_or(id),
-        }
+        classic_name(&id)
+            .or_else(|| self.get(&id).map(|e| e.description.clone()))
+            .unwrap_or(id)
     }
 
     /// The emoji character for a key (for text and accessibility).
@@ -1797,6 +1811,27 @@ mod tests {
             assert!(fetch_anonymous(&u, 1024).await.is_err(), "{u}");
         }
         assert!(hit.try_recv().is_err(), "a private address was contacted");
+    }
+
+    /// Before the catalogue is there, the six classic reactions have their
+    /// names all the same; any other has its bare id until then (TASK-1385).
+    #[test]
+    fn the_classic_reactions_have_names_without_the_catalogue() {
+        let c = catalog();
+        for (key, name) in [
+            ("yes", "Like"),
+            ("yes-tone3", "Like"),
+            ("like", "Like"),
+            ("heart", "Heart"),
+            ("laugh", "Laugh"),
+            ("surprised", "Surprised"),
+            ("sad", "Sad"),
+            ("angry", "Angry"),
+        ] {
+            assert_eq!(name_without_catalog(key), name, "{key}");
+            assert_eq!(c.reaction_name(key), name, "{key}, with the catalogue");
+        }
+        assert_eq!(name_without_catalog("1f680_rocket"), "1f680_rocket");
     }
 
     #[test]

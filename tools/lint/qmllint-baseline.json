@@ -635,7 +635,6 @@
    "unqualified": 1
   },
   "desktop/qml/NotificationBanners.qml": {
-   "missing-property": 1,
    "unqualified": 3
   },
   "desktop/qml/OdslBlock.qml": {

@@ -3752,7 +3752,7 @@ Rectangle {
             HoverHandler { id: shEmojiHover }
             ToolTip.visible: shEmojiHover.hovered && !!sh.emoji
             ToolTip.delay: 600
-            ToolTip.text: sh.emoji ? root.appBackend.emoticonName(sh.emoji) : ""
+            ToolTip.text: sh.emoji ? EmojiNames.nameOf(sh.emoji) : ""
         }
         Text {
             id: shLabel

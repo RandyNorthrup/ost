@@ -29,8 +29,8 @@ job names it so it doesn't rely on that). The script:
 - finds every `tst_*.qml` in the repository (`target/`, `vendor/`, `.git`
   and `node_modules` aside), so a test anywhere runs without being listed;
 - writes `desktop/qml/qmldir` (git ignores it), the one qmllint uses, so that
-  `Mri`, `Presence` and `IconCache` are singletons in the tests as they are in
-  the app;
+  `EmojiNames`, `IconCache`, `Mri` and `Presence` are singletons in the tests
+  as they are in the app;
 - runs each file on its own, offscreen (`QT_QPA_PLATFORM=offscreen`) with
   Qt Quick's software renderer (`QT_QUICK_BACKEND=software`: runners have
   no display or GPU) and no QML disk cache, with a two-minute limit;

@@ -1467,7 +1467,7 @@ Item {
         input.remove(at, to)
         input.cursorPosition = at
         insertMedia({ src: root.emoticonSrc(key),
-                      kind: "emoji", id: key, title: root.app.emoticonName(key), unicode: root.app.emoticonUnicode(key) })
+                      kind: "emoji", id: key, title: EmojiNames.nameOf(key), unicode: root.app.emoticonUnicode(key) })
         emojiBusy = false
     }
     Connections {

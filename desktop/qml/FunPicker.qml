@@ -415,7 +415,7 @@ Popup {
                         TapHandler { onTapped: recentCell.pick() }
                         FocusOutline {}
                         Accessible.role: Accessible.Button
-                        Accessible.name: Backends.core.emoticonName(modelData)
+                        Accessible.name: EmojiNames.nameOf(modelData)
                         Accessible.onPressAction: recentCell.pick()
                     }
                 }

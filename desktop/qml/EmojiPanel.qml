@@ -91,7 +91,7 @@ Item {
         // (Nothing is made until the host opens: TASK-0484.)
         if (!root.active) return []
         const ids = Backends.core.recentReactionsJson ? JSON.parse(Backends.core.recentReactionsJson) : []
-        return ids.map(id => root.byId[id] || { id: id, description: Backends.core.emoticonName(id), diverse: false })
+        return ids.map(id => root.byId[id] || { id: id, description: EmojiNames.nameOf(id), diverse: false })
     }
     property string query: ""
     readonly property var sections: {

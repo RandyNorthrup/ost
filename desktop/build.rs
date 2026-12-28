@@ -516,7 +516,12 @@ fn main() {
         .collect();
     harness_modes.sort();
     harness_modes.push("qml/HarnessModes.qml".to_string());
-    let singletons = ["qml/IconCache.qml", "qml/Mri.qml", "qml/Presence.qml"];
+    let singletons = [
+        "qml/EmojiNames.qml",
+        "qml/IconCache.qml",
+        "qml/Mri.qml",
+        "qml/Presence.qml",
+    ];
     // A .qml or .js file is built in only when it is listed here. One in
     // qml/ that no list has stops the build (src/qml_list.rs, TASK-0938):
     // it would build fine and be missing at run time.

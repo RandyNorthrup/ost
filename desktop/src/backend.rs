@@ -1120,7 +1120,8 @@ pub mod qobject {
         #[qinvokable]
         fn emoticon_catalog_json(self: Pin<&mut Backend>) -> QString;
         /// A reaction's name as Teams shows it ("Like", or the emoticon's
-        /// description).
+        /// description; its bare id until the catalogue is there, which
+        /// this starts to fetch). QML asks through EmojiNames.nameOf.
         #[qinvokable]
         fn emoticon_name(self: &Backend, key: &QString) -> QString;
 
@@ -9846,6 +9847,32 @@ fn emoticon_catalog() -> &'static std::sync::RwLock<Option<std::sync::Arc<api::e
     static C: OnceLock<std::sync::RwLock<Option<std::sync::Arc<api::emoticons::Catalog>>>> =
         OnceLock::new();
     C.get_or_init(Default::default)
+}
+
+/// Fetches the catalogue, once at a time; emoticonsVersion changes when it
+/// is there, and every name and picture asked for before is asked again. A
+/// failed download is tried again with the next one asked for.
+fn load_emoticon_catalog(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static LOADING: AtomicBool = AtomicBool::new(false);
+    if LOADING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    runtime().spawn(async move {
+        match api::emoticons::load_catalog(&cache_base(), "en-us").await {
+            Ok(c) => {
+                *emoticon_catalog().write().unwrap() = Some(std::sync::Arc::new(c));
+                let _ = qt.queue(|mut this| {
+                    let v = this.rust().emoticons_version + 1;
+                    this.as_mut().set_emoticons_version(v);
+                });
+            }
+            Err(e) => {
+                tracing::warn!("emoticons unavailable: {}", short_error(&e));
+                LOADING.store(false, Ordering::SeqCst);
+            }
+        }
+    });
 }
 
 /// Emoticon (and card, custom emoji) image URL → local file URL; a failed
