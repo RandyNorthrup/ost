@@ -23,6 +23,7 @@ Item {
     Rectangle { id: opener; objectName: "opener"; width: 20; height: 20; activeFocusOnTab: true }
     Ost.CreateTeamDialog { id: dlg }
     SignalSpy { id: more; target: dlg; signalName: "moreOptions" }
+    SignalSpy { id: cancels; signalName: "clicked" }
 
     KeyTestCase {
         id: t
@@ -280,8 +281,14 @@ Item {
             keyClick(Qt.Key_Escape)
             on("Cancel")
             named(dlg.contentItem, "Team name")[0].forceActiveFocus()
-            mouseClick(named(dlg.contentItem, "Cancel")[0])
-            tryVerify(() => named(top.Window.contentItem, "No, go back").length === 1)
+            // (Once in CI no question came, and nothing said why: the count
+            // tells a click that Cancel didn't get from a question that failed.)
+            compare(named(top.Window.contentItem, "No, go back").length, 0, "the question is gone")
+            cancels.target = named(dlg.contentItem, "Cancel")[0]
+            cancels.clear()
+            mouseClick(cancels.target)
+            compare(cancels.count, 1, "the click is Cancel's")
+            tryVerify(() => named(top.Window.contentItem, "No, go back").length === 1, 5000, "Cancel asks the question")
             compare(outline(named(top.Window.contentItem, "No, go back")[0]).visible, false)
             tabs(["No, go back"])
             keyClick(Qt.Key_Escape)
