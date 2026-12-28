@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-27T16:43:00Z'
-updated_date: '2026-12-28T09:53:00Z'
+updated_date: '2026-12-28T10:20:00Z'
 labels:
   - calling
   - meetings
@@ -31,8 +31,8 @@ Beside this: the recording consent of answered calls is #1139. The consent event
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A consent change of the held main meeting while you are in a breakout room is kept with that meeting: back in it, the microphone stays shut, camera and sharing stay off, and OST asks
-- [ ] #2 The same for a change that comes while you wait in the main meeting's lobby, coming from a room
+- [x] #1 A consent change of the held main meeting while you are in a breakout room is kept with that meeting: back in it, the microphone stays shut, camera and sharing stay off, and OST asks
+- [x] #2 The same for a change that comes while you wait in the main meeting's lobby, coming from a room
 - [ ] #3 A change that takes the consent away again in that time is kept too: the newest one counts
 - [ ] #4 Each case has a test that is red without the fix
 <!-- AC:END -->
@@ -47,4 +47,11 @@ How it was checked (2026-12-27, on 0.6.x's code, together with the fix for a con
 
 2026-12-28: 0.6.12 is out. Since then a Yes to a recording counts only for the call it was given in; main has that since #1139.
 - Limits of the tests above: the flag test's first call is an answered one. It checks that nothing holds the next click back and sets the flag itself. Hold together with a consent request was read, not tested.
+
+On main with #1258 (2026-12-28), the port of 0.6.11's commits on top of #1139. A change of a call that isn't shown goes to that call (consent_elsewhere, desktop/src/backend.rs): the held main meeting, the one waiting in its lobby, one being moved out of, a preheated one and a consult. Its microphone is shut there with the change. What comes while a call stands in no slot is kept and taken as it is stored again (adopt_early_consent_placed), and the window is told then (tell_stored_consent).
+- #1: tests a_consent_change_reaches_its_call_when_another_is_shown (held main meeting), a_call_put_in_the_slot_has_taken_its_kept_consent, a_late_update_that_asks_reaches_the_main_meeting_not_shown, and in the call engine back_from_a_room_the_meeting_whose_recording_asks_stays_shut (no sound goes out after the way back).
+- #2: the first and the third of these hold it for the lobby too.
+- A recording that starts asking while the call is on hold: consent_asked_on_hold_leaves_the_mic_and_camera_shut_after_the_resume (the call engine's half).
+Run p1321d at 5331b6dbe, the same three commits before the rebase: clippy 3 ways without a warning, desktop 1730 and the engine's call tests 1753 passed, 0 failed; 22 faults in 8 builds, red as predicted. Among them the room and the lobby each cut off from their changes ("0: lost", "1: lost").
+Built so far (#1258): #1 and #2 with their tests and faults. #3 is in the code (the newest change counts, taken by the same function as for the call shown), but no test takes the consent away again while the meeting is held or in its lobby: that test comes with the next of these PRs, and #4 with it. Not tried live on main: the way back from a breakout room while the main meeting's recording asks.
 <!-- SECTION:NOTES:END -->
