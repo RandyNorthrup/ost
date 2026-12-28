@@ -575,3 +575,184 @@ fn a_persons_action_retries_as_teams_transport_does() {
     assert_eq!(backoff(10), Duration::from_secs(300));
     assert_eq!(backoff(40), Duration::from_secs(300));
 }
+
+/// A 429 as [`TeamsClient`]'s calls give it.
+fn refused(asked: Option<std::time::Duration>) -> anyhow::Error {
+    crate::api::client::HttpError {
+        status: 429,
+        url: DRAFTS.into(),
+        body: String::new(),
+        retry_after: asked,
+    }
+    .into()
+}
+
+/// TASK-1002: a message scheduled while the chat service throttles waits
+/// out its Retry-After and goes again, the same message (its id with it);
+/// it's scheduled once. Before, the first 429 gave it back to its box.
+#[tokio::test]
+async fn scheduling_waits_out_a_429_and_schedules_once() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let made = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (asked, kept) = (std::sync::atomic::AtomicU32::new(0), made.clone());
+    server.on("POST", DRAFTS, move |r| {
+        if asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            return Reply::json(429, json!({})).header("retry-after", "1");
+        }
+        kept.lock().unwrap().push(r.json());
+        Reply::json(201, json!({})).header("location", &format!("{DRAFTS}/1794321304556"))
+    });
+    let started = std::time::Instant::now();
+    let at = later();
+    let id = schedule(&client, &outgoing(), at).await.unwrap();
+    assert_eq!(id, "1794321304556");
+    assert!(started.elapsed() >= std::time::Duration::from_secs(1));
+    assert_eq!(*made.lock().unwrap(), [schedule_body(&outgoing(), at)]);
+    let sent = server.requests_to(DRAFTS);
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0].json(), sent[1].json(), "the same message again");
+}
+
+/// A hold another call met is waited out too, where a plain call is
+/// refused without reaching the service (TASK-1002).
+#[tokio::test]
+async fn scheduling_under_a_hold_waits_it_out() {
+    use crate::api::client::chat_gate;
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.json("POST", DRAFTS, 201, json!({"id": 7}));
+    chat_gate::note(DRAFTS, 429, Some(std::time::Duration::from_secs(3)));
+    let started = std::time::Instant::now();
+    let id = schedule(&client, &outgoing(), later()).await.unwrap();
+    assert_eq!(id, "7");
+    assert!(started.elapsed() >= std::time::Duration::from_secs(3));
+    assert_eq!(server.requests_to(DRAFTS).len(), 1);
+}
+
+/// It fails for good where a send does: at once when asked to wait longer
+/// than the outbox waits, and after the outbox's number of tries
+/// (TASK-1002; `transport_retry`).
+#[tokio::test(start_paused = true)]
+async fn scheduling_gives_up_where_a_send_does() {
+    use std::time::Duration;
+    let server = MockServer::start();
+    let client = server.sign_in();
+    for (asked, tries, waited) in [
+        (Some(Duration::from_secs(301)), 1, 0),
+        (Some(Duration::from_secs(300)), 5, 4 * 300),
+        (None, 5, 1 + 2 + 4 + 8),
+    ] {
+        let calls = std::cell::Cell::new(0);
+        let started = tokio::time::Instant::now();
+        let e = past_throttle(&client, later(), || {
+            calls.set(calls.get() + 1);
+            std::future::ready(Err::<(), _>(refused(asked)))
+        })
+        .await
+        .unwrap_err();
+        assert!(format!("{e:#}").contains("HTTP 429"), "{e:#}");
+        assert_eq!(calls.get(), tries, "{asked:?}");
+        // (Each step of the wait rounds up to a whole millisecond.)
+        let took = started.elapsed().as_secs();
+        assert!((waited..waited + 6).contains(&took), "{asked:?}: {took} s");
+        // The rule of the outbox itself, not one like it.
+        let mut counts = Counts::default();
+        let ms = asked.map(|d| d.as_millis() as u64);
+        assert!(
+            transport_retry(tries - 1, Some(429), &mut counts, ms).is_none(),
+            "a send gives up there too"
+        );
+    }
+}
+
+/// Only a 429 is asked again: after a lost answer or a 5xx the draft may
+/// be there, and a second one is a second message (TASK-1002).
+#[tokio::test]
+async fn scheduling_never_asks_again_after_an_error_that_may_have_scheduled_it() {
+    for status in [500, 502, 503] {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        server.on("POST", DRAFTS, move |_| Reply::status(status));
+        let r = schedule(&client, &outgoing(), later()).await;
+        assert!(r.is_err(), "{status}");
+        assert_eq!(server.requests_to(DRAFTS).len(), 1, "{status}");
+    }
+}
+
+/// The wait ends with nothing sent once its time has come or its account
+/// is signed out; the same account's sign-in renewed doesn't end it
+/// (TASK-1002).
+#[tokio::test]
+async fn a_wait_to_schedule_ends_with_its_time_or_its_sign_in() {
+    use crate::api::client::chat_gate;
+    use std::time::Duration;
+    for (what, at, sent) in [
+        ("its time came", Some(600), 0),
+        ("signed out", None, 0),
+        ("renewed", None, 1),
+    ] {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        server.json("POST", DRAFTS, 201, json!({"id": 7}));
+        chat_gate::note(DRAFTS, 429, Some(Duration::from_secs(3)));
+        let at = at.map_or_else(later, |ms| crate::clock::now_ms() + ms);
+        let o = outgoing();
+        let meanwhile = async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            match what {
+                "signed out" => server.sign_out(),
+                "renewed" => server.renew_sign_in(),
+                _ => {}
+            }
+        };
+        let (r, ()) = tokio::join!(schedule(&client, &o, at), meanwhile);
+        assert_eq!(server.requests_to(DRAFTS).len(), sent, "{what}");
+        match r {
+            Ok(id) => assert_eq!((id.as_str(), sent), ("7", 1), "{what}"),
+            Err(e) => assert!(sent == 0 && user_action::stopped(&e), "{what}: {e:#}"),
+        }
+    }
+}
+
+/// An edit of a scheduled message waits out a 429 as well (TASK-1002),
+/// reading the list again before the next try: onto the draft as it is
+/// then, its clip put back once; sent meanwhile, there's no second PUT.
+#[tokio::test]
+async fn an_edit_waits_out_a_429_and_looks_at_the_draft_again() {
+    let clip = "<video itemtype=\"http://schema.skype.com/AMSVideo\" src=\"x\">c</video>";
+    let waiting =
+        json!({"id": "1794321304559", "content": format!("<p>&nbsp;</p>{clip}<p>at two</p>")});
+    let tomb = json!({"id": "1794321304559", "content": "", "properties": {"deletetime": 1}});
+    for (second, puts) in [(waiting.clone(), 2), (tomb, 1)] {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let url = format!("{DRAFTS}/1794321304559");
+        let page = |d: &serde_json::Value| Reply::json(200, json!({ "drafts": [d] }));
+        server.sequence("GET", DRAFTS, vec![page(&waiting), page(&second)]);
+        server.sequence(
+            "PUT",
+            &url,
+            vec![
+                Reply::json(429, json!({})).header("retry-after", "1"),
+                Reply::status(200),
+            ],
+        );
+        let mut o = outgoing();
+        let at = later();
+        let r = edit_draft(&client, "1794321304559", &mut o, at, at, true, true).await;
+        let sent = server.requests_to(&url);
+        assert_eq!(sent.len(), puts);
+        let content = sent[puts - 1].json()["message"]["content"].clone();
+        let content = content.as_str().unwrap_or_default();
+        assert_eq!(content.matches("<video").count(), 1, "{content}");
+        if puts == 2 {
+            r.unwrap();
+            assert_eq!(o.content, content, "as saved");
+        } else {
+            let e = r.unwrap_err();
+            let gone = NotWaiting { gone: true };
+            assert_eq!(e.downcast_ref::<NotWaiting>(), Some(&gone), "{e:#}");
+        }
+    }
+}

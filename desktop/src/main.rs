@@ -2569,6 +2569,9 @@ fn main() {
     // The launcher's "Up next" meetings that are over by now come out
     // (TASK-0995).
     launcher_badge::up_next_at_quit();
+    // A message still waiting to be scheduled is its chat's draft again
+    // (TASK-1002).
+    backend::drafts_at_quit();
     // A problem report still open was never sent: what it made goes.
     report_files::at_quit();
     // The desktop's notifications OST still shows go with it.

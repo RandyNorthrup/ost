@@ -1610,6 +1610,7 @@ mod chat_logic;
 #[path = "backend_kept_start.rs"]
 mod kept_start;
 use chat::CHAT;
+pub(crate) use chat::drafts_at_quit;
 #[path = "backend_files.rs"]
 mod files;
 #[path = "backend_files_logic.rs"]

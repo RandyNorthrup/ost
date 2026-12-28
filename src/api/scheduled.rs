@@ -9,9 +9,9 @@
 
 use anyhow::Result;
 
-use super::client::TeamsClient;
+use super::client::{TeamsClient, user_action};
 use super::messages::MessageView;
-use super::outbox::Outgoing;
+use super::outbox::{Counts, Outgoing, transport_retry};
 
 /// A message waiting to be sent.
 #[derive(Debug, Clone, serde::Serialize)]
@@ -60,13 +60,13 @@ fn ensure_one_channel(o: &Outgoing) -> Result<()> {
     Ok(())
 }
 
-/// Schedule `o` to go at `send_at_ms`; the draft's id.
+/// Schedule `o` to go at `send_at_ms`; the draft's id. Under the chat
+/// service's throttling it waits as a send does (`past_throttle`).
 pub async fn schedule(client: &TeamsClient, o: &Outgoing, send_at_ms: i64) -> Result<String> {
     ensure_one_channel(o)?;
     let url = format!("{}/v1/users/ME/drafts", client.chat_service_url());
-    let resp = client
-        .chat_post(&url, &schedule_body(o, send_at_ms))
-        .await?;
+    let body = schedule_body(o, send_at_ms);
+    let resp = past_throttle(client, send_at_ms, || client.chat_post(&url, &body)).await?;
     let from_location = resp
         .headers()
         .get("location")
@@ -85,6 +85,37 @@ pub async fn schedule(client: &TeamsClient, o: &Outgoing, send_at_ms: i64) -> Re
                 })
         })
         .unwrap_or_default())
+}
+
+/// Run `call`, one try of scheduling a message for `send_at_ms` or of
+/// changing a scheduled one, past the chat service's throttling as the
+/// outbox sends (TASK-1002): a hold is waited out, and after a 429 it goes
+/// again by the outbox's own rule ([`transport_retry`]: the longer of
+/// Retry-After and its backoff, the same number of tries). Teams 26334
+/// posts a draft with that policy too (`MessageDraftJob`), which also asks
+/// again after a lost answer or a 5xx. OST doesn't: such a try may have
+/// been taken, whether the service knows a draft sent twice isn't known,
+/// and a second draft is a second message.
+///
+/// The wait ends with nothing sent ([`user_action::Stopped`]) once this
+/// account is signed out or another is signed in, and once the time chosen
+/// has come: the message goes back to its box, never out at another time.
+async fn past_throttle<T, F, Fut>(client: &TeamsClient, send_at_ms: i64, mut call: F) -> Result<T>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T>>,
+{
+    let in_time = || crate::clock::now_ms() < send_at_ms;
+    // (A time already past when it's asked for isn't judged here.)
+    let was_in_time = in_time();
+    let sign_in = crate::auth::sign_in();
+    let still = || sign_in == crate::auth::sign_in() && (in_time() || !was_in_time);
+    let mut counts = Counts::default();
+    let outbox_rule = |tries, asked: Option<std::time::Duration>| {
+        let asked = asked.map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+        transport_retry(tries, Some(429), &mut counts, asked)
+    };
+    user_action::run_by(&client.chat_service_url(), still, outbox_rule, |_| call()).await
 }
 
 /// The size of the drafts page asked for (`api::drafts::page`,
@@ -333,7 +364,7 @@ pub fn edit_body(
 }
 
 /// Change a scheduled message (its text or its time), keeping what its
-/// draft held (`kept`, onto_draft).
+/// draft held (`kept`, onto_draft): one try, which [`edit_draft`] makes.
 pub async fn edit(
     client: &TeamsClient,
     id: &str,
@@ -376,7 +407,10 @@ impl std::error::Error for NotWaiting {}
 /// Edit scheduled message `id` (TASK-1165): the drafts list read first,
 /// and only a draft still waiting changed (edit_onto), with what it holds
 /// kept (onto_draft); else no PUT, and the error is NotWaiting.
-/// `was_at_ms`: its own time as listed.
+/// `was_at_ms`: its own time as listed. Under the chat service's
+/// throttling it waits as a send does (`past_throttle`), and each try
+/// reads the list again: while it waited the message may have been sent,
+/// cancelled, or changed on another device.
 pub async fn edit_draft(
     client: &TeamsClient,
     id: &str,
@@ -386,14 +420,23 @@ pub async fn edit_draft(
     keep_clips: bool,
     keep_loop: bool,
 ) -> Result<()> {
-    let page = super::drafts::page(client).await?;
-    let d = match edit_onto(&page, id, was_at_ms, crate::clock::now_ms()) {
-        EditOnto::Draft(d) => d,
-        EditOnto::Gone => return Err(NotWaiting { gone: true }.into()),
-        EditOnto::Unknown => return Err(NotWaiting { gone: false }.into()),
-    };
-    let kept = onto_draft(o, d, keep_clips, keep_loop);
-    edit(client, id, o, send_at_ms, &kept).await
+    let typed = &*o;
+    let made = past_throttle(client, send_at_ms, || async {
+        let page = super::drafts::page(client).await?;
+        let d = match edit_onto(&page, id, was_at_ms, crate::clock::now_ms()) {
+            EditOnto::Draft(d) => d,
+            EditOnto::Gone => return Err(NotWaiting { gone: true }.into()),
+            EditOnto::Unknown => return Err(NotWaiting { gone: false }.into()),
+        };
+        // (Onto the edit as typed, each time: a clip is put back once.)
+        let mut o = typed.clone();
+        let kept = onto_draft(&mut o, d, keep_clips, keep_loop);
+        edit(client, id, &o, send_at_ms, &kept).await?;
+        Ok(o)
+    })
+    .await?;
+    *o = made;
+    Ok(())
 }
 
 /// Cancel a scheduled message: one `DELETE v1/users/ME/drafts/{id}` with
@@ -437,11 +480,11 @@ pub enum Cancelled {
 
 /// Cancel a scheduled message as the person's own action (TASK-1178): a
 /// hold is waited out and a 429 asked again, as Teams' transport does
-/// ([`super::client::user_action`]). Each try goes with the client
+/// ([`user_action`]). Each try goes with the client
 /// `renew` gives at that moment, after any wait: the sign-in as it is then
 /// (its tokens renewed if they lapsed), which `renew` checks is still the
 /// cancel's account (from the same read as the token: an error there, such
-/// as [`super::client::user_action::Stopped`], ends it with nothing sent);
+/// as [`user_action::Stopped`], ends it with nothing sent);
 /// `client` only names the chat service. Any try once its send time has
 /// come (a hold can last past it) reads the drafts list first and judges
 /// it as an edit does ([`edit_onto`]): only a list that proves it gone
@@ -465,7 +508,7 @@ where
 {
     let url = format!("{}/v1/users/ME/drafts/{id}", client.chat_service_url());
     let renew = &renew;
-    super::client::user_action::run(&url, still, |_| async move {
+    user_action::run(&url, still, |_| async move {
         let client = renew().await?;
         let client = &client;
         if crate::clock::now_ms() >= send_at_ms {

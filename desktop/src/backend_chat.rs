@@ -10935,6 +10935,9 @@ impl qobject::ChatBackend {
         // what was sent is back: SEND_HOLD_MAX into the wait at most,
         // TASK-1188.)
         let held = crate::account_restart::hold(crate::account_restart::HoldKind::Unkept);
+        // (Teams' throttling can keep it for minutes: a quit meanwhile puts
+        // it into its chat's draft, TASK-1002.)
+        let mut on_its_way = Some(on_its_way::keep(back.as_ref()));
         runtime().spawn(async move {
             let mut o = o;
             let result = async {
@@ -10948,10 +10951,12 @@ impl qobject::ChatBackend {
             // TASK-0995. Not scheduled: they stay for the box it's back in.)
             if result.is_ok() {
                 outbox().release_files_of(&o);
+                on_its_way = None;
             }
             let _ = qt.queue(move |mut this| {
                 // (Ends once this has run.)
                 let _held = held;
+                let _on_its_way = on_its_way;
                 match result {
                     Ok(_) => {
                         this.as_mut().picture_told_over(&o.conversation_id);
@@ -11057,13 +11062,7 @@ impl qobject::ChatBackend {
     /// (Codex on #1074); else nowhere, said without its content. None:
     /// here, as always.
     fn given_back_aside(mut self: Pin<&mut Self>, back: &RichBack) -> Option<Returned> {
-        let aside = BackAside {
-            dir: teams_cli::private_fs::state_dir(),
-            profile: teams_cli::config::profile(),
-            account: crate::account_restart::shown_for(),
-            sealed: drafts_sealed(),
-            same_session: back.session == teams_cli::auth::session(),
-        };
+        let aside = BackAside::now(back.session);
         match aside.goes() {
             BackGoes::Here => return None,
             BackGoes::Nowhere => {
@@ -18749,6 +18748,9 @@ mod picture_prefetch_tests {
 #[path = "backend_chat_files_post.rs"]
 mod files_post;
 use files_post::{FilesMessage, FilesWith, window_lists};
+#[path = "backend_chat_on_its_way.rs"]
+mod on_its_way;
+pub(crate) use on_its_way::drafts_at_quit;
 #[cfg(test)]
 #[path = "backend_chat_clip_tests.rs"]
 mod clip_tests;

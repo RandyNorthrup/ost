@@ -352,7 +352,15 @@ async fn a_failure_at_each_step_says_whether_it_may_have_gone() {
     ];
     for (post, at, what, status, maybe) in cases {
         let (server, client) = server();
-        server.json("POST", what, status, json!({}));
+        server.on("POST", what, move |_| {
+            let reply = Reply::json(status, json!({}));
+            // (A longer wait than OST waits out: that ends a scheduled one
+            // at once too, which else goes again, TASK-1002.)
+            if status == 429 {
+                return reply.header("retry-after", "301");
+            }
+            reply
+        });
         let mut m = message(CHANNEL, &with(Some(post), at));
         let mut posted = false;
         let e = m.send(&client, records(), &mut posted).await.unwrap_err();

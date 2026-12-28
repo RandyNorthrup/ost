@@ -1398,11 +1398,31 @@ pub mod user_action {
         if still() { Ok(()) } else { Err(Stopped.into()) }
     }
 
+    /// The wait before the next try after the 429 of try `tries` (0
+    /// first), which asked for `asked`: Teams' for a person's action; None
+    /// once its retries are used up.
+    fn persons_wait(tries: u32, asked: Option<Duration>) -> Option<Duration> {
+        (tries < RETRIES).then(|| asked.unwrap_or_default().max(backoff(tries + 1)))
+    }
+
     /// Run `call` against the chat service at `url` as Teams runs a
     /// person's action: through a hold, and again after a 429.
-    pub async fn run<T, F, Fut>(
+    pub async fn run<T, F, Fut>(url: &str, still: impl Fn() -> bool, call: F) -> anyhow::Result<T>
+    where
+        F: FnMut(u32) -> Fut,
+        Fut: std::future::Future<Output = anyhow::Result<T>>,
+    {
+        run_by(url, still, persons_wait, call).await
+    }
+
+    /// [`run`] by the caller's own rule for a 429: `wait_for` gets the
+    /// number of the try refused (0 first) and the wait it asked for, and
+    /// says how long to wait before the next one, or None to give up with
+    /// that 429 (a scheduled message waits as the outbox sends, TASK-1002).
+    pub async fn run_by<T, F, Fut>(
         url: &str,
         still: impl Fn() -> bool,
+        mut wait_for: impl FnMut(u32, Option<Duration>) -> Option<Duration>,
         mut call: F,
     ) -> anyhow::Result<T>
     where
@@ -1430,11 +1450,10 @@ pub mod user_action {
                 Some(h) if h.status == 429 => h.retry_after,
                 _ => return Err(e),
             };
-            if tries >= RETRIES {
+            let Some(delay) = wait_for(tries, asked) else {
                 return Err(e);
-            }
+            };
             tries += 1;
-            let delay = asked.unwrap_or_default().max(backoff(tries));
             tracing::info!(
                 wait_ms = delay.as_millis() as u64,
                 retry = tries,
