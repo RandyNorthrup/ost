@@ -305,7 +305,7 @@ Item {
                 // (A radio group: the radios of one parent, one of them reached.)
                 // (A roving group or a list: what it holds, one of them reached.)
                 const roves = p => p.homeEnd !== undefined && p.lastIndex !== undefined || p.atIndex !== undefined && p.cols !== undefined
-                    || p.activeFocusOnTab && p.positionViewAtIndex !== undefined
+                    || p.activeFocusOnTab && p.positionViewAtIndex !== undefined || p.keyOf !== undefined && p.rowAt !== undefined
                 const rowOf = it => { for (let p = it.parent; p; p = p.parent) if (roves(p)) return p; return null }
                 const lone = all.filter(it => it.Accessible.role !== Accessible.RadioButton && !rowOf(it))
                 const roving = []

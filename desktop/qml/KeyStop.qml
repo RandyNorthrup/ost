@@ -18,6 +18,9 @@ Rectangle {
     /// Off, it is no stop and takes neither click nor key.
     property bool enabledState: true
     readonly property bool hovered: hover.hovered
+    /// While clicked() runs: the mouse (or a finger) pressed it, no key and no
+    /// screen reader. (A list opened by the mouse leaves the keyboard alone.)
+    property bool byMouse: false
     signal clicked()
     color: "transparent"
     // (Or while it has the focus: Qt keeps the active focus item a stop, so
@@ -27,7 +30,7 @@ Rectangle {
     Keys.onEnterPressed: e => { if (KeyPress.acts(e, stop.enabledState)) stop.clicked() }
     Keys.onSpacePressed: e => { if (KeyPress.acts(e, stop.enabledState)) stop.clicked() }
     HoverHandler { id: hover; enabled: stop.enabledState; cursorShape: Qt.PointingHandCursor }
-    TapHandler { enabled: stop.enabledState; onTapped: stop.clicked() }
+    TapHandler { enabled: stop.enabledState; onTapped: { stop.byMouse = true; stop.clicked(); stop.byMouse = false } }
     FocusRing { th: stop.th; radius: stop.radius + 2 }
     Accessible.role: Accessible.Button
     Accessible.name: stop.label

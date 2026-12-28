@@ -35,6 +35,7 @@ export const pressedElsewhere = [
     { dialog: "rsvpDialog", name: "^Response$", test: "tst_dialog_field_keys.qml test_rsvp_note_by_keyboard" },
     { dialog: "rsvpPop", name: "^Notify organizer$", test: "tst_rsvp_keys.qml test_space_switches_notify_and_the_box_goes_with_it" },
     { dialog: "newCategoryDialog", name: "^Favoriting", test: "tst_meeting_form_dialogs.qml test_new_category_star_and_colours_by_keyboard" },
+    { dialog: "emailReminderDialog", name: "^Select a time$", test: "tst_outlook_email_reminder_keys.qml test_custom_time" },
     { dialog: "uploadTo", name: "^OST-TEST folder", test: "tst_outlook_dialogs_keys.qml test_folders_by_keyboard" }
 ];
 
@@ -46,6 +47,7 @@ export const groups = [
     { dialog: "recDialog", name: "the weekdays (RovingRow)", roving: true },
     { dialog: "recDialog", name: "the day choices of a month or year (RepeatChoiceList)" },
     { dialog: "newCategoryDialog", name: "the colours (OutlookNewCategory's swatches)" },
+    { dialog: "emailReminderDialog", name: "the reminders (cell_rows.mjs)", roving: true },
     { dialog: "uploadTo", name: "the folders (ListView)", roving: true }
 ];
 

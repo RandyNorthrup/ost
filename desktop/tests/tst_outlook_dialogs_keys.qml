@@ -6,9 +6,9 @@ import QtTest
 import "../qml" as Ost
 
 // The event page's dialogs by keyboard, beyond what the dialogs' table test
-// presses (tst_meeting_form_dialogs.qml): Email reminder, Upload to's
-// folders, and Acceptable times from its button on the page (TASK-0857.03).
-// Offscreen (tools/ci/qml-tests.sh).
+// presses (tst_meeting_form_dialogs.qml): Upload to's folders, and
+// Acceptable times from its button on the page (TASK-0857.03; Email reminder:
+// tst_outlook_email_reminder_keys.qml). Offscreen (tools/ci/qml-tests.sh).
 Item {
     id: root
     width: 1200
@@ -70,121 +70,6 @@ Item {
             compare(loneSpy.count, 3, "off: neither key nor click")
             form.forceActiveFocus(Qt.TabFocusReason)
             compare(lone.activeFocusOnTab, false, "no stop once the focus left")
-        }
-
-        // ── Email reminder ──────────────────────────────────────────
-        function test_add_a_reminder_and_change_it() {
-            const d = show("emailReminderDialog")
-            d.openFor([])
-            tryVerify(() => d.opened)
-            tabTo("Add email reminder")
-            press(Qt.Key_Return)
-            compare(name(), "Remind me: 15 minutes before", "Add: on the time")
-            press(Qt.Key_Space)
-            tryCompare(root.Window.activeFocusItem.Accessible, "name", "15 minutes before", 1000, "the list, on the picked one")
-            press(Qt.Key_Down)
-            compare(name(), "30 minutes before")
-            press(Qt.Key_Return)
-            tryVerify(() => name() === "Remind me: 30 minutes before", 1000, "picked, and back on the box: " + name())
-            press(Qt.Key_Tab)
-            compare(name(), "Enter a reminder message here (optional)")
-            keyClick("h")
-            press(Qt.Key_Tab)
-            compare(name(), "Save", "Tab leaves the message")
-            press(Qt.Key_Return)
-            compare(d.list.length, 1)
-            compare(d.list[0].offset, 30)
-            compare(d.list[0].message, "h", "no tab typed")
-            tryVerify(() => name() === "Add email reminder", 1000, "saved: on Add again, now " + name())
-            press(Qt.Key_Tab, Qt.ShiftModifier)
-            compare(name(), "Remove email reminder")
-            press(Qt.Key_Tab, Qt.ShiftModifier)
-            compare(name(), "Edit email reminder")
-            compare(focused().Accessible.description, "Remind me: 30 minutes before", "which one")
-            press(Qt.Key_Return)
-            compare(name(), "Remind me: 30 minutes before")
-            tabTo("Discard")
-            press(Qt.Key_Return)
-            tryVerify(() => name() === "Edit email reminder", 1000, "discarded: on the row it was for, now " + name())
-        }
-
-        function test_remove_goes_to_the_next_row() {
-            const d = show("emailReminderDialog")
-            const r = offset => ({ id: "r" + offset, offset: offset, message: "", sendOption: "User" })
-            d.openFor([r(5), r(15), r(30)])
-            tryVerify(() => d.opened)
-            tabTo("Remove email reminder")
-            press(Qt.Key_Return)
-            compare(d.list.map(x => x.offset), [15, 30])
-            tryVerify(() => name() === "Edit email reminder", 1000, "on Edit, never on another Remove (it saves at once), now " + name())
-            compare(focused().Accessible.description, "Remind me: 15 minutes before", "the row that took its place")
-            for (let i = 0; i < 3; i++) press(Qt.Key_Tab)
-            compare(name(), "Remove email reminder")
-            compare(focused().Accessible.description, "Remind me: 30 minutes before")
-            press(Qt.Key_Return)
-            tryVerify(() => name() === "Edit email reminder", 1000)
-            compare(focused().Accessible.description, "Remind me: 15 minutes before", "the last one gone: the one before")
-            press(Qt.Key_Tab)
-            press(Qt.Key_Return)
-            compare(d.list.length, 0)
-            tryVerify(() => name() === "Add email reminder", 1000, "none left: Add, now " + name())
-        }
-
-        // One above the reminder being edited: Save still writes over the one
-        // edited. (It wrote over the one after it, which was lost.)
-        function test_save_after_removing_one_above() {
-            const d = show("emailReminderDialog")
-            const r = offset => ({ id: "r" + offset, offset: offset, message: "", sendOption: "User" })
-            d.openFor([r(5), r(15), r(30)])
-            tryVerify(() => d.opened)
-            d.edit(1)
-            d.removeRow(0)
-            d.saveRow()
-            compare(d.list.map(x => x.id + " " + x.offset), ["r15 15", "r30 30"])
-        }
-        // And the keyboard doesn't land on the edited one's hidden row.
-        function test_removing_one_above_the_one_edited() {
-            const d = show("emailReminderDialog")
-            const r = offset => ({ id: "r" + offset, offset: offset, message: "", sendOption: "User" })
-            d.openFor([r(5), r(15), r(30)])
-            tryVerify(() => d.opened)
-            d.edit(1)
-            tabTo("Remove email reminder")
-            compare(focused().Accessible.description, "Remind me: 5 minutes before")
-            press(Qt.Key_Return)
-            tryVerify(() => name() === "Edit email reminder", 1000, "now " + name())
-            compare(focused().Accessible.description, "Remind me: 30 minutes before", "the one that shows")
-            tabTo("Remove email reminder")
-            press(Qt.Key_Return)
-            tryVerify(() => name() === "Remind me: 15 minutes before", 1000, "only the edited one left: its first field, now " + name())
-        }
-
-        function test_a_custom_date_and_time() {
-            const d = show("emailReminderDialog")
-            d.eventStart = day(1)
-            d.openFor([])
-            tryVerify(() => d.opened)
-            d.add()
-            d.pickCustom()
-            tabTo("Select a date")
-            const was = new Date(d.customAt)
-            press(Qt.Key_Down, Qt.AltModifier)
-            tryVerify(() => name() === theme.fmtDate(was, "d, MMMM, yyyy"), 1000, "on the picked day, now " + name())
-            press(Qt.Key_Left)
-            compare(name(), theme.fmtDate(day(0), "d, MMMM, yyyy"), "Left: the day before")
-            press(Qt.Key_Left)
-            compare(name(), theme.fmtDate(day(0), "d, MMMM, yyyy"), "a past day can't be reached")
-            press(Qt.Key_Return)
-            compare(d.customAt.toDateString(), day(0).toDateString())
-            tryVerify(() => name() === "Select a date", 1000, "closed, back on the date")
-            press(Qt.Key_Tab); press(Qt.Key_Tab)
-            compare(name(), "Select a time")
-            press(Qt.Key_Space)
-            tryVerify(() => name() === theme.fmtTime(was, "h:mm AP"), 1000, "the list on the time, now " + name())
-            press(Qt.Key_Down)
-            press(Qt.Key_Return)
-            compare(d.customAt.getHours() * 60 + d.customAt.getMinutes(), 10 * 60 + 30)
-            tryVerify(() => name() === "Select a time", 1000)
         }
 
         // ── Acceptable times ────────────────────────────────────────
