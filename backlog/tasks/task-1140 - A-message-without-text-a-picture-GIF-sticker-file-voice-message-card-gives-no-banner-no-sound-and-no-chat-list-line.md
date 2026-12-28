@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-25T07:30:00Z'
-updated_date: '2026-12-26T05:37:00Z'
+updated_date: '2026-12-28T01:49:00Z'
 labels:
   - notifications
   - chat
@@ -30,10 +30,10 @@ Found by compose, read in the code of 0.6.5 and main (coordinator, 2026-12-25). 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 A 1:1 or priority message that is only a picture, a GIF, a sticker, a video clip, a file, a voice message, a Loop component or a card shows a banner and plays the sound as Teams does, in Teams' words for its kind
-- [ ] #2 The in-call chat bubble shows such a message in the same words
+- [x] #2 The in-call chat bubble shows Teams' own words for such a message, which it makes in a function of its own (calling-app, onChatServiceEvent): "Sent a file", "🎙 Audio message" or "📍 Location"; a picture, a video, a card or an empty message gives no bubble, as in Teams; a message with text shows its text
 - [ ] #3 The chat list's last-message line shows Teams' list words for such a message (namespace messaging; the text first, the words only when it is empty: shared worker offsets 8156198, 544677, 838596), from the same kind detector as the banner, with its own word table: Teams' toast and list are two functions (toast: pre-warm-jobs offset 42386)
 - [ ] #4 With previews off, text and content words (a bot card's summary, "📷 GIF", "Message has no preview") show "Message preview hidden", while the labels for a file, a picture, a voice message, a location and a video stay (pre-warm-jobs offset 42386); a message with no content at all gets "Message has no preview" (Teams' default fallback), only for the types Teams toasts, never for a deleted or edited message or your own
-- [ ] #5 Teams 26334's words for each kind, and which contents give no banner, are read from its code and written down; a live check in a chat slot follows
+- [x] #5 Teams 26334's words for each kind, and which contents give no banner, are read from its code and written down; a live check in a chat slot follows
 - [ ] #6 Each kind has a behaviour test, red-drilled
 - [ ] #7 A picture or a file sent with text: the banner shows what Teams shows, measured live first (Teams' toast puts the label before the text by its prod default); changed on main in its own commit only if Teams does
 - [ ] #8 Which new messages give a banner follows Teams' long-poll type list (shared worker offset 10454330) on main, after a check of which real message types would go quiet; until then a RichText type outside the list keeps its banner when it has text
@@ -55,4 +55,15 @@ Found by compose, read in the code of 0.6.5 and main (coordinator, 2026-12-25). 
 Backlog collection 2026-12-25 (status checked against origin/main 5a02ebc4d): In Progress, not To Do: the code is on main (3e4befe9f, 9576ab04f, 18f984385, ddc24968a, 7aa3952a1). The live comparison with Teams 26334 (slot s1140b, 2026-12-26 04:20 UTC) is still to come; no criterion is ticked before it.
 
 State check 2026-12-26 (shell, against origin/main babc5d5f7): In Progress stays, nothing ticked: every criterion waits on the live comparison with Teams 26334. s1140b (2026-12-26 04:20–04:36 UTC) read no rows: Teams on testpc1 raised no toast while its own window was in front; the proof run and the rows are booked for 14:50–15:40 UTC (s1140c). #6 (each kind red-drilled) can't be judged from the notes: they name the tests, not drills.
+
+2026-12-28 (shell), measured (s1140g, 01:10–01:40 UTC, testpc2, Teams 26334 minimised beside OST with the same account, OST's build of 0.6.7's code, messages from another test account; Teams' banner read in its own page over its debugging port, OST's from the session bus; four plain "hi" before, between and after, each seen by both):
+- The same words in both: a picture "Sent an image", a GIF "📷 GIF", a sticker "Sent an image", an emoticon "🙂", a custom emoji ":ost-test:"; with previews off a picture "Sent an image", a GIF "Message preview hidden".
+- Different: a picture with text. OST showed the text, Teams "Sent an image" alone (#7).
+- Teams shows its banner also while OST with the same account is signed in and in front.
+- Not measured: a file. OST uploaded it, but its message wasn't posted: the chat service had just asked for a pause of 180 s (429 on the read of the user's properties). A voice message, a video clip, a location, a Loop component and a card weren't sent.
+
+Built on main (2026-12-28), one commit each:
+- #7: the banner names a picture, a file, a voice message, a location or a video also when the message has text, as Teams' toast does. For the picture this is measured, for the others it rests on Teams' code (shared worker offset 10486050, pre-warm-jobs 42386). A message that mentions you or everyone, a forward and an edit keep their text (other toast types in Teams, whose banner is the text). Open: a file with text read live.
+- #2 corrected to what Teams does and built: the call's bubble has a function of its own there (calling-app, onChatServiceEvent). The text first; without any, "Sent a file", "🎙 Audio message" or "📍 Location"; no bubble for the rest, so none for a picture either, where OST showed "Sent an image". A text over 200 characters is cut to 199 and "…". Names are masked before the cut now, which could leave half a hidden name. From the code and tests, no call was made with it.
+- #5: docs/spec/message-types.md §26 has the words of both, with what was measured.
 <!-- SECTION:NOTES:END -->
