@@ -11293,6 +11293,23 @@ mod tests {
         assert!(is_unread(&conv("8:orgid:them", "200", None), "8:orgid:me"));
     }
 
+    /// A last message of only a picture the client can't show still makes
+    /// its chat unread: the content has no say (TASK-1139).
+    #[test]
+    fn a_picture_the_client_cant_show_still_makes_its_chat_unread() {
+        for (tag, _) in super::unshown_pic_tests::rejected() {
+            let conv = |from: &str| {
+                serde_json::json!({"id": "19:x@thread.v2",
+                    "properties": {"consumptionhorizon": "100;1;100"},
+                    "lastMessage": {"id": "200", "messagetype": "RichText/Html",
+                        "content": format!("<p>{tag}</p>"),
+                        "from": format!("https://x/contacts/{from}")}})
+            };
+            assert!(is_unread(&conv("8:orgid:them"), "8:orgid:me"), "{tag}");
+            assert!(!is_unread(&conv("8:orgid:me"), "8:orgid:me"), "{tag}");
+        }
+    }
+
     #[test]
     fn unread_counts_any_message_by_someone_else_as_teams_does() {
         // OST TEST 348 invite (ost-test1, 2026-11-29): Randy added ost-test1,
@@ -12616,7 +12633,7 @@ mod review_m9_tests {
 
 #[cfg(test)]
 #[path = "messages_unshown_pic_tests.rs"]
-mod unshown_pic_tests;
+pub(crate) mod unshown_pic_tests;
 
 #[cfg(test)]
 #[path = "messages_net_tests.rs"]

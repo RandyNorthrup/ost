@@ -2761,6 +2761,32 @@ mod tests {
         assert!(!is_feed_conversation("19:uni01_ru6@thread.v2"));
     }
 
+    /// An activity about a message of only a picture the client can't show
+    /// is listed, unread, with the service's own preview, as it came, and
+    /// also when the service sent none: OST reads no message content here
+    /// (TASK-1139).
+    #[test]
+    fn a_picture_the_client_cant_show_keeps_the_services_preview() {
+        for (tag, _) in crate::api::messages::unshown_pic_tests::rejected() {
+            for preview in ["the whiteboard", ""] {
+                let mut m = msg(
+                    "9",
+                    serde_json::json!({"activityType":"replyInChat","activityTimestamp":"2026-12-25T10:00:00Z",
+                        "sourceUserId":"8:orgid:b","sourceUserImDisplayName":"OST Test 2","sourceThreadType":"chat",
+                        "sourceThreadId":"19:c@unq.gbl.spaces","sourceMessageId":3u64,"sourceReplyChainId":2u64,
+                        "messagePreview":preview,"messagePreviewTemplateOption":"hasText"}),
+                    false,
+                );
+                m["content"] = serde_json::json!(format!("<p>{tag}</p>"));
+                m["messagetype"] = serde_json::json!("RichText/Html");
+                let items = parse_feed(&serde_json::json!({ "messages": [m] }).to_string());
+                assert_eq!(items.len(), 1, "{tag} {preview:?}");
+                assert_eq!(items[0].preview, preview, "{tag}");
+                assert!(items[0].unread && !items[0].deleted, "{tag} {preview:?}");
+            }
+        }
+    }
+
     #[test]
     fn due_reminders_read_reminder_due() {
         let feed = serde_json::json!({ "messages": [

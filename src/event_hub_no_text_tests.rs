@@ -218,3 +218,29 @@ fn a_push_without_text_makes_the_chat_unread() {
         );
     }
 }
+
+/// A pushed message with a picture the client can't show is toasted as any
+/// picture is, alone or with words (whose text the chat bubble and an
+/// @mention's banner keep), and turns its chat unread (TASK-1139).
+#[test]
+fn a_picture_the_client_cant_show_still_notifies_and_turns_the_chat_unread() {
+    for (tag, _) in crate::api::messages::unshown_pic_tests::rejected() {
+        let alone = format!("<p>{tag}</p>");
+        let m = one(serde_json::json!({ "messagetype": "RichText/Html", "content": alone }));
+        assert_eq!((m.text.as_str(), m.label), ("Sent an image", true), "{tag}");
+        let with = format!("<p>look {tag}</p>");
+        let m = one(serde_json::json!({ "messagetype": "RichText/Html", "content": with }));
+        assert_eq!((m.text.as_str(), m.label), ("Sent an image", true), "{tag}");
+        assert_eq!(
+            (m.own_text.as_str(), m.bubble.as_str()),
+            ("look", "look"),
+            "{tag}"
+        );
+        let json = push(serde_json::json!({ "messagetype": "RichText/Html", "content": alone }));
+        assert_eq!(
+            unread_conversation_ids(&json, "8:orgid:me"),
+            vec!["19:a_b@unq.gbl.spaces".to_string()],
+            "{tag}"
+        );
+    }
+}

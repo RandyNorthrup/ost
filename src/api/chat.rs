@@ -7287,6 +7287,21 @@ mod list_preview_tests {
         );
     }
 
+    /// A message of only a picture the client can't show is previewed as
+    /// any picture is, "Sent an image"; with text, its text (TASK-1139).
+    #[test]
+    fn a_picture_the_client_cant_show_still_previews() {
+        for (tag, _) in crate::api::messages::unshown_pic_tests::rejected() {
+            assert_eq!(
+                list_preview(&format!("<p>{tag}</p>"), "RichText/Html", None),
+                ("Sent an image".into(), true),
+                "{tag}"
+            );
+            let (text, own) = list_preview(&format!("<p>look {tag}</p>"), "RichText/Html", None);
+            assert_eq!((text.trim(), own), ("look", false), "{tag}");
+        }
+    }
+
     /// TASK-1140: a message without text in Teams' list words (namespace
     /// messaging), by the banner's detector; the text first.
     #[test]
