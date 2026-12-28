@@ -2471,6 +2471,8 @@ Rectangle {
                                     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: theme.brand; visible: noteText.activeFocus }
                                     TextEdit {
                                         id: noteText
+                                        // A pasted emoji's or sticker's picture, asked by netguard.cpp.
+                                        function ostPicture(url) { return root.be.boxPicture(url) }
                                         x: 8; y: 8; width: parent.width - 16; height: parent.height - 16 - 20
                                         wrapMode: TextEdit.Wrap
                                         // Rich text: @mentions are tokens, as in Teams' editor.

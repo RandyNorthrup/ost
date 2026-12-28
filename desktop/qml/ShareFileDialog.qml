@@ -156,7 +156,7 @@ Popup {
     }
     function copyLink() {
         error = ""
-        if (scope === 3) { if (info) { backend.copyText(info.direct_url); backend.statusText = qsTr("Link copied") } return }
+        if (scope === 3) { if (info) { const app = backend; app.copyText(info.direct_url); app.statusText = qsTr("Link copied") } return }
         filesBackend.shareAction("sf:copy", JSON.stringify(item), JSON.stringify({ scope: scope, edit: edit, expiration: expiration, password: password }))
     }
     function share() {
@@ -302,6 +302,8 @@ Popup {
         }
         TextEdit {
             id: note
+            // A pasted emoji's or sticker's picture, asked by netguard.cpp.
+            function ostPicture(url) { return backend.boxPicture(url) }
             x: 12.67; y: root.formatting ? 43.67 : 10; width: parent.width - 28.67
             wrapMode: TextEdit.Wrap; textFormat: TextEdit.RichText
             selectByMouse: true; selectionColor: root.th.selectionFill; selectedTextColor: root.th.text

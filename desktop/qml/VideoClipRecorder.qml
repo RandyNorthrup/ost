@@ -1063,6 +1063,8 @@ Popup {
             // (A plain child: TextArea.flickable would add the padding twice.)
             TextArea {
                 id: promptArea
+                // A pasted emoji's or sticker's picture, asked by netguard.cpp.
+                function ostPicture(url) { return backend.boxPicture(url) }
                 width: promptEdit.width
                 textFormat: TextEdit.RichText
                 property bool loading: false
@@ -1614,7 +1616,7 @@ Popup {
             if (!rec.saveAfterRender) return
             rec.saveAfterRender = false
             const r = JSON.parse(json)
-            if (r.path) { backend.saveRecording(r.path); backend.removeRecorderFile(r.path) }
+            if (r.path) { const app = backend; app.saveRecording(r.path); app.removeRecorderFile(r.path) }
         }
     }
     // Test hooks (--recorder-test). `testSilent` records without the

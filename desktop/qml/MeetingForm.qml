@@ -2465,6 +2465,8 @@ Item {
                     }
                     TextEdit {
                         id: editor
+                        // A pasted emoji's or sticker's picture, asked by netguard.cpp.
+                        function ostPicture(url) { return backend.boxPicture(url) }
                         // Outlook's form: in its body card (black text; an
                         // invitation's #616161, read-only).
                         parent: root.outlookEdit ? oBodySlot : root.outlookRead ? oReadBody : detailsBox
@@ -3287,10 +3289,11 @@ Item {
             + "&entryPoint=meetingDetailsTab&appSessionId=" + newGuid()
     }
     function whiteboardUrl() {
+        const me = backend.userOid
         return "https://app.whiteboard.microsoft.com/meeting?embed=1&meetingTitle=" + encodeURIComponent(event.subject || "").replace(/%20/g, "+")
             + "&tabStartTime=" + Date.now() + "&correlationId=" + newGuid() + "&culture=en-us&enableReactApp=1"
-            + "&isInitiator=" + (organizerOid === backend.userOid ? 1 : 0) + "&isEduUser=0&meetingId=" + encodeURIComponent(meetingIdB64)
-            + "&teamsEnvV2=prod&client=TeamsModern&userRole=Member&isEU=false&userId=" + encodeURIComponent(backend.userOid)
+            + "&isInitiator=" + (organizerOid === me ? 1 : 0) + "&isEduUser=0&meetingId=" + encodeURIComponent(meetingIdB64)
+            + "&teamsEnvV2=prod&client=TeamsModern&userRole=Member&isEU=false&userId=" + encodeURIComponent(me)
             + "&userTenantId=" + encodeURIComponent(backend.tenantId() || "") + "&isNAAEnabled=true"
     }
     // An added app tab's page (its app's content page, hosted as a
