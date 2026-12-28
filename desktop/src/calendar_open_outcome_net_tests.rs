@@ -500,6 +500,26 @@ fn shown_as_maybe_made(e: &anyhow::Error, what: &str) {
     assert!(!cal::may_exist(e), "{what}: keeps its TransactionId");
 }
 
+/// A new meeting's form for your own calendar, another of yours, or a
+/// channel.
+fn new_meeting(kind: &str) -> MeetingForm {
+    let mut f = form();
+    f.transaction_id = "11-22-33-44-55".into();
+    match kind {
+        "own" => f.online = false,
+        "other calendar" => f.calendar_id = "AAMk-cal_2".into(),
+        "channel" => {
+            f.channel = Some(cal::FormChannel {
+                team_id: "0a1b-2c".into(),
+                channel_id: "19:chan@thread.tacv2".into(),
+                ..Default::default()
+            });
+        }
+        _ => panic!("no such kind of meeting: {kind}"),
+    }
+    f
+}
+
 // TASK-1213: a new meeting's create whose answer never came may have made
 // it, and the service makes a second one for the same TransactionId (read
 // live 2026-12-28: a plain success, another event), so the form says that
@@ -509,22 +529,8 @@ fn shown_as_maybe_made(e: &anyhow::Error, what: &str) {
 // of the service's own.
 #[tokio::test]
 async fn a_new_meetings_create_with_no_clear_answer_says_it_may_exist() {
-    let own = |f: &mut MeetingForm| f.online = false;
-    let other = |f: &mut MeetingForm| f.calendar_id = "AAMk-cal_2".into();
-    let channel = |f: &mut MeetingForm| {
-        f.channel = Some(cal::FormChannel {
-            team_id: "0a1b-2c".into(),
-            channel_id: "19:chan@thread.tacv2".into(),
-            ..Default::default()
-        });
-    };
-    let kinds: [(&str, &dyn Fn(&mut MeetingForm)); 3] = [
-        ("own", &own),
-        ("other calendar", &other),
-        ("channel", &channel),
-    ];
     for status in GATEWAYS.into_iter().chain([500]) {
-        for (kind, set) in &kinds {
+        for kind in ["own", "other calendar", "channel"] {
             let what = format!("{kind} {status}");
             let server = MockServer::start();
             server.mint_tokens();
@@ -544,10 +550,9 @@ async fn a_new_meetings_create_with_no_clear_answer_says_it_may_exist() {
                     Reply::text(status, "<html>Bad</html>")
                 });
             }
-            let mut f = form();
-            f.transaction_id = "11-22-33-44-55".into();
-            set(&mut f);
-            let e = cal::schedule(&client, &f, &me()).await.unwrap_err();
+            let e = cal::schedule(&client, &new_meeting(kind), &me())
+                .await
+                .unwrap_err();
             assert_eq!(status_of("schedule", &e), status, "{what}");
             shown_as_maybe_made(&e, &what);
         }
