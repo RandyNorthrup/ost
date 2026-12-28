@@ -87,6 +87,8 @@ pub mod phone_lines;
 pub mod pixfmt;
 #[cfg(feature = "audio")]
 pub mod playout;
+/// The connection to the desktop's portal.
+pub mod portal_bus;
 pub mod presenter_mode;
 #[cfg(all(feature = "audio", target_os = "linux"))]
 pub mod pw_defaults;
@@ -98,8 +100,6 @@ pub mod recv_bwe;
 pub mod recv_report;
 pub mod relays;
 pub mod remb;
-/// The connection to the desktop's portal.
-pub mod portal_bus;
 #[cfg(feature = "screencast")]
 pub mod remote_input;
 pub mod reoffer_pace;

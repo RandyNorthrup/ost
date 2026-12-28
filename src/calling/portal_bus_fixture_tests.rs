@@ -99,6 +99,60 @@ async fn ost_is_named_to_a_restarted_portal() {
     assert_eq!(now.unique_name(), old.unique_name());
 }
 
+/// What sharing your screen and giving control of it end with. The mock's
+/// dialogs are cancelled: whoever hears that got as far as the dialog.
+#[cfg(feature = "screencast")]
+async fn share_and_control_asked() -> [String; 2] {
+    use crate::calling::{remote_input::Injector, screencast};
+    let asked = async {
+        let share = screencast::ScreenCapture::start().await.err();
+        let control = Injector::start(screencast::Source::Screen).await.err();
+        [share, control].map(|e| e.expect("nothing is shared here").to_string())
+    };
+    tokio::time::timeout(Duration::from_secs(10), asked)
+        .await
+        .expect("an answer, or an error")
+}
+
+/// Sharing your screen and giving control of it get to the desktop's dialog
+/// again after the message bus was restarted, on the one connection OST
+/// has for them ([`connection`]).
+#[cfg(feature = "screencast")]
+#[tokio::test]
+#[cfg_attr(
+    not(ost_coverage),
+    ignore = "needs dbus-daemon and Python's D-Bus bindings (the Coverage job's fixtures)"
+)]
+async fn sharing_and_control_ask_again_after_the_message_bus_was_restarted() {
+    let Some(dir) = crate::test_support::own_session(
+        "calling::portal_bus::fixture_tests::sharing_and_control_ask_again_after_the_message_bus_was_restarted",
+    ) else {
+        return;
+    };
+    let cancelled = ["Sharing was cancelled", "Control wasn't allowed"];
+    let mut bus = Bus::start_in(dir).await;
+    bus.start_portal().await;
+    assert_eq!(share_and_control_asked().await, cancelled, "at first");
+    let old = connection().await.unwrap();
+    bus.stop().await;
+    noticed(&old).await;
+    assert_eq!(
+        share_and_control_asked().await,
+        [
+            "The desktop's screen-sharing portal isn't available",
+            "The desktop's remote control portal isn't available"
+        ],
+        "no bus, and it says so"
+    );
+    bus.start_again().await;
+    bus.start_portal().await;
+    assert_eq!(
+        share_and_control_asked().await,
+        cancelled,
+        "after the restart"
+    );
+}
+
 /// Whoever asks first may do so on a runtime that ends right after it, as
 /// the sign-in's Secret portal did (TASK-1325).
 #[tokio::test]
