@@ -4,7 +4,7 @@
 //! A custom summary from Copilot's hub (`custom_summary`) over the local
 //! test server's WebSocket: the handshake, then the chat call; the
 //! summary streamed in deltas (pings answered), cleaned of reference
-//! links; and the hub's refusals and errors.
+//! links; the hub's refusals and errors; and the organization's refusal.
 
 use super::*;
 use crate::test_support::{MockServer, TENANT, WsPeer};
@@ -156,4 +156,38 @@ async fn a_summary_that_breaks_off_isnt_a_summary() {
             "{part:?}"
         );
     }
+}
+
+/// Where the organization turned Copilot off, its hub isn't asked at all.
+/// (The policy is read once a process, so the test runs in one of its own.)
+#[cfg(feature = "dev-hooks")]
+#[test]
+fn an_organization_without_copilot_asks_for_no_summary() {
+    let policy = std::env::temp_dir().join(format!("ost-no-copilot-{}.json", std::process::id()));
+    std::fs::write(&policy, r#"{"schemaVersion": 1, "copilot": false}"#).unwrap();
+    let (_, module) = module_path!().split_once("::").unwrap();
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "--ignored", "--nocapture"])
+        .arg(format!("{module}::no_summary_under_that_policy_child"))
+        .env("OST_POLICY_FILE", &policy)
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_file(&policy);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{said}");
+    assert!(
+        said.contains("1 passed"),
+        "the child test didn't run: {said}"
+    );
+}
+
+#[cfg(feature = "dev-hooks")]
+#[tokio::test]
+#[ignore = "run by an_organization_without_copilot_asks_for_no_summary, in a child process"]
+async fn no_summary_under_that_policy_child() {
+    // A hub that would answer with one.
+    let (_server, seen) = hub("{}", vec![delta("Notes"), json!({"type": 3}).to_string()]);
+    let e = summarize().await.unwrap_err();
+    assert_eq!(e.to_string(), "Copilot is turned off by your organization");
+    assert!(seen.lock().unwrap().is_empty());
 }

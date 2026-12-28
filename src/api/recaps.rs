@@ -2580,3 +2580,7 @@ mod resolve_tests;
 #[cfg(test)]
 #[path = "recaps_keys_tests.rs"]
 mod keys_tests;
+
+#[cfg(test)]
+#[path = "recaps_missing_parts_tests.rs"]
+mod missing_parts_tests;
