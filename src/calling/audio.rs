@@ -229,12 +229,13 @@ pub fn default_devices() -> (Option<String>, Option<String>) {
     )
 }
 
-/// The preferred device of a kind if it is present, else the default.
-fn pick_device(host: &cpal::Host, input: bool) -> Option<Device> {
-    let wanted = {
+/// The device of a kind named `only`, or else the preferred one, if it is
+/// present; the default otherwise.
+fn pick_device(host: &cpal::Host, input: bool, only: Option<&str>) -> Option<Device> {
+    let wanted = only.map(str::to_string).or_else(|| {
         let p = PREFERRED.read().unwrap();
         if input { p.0.clone() } else { p.1.clone() }
-    };
+    });
     if let Some(name) = wanted {
         if let Some(found) = find_named(host, input, &name) {
             return Some(found);
@@ -776,6 +777,12 @@ impl AudioCapture {
 
     /// The same at `rate` Hz: 20 ms mono frames (`rate / 50` samples).
     pub fn start_at(rate: u32) -> Option<(Self, mpsc::Receiver<Vec<i16>>)> {
+        Self::start_on(rate, None)
+    }
+
+    /// The same from the microphone named `device`, if it is there: only this
+    /// one; the calls' microphone stays as chosen.
+    pub fn start_on(rate: u32, device: Option<String>) -> Option<(Self, mpsc::Receiver<Vec<i16>>)> {
         let (frame_tx, frame_rx) = mpsc::sync_channel::<Vec<i16>>(50);
         // Channel to keep the stream-owning thread alive; dropping sender kills it.
         let (keep_tx, keep_rx) = mpsc::channel::<()>();
@@ -787,7 +794,7 @@ impl AudioCapture {
             let mut ready = Some(ready_tx);
             loop {
                 let generation = GENERATION.load(std::sync::atomic::Ordering::SeqCst);
-                let Some(stream) = open_capture(frame_tx.clone(), rate) else {
+                let Some(stream) = open_capture(frame_tx.clone(), rate, device.as_deref()) else {
                     if let Some(r) = ready.take() {
                         let _ = r.send(false);
                     }
@@ -1012,9 +1019,13 @@ impl AudioPlayback {
 
 /// Open the chosen (else default) microphone, sending 20 ms frames at
 /// 8 kHz to `frame_tx` and keeping MIC_LEVEL current.
-fn open_capture(frame_tx: mpsc::SyncSender<Vec<i16>>, target: u32) -> Option<cpal::Stream> {
+fn open_capture(
+    frame_tx: mpsc::SyncSender<Vec<i16>>,
+    target: u32,
+    only: Option<&str>,
+) -> Option<cpal::Stream> {
     let host = cpal::default_host();
-    let Some(device) = pick_device(&host, true) else {
+    let Some(device) = pick_device(&host, true, only) else {
         tracing::warn!("No audio input device found — mic capture disabled");
         return None;
     };
@@ -1157,7 +1168,7 @@ fn open_playback(
         Some(name) => endpoints(&host, false)
             .into_iter()
             .find(|d| device_name(d).as_deref() == Some(name)),
-        None => pick_device(&host, false),
+        None => pick_device(&host, false, None),
     };
     let Some(device) = device else {
         tracing::warn!("No audio output device found — speaker playback disabled");

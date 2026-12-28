@@ -1593,6 +1593,7 @@ const NO_PEOPLE_SIGNALS: &[&str] = &[
     "video_tenant_backgrounds_ready",
     "visible_changed",
     "voice_capture_result",
+    "voice_capture_started",
     "web_engine_preloaded",
     "width_changed",
     "work_location_banner",

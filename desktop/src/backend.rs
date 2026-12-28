@@ -8978,11 +8978,31 @@ async fn sender_short_name(mri: &str, display: &str) -> String {
 }
 
 /// Recognition's voice recording in progress: the microphone (kept open
-/// while it lives), what it recorded, and the call microphone to restore.
+/// while it lives) and what it recorded.
 struct VoiceCapture {
     _capture: teams_cli::calling::audio::AudioCapture,
     samples: std::sync::Arc<std::sync::Mutex<Vec<i16>>>,
-    previous: (Option<String>, Option<String>),
+}
+
+impl VoiceCapture {
+    /// Record from the microphone `mic`, else from the calls' one; None when
+    /// it doesn't open.
+    fn start(mic: Option<String>) -> Option<Self> {
+        let (capture, frames) = teams_cli::calling::audio::AudioCapture::start_on(16000, mic)?;
+        let samples = std::sync::Arc::new(std::sync::Mutex::new(Vec::<i16>::new()));
+        let sink = samples.clone();
+        std::thread::spawn(move || {
+            while let Ok(f) = frames.recv() {
+                if let Ok(mut s) = sink.lock() {
+                    s.extend_from_slice(&f);
+                }
+            }
+        });
+        Some(Self {
+            _capture: capture,
+            samples,
+        })
+    }
 }
 
 /// The face capture's accepted photos and their signatures, until the
@@ -8991,32 +9011,6 @@ type FaceSession = std::sync::Mutex<Vec<(Vec<u8>, serde_json::Value)>>;
 
 fn face_session() -> &'static FaceSession {
     static SLOT: OnceLock<FaceSession> = OnceLock::new();
-    SLOT.get_or_init(Default::default)
-}
-
-/// "Test mic and speaker": the looping test sound and the mic monitor
-/// running, and the test sound once fetched.
-#[derive(Default)]
-struct AudioTest {
-    tone: Option<teams_cli::calling::audio_test::Running>,
-    monitor: Option<teams_cli::calling::audio_test::Running>,
-    sound: Option<std::sync::Arc<Vec<[i16; 2]>>>,
-    /// Bumped by every start and stop, so a late fetch doesn't start a
-    /// stopped tone.
-    generation: u64,
-    /// The same for the monitor: one opened after it was stopped closes.
-    monitor_generation: u64,
-    meter: Option<teams_cli::calling::audio_test::Running>,
-    meter_generation: u64,
-}
-
-fn audio_test() -> &'static std::sync::Mutex<AudioTest> {
-    static SLOT: OnceLock<std::sync::Mutex<AudioTest>> = OnceLock::new();
-    SLOT.get_or_init(Default::default)
-}
-
-fn voice_capture() -> &'static std::sync::Mutex<Option<VoiceCapture>> {
-    static SLOT: OnceLock<std::sync::Mutex<Option<VoiceCapture>>> = OnceLock::new();
     SLOT.get_or_init(Default::default)
 }
 

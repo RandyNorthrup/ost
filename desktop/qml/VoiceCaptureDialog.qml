@@ -36,7 +36,8 @@ Popup {
     property bool faceEnrolled: false
     signal startFace()
 
-    // "idle", "listening", "learning", "error"
+    // "idle", "starting" (the microphone opens, up to 3 s), "listening",
+    // "learning", "error"
     property string phase: "idle"
     property string errorCode: ""
     property bool finished: false
@@ -56,17 +57,15 @@ Popup {
         open()
     }
     onClosed: {
-        if (phase === "listening") Backends.call.voiceCaptureCancel()
+        if (phase === "starting" || phase === "listening") Backends.call.voiceCaptureCancel()
         phase = "idle"
     }
 
     function start() {
         errorCode = ""
         if (testWav) { phase = "listening"; return }
-        if (!Backends.call.voiceCaptureStart(mics.length ? mics[micIndex] : "")) {
-            phase = "error"; errorCode = "MicrophoneInitialization"; return
-        }
-        phase = "listening"
+        phase = "starting"
+        Backends.call.voiceCaptureStart(mics.length ? mics[micIndex] : "")
     }
     function end() {
         phase = "learning"
@@ -76,6 +75,11 @@ Popup {
     Connections {
         target: Backends.call
         enabled: root.opened
+        function onVoiceCaptureStarted(ok) {
+            if (root.phase !== "starting") return
+            if (!ok) root.errorCode = "MicrophoneInitialization"
+            root.phase = ok ? "listening" : "error"
+        }
         function onVoiceCaptureResult(result) {
             if (result === "COMPLETE") { root.finished = true; root.phase = "idle"; return }
             root.errorCode = result
@@ -116,7 +120,7 @@ Popup {
         }
         OutlineDropdown {
             x: 32.7; y: 43.2; width: 278.7; height: 30
-            enabled: root.phase !== "listening" && root.phase !== "learning"
+            enabled: root.phase !== "starting" && root.phase !== "listening" && root.phase !== "learning"
             accessibleName: qsTr("Choose microphone")
             placeholder: root.mics.length || root.found.known === false ? qsTr("Choose microphone") : qsTr("Connect a microphone")
             options: root.mics.map(m => ({ label: m }))
@@ -145,7 +149,7 @@ Popup {
         }
         // Teams' meter: 13 bars filling left to right with your level.
         Row {
-            visible: root.phase === "idle" || root.phase === "listening"
+            visible: root.phase === "idle" || root.phase === "starting" || root.phase === "listening"
             x: 37; y: 279.9; spacing: 8
             Repeater {
                 model: 13
@@ -187,7 +191,8 @@ Popup {
             SettingsParts.Button {
                 enabled: root.phase !== "learning" && (root.mics.length > 0 || root.testWav !== "")
                 label: root.phase === "listening" || root.phase === "learning" ? qsTr("End voice capture") : qsTr("Start voice capture")
-                onClicked: root.phase === "listening" ? root.end() : root.start()
+                // (While the microphone opens it keeps the keyboard and does nothing.)
+                onClicked: { if (root.phase === "listening") root.end(); else if (root.phase !== "starting") root.start() }
             }
         }
     }

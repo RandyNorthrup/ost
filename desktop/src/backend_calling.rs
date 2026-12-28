@@ -684,15 +684,16 @@ pub mod qobject {
         #[qinvokable]
         fn face_capture_cancel(self: Pin<&mut CallBackend>);
         /// Start recording your voice (16 kHz mono) from `mic` ("" for the
-        /// call microphone). Whether it started.
+        /// call microphone). Whether it started comes as
+        /// voice_capture_started: a microphone can take seconds to open.
         #[qinvokable]
-        fn voice_capture_start(self: Pin<&mut CallBackend>, mic: &QString) -> bool;
+        fn voice_capture_start(self: Pin<&mut CallBackend>, mic: &QString);
         /// End the recording: signed and, when accepted, stored as your
         /// voice profile; the outcome comes as voice_capture_result
         /// ("COMPLETE" or Teams' error code).
         #[qinvokable]
         fn voice_capture_end(self: Pin<&mut CallBackend>);
-        /// Drop the recording.
+        /// Drop the recording, or the one that is still starting.
         #[qinvokable]
         fn voice_capture_cancel(self: Pin<&mut CallBackend>);
         /// Enroll from a 16 kHz mono WAV file instead of the microphone
@@ -720,6 +721,9 @@ pub mod qobject {
         /// A global call key was pressed (its id in global_shortcuts).
         #[qsignal]
         fn global_shortcut(self: Pin<&mut CallBackend>, id: QString);
+        /// The voice recording has started, or its microphone didn't open.
+        #[qsignal]
+        fn voice_capture_started(self: Pin<&mut CallBackend>, ok: bool);
         #[qsignal]
         fn voice_capture_result(self: Pin<&mut CallBackend>, result: QString);
 
@@ -1686,12 +1690,41 @@ pub mod qobject {
 
 use super::camera_switch::Switched;
 use super::*;
+use crate::device_slot::DeviceSlot;
+use std::sync::Mutex;
+use teams_cli::calling::audio_test;
 
 /// How long a failed invite's row says why before it goes (Teams shows it
 /// while the participant leaves the roster; not measured).
 const INVITE_FAILED_SHOWN: std::time::Duration = std::time::Duration::from_secs(10);
 
 domain::domain_slot!(CALL, qobject::CallBackend);
+
+/// "Test mic and speaker": the looping test sound and the microphone's
+/// playback; the pre-join's level meter; Recognition's voice recording.
+static TEST_TONE: Mutex<DeviceSlot<audio_test::Running>> = Mutex::new(DeviceSlot::new());
+static TEST_MONITOR: Mutex<DeviceSlot<audio_test::Running>> = Mutex::new(DeviceSlot::new());
+static TEST_METER: Mutex<DeviceSlot<audio_test::Running>> = Mutex::new(DeviceSlot::new());
+static VOICE_CAPTURE: Mutex<DeviceSlot<VoiceCapture>> = Mutex::new(DeviceSlot::new());
+
+/// Teams' test sound, fetched from its CDN once.
+async fn test_sound() -> anyhow::Result<std::sync::Arc<Vec<[i16; 2]>>> {
+    static SOUND: tokio::sync::OnceCell<std::sync::Arc<Vec<[i16; 2]>>> =
+        tokio::sync::OnceCell::const_new();
+    let sound = SOUND
+        .get_or_try_init(|| async {
+            let bytes = reqwest::get(audio_test::TONE_URL)
+                .await?
+                .error_for_status()?
+                .bytes()
+                .await?;
+            audio_test::parse_wav(&bytes)
+                .map(std::sync::Arc::new)
+                .ok_or_else(|| anyhow::anyhow!("the test sound isn't 16-bit 48 kHz PCM"))
+        })
+        .await?;
+    Ok(sound.clone())
+}
 
 /// Teams' answer to joining a meeting (TASK-0894): on the call's first
 /// connected state, the meeting's chat unmuted as your settings have it
@@ -3951,88 +3984,51 @@ impl qobject::CallBackend {
     }
 
     pub fn audio_test_tone(mut self: Pin<&mut Self>, on: bool) {
-        use teams_cli::calling::audio_test;
-        let (generation, sound) = {
-            let mut t = audio_test().lock().unwrap_or_else(|e| e.into_inner());
-            t.tone = None;
-            t.generation += 1;
-            (t.generation, t.sound.clone())
-        };
         if !on {
+            drop(DeviceSlot::stop(&TEST_TONE));
             self.set_audio_test_state("tone", "");
-            return;
-        }
-        if let Some(sound) = sound {
-            let running = audio_test::play_loop(sound);
-            let ok = running.is_some();
-            audio_test().lock().unwrap_or_else(|e| e.into_inner()).tone = running;
-            self.set_audio_test_state("tone", if ok { "playing" } else { "error" });
             return;
         }
         self.as_mut().set_audio_test_state("tone", "loading");
         let qt = self.qt_thread();
-        runtime().spawn(async move {
-            let fetched = async {
-                let bytes = reqwest::get(audio_test::TONE_URL)
-                    .await?
-                    .error_for_status()?
-                    .bytes()
-                    .await?;
-                audio_test::parse_wav(&bytes)
-                    .ok_or_else(|| anyhow::anyhow!("the test sound isn't 16-bit 48 kHz PCM"))
-            }
-            .await;
-            let state = match fetched {
-                Ok(pcm) => {
-                    let sound = std::sync::Arc::new(pcm);
-                    let mut t = audio_test().lock().unwrap_or_else(|e| e.into_inner());
-                    t.sound = Some(sound.clone());
-                    if t.generation != generation {
-                        return;
-                    }
-                    t.tone = audio_test::play_loop(sound);
-                    if t.tone.is_some() { "playing" } else { "error" }
-                }
+        DeviceSlot::start(
+            &TEST_TONE,
+            || match runtime().block_on(test_sound()) {
+                Ok(sound) => audio_test::play_loop(sound),
                 Err(e) => {
                     tracing::warn!("test sound: {}", short_error(&e));
-                    "error"
+                    None
                 }
-            };
-            let _ = qt.queue(move |this| this.set_audio_test_state("tone", state));
-        });
+            },
+            move |turn, ok| {
+                let _ = qt.queue(move |this| {
+                    if DeviceSlot::is_current(&TEST_TONE, turn) {
+                        this.set_audio_test_state("tone", if ok { "playing" } else { "error" });
+                    }
+                });
+            },
+        );
     }
 
     pub fn audio_test_monitor(mut self: Pin<&mut Self>, on: bool) {
-        use teams_cli::calling::audio_test;
-        let generation = {
-            let mut t = audio_test().lock().unwrap_or_else(|e| e.into_inner());
-            t.monitor = None;
-            t.monitor_generation += 1;
-            t.monitor_generation
-        };
         if !on {
+            drop(DeviceSlot::stop(&TEST_MONITOR));
             self.set_audio_test_state("monitor", "");
             return;
         }
         self.as_mut().set_audio_test_state("monitor", "starting");
         let qt = self.qt_thread();
-        // Opening the devices takes a moment: off the UI thread.
-        std::thread::spawn(move || {
-            let ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let running = audio_test::monitor(ready);
-            let ok = running.is_some();
-            {
-                let mut t = audio_test().lock().unwrap_or_else(|e| e.into_inner());
-                // Stopped (or restarted) meanwhile: this one closes again.
-                if t.monitor_generation != generation {
-                    return;
-                }
-                t.monitor = running;
-            }
-            let _ = qt.queue(move |this| {
-                this.set_audio_test_state("monitor", if ok { "ready" } else { "error" })
-            });
-        });
+        DeviceSlot::start(
+            &TEST_MONITOR,
+            || audio_test::monitor(std::sync::Arc::default()),
+            move |turn, ok| {
+                let _ = qt.queue(move |this| {
+                    if DeviceSlot::is_current(&TEST_MONITOR, turn) {
+                        this.set_audio_test_state("monitor", if ok { "ready" } else { "error" });
+                    }
+                });
+            },
+        );
     }
 
     pub fn start_global_shortcuts(self: Pin<&mut Self>) {
@@ -4077,23 +4073,11 @@ impl qobject::CallBackend {
     }
 
     pub fn audio_test_meter(self: Pin<&mut Self>, on: bool) {
-        let generation = {
-            let mut t = audio_test().lock().unwrap_or_else(|e| e.into_inner());
-            t.meter = None;
-            t.meter_generation += 1;
-            t.meter_generation
-        };
-        if !on {
-            return;
+        if on {
+            DeviceSlot::start(&TEST_METER, audio_test::meter, |_, _| {});
+        } else {
+            drop(DeviceSlot::stop(&TEST_METER));
         }
-        std::thread::spawn(move || {
-            let running = teams_cli::calling::audio_test::meter();
-            let mut t = audio_test().lock().unwrap_or_else(|e| e.into_inner());
-            // Closed (or reopened) meanwhile: this one lets go again.
-            if t.meter_generation == generation {
-                t.meter = running;
-            }
-        });
     }
 
     pub fn load_recognition(self: Pin<&mut Self>) {
@@ -4306,61 +4290,33 @@ impl qobject::CallBackend {
         face_session().lock().unwrap().clear();
     }
 
-    pub fn voice_capture_start(self: Pin<&mut Self>, mic: &QString) -> bool {
-        let mic = mic.to_string();
-        let mut slot = voice_capture().lock().unwrap();
-        if slot.is_some() {
-            return true;
-        }
-        let previous = teams_cli::calling::audio::preferred_devices();
-        if !mic.is_empty() && Some(&mic) != previous.0.as_ref() {
-            teams_cli::calling::audio::set_preferred_devices(Some(mic), previous.1.clone());
-        }
-        let Some((capture, frames)) = teams_cli::calling::audio::AudioCapture::start_at(16000)
-        else {
-            teams_cli::calling::audio::set_preferred_devices(previous.0, previous.1);
-            return false;
-        };
-        let samples = std::sync::Arc::new(std::sync::Mutex::new(Vec::<i16>::new()));
-        let sink = samples.clone();
-        std::thread::spawn(move || {
-            while let Ok(f) = frames.recv() {
-                if let Ok(mut s) = sink.lock() {
-                    s.extend_from_slice(&f);
-                }
-            }
-        });
-        *slot = Some(VoiceCapture {
-            _capture: capture,
-            samples,
-            previous,
-        });
-        true
+    pub fn voice_capture_start(self: Pin<&mut Self>, mic: &QString) {
+        let mic = Some(mic.to_string()).filter(|m| !m.is_empty());
+        let qt = self.qt_thread();
+        DeviceSlot::start(
+            &VOICE_CAPTURE,
+            move || VoiceCapture::start(mic),
+            move |turn, ok| {
+                let _ = qt.queue(move |this| {
+                    if DeviceSlot::is_current(&VOICE_CAPTURE, turn) {
+                        this.voice_capture_started(ok);
+                    }
+                });
+            },
+        );
     }
 
     pub fn voice_capture_end(self: Pin<&mut Self>) {
-        let Some(cap) = voice_capture().lock().unwrap().take() else {
+        let Some(VoiceCapture { _capture, samples }) = DeviceSlot::stop(&VOICE_CAPTURE) else {
             return;
         };
-        let VoiceCapture {
-            _capture,
-            samples,
-            previous,
-        } = cap;
         drop(_capture);
-        teams_cli::calling::audio::set_preferred_devices(previous.0, previous.1);
         let pcm = samples.lock().map(|s| s.clone()).unwrap_or_default();
         self.enroll_voice(api::biometric::wav_16k(&pcm));
     }
 
     pub fn voice_capture_cancel(self: Pin<&mut Self>) {
-        if let Some(VoiceCapture {
-            _capture, previous, ..
-        }) = voice_capture().lock().unwrap().take()
-        {
-            drop(_capture);
-            teams_cli::calling::audio::set_preferred_devices(previous.0, previous.1);
-        }
+        drop(DeviceSlot::stop(&VOICE_CAPTURE));
     }
 
     pub fn voice_capture_file(self: Pin<&mut Self>, path: &QString) {
