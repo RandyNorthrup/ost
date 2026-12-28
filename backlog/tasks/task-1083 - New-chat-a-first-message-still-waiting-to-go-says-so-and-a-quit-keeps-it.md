@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@finisher-agent'
 created_date: '2026-12-24T07:06:00Z'
-updated_date: '2026-12-28T07:18:00Z'
+updated_date: '2026-12-28T11:35:00Z'
 labels:
   - desktop
   - chat
@@ -114,4 +114,8 @@ Decided with the coordinator (2026-12-24, plan on 0.6.5's send paths): #1's line
 - Main has another device's text join a draft with nothing written in it since TASK-1034 (#1238): it comes into the box the way another device's draft does, so a held message there waits behind it, with its files (that way is tested; that this draft takes it is read, not tested).
 
 - Built so far (#1175): #3 to #6, and #1 and #2 as far as tests can show them. Open: the line in the real window (#1) and a real restart, signed in, with a first message waiting (#2).
+
+- Codex's security review of 8f513d6a1 found the window the notes above call known: where a held file leads was asked of its path, and the upload opened the path again. Closed: the file is opened once (held::opened), asked where the open file is, and that one is uploaded (upload_opened_for_chat), its size and time taken from it. A pipe in its place is refused, not waited for. Tried before the fix, in a small program: with the check on the path, a link swapped in was read within a millisecond.
+- Tests for it: three in held_tests.rs (one swaps the file and a link all the time while it's opened), one each for a work and a personal account's upload. Red when they should be: with the check, the hand-over and the upload back on the path, 4 tests (the swap, both uploads, and the one that reads the order in the source); without O_NONBLOCK, without O_NOFOLLOW and with the path's size and time, one test each.
+- Joined with #1245, which shares a file only once all are up: run on Ubuntu 26.04 on main 1f160b7ea6: 1865 desktop, 156 ost-vfx and 5257 engine tests passed, clippy with and without the desktop's test feature, format. The run before, on main 1b77822186, had one desktop test red, files_are_shared_after_the_uploads_and_before_the_message: it reads the source and looked for the upload under its old name in send_files_in; it names the new one now. returned_files.test.mjs, which reads the same place, was corrected after the run: a file uploaded already still goes as its record (red with the lookup, the record or the single upload taken out).
 <!-- SECTION:NOTES:END -->
