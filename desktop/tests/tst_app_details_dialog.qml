@@ -65,7 +65,7 @@ Item {
             developer_url: "https://www.atlassian.com",
             icon: "",
             short_description: "Track issues and collaborate on projects.",
-            description: "<p>Bring your team's Jira issues into Teams.</p>",
+            description: opts.description || "<p>Bring your team's Jira issues into Teams.</p>",
             version: "2.4.0",
             privacy_url: opts.privacy !== undefined ? opts.privacy : "https://www.atlassian.com/legal/privacy-policy",
             terms_url: opts.terms !== undefined ? opts.terms : "https://www.atlassian.com/legal/terms",
@@ -77,15 +77,15 @@ Item {
             blocked: false,
             agent: agent,
             screenshots: shots,
-            capabilities: [
+            capabilities: opts.short ? [] : [
                 { icon: "sparkle-20", title: "Agent", description: "Chat to get answers." },
                 { icon: "tab-desktop-20", title: "Tab", description: "Collaborate in a channel." }
             ],
-            permissions: [
+            permissions: opts.short ? [] : [
                 { title: "Permission to read and access", groups: [{ icon: "person", title: "Information related to you", items: ["Read your profile"] }] },
                 { title: "Permission to perform these actions", groups: [{ icon: "settings", title: "Content and settings", items: ["Update tab settings"] }] }
             ],
-            languages: ["English (United States)", "Deutsch", "Français"],
+            languages: opts.short ? [] : ["English (United States)", "Deutsch", "Français"],
             language_first: "English (United States)",
             rating: rated ? { average: "4.3", count: 120, count_text: "120", stars: [70, 20, 15, 10, 5] }
                           : { average: "", count: 0, count_text: "0", stars: [0, 0, 0, 0, 0] },
@@ -133,7 +133,7 @@ Item {
             })
             appHostBackend.appSimilarJson = JSON.stringify({
                 app: d.id,
-                apps: [
+                apps: opts.short ? [] : [
                     { id: "sim-1", name: "Trello", short: "Visual boards", icon: "" },
                     { id: "sim-2", name: "Confluence", short: "Team docs", icon: "" }
                 ]
@@ -502,6 +502,79 @@ Item {
             mouseClick(privacy, privacy.width / 2, privacy.height / 2)
             compare(opened().length, 3)
         }
+
+        // ---- Jumps to a section ----
+        // A fact's tile and the footer's "permissions" bring their section
+        // right under the 80 px header, as Teams does: its first line is
+        // never behind the header, nor out of view.
+        function test_a_section_jumped_to_stands_below_the_header_data() {
+            const jumps = [
+                { from: "4.3", to: "Reviews" },
+                { from: "12K+", to: "Reviews" },
+                { from: "Includes an agent", to: "Capabilities in Teams" },
+                { from: "Works in", to: "Capabilities in Teams" },
+                { from: "Free", to: "Details" },
+                { from: "permissions", to: "Permissions overview" }
+            ]
+            const rows = []
+            for (const j of jumps) {
+                rows.push({ tag: j.from + ", full size", jump: j })
+                rows.push({ tag: j.from + ", smallest window", jump: j, small: true })
+                rows.push({ tag: j.from + ", High contrast", jump: j, hc: true })
+            }
+            return rows
+        }
+        function jump(from) {
+            const links = stops(footer()).filter(it => it.Accessible.name === from)
+            const stop = links.concat(all(it => it.objectName === "stat-tile" && it.Accessible.name.indexOf(from) === 0))[0]
+            verify(stop, "a stop to press: " + from)
+            byName("app-details-flick").contentY = 0
+            stop.forceActiveFocus(Qt.TabFocusReason)
+            keyClick(Qt.Key_Return)
+        }
+        // Where the section's first line stands in the page's view, and how
+        // much of that view the header covers.
+        function lineAndHeader(title) {
+            const flick = byName("app-details-flick"), header = byName("sticky-close").parent
+            const line = walk(flick, it => it.text === title && it.font && it.font.pixelSize === 16 && isVisibleInTree(it), [], new Set())
+            compare(line.length, 1, "one heading " + title)
+            const y = line[0].mapToItem(flick, 0, 0).y
+            return { top: y, bottom: y + line[0].height, view: flick.height, at: flick.contentY, end: flick.contentHeight - flick.height,
+                     covered: header.visible ? header.mapToItem(flick, 0, header.height).y : 0 }
+        }
+        function test_a_section_jumped_to_stands_below_the_header(data) {
+            theme.highContrast = !!data.hc
+            if (data.small) { top.width = 800; top.height = 600 }
+            openWith({ description: "<p>" + "A long story about what this app does for you. ".repeat(60) + "</p>" })
+            tryVerify(() => stops(footer()).length === 3)
+            jump(data.jump.from)
+            const l = lineAndHeader(data.jump.to), said = JSON.stringify(l)
+            verify(l.at > 100 && l.covered > 0, "the header is there: " + said)
+            verify(l.top >= l.covered, "nothing of the line is behind the header: " + said)
+            verify(l.bottom <= l.view, "the line is in view: " + said)
+            if (l.at < l.end) compare(l.top, 80, "right under the header: " + said)
+        }
+        // The header comes once the page is scrolled further than it is high.
+        function test_when_the_header_comes() {
+            openWith()
+            const header = byName("sticky-close").parent
+            dialog.scrollForTest(80)
+            compare(header.visible, false)
+            dialog.scrollForTest(81)
+            compare(header.visible, true)
+        }
+        // So little to scroll that the header doesn't come: the line is in
+        // view all the same.
+        function test_a_jump_on_a_short_page() {
+            openWith({ short: true, rated: false, agent: false, shots: [] })
+            tryVerify(() => stops(footer()).length === 3)
+            jump("Free")
+            const l = lineAndHeader("Details"), said = JSON.stringify(l)
+            verify(l.at > 0 && l.at === l.end, "as far as the page goes: " + said)
+            compare(l.covered, 0, "no header: " + said)
+            verify(l.top >= 0 && l.bottom <= l.view, "the line is in view: " + said)
+        }
+
         // A link that wraps is one stop over both of its parts; two links to
         // one page stay two.
         function test_footer_links_that_wrap_data() {

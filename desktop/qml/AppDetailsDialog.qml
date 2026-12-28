@@ -19,8 +19,9 @@ import QtQuick.Controls.Basic
 //   short and long descriptions; "Capabilities in Teams"; Reviews (AppSource
 //   rating, histogram, the two best reviews); Permissions overview; Details;
 //   More like this.
-// - Scrolled past the hero, a sticky 80 px header shows the tile (40),
-//   name and close, with a brand scroll-progress line under it.
+// - Scrolled more than 80 px, a sticky 80 px header shows the tile (40),
+//   name and close, with a brand scroll-progress line under it. A section
+//   jumped to stands right below it.
 // - Views: All reviews (sort, report), Permissions, and Write a review.
 //   Each has a Back button and the app's name over the view's title.
 //   Opening an app from More like this adds Back to the main view.
@@ -199,13 +200,23 @@ Popup {
         for (let p = item; p; p = p.parent) if (p === ancestor) return true
         return false
     }
+    // The sticky header covers the top of the page once that is scrolled
+    // further than the header is high (Teams 26334, 571721: 80 px).
+    readonly property int stickyHeight: 80
+    readonly property bool stickyShown: mainFlick.contentY > stickyHeight
     function revealIn(flick, item) {
         if (!flick || !item || !isInside(flick.contentItem, item)) return
         const p = item.mapToItem(flick.contentItem, 0, 0)
-        const topPad = flick === mainFlick && flick.contentY > 100 ? 96 : 16
+        const topPad = flick === mainFlick && stickyShown ? stickyHeight + 16 : 16
         const maxY = Math.max(0, flick.contentHeight - flick.height)
         if (p.y < flick.contentY + topPad) flick.contentY = Math.max(0, p.y - topPad)
         else if (p.y + item.height > flick.contentY + flick.height - 16) flick.contentY = Math.min(maxY, p.y + item.height - flick.height + 16)
+    }
+    // A fact's tile and the footer's "permissions" bring their section right
+    // under the sticky header, as Teams' scrollToSection; the focus stays.
+    function goToSection(section) {
+        const y = section.mapToItem(mainFlick.contentItem, 0, 0).y - stickyHeight
+        mainFlick.contentY = Math.max(0, Math.min(y, mainFlick.contentHeight - mainFlick.height))
     }
     function revealFocused(item) {
         if (root.view === "main") revealIn(mainFlick, item)
@@ -684,7 +695,7 @@ Popup {
                                 readonly property Item target: statTile.modelData.kind === "rating" || (statTile.modelData.kind === "installs" && reviewsHead.shown) ? reviewsHead
                                     : statTile.modelData.kind === "agent" || statTile.modelData.kind === "works" ? (caps.visible ? caps : null)
                                     : statTile.modelData.kind === "pricing" ? detailsSec : null
-                                function go() { if (target) mainFlick.contentY = Math.max(0, Math.min(target.y - 24, mainFlick.contentHeight - mainFlick.height)) }
+                                function go() { if (target) root.goToSection(target) }
                                 HoverHandler { cursorShape: statTile.target ? Qt.PointingHandCursor : Qt.ArrowCursor }
                                 TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; enabled: !!statTile.target; onTapped: statTile.go() }
                                 activeFocusOnTab: !!target || statTile.activeFocus
@@ -951,10 +962,10 @@ Popup {
             // The sticky header, once the hero has scrolled away.
             Rectangle {
                 x: root.ui.highContrast ? 1 : 0; y: root.ui.highContrast ? 1 : 0
-                width: parent.width - (root.ui.highContrast ? 2 : 0); height: 80 - (root.ui.highContrast ? 1 : 0)
+                width: parent.width - (root.ui.highContrast ? 2 : 0); height: root.stickyHeight - (root.ui.highContrast ? 1 : 0)
                 radius: root.ui.highContrast ? 7 : 8
                 color: root.ui.surface
-                visible: mainFlick.contentY > 100
+                visible: root.stickyShown
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 8; color: root.ui.surface }
                 IconButton { visible: page.hasBack; x: root.marginX; y: 24; icon: "chevron-left-20"; tip: qsTr("Back"); onClicked: root.history.length > 0 ? root.back() : root.leaveToStore() }
                 AppTile { id: stickyTile; x: root.marginX + (page.hasBack ? 42 : 0); y: 20; width: 40; height: 40; src: root.d ? root.d.icon : "" }
@@ -993,7 +1004,7 @@ Popup {
                     objectName: "agreement"
                     x: root.marginX; anchors.verticalCenter: parent.verticalCenter
                     permissionsLink: true
-                    onPermissions: mainFlick.contentY = Math.min(perms.y - 24, mainFlick.contentHeight - mainFlick.height)
+                    onPermissions: root.goToSection(perms)
                 }
             }
 

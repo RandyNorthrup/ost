@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-11T23:55:00Z'
-updated_date: '2026-12-27T18:02:00Z'
+updated_date: '2026-12-28T06:19:00Z'
 labels:
   - parity
   - desktop
@@ -45,4 +45,7 @@ State check 2026-12-26 (meetx, main babc5d5f7): nothing of it is on main (no App
 - Open: #3, side by side with Teams in Light, Dark and High contrast. To measure there: the page's sections are 773 wide in OST.
 
 - 2026-12-27: #1 and #2 are proven by tst_app_details_dialog.qml (18 of 18 on Qt 6.10.2 and 6.11.2), three Rust tests and 20 of 20 red drills in a cloud run with the whole suite (215 of 215 QML test files).
+
+- 2026-12-28 (found by the review of #1243): a section jumped to from a fact's tile or the footer's "permissions" stood 24 px below the page's top, its heading behind the 80 px header. It now stands right below the header, as in Teams (web build 26334: 80 px, the header there once the page is scrolled more than 80 px, the focus not moved), in one place, goToSection. tst_app_details_dialog.qml: 15 of its 18 jumps were red before (Details stood lower, at the page's end), and the header came at 100 px.
+- Open beside #3: Teams scrolls smoothly to the section, OST jumps.
 <!-- SECTION:NOTES:END -->
