@@ -72,6 +72,7 @@ mod qml_cache_key;
 mod qml_list;
 mod qt_env;
 mod report_files;
+mod restart_fds;
 mod rich_text;
 mod room_ble;
 mod room_host;
@@ -1484,7 +1485,6 @@ fn first_audio_devices(
             )
         });
         move || -> std::io::Error {
-            use std::os::unix::process::CommandExt;
             let mut cmd = match cmd {
                 Ok(c) => c,
                 Err(e) => return e,
@@ -1527,7 +1527,7 @@ fn first_audio_devices(
             if unsafe { ost_quit_signal_seen() } {
                 return audio_start::quit_requested();
             }
-            let err = cmd.exec();
+            let err = restart_fds::exec(cmd);
             // (Not started again: the socket back, or a second launch would
             // start a second OST.)
             if single {
@@ -1629,6 +1629,9 @@ const AUTOSTART_FLAG: &str = "--autostart";
 /// Without it, a package missing Qt WebEngine's helper process, resources or
 /// locales starts fine and aborts only at its first web page.
 const CHECK_WEB_FLAG: &str = "--check-web";
+/// The run's quit restarts OST once (tools/ci/audio-start-test.sh).
+#[cfg(feature = "test-harness")]
+const RESTART_TEST_FLAG: &str = "--restart-test";
 
 /// Theme.qml's modes: a harness run's --theme=<mode> (Main.qml's
 /// Theme.forced) must be one of them.
@@ -1898,6 +1901,9 @@ fn main() {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(pdf_child::CHILD_FLAG)) {
         pdf_child::child_main();
     }
+    // What OST was started with stays open over a restart, nothing else
+    // does: read before OST opens anything (restart_fds.rs).
+    restart_fds::note();
     // The bundled Qt (AppImage, tarball, ost-bin): no variable may point it
     // at the system's Qt, which crashed it at start; their values go back
     // to the programs OST starts. Before any thread exists (qt_env.rs).
@@ -2228,6 +2234,8 @@ fn main() {
             std::thread::sleep(std::time::Duration::from_secs(3600));
         }
     }
+    // After a restart: the earlier run's child processes, as they end.
+    restart_fds::collect_old_children();
     // Qt Multimedia's audio devices, made now, before the backend and the
     // window's load, and timed: Qt's PipeWire backend can wait for good in
     // its first device list. Not back in 8 s: the first start starts OST
@@ -2525,6 +2533,19 @@ fn main() {
     // signal, Sign out, Refresh license, another account's restart): every
     // call of this process is ended before anything goes (TASK-1153).
     backend::end_every_call_at_exit();
+    // --restart-test (with --quit-signal-test): this run's quit restarts OST
+    // as Save and restart does, once: the new run comes without the flag
+    // (tools/ci/audio-start-test.sh).
+    #[cfg(feature = "test-harness")]
+    let args: Vec<String> = {
+        if args.iter().any(|a| a == RESTART_TEST_FLAG) {
+            backend::request_restart_for_test();
+        }
+        args.iter()
+            .filter(|a| *a != RESTART_TEST_FLAG)
+            .cloned()
+            .collect()
+    };
     // Main.qml didn't load (a damaged install, TASK-1137): from here on
     // another launch starts by itself, as this one has no window to show. It
     // waits for this process's instance lock, so the rest of the way out
@@ -2648,11 +2669,10 @@ fn main() {
     if backend::restart_requested()
         && let Ok(exe) = std::env::current_exe().map(|e| backend::installed_path(&e))
     {
-        use std::os::unix::process::CommandExt;
         if single {
             release_instance_socket();
         }
-        let err = restart_command(exe, &args, link.as_deref(), qt_env::kept()).exec();
+        let err = restart_fds::exec(restart_command(exe, &args, link.as_deref(), qt_env::kept()));
         tracing::warn!("restart failed: {err}");
     }
     // Tear down our own Qt objects while the application still exists: the
@@ -2944,6 +2964,7 @@ mod tests {
                 "--audio-start-stall-test=1",
             ),
             (&["--quit-signal-slow-test"], "--quit-signal-slow-test"),
+            (&["--restart-test"], "--restart-test"),
             (&["--single-instance-test"], "--single-instance-test"),
             (
                 &["--audio-start-await-lines=2"],

@@ -12601,6 +12601,14 @@ pub fn restart_requested() -> bool {
     RESTART.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// --restart-test (tools/ci/audio-start-test.sh): this run ends by
+/// restarting, as Save and restart does.
+#[cfg(feature = "test-harness")]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub fn request_restart_for_test() {
+    RESTART.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// The embedded pages' web profile storage name (Main.qml's
 /// webAppsProfile): one per OST profile, so two accounts never share
 /// cookies or site data ("ost-apps", "ost-apps-{OST_PROFILE}").

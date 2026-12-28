@@ -29,12 +29,19 @@
 #      exec (held 4 s there, --audio-start-exec-hold-test, as a slow drain
 #      of the instance socket would): no attempt 2, the desktop not told; OST
 #      ends by the signal (Codex on #1070).
-#   5. A session bus that takes connections and never answers (TASK-1349,
+#   5. A restart as Save and restart does it, from a run with Qt WebEngine's
+#      page open (--restart-test: that run's quit restarts OST, once): the
+#      new run begins with the first one's descriptors, not with those Qt and
+#      Chromium opened in between (desktop/src/restart_fds.rs), and opens its
+#      page.
+#   6. A session bus that takes connections and never answers (TASK-1349,
 #      silent_bus.rs), as a signed-in start on a desktop meets it: Qt on a
 #      screen (Xvfb), PipeWire's realtime module (where it is installed) and
 #      the keyring each wait for that bus for good. OST's own window (its
 #      real Main.qml), with no restart; and no wait for the bus at the end.
 #      Without Xvfb this one isn't run, which CI doesn't accept.
+# Every OST here is started with descriptor 9 open: it stays so over both
+# kinds of restart, as the AppImage's runtime needs of its own.
 #
 #   sh tools/ci/audio-start-test.sh [ost-desktop binary]
 set -u
@@ -53,7 +60,7 @@ start() {
   env ${start_env:-} HOME="$d/home" XDG_RUNTIME_DIR="$d/home/run" XDG_CONFIG_HOME="$d/home/config" XDG_STATE_HOME="$d/home/state" \
     XDG_CACHE_HOME="$d/home/cache" XDG_DATA_HOME="$d/home/data" BROWSER=/bin/true RUST_LOG=info \
     QT_QPA_PLATFORM="${platform:-offscreen}" QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 \
-    "$bin" "$@" > "$d/out" 2>&1 &
+    "$bin" "$@" > "$d/out" 2>&1 9< /dev/null &
   pid=$!
 }
 waitfor() {  # waitfor <text> <what> [s]; a second restart meanwhile fails test $t at once
@@ -102,6 +109,7 @@ echo "$two" | grep -q '"--autostart"' || fail "1: --autostart didn't survive the
 fds1=$(echo "$one" | sed 's/.*fds at start: \(.*\), marker.*/\1/')
 fds2=$(echo "$two" | sed 's/.*fds at start: \(.*\), marker.*/\1/')
 [ "$fds1" = "$fds2" ] || fail "1: attempt 2 began with descriptors $fds2, attempt 1 with $fds1"
+case " $fds2 " in *" 9 "*) ;; *) fail "1: descriptor 9, open when OST was started, isn't in its restart ($fds2)" ;; esac
 grep -q 'audio-start-test: attempt 2 stalls' "$d/out" && fail "1: attempt 2 stalled"
 grep -q 'audio-start-test: only [0-9]* of 2 launch line' "$d/out" && fail "1: the restart didn't see both launches' lines within 60 s"
 [ "$(count 'audio-start-test: handed over before the restart: link$')" = 1 ] || fail "1: the link handed over during the stall didn't reach attempt 2 once"
@@ -162,19 +170,38 @@ grep -q 'a quit signal came before starting again' "$d/out" || fail "4: no line 
 grep -q 'told the desktop OST waits' "$d/out" && fail "4: the desktop told after SIGTERM"
 echo "4: SIGTERM before the exec: no second start, nothing told, ended by the signal (143)"
 
-# 5. A session bus that never answers: OST's window, without a restart.
+# 5. Save and restart's restart: the descriptors the first run began with.
 t=5
+start --quit-signal-test --audio-start-stall-test=99 --restart-test
+waitfor 'check-web: staying' "its page opened"
+kill -TERM "$pid"
+i=0
+until [ "$(count 'check-web: staying')" = 2 ]; do
+  kill -0 "$pid" 2>/dev/null || fail "5: ost-desktop ended instead of restarting"
+  i=$((i + 1)); [ $i -lt 240 ] || fail "5: no page in the restarted OST after 120 s"
+  sleep 0.5
+done
+[ "$(count 'audio-start-test: attempt 1, fds')" = 2 ] || fail "5: not exactly one restart"
+fds1=$(grep 'audio-start-test: attempt 1, fds' "$d/out" | sed -n '1s/.*fds at start: \(.*\), marker.*/\1/p')
+fds2=$(grep 'audio-start-test: attempt 1, fds' "$d/out" | sed -n '2s/.*fds at start: \(.*\), marker.*/\1/p')
+[ -n "$fds1" ] || fail "5: the first run's descriptors not read"
+[ "$fds1" = "$fds2" ] || fail "5: the restarted OST began with descriptors $fds2, the first run with $fds1"
+quit 5
+echo "5: Save and restart's restart: one, with the first run's descriptors only ($fds2), its page opened"
+
+# 6. A session bus that never answers: OST's window, without a restart.
+t=6
 if ! command -v Xvfb > /dev/null; then
-  [ -z "${CI:-}" ] || fail "5: no Xvfb"
-  echo "5: NOT RUN: no Xvfb"
+  [ -z "${CI:-}" ] || fail "6: no Xvfb"
+  echo "6: NOT RUN: no Xvfb"
   rm -rf "$d"; exit 0
 fi
 Xvfb -displayfd 3 -screen 0 1280x800x24 -nolisten tcp 3> "$d/display" > "$d/xvfb.out" 2>&1 &
 screen=$!
-until [ -s "$d/display" ]; do kill -0 "$screen" || fail "5: no Xvfb: $(cat "$d/xvfb.out")"; sleep 0.1; done
+until [ -s "$d/display" ]; do kill -0 "$screen" || fail "6: no Xvfb: $(cat "$d/xvfb.out")"; sleep 0.1; done
 python3 "$(dirname "$0")/../../desktop/packaging/stand_in_bus.py" "$d/silent-bus" silent &
 bus=$!
-until [ -S "$d/silent-bus" ]; do kill -0 "$bus" || fail "5: no stand-in bus"; sleep 0.1; done
+until [ -S "$d/silent-bus" ]; do kill -0 "$bus" || fail "6: no stand-in bus"; sleep 0.1; done
 : > "$d/commands"
 start_env="DISPLAY=:$(cat "$d/display") XDG_CURRENT_DESKTOP=GNOME DBUS_SESSION_BUS_ADDRESS=unix:path=$d/silent-bus"
 platform=xcb
@@ -184,10 +211,10 @@ start "--rc-commands=$d/commands"
 start_env=; platform=; config=
 waitfor 'RC state' "its window's page was there"
 took=$(($(date +%s) - begun))
-grep -q "session bus: it takes connections and doesn't answer" "$d/out" || fail "5: OST didn't notice the silent bus"
-grep -q "the keyring didn't open in" "$d/out" || fail "5: the sign-in's load didn't get to the keyring"
-[ "$(count 'audio device list not back')" = 0 ] || fail "5: the audio devices kept the start waiting"
-quit 5
+grep -q "session bus: it takes connections and doesn't answer" "$d/out" || fail "6: OST didn't notice the silent bus"
+grep -q "the keyring didn't open in" "$d/out" || fail "6: the sign-in's load didn't get to the keyring"
+[ "$(count 'audio device list not back')" = 0 ] || fail "6: the audio devices kept the start waiting"
+quit 6
 kill "$bus" "$screen"
-echo "5: a session bus that never answers: OST's window on a screen after $took s, signed in, no restart"
+echo "6: a session bus that never answers: OST's window on a screen after $took s, signed in, no restart"
 rm -rf "$d"
