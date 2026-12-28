@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@close-out-agent'
 created_date: '2026-12-24T06:30:00Z'
-updated_date: '2026-12-28T02:29:00Z'
+updated_date: '2026-12-28T03:59:00Z'
 labels:
   - compose
   - schedule
@@ -52,4 +52,8 @@ Known limit: a file from the cloud is shared with the chat when the message is s
 #1, read in the code of Teams 26334 on 2026-12-28 (its bundles, not seen live): a scheduled message is an ordinary sendMessage with scheduledSendTime in it, so its files go the same way as any message's. In a chat, each file without a link of its own is shared with the other members (getMessageWithFileShareLinks, an invite) before the message is posted: when it is scheduled, not when it goes out. Deleting a scheduled message calls deleteDraftMessage and nothing else; no take-back of the file's access was found on that path. What the service itself does with the access then can't be read there.
 
 OST does the same with a file from the cloud. A file from this device is shared from the moment it is attached, scheduled or not. Cancelling a scheduled message leaves either shared: the known limit above, kept on purpose as Teams' own behaviour (coordinator, 2026-12-28).
+
+A scheduled message of files alone (Codex on #1219): it goes to the service as a draft without content, and OST took a draft without content for one that was sent or deleted. Once scheduled, it wasn't in the list, so it couldn't be edited or deleted. Now its files tell it apart: it is listed until its time. After its time OST can't know whether it went, because nobody has seen whether the service takes the files off a draft it sent, as it does the text. So it isn't listed or edited from then on; a delete that was already waiting still goes out. Tests: a_message_of_files_alone_waits_until_its_time, files_alone_are_in_the_scheduled_list and a case in a_cancel_whose_time_came_goes_unless_the_list_proves_it_sent. All three are red with the old reading of the list.
+
+To look at live as well: a message of files alone while it waits, and its draft once the service has sent it.
 <!-- SECTION:NOTES:END -->
