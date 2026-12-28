@@ -2296,6 +2296,7 @@ fn main() {
             || a.starts_with("--net-guard-test")
             || a.starts_with("--box-pictures-")
             || a == "--glue-test"
+            || a == "--rtl-text-test"
             || a.starts_with("--a11y-press-test")
             || a == "--quit-signal-test"
             || a == CHECK_WEB_FLAG
@@ -2322,6 +2323,11 @@ fn main() {
     // --glue-test: the C++ glue QML calls, on their own (TASK-0591).
     #[cfg(feature = "test-harness")]
     let glue_test = args.iter().any(|a| a == "--glue-test");
+    // --rtl-text-test: where texts and fields' hints stand in a
+    // right-to-left window (src/i18n.cpp), without a language's catalogue
+    // (TASK-1401).
+    #[cfg(feature = "test-harness")]
+    let rtl_text_test = args.iter().any(|a| a == "--rtl-text-test");
     // --a11y-press-test: a screen reader's press on hand-made buttons
     // (TASK-1225); `=off` runs it without src/a11ypress.cpp's factory, the
     // red drill, which must fail. Some(true): with the factory.
@@ -2462,7 +2468,8 @@ fn main() {
         // --net-guard-test: rich text against the guards above;
         // --box-pictures-test: the message box's pictures through them;
         // --video-item-test / --video-item-bench: VideoFrame on its own;
-        // --glue-test: the C++ glue's QML items.
+        // --glue-test: the C++ glue's QML items; --rtl-text-test: texts in
+        // a right-to-left window.
         #[cfg(feature = "test-harness")]
         if let Some(run) = &guard_test {
             engine.load_data(
@@ -2482,6 +2489,19 @@ fn main() {
             engine.load_data(
                 &cxx_qt_lib::QByteArray::from(include_str!("glue_test.qml")),
                 &QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/GlueTest.qml"),
+            );
+        } else if rtl_text_test {
+            unsafe extern "C" {
+                /// The right-to-left layout alone (src/i18n.cpp,
+                /// test-harness builds).
+                fn ost_rtl_layout_for_test();
+            }
+            // SAFETY: the GUI thread, with the application made; it takes
+            // nothing.
+            unsafe { ost_rtl_layout_for_test() };
+            engine.load_data(
+                &cxx_qt_lib::QByteArray::from(include_str!("rtl_text_test.qml")),
+                &QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/RtlTextTest.qml"),
             );
         } else if a11y_press_test.is_some() {
             engine.load_data(
@@ -2612,7 +2632,7 @@ fn main() {
         unsafe { libc::_exit(exit_status(status)) };
     }
     #[cfg(feature = "test-harness")]
-    if glue_test || a11y_press_test.is_some() {
+    if glue_test || rtl_text_test || a11y_press_test.is_some() {
         drop(engine);
         drop(app);
         let _ = std::io::Write::flush(&mut std::io::stdout());

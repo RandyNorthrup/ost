@@ -613,6 +613,23 @@ jobs:
       # mirror (desktop/src/i18n.cpp's RtlLayout).
       - name: Video tiles read unmirrored right to left (offscreen)
         run: QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 120 target/debug/ost-desktop --video-item-test="$RUNNER_TEMP/video-item-test-rtl" --video-item-test-rtl
+      # Where texts and fields' hints stand right to left (qml:
+      # src/rtl_text_test.qml; desktop/src/i18n.cpp's RtlLayout, TASK-1401),
+      # on an English system and on an Arabic one, where Qt aligns an empty
+      # text by the system's direction. OST's own language stays English
+      # (else it would get Teams' Arabic texts from the network).
+      - name: Texts start at the right in a right-to-left window (offscreen)
+        run: |
+          mkdir -p "$RUNNER_TEMP/rtl-config/ost"
+          echo '{"regionalFollowOs":"false","appLanguage":"en-us"}' > "$RUNNER_TEMP/rtl-config/ost/desktop.json"
+          for system in "en_US left to right" "ar_SA right to left"; do
+            out="$(XDG_CONFIG_HOME="$RUNNER_TEMP/rtl-config" LC_ALL="${system%% *}.UTF-8" QT_IM_MODULE=compose \
+              QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 120 target/debug/ost-desktop --rtl-text-test 2>&1)" ||
+              { echo "$out"; exit 1; }
+            echo "$out"
+            grep -q "RTLTEXT input direction: ${system#* }" <<< "$out" ||
+              { echo "::error::the test didn't run on a system that writes ${system#* }"; exit 1; }
+          done
       # Rich text naming a local server, another host and files
       # outside OST's cache (an <img>, a CSS background-image, a table
       # background, Markdown, XMLHttpRequest): nothing reaches the server
