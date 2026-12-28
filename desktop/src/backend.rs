@@ -1764,6 +1764,8 @@ struct CallSlot {
     cancel_consult: Option<tokio::sync::oneshot::Sender<()>>,
     /// The screen picked to share, waiting for Teams to take our re-offer.
     share_pending: Option<PendingShare>,
+    /// The videos turned on in 1:1 calls that wait for the call's answer.
+    camera_starts: camera_switch::WaitingStarts,
     /// The meeting the pre-join window shows, joined hidden (Teams'
     /// preheat) until Join now or Cancel.
     preheat: Option<Preheat>,
@@ -4891,6 +4893,8 @@ impl std::ops::DerefMut for CallSlotGuard<'_> {
 impl Drop for CallSlotGuard<'_> {
     fn drop(&mut self) {
         end_share_of_a_gone_call(&mut self.0);
+        end_camera_starts_that_wait_no_more(&mut self.0);
+        CAMERA_START_WAITS.store(self.0.camera_starts.any(), Ordering::SeqCst);
         publish_call_ids(CallIds::of(&self.0));
         // A call that landed (joined, admitted, back from a breakout room)
         // with callbacks at an older address than the live session's: the
@@ -6228,6 +6232,21 @@ fn end_share_of_a_gone_call(slot: &mut CallSlot) {
         slot.share_pending = None;
         tracing::info!("share: its call ended before it started; the capture ends");
     }
+}
+
+/// Whether a video turned on in a 1:1 call still waits for the call's answer
+/// ([`CallSlot::camera_starts`], as the slot was last let go). The window
+/// shows your video off meanwhile.
+static CAMERA_START_WAITS: AtomicBool = AtomicBool::new(false);
+
+/// Lets go of the videos turned on whose re-offer waits for no answer any
+/// more: it couldn't be sent, was refused or let go (its call held for
+/// another), or its call is gone. Asked each time the slot is let go, as for
+/// a share.
+fn end_camera_starts_that_wait_no_more(slot: &mut CallSlot) {
+    let mut starts = std::mem::take(&mut slot.camera_starts);
+    starts.keep(|queue| media_by_queue(slot, queue).is_some_and(|c| c.reoffer_pending()));
+    slot.camera_starts = starts;
 }
 
 /// Our share's end told to the call whose operations go through `queue`,

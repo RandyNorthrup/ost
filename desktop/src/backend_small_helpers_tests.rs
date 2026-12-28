@@ -191,6 +191,28 @@ fn a_share_still_starting_ends_with_its_call() {
     assert!(asks < body.find("publish_call_ids(").unwrap());
 }
 
+/// A video turned on waits only as long as its call's re-offer does: refused,
+/// not sent or let go, or its call gone, nothing of it is left for a later
+/// one, and the window doesn't take it for starting any more.
+#[test]
+fn a_video_turned_on_waits_no_longer_than_its_re_offer() {
+    let call = ActiveCall::invited_for_tests(json!({ "links": {} }), None);
+    let queue = call.queue().clone();
+    let mut slot = CallSlot {
+        active: Some(call),
+        ..Default::default()
+    };
+    slot.camera_starts.offered(&queue, true);
+    assert!(slot.camera_starts.any());
+    end_camera_starts_that_wait_no_more(&mut slot);
+    assert!(!slot.camera_starts.any(), "its call waits for no answer");
+    assert!(!slot.camera_starts.answered(&queue));
+
+    slot.camera_starts.offered(&OpQueue::default(), true);
+    end_camera_starts_that_wait_no_more(&mut slot);
+    assert!(!slot.camera_starts.any(), "its call is gone");
+}
+
 /// TASK-1220: a share whose start is still on its way when Hold is pressed
 /// (its picker, a token, its turn in the call's queue) isn't offered to the
 /// held call, nor started in a held meeting: Resume would send it.

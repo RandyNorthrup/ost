@@ -462,6 +462,10 @@ pub mod qobject {
         /// camera again, without starting.
         #[qinvokable]
         fn turn_off_avatar(self: Pin<&mut CallBackend>);
+        /// Your video is starting: turned on, and not shown on yet (in a
+        /// 1:1 call, until the call has answered).
+        #[qinvokable]
+        fn camera_starting(self: &CallBackend) -> bool;
         #[qinvokable]
         fn avatar_camera(self: &CallBackend) -> bool;
         /// Muted: the avatar's lip sync rests.
@@ -2755,9 +2759,9 @@ impl qobject::CallBackend {
         }
         ost_vfx::avatar::set_active(on);
         tracing::info!(on, "avatar camera");
-        // Your video is only just starting, with your avatar: that goes on,
-        // your camera doesn't take its place.
-        if !on && *self.call_camera_pending() {
+        // Your camera takes your avatar's place only in a video you see on.
+        // One that is only just starting goes on with your avatar.
+        if !on && !*self.call_camera_on() {
             return;
         }
         // The camera is on: the avatar (or your camera) takes its place,
@@ -2773,6 +2777,10 @@ impl qobject::CallBackend {
             self.as_mut().toggle_camera();
         }
         self.set_avatar_camera(false);
+    }
+
+    pub fn camera_starting(&self) -> bool {
+        *self.call_camera_pending() || CAMERA_START_WAITS.load(Ordering::SeqCst)
     }
 
     pub fn avatar_camera(&self) -> bool {
@@ -7931,6 +7939,7 @@ impl qobject::CallBackend {
         let turn = CAMERA_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
         let latest = move || CAMERA_TURNS.load(Ordering::SeqCst) == turn;
         LAST_CAMERA_TURN.asked(on, generation);
+        let with_avatar = ost_vfx::avatar::active();
         calling::set_call_camera_pending(on);
         runtime().spawn(async move {
             /// What follows once the call slot is let go.
@@ -8038,9 +8047,16 @@ impl qobject::CallBackend {
                 Next::Reoffer => {
                     let auth = answered_call_auth().await;
                     media_op(|slot, queue| {
-                        shown_media(slot, queue)
-                            .filter(|c| is_expected(c, expected.as_deref()))
-                            .map(|mut c| c.offer_media_op(&auth, Reoffer::Camera(on)))
+                        let mut call = shown_media(slot, queue)
+                            .filter(|c| is_expected(c, expected.as_deref()))?;
+                        let op = call.offer_media_op(&auth, Reoffer::Camera(on));
+                        // What you turned on is what the answer starts. One
+                        // that couldn't be made (another still waits for its
+                        // answer) leaves that one's alone.
+                        if on && !op.is_failed() {
+                            slot.camera_starts.offered(queue, with_avatar);
+                        }
+                        Some(op)
                     })
                     .await
                     .unwrap_or_else(|| Err(anyhow::anyhow!("The call has ended")))
@@ -12338,6 +12354,11 @@ pub(crate) async fn reoffer_reply(
     // was answered after the meeting began asking doesn't start.
     let blocked = consent_blocks(slot);
     let mut ask = None;
+    // Whether what this answers was turned on with your avatar.
+    let with_avatar = MediaCall::of(slot)
+        .filter(|c| c.reoffer_pending())
+        .map(|c| c.queue().clone())
+        .is_some_and(|queue| slot.camera_starts.answered(&queue));
     let Some(mut call) = MediaCall::of(slot).filter(|c| c.reoffer_pending()) else {
         slot.share_pending = pending;
         return false;
@@ -12379,7 +12400,8 @@ pub(crate) async fn reoffer_reply(
         }
         Ok(ReofferStep::StartCamera) => {
             camera_start = true;
-            call.set_camera(true).map(|()| (Some(true), None))
+            let device = camera_switch::started_with(with_avatar, camera_device());
+            either!(&mut call, c => c.set_camera(true, device)).map(|()| (Some(true), None))
         }
         Ok(ReofferStep::Show(camera, sharing)) => Ok((camera, sharing)),
         Ok(ReofferStep::Refused(why)) => Err(anyhow::anyhow!(why)),
