@@ -145,8 +145,15 @@ Item {
             keyClick(Qt.Key_Return)
             keyClick(Qt.Key_Tab)
             onStop("Enter a reminder message here (optional)")
-            keyClick(Qt.Key_Backtab)
-            on("Remind me: 15 minutes before")
+            keyClick("h")
+            // (Shift+Tab comes as either, by the keyboard's layout.)
+            for (const back of [[Qt.Key_Backtab, Qt.ShiftModifier], [Qt.Key_Backtab, Qt.NoModifier], [Qt.Key_Tab, Qt.ShiftModifier]]) {
+                keyClick(back[0], back[1])
+                on("Remind me: 15 minutes before")
+                keyClick(Qt.Key_Tab)
+                onStop("Enter a reminder message here (optional)")
+                compare(focused().text, "h", "no tab typed")
+            }
         }
 
         function test_editing() {
@@ -326,6 +333,10 @@ Item {
         function test_custom_time() {
             custom()
             keyClick(Qt.Key_Tab)
+            onStop("Select a time")
+            focused().Accessible.pressAction()
+            on("10:00 AM", "a screen reader's press opens the list too")
+            keyClick(Qt.Key_Escape)
             onStop("Select a time")
             keyClick(Qt.Key_Down)
             on("10:00 AM", "on the time chosen")

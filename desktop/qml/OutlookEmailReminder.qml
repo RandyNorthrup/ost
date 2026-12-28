@@ -463,6 +463,7 @@ Popup {
                     Keys.onDownPressed: timeList.openByKeys()
                     Accessible.role: Accessible.ComboBox
                     Accessible.name: qsTr("Select a time")
+                    Accessible.onPressAction: timeList.openByKeys()
                 }
                 Item {
                     x: 132; width: 22; height: 30
@@ -532,8 +533,11 @@ Popup {
                     wrapMode: TextEdit.Wrap; clip: true; selectByMouse: true
                     font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.textSecondary
                     activeFocusOnTab: true
-                    // (Tab goes on; it types no tab.)
-                    Keys.onTabPressed: message.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+                    // (Tab goes on, or back with Shift; it types no tab.)
+                    Keys.onTabPressed: e => {
+                        const on = !(e.modifiers & Qt.ShiftModifier)
+                        message.nextItemInFocusChain(on).forceActiveFocus(on ? Qt.TabFocusReason : Qt.BacktabFocusReason)
+                    }
                     Accessible.name: qsTr("Enter a reminder message here (optional)")
                     Text { visible: !message.text; text: qsTr("Enter a reminder message here (optional)"); font: message.font; color: dlg.th.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
                 }

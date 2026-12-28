@@ -192,7 +192,6 @@ Rectangle {
         const to = (chipRep.itemAt(chipKeys.indexOf(keysChip)) as Chip) || modeChip
         to.face.forceActiveFocus(Qt.OtherFocusReason)
     }
-    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
     // A list by keyboard, round d's KeysRadioMenu (CaptionsSettingsMenu.qml):
     // RadioMenu draws its rows for the pointer; here they take the focus, the
     // outline on them, their keys read where they end up. Its two outside
@@ -248,6 +247,7 @@ Rectangle {
         }
         FocusOutline { id: listRing }
     }
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
     component FocusOutline: Rectangle {
         anchors.fill: parent; radius: 4
         visible: !!parent && parent.activeFocus
