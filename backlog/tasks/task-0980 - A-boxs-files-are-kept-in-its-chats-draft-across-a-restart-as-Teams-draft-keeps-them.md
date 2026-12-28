@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-22T11:04:00Z'
-updated_date: '2026-12-22T15:18:00Z'
+updated_date: '2026-12-28T12:32:00Z'
 labels:
   - desktop
   - compose
@@ -32,3 +32,9 @@ Since 0.6.2 (TASK-0978) the files in a compose box (from this device and cloud f
 - [ ] #7 Clips not yet stored are kept across a restart up to 1 GB in all; one that does not fit is said while it is still in the box, not only at quitting
 - [ ] #8 A kept local file missing at restore is named in the box banner; nothing kept is dropped without a word
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-28, from the review of #1175: a clip recorded into a box belongs here too. It is in no draft, and a quit deletes its recording when it wasn't sent. That includes a new chat's first message that was refused and is back in its box: its text, options and schedule come back after a restart, its files and its clip don't.
+<!-- SECTION:NOTES:END -->
