@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-28T01:29:00Z'
-updated_date: '2026-12-28T11:57:00Z'
+updated_date: '2026-12-28T14:12:00Z'
 labels:
   - bug
   - calls
@@ -50,11 +50,14 @@ Built so far: #1, the share that ends with its call. The rest follows after #113
 - #2, #3, #4 and #6 are open.
 
 Built (2026-12-28), on #1139's code:
-- #2: one rule for every reason. The call took our screen and nothing of it runs (ended by Hold, recording consent asked, the policy, a capture that doesn't start): that call is told that we don't share, once its answer is acknowledged. Not when a newer share is on that call by then; its own offer decides. Tests: only_a_taken_screen_opens_a_sharing_line, a_share_that_ended_before_its_answer_is_taken_back, a_newer_share_keeps_its_line.
+- #2: one rule for every reason. The call took our screen and nothing of it runs (ended by Hold, recording consent asked, the policy, a capture that doesn't start): that call is told that we don't share, once its answer is acknowledged. When a newer share is on that call by then, the line stays owed: the newer share's start settles it, and if that one fails or ends, the call is told. Tests: only_a_taken_screen_opens_a_sharing_line, a_share_that_ended_before_its_answer_is_taken_back, an_idle_line_closes_unless_a_newer_share_runs, a_line_left_open_is_closed_once_the_newer_share_fails.
 - #3: joining a breakout room takes a share turn as it ends the main meeting's share, so a start still on its way there doesn't show in the room's window. Test: a_breakout_rooms_main_meeting_ends_our_share_and_camera_before_its_hold.
 - #4: refused, given up after glare or never answered, for a share that no longer waits because we ended it (Hold, Stop): sharing shows off and nothing is said. While it still waits, the message stays. Tests: a_failed_offer_of_a_share_we_ended_says_nothing, a_share_we_ended_isnt_reported_as_refused, a_reoffers_answer_starts_what_the_call_took_and_shows_the_rest.
 Not tried in a live call. #6 is open.
 
 Run on 2026-12-28 on a cloud machine, at the code commit before its rebase onto main (the rebase changed nothing in it): ost-desktop 1851 tests, teams-cli 5256 and ost-vfx 156, none failed; both clippys clean. Seven faults put in on purpose, one each: every one turned its own test red and no other. That covers #3 to #5, by the tests and the source text; the desktop tests have no call with media.
 #2 stays open: that the call is told is tested, that the other side's sharing line closes hasn't been seen in a live call.
+
+Owed lines (2026-12-28, found by Codex in #1274): a line left open under a newer share was never closed when that share failed. Each call whose line is open with nothing of ours on it is noted, and asked for each time the call slot is let go, until the line is closed, a share runs on it or the call is gone.
+Run on 2026-12-28 on a cloud machine, at the code commit (78a447d435): ost-desktop 1896 tests, teams-cli 5272, ost-vfx 157 and the command-line tests 10, none failed; both clippys clean. Ten faults put in on purpose in three groups: each turned its own test red, no other test was red. Not tried in a live call; #2 and #6 stay open as above.
 <!-- SECTION:NOTES:END -->
