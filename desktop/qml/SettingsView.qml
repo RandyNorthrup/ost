@@ -5840,8 +5840,9 @@ Rectangle {
                                     x: 18.6; y: 16.6; width: 32; height: 32
                                     source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(permAppRow.modelData.icon || "") }
                                     sourceSize: Qt.size(64, 64); fillMode: Image.PreserveAspectFit; asynchronous: true
-                                    // (Teams' Apps icon where the app has no picture, or it can't be read.)
-                                    FluentIcon { visible: !permAppRow.modelData.icon || permIcon.status === Image.Error; anchors.centerIn: parent; size: 20; name: "apps-20"; color: root.th.text }
+                                    // (Teams' Apps icon where the app has no picture, or it can't be
+                                    // fetched (its source stays empty) or read.)
+                                    FluentIcon { visible: permIcon.status === Image.Null || permIcon.status === Image.Error; anchors.centerIn: parent; size: 20; name: "apps-20"; color: root.th.text }
                                     Rectangle { anchors.fill: parent; radius: 6; color: "transparent"; border.width: 0.67; border.color: root.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
                                 }
                                 Text { x: 68.6; y: 22.6; width: parent.width - 68.6 - 60; elide: Text.ElideRight; textFormat: Text.PlainText; text: permAppRow.modelData.name; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }

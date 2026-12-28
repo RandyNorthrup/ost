@@ -756,6 +756,37 @@ async fn app_permissions_are_the_first_hundred_then_by_name() {
     assert_eq!(got[99].name, "App 100");
 }
 
+/// Your own apps count in the order the middle tier lists them, each once.
+#[tokio::test]
+async fn app_permissions_take_your_apps_in_the_middle_tiers_order() {
+    let server = MockServer::start();
+    let client = sign_in(&server);
+    catalog_pages(&server);
+    // Listed backwards: the hundred and first has the first id.
+    let ids: Vec<String> = (0..101).rev().map(|n| format!("app-{n:03}")).collect();
+    let mut entitled: Vec<_> = ids.iter().map(|id| json!({ "id": id })).collect();
+    entitled.insert(1, json!({"id": "APP-100"}));
+    server.json(
+        "POST",
+        &format!("{MT}/beta/users/apps/aggregatedEntitlements"),
+        200,
+        json!({"value": {"userEntitlements": {"p": entitled}}}),
+    );
+    let defs = format!("{MT}/beta/users/apps/batchedDefinitions");
+    server.on("POST", &defs, |req| {
+        let id = req.json()[0].clone();
+        Reply::json(
+            200,
+            json!({"value": [{"id": id, "name": id, "devicePermissions": ["media"]}]}),
+        )
+    });
+    let got = permission_apps(&client, &[], &[]).await.unwrap();
+    assert_eq!(got.len(), 100);
+    assert_eq!(got[0].id, "app-001");
+    assert_eq!(got[99].id, "app-100");
+    assert_eq!(server.requests_to(&defs).len(), 101);
+}
+
 #[tokio::test]
 async fn app_permissions_need_the_catalog() {
     let server = MockServer::start();

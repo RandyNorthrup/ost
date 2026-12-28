@@ -2580,12 +2580,13 @@ pub async fn permission_apps(
         Some(d) => Some((*d).clone()),
         None => definition(client, id).await.ok(),
     };
-    let mut ids: Vec<String> = entitlements(client)
-        .await
-        .unwrap_or_default()
-        .into_keys()
-        .collect();
-    ids.sort();
+    // (Each once, in the middle tier's order: the first 100 are taken by it.)
+    let mut ids: Vec<String> = Vec::new();
+    for (id, _) in entitlement_list(client).await.unwrap_or_default() {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
     let mut found: Vec<(String, serde_json::Value)> = Vec::new();
     for id in ids {
         if let Some(d) = definition_of(&id).await {

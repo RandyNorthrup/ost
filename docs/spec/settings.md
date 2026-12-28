@@ -258,7 +258,8 @@ really resizing the window to 1000 x 800 (the same rows), then the width emulate
   entitlements) that ask for device permissions; then every app in the entitlements of the teams
   your list shows (whatever its state, so suggested ones like ScrumGenius show; a team you hid
   doesn't count, and an entitlement without a definition is left out); then any app whose
-  permissions were changed. The first 100, by name. On OST Test 1 that is the same 22 apps Teams
+  permissions were changed. The first 100 of them (your own in the order the entitlements list
+  them), by name. On OST Test 1 that is the same 22 apps Teams
   lists.
 - The switches stay on the device (Teams made no request when one was flipped).
 

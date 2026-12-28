@@ -16,12 +16,17 @@ Item {
     height: 800
     /// The permissions changed on this device: { app id: { kind: bool } }.
     readonly property var saved: ({ own: {} })
+    /// The apps' pictures the backend has fetched: { url: file }.
+    readonly property var pictures: ({
+        "https://res.cdn.office.net/kept.png": Qt.resolvedUrl("../assets/icons/open-20.svg").toString(),
+        "https://res.cdn.office.net/broken.png": Qt.resolvedUrl("no-such-picture.png").toString()
+    })
 
     // What SettingsView reads from Main.qml's context: the theme, the
     // backends (the registry's members are this test's stand-ins) and the
     // main window's own objects.
     Ost.Theme { id: theme }
-    Backend { id: backend; mockReturns: ({ ecsSetting: "", numericDate: "", picture: "", appPicture: "" }) }
+    Backend { id: backend; mockReturns: ({ ecsSetting: "", numericDate: "", picture: "", appPicture: url => top.pictures[url] || "" }) }
     SettingsBackend {
         id: settingsBackend
         mockReturns: ({ setting: name => name === "appDevicePermissions" ? JSON.stringify(top.saved.own) : "" })
@@ -210,10 +215,26 @@ Item {
             compare(appHostBackend.mockCalls.filter(c => c[0] === "setAppPermission").map(c => c.slice(1)), [["pre", "media", false], ["pre", "openExternal", false]])
         }
 
-        function test_an_app_without_a_picture_has_teams_apps_icon() {
+        function test_an_app_without_a_picture_has_teams_apps_icon_data() {
+            return [
+                { tag: "no picture", icon: "", apps: true },
+                // (Being fetched, or its download failed: the backend has no file for it.)
+                { tag: "not fetched", icon: "https://res.cdn.office.net/gone.png", apps: true },
+                { tag: "not a picture", icon: "https://res.cdn.office.net/broken.png", apps: true },
+                { tag: "its own", icon: "https://res.cdn.office.net/kept.png", apps: false }
+            ]
+        }
+        function test_an_app_without_a_picture_has_teams_apps_icon(d) {
             const v = page()
-            const icons = all(header(v, "Loop"), i => i.visible && i.name === "apps-20", [])
-            compare(icons.length, 1)
+            appHostBackend.permissionAppsJson = JSON.stringify({ loading: false, apps: [
+                { id: "one", name: "Loop", icon: d.icon, preapproved: false, permissions: [media] }
+            ] })
+            tryVerify(() => (all(header(v, "Loop"), i => i.visible && i.name === "apps-20", []).length === 1) === d.apps)
+            if (d.apps) return
+            const pics = all(header(v, "Loop"), i => i.visible && String(i.source || "").endsWith("/open-20.svg"), [])
+            compare(pics.length, 1)
+            tryCompare(pics[0], "status", Image.Ready)
+            compare(all(header(v, "Loop"), i => i.visible && i.name === "apps-20", []).length, 0)
         }
     }
 }
