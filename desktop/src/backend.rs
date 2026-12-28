@@ -2106,6 +2106,10 @@ struct CallSlot {
     cancel_transfers: Vec<tokio::sync::oneshot::Sender<()>>,
     /// The screen picked to share, waiting for Teams to take our re-offer.
     share_pending: Option<PendingShare>,
+    /// The calls (by their queues) whose sharing line is open with nothing
+    /// of ours on it, still to be told: something is in the way
+    /// ([`idle_line_on`]). Asked each time the slot is let go (TASK-1369).
+    share_lines_owed: Vec<OpQueue>,
     /// The meeting the pre-join window shows, joined hidden (Teams'
     /// preheat) until Join now or Cancel.
     preheat: Option<Preheat>,
@@ -6131,7 +6135,8 @@ impl CallSlotLock {
 }
 
 /// The locked call slot: letting go publishes the calls' ids to the window,
-/// and ends a share still starting whose call left the slot.
+/// ends a share still starting whose call left the slot, and closes the
+/// sharing lines left open that nothing is in the way of any more.
 struct CallSlotGuard<'a>(
     tokio::sync::MutexGuard<'a, CallSlot>,
     &'static std::panic::Location<'static>,
@@ -6158,6 +6163,10 @@ impl Drop for CallSlotGuard<'_> {
         // the exit's leaves, never stays (TASK-1153).
         if call_teardown::leaving() {
             call_teardown::take_late(&mut self.0);
+        }
+        // (Last: a call the exit just took is gone, its line with it.)
+        for queue in share_lines_due(&mut self.0) {
+            runtime().spawn(close_share_line(queue));
         }
         publish_call_ids(CallIds::of(&self.0));
         // The call shown's post in its chat: what the meeting's masking is
@@ -7422,38 +7431,102 @@ fn end_share_of_a_gone_call(slot: &mut CallSlot) {
 /// the re-offer and the call isn't shown any more (else the service would
 /// go on believing we share, TASK-1220).
 async fn stop_screen_on(queue: OpQueue) -> anyhow::Result<()> {
+    media_by_queue(&mut *call_slot().lock().await, &queue)
+        .context("The call has ended")?
+        .stop_share();
+    tell_share_ended(queue, |_, _| true).await
+}
+
+/// Tells that call that we don't share, if `now` says so in the very lock
+/// that makes the request.
+async fn tell_share_ended(
+    queue: OpQueue,
+    now: fn(&mut CallSlot, &OpQueue) -> bool,
+) -> anyhow::Result<()> {
     let describe = {
-        let mut guard = call_slot().lock().await;
-        let mut call = media_by_queue(&mut guard, &queue).context("The call has ended")?;
-        call.stop_share();
+        let mut slot = call_slot().lock().await;
+        if !now(&mut slot, &queue) {
+            return Ok(());
+        }
+        let call = media_by_queue(&mut slot, &queue).context("The call has ended")?;
         call.describes_media().then(|| describe_call(&call))
     };
     if let Some(describe) = describe {
         return describe_media(describe).await;
     }
     let auth = answered_call_auth().await;
-    media_op_for(queue, |slot, queue| {
+    let mut asked = true;
+    let told = media_op_for(queue, |slot, queue| {
+        asked = now(slot, queue);
+        if !asked {
+            return None;
+        }
         media_by_queue(slot, queue).map(|mut c| c.offer_media_op(&auth, Reoffer::Share(false)))
     })
-    .await
-    .context("The call has ended")?
+    .await;
+    if !asked {
+        return Ok(());
+    }
+    told.context("The call has ended")?
 }
 
 /// The call took our screen and nothing of it runs: its sharing line is
-/// closed again ([`stop_screen_on`]). Not when a newer share of ours is on
-/// that call by then: its own offer says what the line does (TASK-1369).
-async fn close_share_line(queue: OpQueue) -> anyhow::Result<()> {
-    if shares_on(&mut *call_slot().lock().await, &queue) {
-        tracing::info!("share: a newer one is on that call; its line stays");
-        return Ok(());
+/// closed again. Not while a newer share of ours waits on that call: the
+/// line stays owed until that one runs on it, or comes to nothing (refused,
+/// unanswered, not sent), and is closed then (TASK-1369).
+async fn close_share_line(queue: OpQueue) {
+    tracing::info!("share: the call took it and nothing runs; the call is told");
+    if let Err(e) = tell_share_ended(queue, line_closes_now).await {
+        tracing::warn!("share: its end not told: {}", short_error(&e));
     }
-    stop_screen_on(queue).await
 }
 
-/// Whether a share of ours runs on the call whose operations go through
-/// `queue`, or waits for its answer.
-fn shares_on(slot: &mut CallSlot, queue: &OpQueue) -> bool {
-    share_waits_on(slot, queue) || media_by_queue(slot, queue).is_some_and(|c| c.is_sharing())
+/// What becomes of that call's sharing line with nothing of ours on it, as
+/// the slot stands: only one re-offer of ours is out at a time, so any that
+/// waits for its answer, or to go again after glare, is in the way.
+fn idle_line_on(slot: &mut CallSlot, queue: &OpQueue) -> calling_logic::IdleLine {
+    let starting = share_waits_on(slot, queue);
+    let Some(call) = media_by_queue(slot, queue) else {
+        return calling_logic::IdleLine::Settled;
+    };
+    let waits = starting || call.reoffer_pending() || call.glare_waiting();
+    calling_logic::idle_line(call.is_sharing(), waits)
+}
+
+/// Whether that call's sharing line is closed now; one that something is
+/// in the way of is owed ([`share_lines_due`]).
+fn line_closes_now(slot: &mut CallSlot, queue: &OpQueue) -> bool {
+    let line = idle_line_on(slot, queue);
+    if line == calling_logic::IdleLine::Waits {
+        tracing::info!("share: a re-offer of ours is out on that call; its line waits");
+        take_line_owed(slot, queue);
+        slot.share_lines_owed.push(queue.clone());
+    }
+    line == calling_logic::IdleLine::Closes
+}
+
+/// Whether that call's sharing line was still to be closed; it isn't owed
+/// any more.
+fn take_line_owed(slot: &mut CallSlot, queue: &OpQueue) -> bool {
+    let owed = slot.share_lines_owed.len();
+    slot.share_lines_owed.retain(|q| !q.same(queue));
+    slot.share_lines_owed.len() < owed
+}
+
+/// The calls whose sharing line can be closed now, each given once. Those
+/// still waiting stay owed; one that a newer share runs on, or whose call
+/// is gone, isn't owed any more.
+fn share_lines_due(slot: &mut CallSlot) -> Vec<OpQueue> {
+    use calling_logic::IdleLine;
+    let mut due = Vec::new();
+    for queue in std::mem::take(&mut slot.share_lines_owed) {
+        match idle_line_on(slot, &queue) {
+            IdleLine::Closes => due.push(queue),
+            IdleLine::Waits => slot.share_lines_owed.push(queue),
+            IdleLine::Settled => {}
+        }
+    }
+    due
 }
 
 /// [`describe_of`] for `call` itself, shown or not.

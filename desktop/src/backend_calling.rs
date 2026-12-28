@@ -13729,9 +13729,13 @@ pub(crate) async fn reoffer_reply(
     };
     // The call took our screen and nothing of it runs, whatever kept it
     // (ended by our hold, the consent, the policy, a capture that didn't
-    // start): that call, by its queue, is told below (TASK-1369).
-    let share_gone =
-        (line_open && !matches!(result, Ok((_, Some(true))))).then(|| call.queue().clone());
+    // start), or an earlier share's line was still to be closed and this
+    // answer started none: that call, by its queue, is told below
+    // (TASK-1369).
+    let runs = matches!(result, Ok((_, Some(true))));
+    let queue = call.queue().clone();
+    let line_owed = take_line_owed(slot, &queue);
+    let share_gone = ((line_open || line_owed) && !runs).then_some(queue);
     if let Some(action) = ask {
         let _ = qt.queue(move |mut this| {
             if call_generation() == generation {
@@ -13793,12 +13797,7 @@ pub(crate) async fn reoffer_reply(
     // that call, wherever it is by then (TASK-1220). In a task: its turn may
     // come only after our hold's.
     if let Some(queue) = share_gone {
-        tracing::info!("share: the call took it and nothing runs; the call is told");
-        runtime().spawn(async move {
-            if let Err(e) = close_share_line(queue).await {
-                tracing::warn!("share: its end not told: {}", short_error(&e));
-            }
-        });
+        runtime().spawn(close_share_line(queue));
     }
     true
 }
