@@ -1026,6 +1026,38 @@ mod tests {
         assert_eq!(reads(), 9, "pushes lost since, and no list read");
     }
 
+    /// An app's tab added there isn't a write the chat service's client sees,
+    /// yet the thread's tabs etag may come with it.
+    #[tokio::test]
+    async fn an_app_tab_added_in_the_middle_tier_has_the_thread_read_again() {
+        let _turn = OPENS.lock().await;
+        let server = MockServer::start();
+        let client = server.sign_in();
+        server.mint_tokens();
+        let thread = "19:mt-tab-net0935@thread.v2";
+        let opens = || async {
+            begin_opening(thread, "5/7", true).ready();
+            let read = topic(&client, thread).await;
+            opened(thread);
+            read
+        };
+        thread_says(&server, thread, "one");
+        assert_eq!(opens().await, "one");
+        thread_says(&server, thread, "two");
+        assert_eq!(opens().await, "one");
+        let tabs = format!(
+            "https://teams.microsoft.com/api/mt/amer/beta/chats/{}/tabs",
+            crate::api::path_segment(thread)
+        );
+        server.json("POST", &tabs, 201, json!({ "value": { "id": "t-added" } }));
+        let session = crate::auth::session();
+        crate::api::tab_add::open_app_tab(&client, session, thread, "app-net0935", "App")
+            .await
+            .unwrap();
+        assert_eq!(server.requests_to(&tabs).len(), 1);
+        assert_eq!(opens().await, "two");
+    }
+
     /// The change that comes while a read is on its way: that answer is from
     /// before it, and isn't kept.
     #[tokio::test]
