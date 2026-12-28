@@ -45,8 +45,10 @@ Item {
             failOnWarning(/ReferenceError|is not defined|Cannot assign|Unable to assign \[undefined\]|is not a function|Cannot read property/)
             const c = Qt.createComponent(Qt.resolvedUrl("../qml/CallWindow.qml"))
             compare(c.status, Component.Ready, c.errorString())
-            const w = createTemporaryObject(c, top, { meeting: true, state: "connected", selfId: "8:orgid:me", answeredCall: answered, roster: people })
+            const w = createTemporaryObject(c, top, { meeting: true, state: "connected", selfId: "8:orgid:me", answeredCall: answered })
             verify(w)
+            // (As in a call: the roster comes to a window that is there.)
+            w.roster = people
             compare(w.myRole, "organizer")
             return w
         }

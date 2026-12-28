@@ -4947,15 +4947,15 @@ impl qobject::CallBackend {
                     let cancelled = call_was_cancelled(&e) || withdrawn && asked;
                     if cancelled {
                         tracing::info!("answer withdrawn: {msg}");
+                    } else if asked {
+                        // (Declined: it isn't to ring again.)
+                        tracing::info!("not answered: {msg}");
                     } else {
                         tracing::warn!("answer failed: {msg}");
                         // Not answered, maybe still ringing at the service:
                         // its invitation delivered again is the person's
                         // second chance, and rings (TASK-1135).
-                        // (Not one we declined because its meeting asks.)
-                        if !asked {
-                            super::delivered::seen().forget_call(&answered_id);
-                        }
+                        super::delivered::seen().forget_call(&answered_id);
                     }
                     // The meeting asks something first (its pre-meeting
                     // consent, a CAPTCHA): declined, nothing of ours opened.

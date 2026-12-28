@@ -6387,6 +6387,39 @@ fn placed_consent(call: &mut OutgoingCall, v: &serde_json::Value) -> bool {
     changed
 }
 
+/// Whether a call event may say that its meeting asks something before it
+/// lets anyone in.
+fn names_join_checks(json: &str) -> bool {
+    json.contains("enforceConsentToJoin") || json.contains("enableCaptcha")
+}
+
+/// What a meeting asks of us (`me`) before it lets us in, said while its
+/// invitation rings (it's attached then): noted on the ringing call, or the
+/// one waiting beside a call, whose callback tag the event carries. It
+/// counts as the attach's answer does. Whether it asks anything.
+fn ringing_meeting_asks(
+    slot: &mut CallSlot,
+    tag: Option<&str>,
+    json: &str,
+    me: impl FnOnce() -> String,
+) -> bool {
+    if !names_join_checks(json) {
+        return false;
+    }
+    let (Some(tag), Ok(v)) = (tag, serde_json::from_str::<serde_json::Value>(json)) else {
+        return false;
+    };
+    let rings = [slot.ringing.as_mut(), slot.waiting.as_mut()];
+    rings
+        .into_iter()
+        .flatten()
+        .find(|c| {
+            c.callback_tag()
+                .is_some_and(|t| t.eq_ignore_ascii_case(tag))
+        })
+        .is_some_and(|c| c.note_join_checks(&v, &me()))
+}
+
 /// Whether a call event may say something of recording consent.
 fn names_consent(json: &str) -> bool {
     json.contains("recordingConsentDetails")
@@ -15566,6 +15599,17 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         tracing::debug!(tag = ?call_tag, "event for a call tag this run never gave out");
         return;
     }
+    // What a ringing call's meeting asks before anyone joins. Before all the
+    // handlers below, which each end at their own call's or their own kind
+    // of news, and whether it comes late or not: once asked, it's asked.
+    if ringing_meeting_asks(
+        &mut *call_slot().lock().await,
+        call_tag.as_deref(),
+        json,
+        user_mri_any_thread,
+    ) {
+        tracing::info!("the ringing meeting asks before anyone joins");
+    }
     // An older update of a call's conversation that comes after a newer
     // one: left out whole, as Teams does (TASK-1286), but for what it says of
     // the recording's consent (TASK-1200). Under one lock: else its call
@@ -16323,15 +16367,6 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         && let Ok(v) = serde_json::from_str::<serde_json::Value>(json)
     {
         let mut slot = call_slot().lock().await;
-        // What a meeting asks while its invitation rings (it's attached
-        // then) counts as the attach's answer does.
-        if let Some(ringing) = slot.ringing.as_mut()
-            && call_tag.is_some()
-            && ringing.callback_tag() == call_tag
-            && ringing.note_join_checks(&v, &user_mri_any_thread())
-        {
-            tracing::info!("the ringing meeting asks before anyone joins");
-        }
         if let Some(state) = consent_event(&mut slot, call_tag.clone(), &v) {
             tracing::info!(?state, "recording consent changed");
             // Queued while the slot is ours: the window hears consent
@@ -24667,11 +24702,12 @@ mod call_slot_tests {
         assert!(!CallIds::of(&CallSlot::default()).is_answered());
         let mut slot = CallSlot {
             active: Some(answered()),
+            outgoing: Some(teams_cli::calling::outgoing::test_call::call()),
             ..Default::default()
         };
-        assert!(CallIds::of(&slot).is_answered());
-        slot.outgoing = Some(teams_cli::calling::outgoing::test_call::call());
         assert!(!CallIds::of(&slot).is_answered());
+        slot.outgoing = None;
+        assert!(CallIds::of(&slot).is_answered());
     }
 
     /// Meeting A joined, then a call into meeting B answered: B's
@@ -24795,7 +24831,7 @@ mod call_slot_tests {
         let (taken, failed) = answer.split_at(failed);
         assert!(taken.contains("active.set_camera(true") && !taken.contains("join_page("));
         let at = |what: &str| failed.find(what).expect(what);
-        assert!(at("if !asked {") < at(".forget_call(&answered_id)"));
+        assert!(at("} else if asked {") < at(".forget_call(&answered_id)"));
         assert!(at("join_page(&mut slot, &e, withdrawn") < at("call_waiting::restore("));
         assert!(at("this.as_mut().end_call_ui();") < at("this.as_mut().join_checks_asked("));
         assert!(at("this.as_mut().join_checks_asked(") < at("core_status("));
@@ -24805,11 +24841,103 @@ mod call_slot_tests {
         let asks = &asks[..asks.find("\n        }\n").unwrap()];
         let opened = asks.find("page.openFor(url,").unwrap();
         assert!(opened < asks.find("page.retryChecks(reason)").unwrap());
-        // An update that asks while it rings goes to the ringing call.
-        let events = include_str!("backend.rs");
-        let note = events.find("ringing.note_join_checks(&v,").unwrap();
-        assert!(note < events.find("if let Some(state) = consent_event(").unwrap());
-        assert!(events[..note].ends_with("&& ringing.callback_tag() == call_tag\n            && "));
+    }
+
+    /// What a meeting asks before it lets anyone in, said by an update while
+    /// its invitation rings: noted on that call whatever else the event says,
+    /// and only on it (#1131).
+    #[test]
+    fn an_update_that_asks_reaches_the_call_that_rings() {
+        const ME: &str = "8:orgid:me";
+        let invite = |id: &str| {
+            let v = serde_json::json!({
+                "callNotification": { "links": { "attach": format!("https://example.com/{id}") } },
+                "groupChat": { "threadId": "19:meeting_Zm9v@thread.v2" },
+                "debugContent": { "callId": id },
+            });
+            IncomingCall::parse(&v.to_string()).expect("an invitation")
+        };
+        let mut slot = CallSlot {
+            ringing: Some(invite("call-1")),
+            waiting: Some(invite("call-2")),
+            ..Default::default()
+        };
+        let tag = |c: Option<&IncomingCall>| c.unwrap().callback_tag().unwrap();
+        let (rings, waits) = (tag(slot.ringing.as_ref()), tag(slot.waiting.as_ref()));
+        assert_ne!(rings, waits);
+        // The callbacks as they come: the conversation's update and the
+        // roster's.
+        let event = |path: &str, tag: Option<&str>, body: serde_json::Value| {
+            let mut v = serde_json::json!({
+                "callAgentPath": format!("conversation/{path}/"), "body": body,
+            });
+            if let Some(tag) = tag {
+                v["callTag"] = tag.into();
+            }
+            v.to_string()
+        };
+        let update = |tag: Option<&str>, asks: serde_json::Value| {
+            event(
+                "conversationUpdate",
+                tag,
+                serde_json::json!({ "sequenceNumber": 3, "selfParticipant": asks }),
+            )
+        };
+        let roster = |tag: &str, who: &str| {
+            event(
+                "rosterUpdate",
+                Some(tag),
+                serde_json::json!({ "type": "Delta", "sequenceNumber": 4, "participants": {
+                    who: { "version": 2, "enforceConsentToJoin": true },
+                }}),
+            )
+        };
+        let consent = serde_json::json!({ "enforceConsentToJoin": true });
+        let captcha = serde_json::json!({ "enableCaptcha": true });
+        let no = serde_json::json!({ "enforceConsentToJoin": false, "enableCaptcha": false });
+        for (json, noted, what) in [
+            (update(Some(&rings), consent.clone()), true, "consent only"),
+            (update(Some(&rings), captcha.clone()), true, "CAPTCHA only"),
+            (roster(&rings, ME), true, "the roster's entry of ours"),
+            (
+                update(Some(&waits), consent.clone()),
+                true,
+                "the waiting call's",
+            ),
+            (roster(&rings, "8:orgid:ada"), false, "someone else's entry"),
+            (
+                update(Some("a1b2c3d4e5f6"), consent.clone()),
+                false,
+                "another call's",
+            ),
+            (update(None, consent), false, "no tag"),
+            (update(Some(&rings), no), false, "asks nothing"),
+        ] {
+            // Nothing in it names the recording's consent.
+            assert!(!names_consent(&json), "{what}");
+            let tag = event_call_tag(&json);
+            let asks = ringing_meeting_asks(&mut slot, tag.as_deref(), &json, || ME.to_string());
+            assert_eq!(asks, noted, "{what}");
+        }
+        // None rings any more.
+        let mut none = CallSlot::default();
+        let json = update(Some(&rings), captcha);
+        let asks = ringing_meeting_asks(&mut none, Some(&rings), &json, || ME.to_string());
+        assert!(!asks, "no call rings");
+
+        // Every event passes it, before the first handler that ends at its own.
+        let src = include_str!("backend.rs");
+        let on_event = &src[src.find("async fn on_call_event(").unwrap()..];
+        let asks = on_event.find("\n    if ringing_meeting_asks(").unwrap();
+        assert!(on_event.find("event_of_another_run(").unwrap() < asks);
+        for later in [
+            "is_late_update(",
+            "names_consent(",
+            "waiting_calls_event(",
+            "held_event(",
+        ] {
+            assert!(on_event.find(later).is_none_or(|at| asks < at), "{later}");
+        }
     }
 
     /// Raise hand and a reaction in a meeting that called us in go over the
