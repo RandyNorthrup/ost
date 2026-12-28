@@ -414,7 +414,9 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          linters="clang-format clang-tidy shellcheck nodejs npm python3-venv python3-pil qml6-module-qttest"
+          # qt6-svg-plugins: Qt's SVG picture plugin, which the app's package
+          # requires and the QML tests of pages with SVG pictures draw with.
+          linters="clang-format clang-tidy shellcheck nodejs npm python3-venv python3-pil qml6-module-qttest qt6-svg-plugins"
           # (Small: two minutes a try, as in Format.)
           # shellcheck disable=SC2086  # one package per word
           OST_APT_TRY_LIMIT=120 sh tools/ci/apt-install.sh install -y -q --no-install-recommends $linters
