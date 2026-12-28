@@ -441,6 +441,46 @@ fn a_files_message_takes_what_its_box_set() {
     assert!(chat.next_post.as_ref().is_some_and(|p| p.threads));
 }
 
+/// Every way a message with files goes takes the time its box set, with its
+/// post's fields where a box has them, and carries its pictures' references:
+/// a time left behind would send it at once and schedule the next message.
+/// One whose pictures can't upload comes back with both.
+#[test]
+fn every_way_with_files_takes_its_time() {
+    let src = include_str!("backend_chat.rs");
+    let body = |name: &str| {
+        let at = src
+            .find(&format!("    pub(super) fn {name}("))
+            .or_else(|| src.find(&format!("    pub fn {name}(")))
+            .unwrap();
+        let b = &src[at..];
+        b[..b.find("\n    }\n").unwrap()].to_string()
+    };
+    for name in ["send_files", "send_files_html"] {
+        let b = body(name);
+        assert!(b.contains("(quote, with) = "), "{name}");
+        assert!(b.contains(".take_files_with()"), "{name}");
+    }
+    for name in [
+        "send_chat_window_files",
+        "send_chat_window_files_html",
+        "send_thread_files_html",
+    ] {
+        let b = body(name);
+        assert!(b.contains(".next_schedule_ms.take();"), "{name}");
+        assert!(
+            b.contains("FilesWith::timed(importance, schedule_ms)"),
+            "{name}"
+        );
+    }
+    for name in ["send_chat_files_html_as", "send_thread_files_html_as"] {
+        let b = body(name);
+        assert!(b.contains("with.onto(&mut draft);"), "{name}");
+        let taken = b.find("with.pictures = ").unwrap();
+        assert!(b[taken..].contains("            with,\n"), "{name}");
+    }
+}
+
 /// A chat's own window sends its message at the time its box set, and no
 /// later message takes it.
 #[test]
