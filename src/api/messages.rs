@@ -2703,7 +2703,18 @@ pub fn apply_delta(
     for (id, view) in changed {
         match kept.iter().position(|m| m.id == id) {
             Some(i) => match view {
-                Some(v) => kept[i] = v,
+                Some(mut v) => {
+                    // An ended call's recap is folded into its row from
+                    // the same answer only (attach_recaps): the row again
+                    // without its recordings (a reaction on it, a changed
+                    // property) keeps the recap it had. (A recording or
+                    // transcript in the delta reads in full; a deleted
+                    // one comes as its own message, and reads in full.)
+                    if v.recap.is_none() {
+                        v.recap = kept[i].recap.take();
+                    }
+                    kept[i] = v;
+                }
                 None => {
                     kept.remove(i);
                 }
@@ -2718,6 +2729,9 @@ pub fn apply_delta(
         }
     }
     sort_by_arrival(kept);
+    // A retried send's two copies can be one kept and one in the delta
+    // (as on two pages: merge_pages).
+    drop_resends(kept);
 }
 
 /// How long Teams offers Undo after a delete (its `KE`: a day from the
@@ -12786,6 +12800,63 @@ mod delta_tests {
         );
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].text, "edited");
+    }
+
+    /// TASK-0917: a retried send's second copy in the delta, its first
+    /// kept: shown once, the later copy (as merge_pages does across pages).
+    #[test]
+    fn a_delta_drops_a_resend_whose_first_copy_is_kept() {
+        let sent = |id: &str, cmid: &str| MessageView {
+            kind: "message".into(),
+            sender_mri: "8:orgid:aaaa".into(),
+            client_message_id: cmid.into(),
+            ..view(id)
+        };
+        let mut kept = vec![sent("100", "a"), sent("200", "b")];
+        apply_delta(
+            &mut kept,
+            vec![("300".into(), Some(sent("300", "b")))],
+            None,
+        );
+        let ids: Vec<&str> = kept.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["100", "300"]);
+    }
+
+    /// TASK-0917: an ended call's row again in the delta without its
+    /// recordings (only a reaction on it) keeps the recap card it had: the
+    /// recap is folded in from the same answer only. One that brings a
+    /// recap of its own takes that.
+    #[test]
+    fn a_delta_keeps_an_ended_calls_recap() {
+        let call = |id: &str| MessageView {
+            kind: "call".into(),
+            call_state: "ended".into(),
+            call_id: "c1".into(),
+            ..view(id)
+        };
+        let recap = Recap {
+            subject: "Weekly sync".into(),
+            ..Default::default()
+        };
+        let mut kept = vec![MessageView {
+            recap: Some(recap.clone()),
+            ..call("100")
+        }];
+        let mut reacted = call("100");
+        reacted.text = "reacted".into();
+        apply_delta(&mut kept, vec![("100".into(), Some(reacted))], None);
+        assert_eq!(kept[0].text, "reacted");
+        assert_eq!(kept[0].recap.as_ref(), Some(&recap));
+        let newer = Recap {
+            subject: "Weekly sync, renamed".into(),
+            ..Default::default()
+        };
+        let with_own = MessageView {
+            recap: Some(newer.clone()),
+            ..call("100")
+        };
+        apply_delta(&mut kept, vec![("100".into(), Some(with_own))], None);
+        assert_eq!(kept[0].recap.as_ref(), Some(&newer));
     }
 
     /// TASK-0917 (Codex on #824): the writes that change what a
