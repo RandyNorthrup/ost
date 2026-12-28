@@ -36,9 +36,12 @@ pub(crate) fn reoffer_step<S>(reoffer: Reoffer, taken: bool, share: Option<S>) -
     match (reoffer, taken, share) {
         (Reoffer::Share(true), true, Some(share)) => ReofferStep::StartShare(share),
         (Reoffer::Share(true), true, None) => ReofferStep::ShareGone,
-        (Reoffer::Share(true), false, _) => {
+        (Reoffer::Share(true), false, Some(_)) => {
             ReofferStep::Refused("The call didn't take your screen")
         }
+        // We ended it ourselves meanwhile (Hold, Stop sharing): nothing to
+        // tell us (TASK-1369).
+        (Reoffer::Share(true), false, None) => ReofferStep::Show(None, Some(false)),
         (Reoffer::Share(false), _, _) => ReofferStep::Show(None, Some(false)),
         (Reoffer::Camera(true), true, _) => ReofferStep::StartCamera,
         (Reoffer::Camera(true), false, _) => {
@@ -47,6 +50,29 @@ pub(crate) fn reoffer_step<S>(reoffer: Reoffer, taken: bool, share: Option<S>) -
         (Reoffer::Camera(false), _, _) => ReofferStep::Show(Some(false), None),
         (Reoffer::Unmixed(asked), taken, _) => ReofferStep::Unmixed { asked, taken },
     }
+}
+
+impl<S> ReofferStep<S> {
+    /// The call took our screen: its sharing line is open from now on,
+    /// whether or not anything of ours runs on it.
+    pub(crate) fn opens_share_line(&self) -> bool {
+        matches!(self, ReofferStep::StartShare(_) | ReofferStep::ShareGone)
+    }
+}
+
+/// A re-offer of ours that failed with an error, `failed` what it asked for
+/// and `waited` whether a share still waited for it: our screen's, for a
+/// share we ended ourselves meanwhile, says nothing (TASK-1369); any other
+/// is its error.
+pub(crate) fn reoffer_error<S>(
+    failed: Option<Reoffer>,
+    waited: bool,
+    e: anyhow::Error,
+) -> anyhow::Result<ReofferStep<S>> {
+    if failed == Some(Reoffer::Share(true)) && !waited {
+        return Ok(ReofferStep::Show(None, Some(false)));
+    }
+    Err(e)
 }
 
 /// Whether a re-offer of ours that came to nothing (`failed`, when known)
@@ -475,7 +501,8 @@ mod tests {
         use ReofferStep::*;
         // Our screen: the share that waited starts only when the call took
         // it; not taken, it's refused. Taken with none waiting any more (our
-        // hold ended it), nothing starts and the call is told.
+        // hold ended it), nothing starts and the call is told; not taken
+        // then, there's nothing to say (TASK-1369).
         assert_eq!(
             reoffer_step(Reoffer::Share(true), true, Some(7)),
             StartShare(7)
@@ -488,7 +515,7 @@ mod tests {
         assert_eq!(reoffer_step(Reoffer::Share(true), false, Some(7)), screen);
         assert_eq!(
             reoffer_step(Reoffer::Share(true), false, None::<u8>),
-            screen
+            Show(None, Some(false))
         );
         // Sharing off shows off, taken or not (a share waiting is let go).
         assert_eq!(
@@ -527,6 +554,56 @@ mod tests {
                 taken: true
             }
         );
+    }
+
+    /// TASK-1369: the call that took our screen has its sharing line open,
+    /// whether the share still waited or not; nothing else opens one.
+    #[test]
+    fn only_a_taken_screen_opens_a_sharing_line() {
+        let all = [
+            Reoffer::Share(true),
+            Reoffer::Share(false),
+            Reoffer::Camera(true),
+            Reoffer::Camera(false),
+            Reoffer::Unmixed(true),
+        ];
+        for change in all {
+            for (taken, share) in [
+                (true, Some(7)),
+                (true, None),
+                (false, Some(7)),
+                (false, None),
+            ] {
+                assert_eq!(
+                    reoffer_step(change, taken, share).opens_share_line(),
+                    taken && change == Reoffer::Share(true),
+                    "{change:?} {taken} {share:?}"
+                );
+            }
+        }
+    }
+
+    /// TASK-1369: a re-offer that fails outright says so, but not our
+    /// screen's when we ended that share ourselves meanwhile.
+    #[test]
+    fn a_failed_offer_of_a_share_we_ended_says_nothing() {
+        let step = |failed, waited| {
+            reoffer_error::<u8>(failed, waited, anyhow::anyhow!("refused"))
+                .map_err(|e| e.to_string())
+        };
+        let refused = Err("refused".to_string());
+        assert_eq!(
+            step(Some(Reoffer::Share(true)), false),
+            Ok(ReofferStep::Show(None, Some(false)))
+        );
+        assert_eq!(step(Some(Reoffer::Share(true)), true), refused);
+        for other in [
+            None,
+            Some(Reoffer::Share(false)),
+            Some(Reoffer::Camera(true)),
+        ] {
+            assert_eq!(step(other, false), refused, "{other:?}");
+        }
     }
     use serde_json::json;
 

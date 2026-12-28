@@ -5966,6 +5966,9 @@ impl qobject::CallBackend {
             // the camera really goes off, as the window shows it: back in
             // the meeting it stays off until it is turned on (TASK-1220).
             call.stop_share();
+            // (A turn of its own: one the meeting is still being told of
+            // doesn't show in the room's window, TASK-1369.)
+            SHARE_TURNS.fetch_add(1, Ordering::SeqCst);
             if let Err(e) = call.set_camera(false, None) {
                 tracing::debug!("breakout room: camera: {}", short_error(&e));
             }
@@ -13632,6 +13635,8 @@ pub(crate) async fn reoffer_reply(
     let mut guard = call_slot().lock().await;
     let slot = &mut *guard;
     let pending = slot.share_pending.take();
+    // (None any more: we ended the share ourselves, by Hold or Stop.)
+    let waited = pending.is_some();
     // The call's own consent (TASK-1200): a camera or share whose re-offer
     // was answered after the meeting began asking doesn't start.
     let blocked = consent_blocks(slot);
@@ -13675,14 +13680,15 @@ pub(crate) async fn reoffer_reply(
     // What the UI shows afterwards: (camera, sharing), when they change.
     // A camera that didn't start counts as Teams counts a busy camera.
     let mut camera_start = false;
-    // The call that took a share which had ended by then, by its queue.
-    let mut share_gone = None;
-    let step = outcome.map(|(change, taken)| {
-        if !taken {
-            failed = Some(change);
-        }
-        calling_logic::reoffer_step(change, taken, pending.map(|p| p.media))
-    });
+    let step = outcome
+        .map(|(change, taken)| {
+            if !taken {
+                failed = Some(change);
+            }
+            calling_logic::reoffer_step(change, taken, pending.map(|p| p.media))
+        })
+        .or_else(|e| calling_logic::reoffer_error(failed, waited, e));
+    let line_open = step.as_ref().is_ok_and(ReofferStep::opens_share_line);
     let result: anyhow::Result<(Option<bool>, Option<bool>)> = match step {
         Ok(ReofferStep::StartShare(_)) if blocked => {
             tracing::info!("share held back: recording consent asked");
@@ -13714,16 +13720,18 @@ pub(crate) async fn reoffer_reply(
         }
         Ok(ReofferStep::Show(camera, sharing)) => Ok((camera, sharing)),
         Ok(ReofferStep::Refused(why)) => Err(anyhow::anyhow!(why)),
-        Ok(ReofferStep::ShareGone) => {
-            share_gone = Some(call.queue().clone());
-            Ok((None, Some(false)))
-        }
+        Ok(ReofferStep::ShareGone) => Ok((None, Some(false))),
         Ok(ReofferStep::Unmixed { asked, taken }) => {
             tracing::info!(asked, taken, "spatial audio: meeting audio renegotiated");
             Ok((None, None))
         }
         Err(e) => Err(e),
     };
+    // The call took our screen and nothing of it runs, whatever kept it
+    // (ended by our hold, the consent, the policy, a capture that didn't
+    // start): that call, by its queue, is told below (TASK-1369).
+    let share_gone =
+        (line_open && !matches!(result, Ok((_, Some(true))))).then(|| call.queue().clone());
     if let Some(action) = ask {
         let _ = qt.queue(move |mut this| {
             if call_generation() == generation {
@@ -13781,13 +13789,13 @@ pub(crate) async fn reoffer_reply(
             None => tracing::info!("re-offer: the call changed before its answer was acknowledged"),
         }
     }
-    // The call's sharing line opened for a share that had ended: closed
-    // again on that call, wherever it is by then (TASK-1220). In a task: its
-    // turn may come only after our hold's.
+    // The call's sharing line opened with nothing on it: closed again on
+    // that call, wherever it is by then (TASK-1220). In a task: its turn may
+    // come only after our hold's.
     if let Some(queue) = share_gone {
-        tracing::info!("share: it ended before the call took it; the call is told");
+        tracing::info!("share: the call took it and nothing runs; the call is told");
         runtime().spawn(async move {
-            if let Err(e) = stop_screen_on(queue).await {
+            if let Err(e) = close_share_line(queue).await {
                 tracing::warn!("share: its end not told: {}", short_error(&e));
             }
         });
@@ -13892,14 +13900,16 @@ fn camera_held_back(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, gen
 }
 
 /// `change` came to nothing (no answer in time, or given up after glare),
-/// as the call refusing it: a capture waiting for it is let go and the
-/// window says so, so the camera and Share work again (TASK-0906).
+/// as the call refusing it: a capture waiting for it is let go (`waited`:
+/// there was one) and the window says so, so the camera and Share work again
+/// (TASK-0906).
 fn reoffer_came_to_nothing(
     qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     generation: u64,
     change: Reoffer,
+    waited: bool,
 ) {
-    match calling_logic::reoffer_step(change, false, None::<()>) {
+    match calling_logic::reoffer_step(change, false, waited.then_some(())) {
         ReofferStep::Refused(why) => {
             show_reoffer_refused(qt, generation, Some(change), &anyhow::anyhow!(why));
         }
@@ -13946,16 +13956,14 @@ pub(crate) async fn reoffer_timed_out(
     else {
         return;
     };
-    if change == Reoffer::Share(true) {
-        slot.share_pending = None;
-    }
+    let waited = change == Reoffer::Share(true) && slot.share_pending.take().is_some();
     drop(guard);
     tracing::warn!(
         ?change,
         secs = teams_cli::calling::webrtc_audio::REOFFER_ANSWER_TIMEOUT.as_secs(),
         "re-offer: no answer; dropped as refused"
     );
-    reoffer_came_to_nothing(qt, generation, change);
+    reoffer_came_to_nothing(qt, generation, change, waited);
 }
 
 /// A re-offer of ours dropped by glare goes again (the other side's own
@@ -13972,6 +13980,8 @@ pub(crate) async fn resend_after_glare(qt: &cxx_qt::CxxQtThread<calling::qobject
     let mut what = None;
     // What wasn't offered again for the call's recording consent.
     let mut held = None;
+    // A share of ours still waited for it.
+    let mut waited = false;
     let sent = media_op(|slot, queue| {
         let (change, again) = media_by_queue(slot, queue)?.take_glare_resend()?;
         // The call's own consent (TASK-1200): our camera or screen isn't
@@ -13993,9 +14003,7 @@ pub(crate) async fn resend_after_glare(qt: &cxx_qt::CxxQtThread<calling::qobject
         }
         what = Some((change, !again, queue.clone()));
         if !again {
-            if change == Reoffer::Share(true) {
-                slot.share_pending = None;
-            }
+            waited = change == Reoffer::Share(true) && slot.share_pending.take().is_some();
             return None;
         }
         // Our hold ended the share while its re-offer waited to go again:
@@ -14026,7 +14034,7 @@ pub(crate) async fn resend_after_glare(qt: &cxx_qt::CxxQtThread<calling::qobject
                 ?change,
                 "glare: our re-offer was refused every time; given up"
             );
-            reoffer_came_to_nothing(qt, generation, change);
+            reoffer_came_to_nothing(qt, generation, change, waited);
         }
         (Some((change, false, queue)), Some(Err(e))) => {
             tracing::warn!(
@@ -14039,10 +14047,10 @@ pub(crate) async fn resend_after_glare(qt: &cxx_qt::CxxQtThread<calling::qobject
             if change == Reoffer::Share(true) {
                 let mut slot = call_slot().lock().await;
                 if MediaCall::of(&mut slot).is_some_and(|c| c.queue().same(&queue)) {
-                    slot.share_pending = None;
+                    waited = slot.share_pending.take().is_some();
                 }
             }
-            reoffer_came_to_nothing(qt, generation, change);
+            reoffer_came_to_nothing(qt, generation, change, waited);
         }
         _ => {}
     }

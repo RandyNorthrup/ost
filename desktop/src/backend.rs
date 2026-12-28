@@ -7439,6 +7439,23 @@ async fn stop_screen_on(queue: OpQueue) -> anyhow::Result<()> {
     .context("The call has ended")?
 }
 
+/// The call took our screen and nothing of it runs: its sharing line is
+/// closed again ([`stop_screen_on`]). Not when a newer share of ours is on
+/// that call by then: its own offer says what the line does (TASK-1369).
+async fn close_share_line(queue: OpQueue) -> anyhow::Result<()> {
+    if shares_on(&mut *call_slot().lock().await, &queue) {
+        tracing::info!("share: a newer one is on that call; its line stays");
+        return Ok(());
+    }
+    stop_screen_on(queue).await
+}
+
+/// Whether a share of ours runs on the call whose operations go through
+/// `queue`, or waits for its answer.
+fn shares_on(slot: &mut CallSlot, queue: &OpQueue) -> bool {
+    share_waits_on(slot, queue) || media_by_queue(slot, queue).is_some_and(|c| c.is_sharing())
+}
+
 /// [`describe_of`] for `call` itself, shown or not.
 fn describe_call(call: &MediaCall<'_>) -> Describe {
     match call {
