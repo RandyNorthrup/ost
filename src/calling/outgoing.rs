@@ -3737,9 +3737,11 @@ impl OutgoingCall {
     }
 
     /// End the meeting for everyone (Teams' End meeting: a DELETE of the
-    /// conversation controller saying ConversationEndForAllInitiated), then
-    /// stop our media.
+    /// conversation controller saying ConversationEndForAllInitiated). Our
+    /// media stops first, as when hanging up: the call's window has closed
+    /// by now, and the service's answer can take its time.
     pub async fn end_for_everyone(mut self) -> Result<()> {
+        self.media = None;
         let url = self
             .controller
             .clone()
@@ -3756,7 +3758,6 @@ impl OutgoingCall {
             .await
             .context("End meeting failed to send")?;
         let status = resp.status();
-        self.media = None;
         if !status.is_success() {
             bail!("End meeting failed: HTTP {status}");
         }

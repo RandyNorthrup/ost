@@ -719,6 +719,58 @@ async fn ending_the_meeting_for_everyone_deletes_the_controller() {
     assert!(err_text(c.end_for_everyone().await).contains("can't be ended for everyone"));
 }
 
+/// Ending the meeting for everyone stops our media before the service is
+/// asked: its answer is held here, and by then our microphone is closed
+/// already. A refusal doesn't bring it back.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn ending_the_meeting_for_everyone_stops_our_media_before_the_service_answers() {
+    use super::super::webrtc_audio::session_tests as media;
+    let limit = std::time::Duration::from_secs(10);
+    for (n, status) in [(61, 200), (63, 403)] {
+        let server = server();
+        let (there, mut asked) = tokio::sync::mpsc::unbounded_channel();
+        let (answer, told) = std::sync::mpsc::channel::<()>();
+        let told = std::sync::Mutex::new(told);
+        server.on("DELETE", CONV, move |_| {
+            let _ = there.send(());
+            let _ = told.lock().unwrap().recv();
+            Reply::json(status, json!({}))
+        });
+        // (A session's microphone here is a channel: open while it's read.)
+        let mics = [media::give_devices(), media::give_devices()];
+        let open = || {
+            mics.iter()
+                .filter(|d| d.mic.send(Vec::new()).is_ok())
+                .count()
+        };
+        let la = media::local(n, false).await;
+        let lb = media::local(n + 1, false).await;
+        let offer_sdp = la.offer_sdp();
+        let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+        let (ours, _theirs) = media::call(la, lb, &offer_sdp, &answer_sdp).await;
+        let mut c = call();
+        c.media = Some(ours);
+        assert_eq!(open(), 2, "no media to stop");
+
+        let ended = tokio::spawn(c.end_for_everyone());
+        let request = tokio::time::timeout(limit, asked.recv()).await;
+        request.expect("the meeting's end never went").unwrap();
+        // (The other side's stays open all through.)
+        assert_eq!(open(), 1, "our media still ran while the service was asked");
+        assert!(!ended.is_finished(), "the service hasn't answered yet");
+        answer.send(()).unwrap();
+        let ended = tokio::time::timeout(limit, ended).await;
+        let ended = ended.expect("the meeting's end never came back").unwrap();
+        if status == 200 {
+            ended.unwrap();
+        } else {
+            assert!(err_text(ended).contains("End meeting failed: HTTP 403"));
+        }
+        assert_eq!(open(), 1, "our media came back (HTTP {status})");
+    }
+}
+
 // --- Hold, transfer, park -------------------------------------------------
 
 #[tokio::test]
