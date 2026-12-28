@@ -1256,6 +1256,10 @@ pub mod qobject {
         /// profile picture), as its thread last said.
         #[qinvokable]
         fn has_group_picture(self: &ChatBackend, chat_id: &QString) -> bool;
+        /// Whether a chat that no row of the chat list tells of (yet) is a
+        /// group's or a meeting's. `chatStore.isGroup` asks the row first.
+        #[qinvokable]
+        fn is_group_thread(self: &ChatBackend, chat_id: &QString) -> bool;
         /// Whether a 1:1 bot's chat takes messages: answers with
         /// bot_messaging_known (a notification-only bot's doesn't).
         #[qinvokable]
@@ -16494,6 +16498,10 @@ impl qobject::ChatBackend {
                 this.bot_messaging_known(QString::from(chat.as_str()), quiet);
             });
         });
+    }
+
+    pub fn is_group_thread(&self, chat_id: &QString) -> bool {
+        is_group_thread(&chat_id.to_string())
     }
 
     pub fn has_group_picture(&self, chat_id: &QString) -> bool {

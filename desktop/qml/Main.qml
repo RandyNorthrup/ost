@@ -1237,6 +1237,13 @@ Window {
         id: chatStore
         readonly property var list: { try { return chatBackend.chatsJson ? JSON.parse(chatBackend.chatsJson) : [] } catch (e) { return [] } }
         readonly property var byId: { const m = ({}); for (const c of list) m[c.id] = c; return m }
+        /// Whether a chat is a group's or a meeting's: as its row says (one
+        /// made in Skype, too), else, for one the list doesn't have (yet), by
+        /// the backend's rule. Never by the id's ending here (TASK-1375).
+        function isGroup(id) {
+            const c = byId[id]
+            return c && c.isGroup !== undefined ? c.isGroup : chatBackend.isGroupThread(id)
+        }
     }
 
     // The Backend's domain objects (docs/desktop-backend.md), each reached
@@ -2146,7 +2153,7 @@ Window {
                 }
                 // Its chat pane: the open chat (made once the pane first shows).
                 chatPaneMessages: conversation.messages
-                chatPaneIsGroup: window.chatIsGroup(chatBackend.currentChatId)
+                chatPaneIsGroup: chatStore.isGroup(chatBackend.currentChatId)
             }
         }
     }
@@ -3420,14 +3427,6 @@ Window {
         }
     }
 
-    /// Whether a chat is a group chat: a thread's (or a meeting's), unless
-    /// the chat list knows it as a one-on-one (a 19:uni01_…@thread.v2 chat
-    /// a Teams free user started: productThreadType OneToOneChat).
-    function chatIsGroup(id) {
-        if (!(id.endsWith("@thread.v2") || id.indexOf("meeting_") >= 0)) return false
-        const c = chatList.chats.find(c => c.id === id)
-        return !c || c.isGroup !== false
-    }
     property bool composing: Qt.application.arguments.indexOf("--new-chat") >= 0
     LazyView {
         id: newChatHolder
@@ -5805,12 +5804,12 @@ Window {
         chatName: chatBackend.currentChatName
         // A group chat you left (Teams keeps it listed): its roster without
         // you, the box disabled with Teams' words.
-        readonly property bool notMember: { const m = chatBackend.chatMembersJson ? JSON.parse(chatBackend.chatMembersJson) : []; return m.length > 0 && !m.some(x => x.me) && chatBackend.currentChatId.endsWith("@thread.v2") }
+        readonly property bool notMember: { const m = chatBackend.chatMembersJson ? JSON.parse(chatBackend.chatMembersJson) : []; return m.length > 0 && !m.some(x => x.me) && chatStore.isGroup(chatBackend.currentChatId) }
         composeDisabled: notMember
         composeDisabledText: notMember ? qsTr("You can't send messages because you are not a member of the chat.") : ""
         isChannel: CollabPane.isChannelConversation(chatBackend.currentChatId, !!chatList.channelById(chatBackend.currentChatId))
         isSelf: chatBackend.currentChatId === "48:notes"
-        isGroup: window.chatIsGroup(chatBackend.currentChatId)
+        isGroup: chatStore.isGroup(chatBackend.currentChatId)
         teamName: {
             var teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
             const t = teams.find(t => t.channels.some(c => c.id === chatBackend.currentChatId))

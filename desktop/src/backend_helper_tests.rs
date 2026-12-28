@@ -238,6 +238,29 @@ fn group_chat_ids_are_the_group_chats() {
     assert!(group_chat_ids("{}").is_empty());
 }
 
+/// What a chat no row tells of yet is shown as, by its id: a group made in
+/// Skype is one once the chat list named it (TASK-1375); an old channel, a
+/// one-to-one chat, a bot's and your own chat never are.
+#[test]
+fn a_chat_no_row_tells_of_is_a_groups_by_its_id() {
+    const SKYPE: &str = "19:1375shown@thread.skype";
+    assert!(!is_group_thread(SKYPE), "not named yet");
+    teams_cli::test_support::chat_list_names_skype_group(SKYPE);
+    for (id, group) in [
+        (SKYPE, true),
+        ("19:a@thread.v2", true),
+        ("19:meeting_1375@thread.v2", true),
+        ("19:1375oldchannel@thread.skype", false),
+        ("19:a@thread.tacv2", false),
+        ("19:a_b@unq.gbl.spaces", false),
+        ("48:notes", false),
+        ("28:bot", false),
+        ("", false),
+    ] {
+        assert_eq!(is_group_thread(id), group, "{id}");
+    }
+}
+
 /// The chats a one-to-one call can go on in when someone is added: group
 /// chats without a name of their own, one made in Skype as well (TASK-1352).
 #[test]

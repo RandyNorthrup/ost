@@ -9245,6 +9245,14 @@ fn has_chat_row(id: &str) -> bool {
     !id.starts_with("48:") && !api::is_channel_thread(id)
 }
 
+/// Whether a chat is a group's or a meeting's, by its id alone: a group made
+/// in Skype too, never a team's channel, nor a one-on-one with a thread's id
+/// (a chat a Teams free user started) once the chat list has named it.
+fn is_group_thread(id: &str) -> bool {
+    (api::is_group_chat_id(id) || id.starts_with("19:meeting_"))
+        && !api::known_one_on_one_thread(id)
+}
+
 async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
     let client = TeamsClient::new().await?;
     // (This account's kept ECS settings before the list is decided: its
