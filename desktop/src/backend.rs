@@ -6227,7 +6227,9 @@ fn consent_event(
     let empty = slot.outgoing.is_none() && slot.active.is_none();
     // Another call's (one answered or joined while this one is still in
     // the slot, such as a transfer's replacement): kept for it, never
-    // taken by the call here. One without a tag is taken here, as before.
+    // taken by the call here. One without a tag is taken here, as before:
+    // no call being set up has any, its callbacks carry its tag whether its
+    // invitation names a call id or not (IncomingCall::callback_tag).
     if empty || tag.as_deref().is_some_and(|t| !slot_owns_tag(slot, t)) {
         if let Some(tag) = tag
             && slot.keep_early_consent(tag, v, &user_mri_any_thread())
@@ -6240,10 +6242,10 @@ fn consent_event(
 }
 
 /// Whether an event's callback tag `tag` is the call's in the slot (the
-/// placed call's, else the answered call's). An answered call without one
-/// (its invitation named no call id) gave the service callbacks without
-/// one, so an event with a tag is never its own, as [`tag_owns`] has it:
-/// it's another call's, one being answered over it (Codex on #1139).
+/// placed call's, else the answered call's). An event with a tag is never
+/// that of an answered call without one, as [`tag_owns`] has it: it's
+/// another call's, one being answered over it (Codex on #1139). (Every
+/// invitation gives a tag, so no answered call should be without.)
 fn slot_owns_tag(slot: &CallSlot, tag: &str) -> bool {
     let own = match (slot.outgoing.as_ref(), slot.active.as_ref()) {
         (Some(c), _) => Some(c.call_tag()),

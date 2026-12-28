@@ -1754,6 +1754,45 @@ async fn a_forked_call_is_probed_attached_once_and_accepted_on_its_leg() {
     assert_eq!(server.requests_to(&cc("leg"))[0].method, "DELETE");
 }
 
+/// An invitation that names no call id: its attach (the probe), its
+/// acceptance and the call itself all carry the one tag the invitation
+/// says, so what comes for it before it's stored is known as its own
+/// (Codex on #1139). A forked call's and a non-forked one's alike.
+#[tokio::test]
+async fn a_call_without_an_id_has_one_tag_from_its_probe_to_its_answer() {
+    let server = MockServer::start();
+    server.sign_in();
+    let _ep = Endpoint::set();
+    let attached = json!({ "callInvitation": { "links": { "acceptance": cc("forked-accept") } } });
+    server.json("POST", &cc("attach"), 200, attached);
+    server.json("POST", &cc("forked-accept"), 200, json!({}));
+    server.json("POST", &cc("accept"), 200, json!({}));
+    for (mut push, paths) in [
+        (forked(), vec!["attach", "forked-accept"]),
+        (legacy(None), vec!["accept"]),
+    ] {
+        push["debugContent"] = json!({ "callId": "" });
+        let mut call = IncomingCall::parse(&push.to_string()).unwrap();
+        push["debugContent"] = json!(null);
+        let unnamed = IncomingCall::parse(&push.to_string()).unwrap();
+        assert_eq!(unnamed.call_id(), None);
+        let tag = call.callback_tag().expect("a tag without a call id");
+        assert_eq!(unnamed.callback_tag().as_ref(), Some(&tag));
+        auth().probe_video(&mut call).await;
+        let active = auth().answer(call, false, true).await.unwrap();
+        assert_eq!(active.call_tag(), Some(tag.as_str()), "{paths:?}");
+        for path in paths {
+            let sent = server.requests_to(&cc(path));
+            assert_eq!(sent.len(), 1, "{path}");
+            let body = sent[0].json().to_string();
+            assert!(
+                body.contains(&format!("/x{tag}/callAgent/ep-1/")),
+                "{path}: {body}"
+            );
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_forked_call_answered_without_a_probe_attaches_then() {
     let server = MockServer::start();
