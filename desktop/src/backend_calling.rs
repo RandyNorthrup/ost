@@ -4465,6 +4465,31 @@ impl qobject::CallBackend {
         });
     }
 
+    /// The window of a transferred call that goes on by itself: the call it
+    /// was asked in was ended by the other side while this one rang, and
+    /// that closed the window. As a placed call's once it's answered.
+    pub(super) fn show_transferred_alone(mut self: Pin<&mut Self>, has: TransferredHas) {
+        calling::set_call_voicemail(false);
+        calling::set_call_attendant_test(false);
+        calling::set_call_video_offered(false);
+        calling::set_call_meeting(false);
+        calling::set_call_scheduled(false);
+        calling::set_call_meet_now(false);
+        calling::set_call_adhoc_meeting(false);
+        calling::set_call_group(false);
+        calling::set_call_ai_indicator(false);
+        self.as_mut().show_processing(Default::default());
+        self.as_mut().reset_recording_consent();
+        self.as_mut().show_transcript(Vec::new(), true);
+        self.as_mut().reset_captions();
+        calling::set_call_has_audio_shown(has.audio);
+        calling::set_call_can_dtmf(has.dtmf);
+        calling::set_call_can_video(has.video);
+        calling::set_call_can_share(has.share);
+        self.as_mut().show_call_camera(false);
+        calling::set_call_state(QString::from("connected"));
+    }
+
     pub fn watch_chat_call(
         self: Pin<&mut Self>,
         thread_id: &QString,
@@ -5723,8 +5748,10 @@ impl qobject::CallBackend {
     }
 
     pub fn hang_up(mut self: Pin<&mut Self>) {
-        // (First: from here on nothing is answered in this call's place.)
+        // (First: from here on nothing is answered in this call's place, and
+        // no call placed for a transfer of it takes it.)
         let leaving = call_replacement::Leaving::begins();
+        call_transfer::call_off();
         self.as_mut().end_call_ui();
         // The call being placed as Leave is pressed: its cancel is taken
         // now, so a call placed while this waits for the call slot keeps
@@ -7868,6 +7895,7 @@ impl qobject::CallBackend {
 
     pub fn end_meeting(mut self: Pin<&mut Self>) {
         let leaving = call_replacement::Leaving::begins();
+        call_transfer::call_off();
         self.as_mut().end_call_ui();
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -11829,14 +11857,47 @@ fn name_unnamed_peer(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>, mri
     });
 }
 
+/// What a transferred call can do, for its own window
+/// (`show_transferred_alone`).
+pub(super) struct TransferredHas {
+    audio: bool,
+    dtmf: bool,
+    video: bool,
+    share: bool,
+}
+
+/// Tell the transferor its transfer to us failed: it keeps its call.
+async fn transfer_failed(auth: &CallAuth, request: &teams_cli::calling::incoming::TransferRequest) {
+    if let Some(link) = &request.completion_link {
+        let _ = teams_cli::calling::incoming::answer_transfer_request(
+            auth,
+            link,
+            Some(calling_logic::TRANSFER_FAILED),
+        )
+        .await;
+    }
+}
+
+/// A transfer that isn't for the call shown: nothing is placed.
+pub(crate) async fn refuse_transfer(request: teams_cli::calling::incoming::TransferRequest) {
+    match CallAuth::load().await {
+        Ok(auth) => transfer_failed(&auth, &request).await,
+        Err(e) => tracing::warn!("transfer: {}", short_error(&e)),
+    }
+}
+
 /// A transfer to us (Teams' transfer request): the call to the target is
 /// placed, the call we're transferred from hands over to it (its mute
 /// comes along), Teams is told how it went, and the window shows the new
-/// call. The decisions are in `calling_logic` (`transfer_call`,
-/// `transferred_peer`, the completion codes).
-pub(crate) async fn take_transfer(
+/// call. Left meanwhile, it's withdrawn (`placing`, `cancelled`). The
+/// decisions are in `call_transfer` (whether it's placed and what becomes
+/// of it) and `calling_logic` (`transfer_call`, `transferred_peer`, the
+/// completion codes).
+pub(super) async fn take_transfer(
     qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     request: teams_cli::calling::incoming::TransferRequest,
+    placing: call_transfer::Placing,
+    cancelled: tokio::sync::oneshot::Receiver<()>,
 ) {
     let auth = match CallAuth::load().await {
         Ok(a) => a,
@@ -11851,18 +11912,17 @@ pub(crate) async fn take_transfer(
         .unwrap_or_default();
     let (chat, extras) = calling_logic::transfer_call(&my_oid, &request);
     let tag = outgoing::new_call_tag();
-    let (_cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
-    // The new call's mute: the call we're transferred from's, from its
-    // first frame, and a click while it's placed reaches it (TASK-1131).
-    let mute = {
-        let slot = call_slot().lock().await;
-        begin_mute(slot.shown_mute())
+    let mute = placing.mute.clone();
+    // (Left before anything went out: nobody is rung.)
+    let result = if placing.is_off() {
+        Err(anyhow::anyhow!("Call cancelled"))
+    } else {
+        teams_cli::calling::webrtc_audio::with_call_mute(
+            mute.clone(),
+            outgoing::place_transfer_call(&chat, &request.target_mri, &extras, &tag, cancelled),
+        )
+        .await
     };
-    let result = teams_cli::calling::webrtc_audio::with_call_mute(
-        mute.clone(),
-        outgoing::place_transfer_call(&chat, &request.target_mri, &extras, &tag, cancel_rx),
-    )
-    .await;
     if result.is_err() {
         end_start(&mute);
     }
@@ -11887,6 +11947,24 @@ pub(crate) async fn take_transfer(
             let e2ee_numbers = call.e2ee_numbers().join(" ");
             let answered_by = call.answered_by().map(str::to_string);
             let mut slot = call_slot().lock().await;
+            // Left, or in another call by now: it never becomes ours.
+            let does = call_transfer::hand_over(&slot, &placing);
+            if does == call_transfer::HandOver::Drops {
+                tracing::info!("the transferred call connected, but is no longer wanted");
+                call.set_muted(true);
+                if slot_call(&slot).is_some() {
+                    call.supersede_media();
+                }
+                slot.left_tags.push(tag);
+                leave_dropped(Dropped {
+                    active: None,
+                    outgoing: Some(call),
+                });
+                drop(slot);
+                transfer_failed(&auth, &request).await;
+                return;
+            }
+            let alone = does == call_transfer::HandOver::GoesOn;
             // The hand-over: the mute (the old call's, which the window
             // controlled until now), the conversation told when muted; the
             // calls we leave end on their own, their events not ours.
@@ -11903,14 +11981,47 @@ pub(crate) async fn take_transfer(
                 call.mute_flag().as_ref(),
                 |m| call.set_muted(m),
             );
+            let has = alone.then(|| TransferredHas {
+                audio: call.audio_on(),
+                dtmf: call.can_dtmf(),
+                video: call.can_send_video(),
+                share: call.can_share(),
+            });
+            if let Some(has) = &has {
+                window_shows_audio(has.audio);
+            }
             slot.outgoing = Some(call);
             // The window shows it, queued while the slot is still ours: a
             // mute change made from here on (toggle_mute works on the slot,
             // then queues its own update) comes after this one, never
             // under it.
+            let name =
+                calling_logic::transferred_peer(&request.target_name, answered_by.as_deref());
+            let mri = request.target_mri.clone();
+            let _ = qt.queue(move |mut this| {
+                // Left since: its window is closed, and its call hung up.
+                if placing.is_off() {
+                    return;
+                }
+                // (The clock goes on in the old call's window.)
+                calling::set_call_continues(!alone);
+                calling::set_call_held(false);
+                calling::set_call_held_by_peer(false);
+                calling::set_call_e2ee(e2ee);
+                calling::set_call_e2ee_numbers(QString::from(e2ee_numbers.as_str()));
+                calling::set_call_peer(QString::from(name.as_str()));
+                calling::set_call_peer_id(QString::from(mri.as_str()));
+                if let Some(has) = has {
+                    this.as_mut().show_transferred_alone(has);
+                }
+            });
             show_started_mute(&qt, muted);
             tell_stored_consent(&qt, &slot);
             drop(slot);
+            if alone {
+                tracing::info!("the call it was asked in has ended: it goes on, muted");
+                spawn_call_stats_logger(qt.clone());
+            }
             // Only now (the old call superseded, its events no longer ours,
             // the new one in its place) tell the transferor: it leaves the
             // old call on the acceptance (Teams' blind transfer), and its
@@ -11934,33 +12045,14 @@ pub(crate) async fn take_transfer(
             if let Err(e) = tell.await {
                 tracing::warn!("transferred call's mute state: {}", short_error(&e));
             }
-            let name =
-                calling_logic::transferred_peer(&request.target_name, answered_by.as_deref());
-            let mri = request.target_mri.clone();
-            let _ = qt.queue(move |_| {
-                calling::set_call_continues(true);
-                calling::set_call_held(false);
-                calling::set_call_held_by_peer(false);
-                calling::set_call_e2ee(e2ee);
-                calling::set_call_e2ee_numbers(QString::from(e2ee_numbers.as_str()));
-                calling::set_call_peer(QString::from(name.as_str()));
-                calling::set_call_peer_id(QString::from(mri.as_str()));
-            });
         }
         Err(e) => {
             tracing::warn!("transferred call failed: {}", short_error(&e));
             // The call we were transferred from carries on (Teams'
             // onTransferFailed keeps it); the failed leg's late events (its
             // end, tagged) are its own, not the call shown's.
-            call_slot().lock().await.left_tags.push(tag.clone());
-            if let Some(link) = &request.completion_link {
-                let _ = teams_cli::calling::incoming::answer_transfer_request(
-                    &auth,
-                    link,
-                    Some(calling_logic::TRANSFER_FAILED),
-                )
-                .await;
-            }
+            call_slot().lock().await.left_tags.push(tag);
+            transfer_failed(&auth, &request).await;
         }
     }
 }

@@ -68,7 +68,7 @@ pub(super) enum Replacement {
 /// Whether an event with the callback tag `tag` is the call shown's: its
 /// own tag. One without a tag is only a call's that has none itself (its
 /// callbacks were given without one).
-fn is_shown_calls(slot: &CallSlot, tag: Option<&str>) -> bool {
+pub(super) fn is_shown_calls(slot: &CallSlot, tag: Option<&str>) -> bool {
     let own = match (&slot.outgoing, &slot.active) {
         (Some(c), _) => Some(c.call_tag()),
         (None, Some(c)) => c.call_tag(),

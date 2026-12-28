@@ -1647,6 +1647,9 @@ pub struct BackendRust {
 /// A transferred call that replaces one of ours.
 #[path = "call_replacement_logic.rs"]
 mod call_replacement;
+/// A transfer asked of us: when its call is placed and what becomes of it.
+#[path = "call_transfer_logic.rs"]
+mod call_transfer;
 /// A second call while in a call (TASK-0502).
 #[path = "call_waiting.rs"]
 mod call_waiting;
@@ -3905,7 +3908,7 @@ mod join_audio_tests {
 
     /// The starting registry and the window's mirror are the process's:
     /// the tests on them one at a time.
-    static SHARED: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub(super) static SHARED: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     // TASK-1131: the call being started takes the flag a click sets, from
     // its start on, until it's in the slot; another start doesn't end it.
@@ -13806,7 +13809,25 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             park = request.park_type.is_some(),
             "transfer requested of us"
         );
-        runtime().spawn(calling::take_transfer(qt.clone(), request));
+        // Placed only for the call shown, and withdrawn once it's left
+        // (call_transfer_logic.rs).
+        let asked = call_transfer::asked(
+            &*call_slot().lock().await,
+            call_tag.as_deref(),
+            request.completion_link.as_deref(),
+            call_replacement::Leaving::any,
+        );
+        match asked {
+            call_transfer::Asked::Places(placing, cancelled) => {
+                let taken = calling::take_transfer(qt.clone(), request, placing, cancelled);
+                runtime().spawn(taken);
+            }
+            call_transfer::Asked::Refused => {
+                tracing::info!("not for the call shown: no call is placed for the transfer");
+                runtime().spawn(calling::refuse_transfer(request));
+            }
+            call_transfer::Asked::Again => tracing::info!("the transfer was asked before"),
+        }
         return;
     }
     // A blind transfer is done once it's accepted (Teams' BlindTransfer
@@ -14075,6 +14096,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                     })
             })
             .flatten();
+        call_transfer::shown_call_ends(&slot);
         let was_active = slot.active.take().is_some() || slot.outgoing.take().is_some();
         // While consulting, the consult call carries on as the call.
         if was_active && let Some(consult) = slot.consult.take() {
@@ -14112,7 +14134,6 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 return;
             }
         }
-        drop(slot);
         if was_ringing && json.contains("\"code\":487") {
             // The caller gave up (487): a missed call. Teams tells a Teams
             // device (its Teams button then opens Calls).
@@ -14127,6 +14148,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             tracing::info!(was_ringing, was_active, "call ended by the other side");
             let _ = qt.queue(|mut this| this.as_mut().end_call_ui());
         }
+        // (Queued while the slot is ours: a transferred call that goes on
+        // by itself shows its window after this one closed, never before.)
+        drop(slot);
         return;
     }
     fn keys(v: &serde_json::Value, prefix: &str, depth: usize, out: &mut Vec<String>) {

@@ -1239,6 +1239,8 @@ fn hold_shown(
     ui: Ui,
     first: bool,
 ) -> Ui {
+    // Another call is taken: a transfer asked in the one shown is off.
+    call_transfer::call_off();
     // The first call's mic as it is now (before its hold below
     // touches it): it may have been muted or unmuted while the hold
     // was out, after the window's state was saved.
@@ -1859,7 +1861,7 @@ mod tests {
     #[test]
     fn a_transfers_new_call_that_asks_is_shown_and_told_muted() {
         let calling = include_str!("backend_calling.rs");
-        let transfer = &calling[calling.find("pub(crate) async fn take_transfer(").unwrap()..];
+        let transfer = &calling[calling.find("pub(super) async fn take_transfer(").unwrap()..];
         let transfer: String = transfer[..transfer.find("\n}\n").unwrap()]
             .split_whitespace()
             .collect();
@@ -3130,8 +3132,9 @@ mod tests {
         );
     }
 
-    /// A transferred call that would replace a call held meanwhile rings, and
-    /// the held call's events stay its own (it comes back with Resume).
+    /// The replacement of a held call never leaves that call behind: its
+    /// events stay its own (it comes back with Resume). (In the app
+    /// `held_event` drops such a replacement first, as Teams does.)
     #[test]
     fn a_held_call_is_never_left_behind_for_its_replacement() {
         let event = serde_json::json!({
