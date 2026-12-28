@@ -121,6 +121,7 @@ fn key(client: &TeamsClient, url: &str) -> String {
 
 /// `@{server}#{route}` in a test with its own mock server.
 #[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(ost_coverage, coverage(off))]
 fn test_route() -> Option<String> {
     crate::auth::token_hosts::test_route::id().map(|(addr, id)| format!("@{addr}#{id}"))
 }
