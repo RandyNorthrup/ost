@@ -101,3 +101,20 @@ async fn the_connection_outlives_the_runtime_that_asked_first() {
     .unwrap();
     camera_asked(&portal).await.expect("on another runtime");
 }
+
+/// Two callers that ask first at the same moment each make a runtime: one
+/// is kept for both, and the other goes without a panic.
+#[tokio::test]
+async fn the_slower_of_two_first_callers_lets_its_runtime_go() {
+    let make = || {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .build()
+            .unwrap()
+    };
+    let slot = OnceLock::new();
+    let first = kept(&slot, make()).unwrap().handle().id();
+    let second = kept(&slot, make()).unwrap().handle().id();
+    assert_eq!(first, second, "one runtime for both");
+    slot.into_inner().unwrap().shutdown_background();
+}

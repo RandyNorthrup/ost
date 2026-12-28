@@ -39,7 +39,20 @@ pub(super) fn runtime() -> std::io::Result<&'static tokio::runtime::Runtime> {
         .thread_name("ost-portal")
         .enable_all()
         .build()?;
-    Ok(RT.get_or_init(|| rt))
+    kept(&RT, rt).ok_or_else(|| std::io::Error::other("the portal's runtime isn't there"))
+}
+
+/// The runtime in `slot`: `made`, or the one of a caller that was quicker.
+/// (Callers are async, where tokio panics when a runtime is just dropped,
+/// so the spare one is let go in the background.)
+fn kept(
+    slot: &OnceLock<tokio::runtime::Runtime>,
+    made: tokio::runtime::Runtime,
+) -> Option<&tokio::runtime::Runtime> {
+    if let Err(spare) = slot.set(made) {
+        spare.shutdown_background();
+    }
+    slot.get()
 }
 
 /// A connection for the portal, kept while it's open.
