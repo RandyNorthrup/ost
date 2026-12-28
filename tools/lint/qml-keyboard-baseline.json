@@ -139,7 +139,7 @@
  "desktop/qml/MeetingChatOptions.qml": 1,
  "desktop/qml/MeetingChatPicker.qml": 2,
  "desktop/qml/MeetingFileShareDialog.qml": 2,
- "desktop/qml/MeetingForm.qml": 56,
+ "desktop/qml/MeetingForm.qml": 58,
  "desktop/qml/MeetingNotesPane.qml": 3,
  "desktop/qml/MeetingOptionsDialog.qml": 9,
  "desktop/qml/MeetingPeoplePicker.qml": 3,

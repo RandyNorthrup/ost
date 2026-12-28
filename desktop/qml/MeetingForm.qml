@@ -3919,6 +3919,7 @@ Item {
                         readonly property bool live: root.rescheduleSwitchLive
                         FluentIcon { x: 18; y: 10; name: "calendar-sparkle-20"; size: 20; color: theme.textSecondary }
                         OutlookSwitch {
+                            activeFocusOnTab: false  // (as the Teams meeting's below)
                             x: 64; y: 10; on: root.copilotReschedule && (parent.live || root.isSeries); enabledState: parent.live
                             accessible: conflictText.text
                             onToggled: root.copilotReschedule = !root.copilotReschedule
@@ -4052,7 +4053,10 @@ Item {
                         readonly property bool teams: !!root.event.join_url
                         readonly property bool live: root.outlookEdit && !teams
                         FluentIcon { x: 18; y: 10; name: "video-20"; size: 20; color: theme.textSecondary }
-                        OutlookSwitch { x: 64; y: 10; on: parent.teams || root.online && root.outlookEdit; enabledState: parent.live; onToggled: { root.online = !root.online; root.onlineExplicit = true; root.markDirty() } }
+                        // (No Tab stop yet: tabFromPage would take it for another
+                        // tab's page, and Tab from the app bar pass the title.
+                        // TASK-0857.02 has the page's own stops.)
+                        OutlookSwitch { activeFocusOnTab: false; x: 64; y: 10; on: parent.teams || root.online && root.outlookEdit; enabledState: parent.live; onToggled: { root.online = !root.online; root.onlineExplicit = true; root.markDirty() } }
                         Text { id: teamsLabel; x: 116; height: 40; verticalAlignment: Text.AlignVCenter; text: qsTr("Microsoft Teams meeting"); font.family: theme.font; font.pixelSize: 14; color: parent.live ? theme.text : theme.disabled }
                         FluentIcon {
                             id: facIcon
