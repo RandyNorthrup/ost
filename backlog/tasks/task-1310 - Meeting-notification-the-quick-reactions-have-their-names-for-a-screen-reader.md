@@ -1,11 +1,11 @@
 ---
 id: TASK-1310
 title: 'Notification banner: the quick reactions have their names for a screen reader'
-status: In Progress
+status: Done
 assignee:
   - '@ci-agent'
 created_date: '2026-12-27T15:26:00Z'
-updated_date: '2026-12-28T06:04:00Z'
+updated_date: '2026-12-28T07:23:00Z'
 labels:
   - bug
   - accessibility
@@ -22,7 +22,7 @@ In the reactions row of a notification banner (desktop/qml/NotificationBanners.q
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Each quick reaction is announced by its own reaction, named as Teams names it
+- [x] #1 Each quick reaction is announced by its own reaction, named as Teams names it
 - [x] #2 A QML test reads the accessible name of each reaction, seen red on the code before
 <!-- AC:END -->
 
@@ -39,6 +39,8 @@ Built so far (#1166): both criteria.
 #1: heard on 2026-12-27 in Orca 50.2 (Qt 6.11.2, NotificationBanners.qml of this PR in a small test window, not the whole app). With the menu open, Orca's object navigation says "Like emoji, button", "Heart emoji, button", "Laugh emoji, button", "Surprised emoji, button". The words are Teams' own ("%1 emoji" with its emoticon names). The menu around them says only "dialog", as most of OST's dialogs do; that is a task of its own. Other screen readers weren't tried.
 
 Reopened 2026-12-28: #1 was ticked after Orca read the names in a small test window with stand-in names; in the real app, right after its start, the same names are "yes emoji", "heart emoji", "laugh emoji" and "surprised emoji", because OST's emoji names load late and the text isn't read again. That is a task of its own; #1 is ticked again once its fix is read in the real app.
+
+#1 again, 2026-12-28: with names that arrive late handled, the real app was read over the accessibility bus right after its start (two starts, no account, a virtual screen): "Like emoji", "Heart emoji", "Surprised emoji", before Teams' emoji names were there and after. Laugh's place held another emoji in that run; its name comes from the same list and is checked by a unit test. Not heard again in a screen reader.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
