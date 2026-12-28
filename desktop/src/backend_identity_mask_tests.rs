@@ -9244,7 +9244,7 @@ fn data_channel_events_name_no_hidden_person() {
     let event = body(include_str!("backend.rs"), "async fn on_call_event(");
     for way in [
         "this.as_mut().show_captions(captions);",
-        "this.show_transcript(rows, false);",
+        "this.show_live_transcript(rows, peer);",
         "this.as_mut().receive_rtt(source, text, own)",
     ] {
         assert_eq!(event.matches(way).count(), 1, "{way}");
