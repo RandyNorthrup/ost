@@ -43,20 +43,6 @@ export function step(key, at, counts, cols) {
     return { s: next, i: Math.min((Math.ceil(m / cols) - 1) * cols + col, m - 1) };
 }
 
-/// A month's days, for RovingGrid's `step`: `s` are the days that can be
-/// picked, each with its `index` among all the cells (`cols` a week). Left and
-/// Right go a day, Up and Down a week, Home and End to the first and last; to
-/// a day that can't be picked or isn't shown it stays.
-export function dayStep(key, i, s, cols) {
-    if (key === Qt.Key_Home) return 0;
-    if (key === Qt.Key_End) return s.length - 1;
-    const by = key === Qt.Key_Left ? -1 : key === Qt.Key_Right ? 1 : key === Qt.Key_Up ? -cols : key === Qt.Key_Down ? cols : 0;
-    if (by === 0) return -1;
-    if (i < 0) return 0;
-    const to = s.findIndex(c => c.index === s[i].index + by);
-    return to < 0 ? i : to;
-}
-
 /// Left for Right where the items run from right to left on the screen.
 export function turned(key, s, cols) {
     if (key !== Qt.Key_Left && key !== Qt.Key_Right) return key;

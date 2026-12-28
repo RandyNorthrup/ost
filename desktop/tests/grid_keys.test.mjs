@@ -14,7 +14,7 @@ const Q = (globalThis.Qt = {
     ShiftModifier: 0x02000000, ControlModifier: 0x04000000, AltModifier: 0x08000000, MetaModifier: 0x10000000,
     TabFocusReason: 1, BacktabFocusReason: 2, OtherFocusReason: 7,
 });
-const { step, dayStep, turned, entered, settled, keyPressed } = await import("../qml/grid_keys.mjs");
+const { step, turned, entered, settled, keyPressed } = await import("../qml/grid_keys.mjs");
 
 /// Where the keys go from `at`, one after the other.
 function walk(keys, at, counts, cols) {
@@ -134,21 +134,4 @@ test("a grid's own step, and Left for Right where the items run right to left", 
     assert.equal(turned(Q.Key_Up, rtl, 2), Q.Key_Up);
     assert.equal(turned(Q.Key_Left, rtl, 1), Q.Key_Left);
     assert.equal(turned(Q.Key_Left, rtl.reverse(), 2), Q.Key_Left);
-});
-
-test("a month's days go by the calendar, and a day that can't be picked is no place to go", () => {
-    // Cells 0-34, the days before the 9th past and so not among the stops.
-    const s = Array.from({ length: 26 }, (_, i) => ({ index: 9 + i }));
-    const go = (key, cell) => { const to = dayStep(Q["Key_" + key], s.findIndex(c => c.index === cell), s, 7); return to < 0 ? to : s[to].index; };
-    assert.equal(go("Right", 13), 14, "over a week's end");
-    assert.equal(go("Left", 14), 13);
-    assert.equal(go("Down", 13), 20);
-    assert.equal(go("Up", 20), 13);
-    assert.equal(go("Up", 13), 13, "the 6th is past: it stays");
-    assert.equal(go("Left", 9), 9);
-    assert.equal(go("Down", 30), 30, "past the last row it stays");
-    assert.equal(go("Home", 20), 9);
-    assert.equal(go("End", 20), 34);
-    assert.equal(go("Tab", 20), -1, "another key isn't the days'");
-    assert.equal(dayStep(Q.Key_Down, -1, s, 7), 0, "nowhere yet: the first");
 });
