@@ -6363,6 +6363,11 @@ fn cancel_placing() -> std::sync::MutexGuard<'static, PlacingCancel> {
         .unwrap_or_else(|e| e.into_inner())
 }
 
+/// Tests that put calls in the one call slot, or read what it holds, run
+/// one at a time.
+#[cfg(test)]
+static CALL_SLOT_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Tests that set the placing call's cancel run one at a time.
 #[cfg(test)]
 static CANCEL_PLACING_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -17913,9 +17918,55 @@ async fn look_at_watched_call(call_id: String, tag: String) -> roster_push_watch
 /// callbacks there ([`move_call_links`]).
 pub(super) fn start_links_update(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
     teams_cli::calling::call_links::count_roster_pushes_with(roster_pushes_of);
-    runtime().spawn(follow_links(move |call_id, processing| {
-        caught_up(qt.clone(), call_id, processing)
-    }));
+    let catch_up = move |call_id, processing| caught_up(qt.clone(), call_id, processing);
+    let made_good = teams_cli::calling::call_links::made_good();
+    runtime().spawn(follow_made_good(made_good, catch_up.clone()));
+    runtime().spawn(follow_links(catch_up));
+}
+
+/// A move both of whose tries failed, made good by the conversation's next
+/// keep-alive (TASK-1326): the call shown has what changed meanwhile caught
+/// up then, as after a move that worked.
+async fn follow_made_good<F: std::future::Future<Output = ()>>(
+    mut made_good: tokio::sync::broadcast::Receiver<teams_cli::calling::call_links::MadeGood>,
+    caught_up: impl Fn(String, Option<teams_cli::calling::roster::Processing>) -> F,
+) {
+    use tokio::sync::broadcast::error::RecvError;
+    loop {
+        let m = match made_good.recv().await {
+            Ok(m) => m,
+            Err(RecvError::Lagged(_)) => continue,
+            Err(RecvError::Closed) => return,
+        };
+        let shown = took_new_address(&m.tag, |c| c.call_tag(), &m.answer).await;
+        if let Some((call_id, processing)) = shown {
+            caught_up(call_id, processing).await;
+        }
+    }
+}
+
+/// The conversation of the call `id` (as `id_of` names it) took its
+/// callbacks at a new push address and answered `reply`: the call has its
+/// recorder's state from the answer's roster (when it has one). Its call id
+/// and that state, when it changed, if it's the call shown: that one has
+/// the rest caught up. (Where the call is now: a breakout room entered or
+/// left while the request was out moved it between shown and held.)
+async fn took_new_address(
+    id: &str,
+    id_of: impl Fn(&outgoing::OutgoingCall) -> &str,
+    reply: &serde_json::Value,
+) -> Option<(String, Option<teams_cli::calling::roster::Processing>)> {
+    let roster = links_update::answer_roster(reply);
+    let mut slot = call_slot().lock().await;
+    let slot = &mut *slot;
+    let (shown, call) = links_update::call_now(
+        slot.outgoing.as_mut(),
+        slot.held_main.as_mut().map(|(c, _, _)| c),
+        id,
+        id_of,
+    )?;
+    let processing = roster.and_then(|r| call.apply_processing(&r).then(|| call.processing()));
+    shown.then(|| (call.call_id().to_string(), processing))
 }
 
 /// What [`start_links_update`] runs, without the window: `caught_up` has the
@@ -17983,33 +18034,15 @@ async fn move_call_links<F: std::future::Future<Output = ()>>(
                 continue;
             }
         };
-        let roster = links_update::answer_roster(&reply);
         tracing::info!(
             call = %call_id,
             took_ms = started.elapsed().as_millis() as u64,
             answer = ?reply.as_object().map(|o| o.keys().cloned().collect::<Vec<_>>()),
-            roster = roster.is_some(),
+            roster = links_update::answer_roster(&reply).is_some(),
             "calls: the conversation took the call's callbacks at the new push address"
         );
-        let (shown, processing) = {
-            let mut slot = call_slot().lock().await;
-            let slot = &mut *slot;
-            // (Where the call is now: a breakout room entered or left while
-            // the request was out moved it between shown and held.)
-            let Some((shown, call)) = links_update::call_now(
-                slot.outgoing.as_mut(),
-                slot.held_main.as_mut().map(|(c, _, _)| c),
-                &call_id,
-                |c| c.call_id(),
-            ) else {
-                continue;
-            };
-            let processing = roster
-                .as_ref()
-                .and_then(|r| call.apply_processing(r).then(|| call.processing()));
-            (shown, processing)
-        };
-        if shown {
+        let shown = took_new_address(&call_id, |c| c.call_id(), &reply).await;
+        if let Some((call_id, processing)) = shown {
             caught_up(call_id, processing).await;
         }
     }
@@ -23493,6 +23526,7 @@ mod call_slot_tests {
     /// Letting go of the slot publishes its calls' ids (none here).
     #[test]
     fn letting_go_publishes_the_ids() {
+        let _serial = CALL_SLOT_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         *last_call_ids().lock().unwrap() = CallIds {
             answered: Some("stale".into()),
             ..Default::default()

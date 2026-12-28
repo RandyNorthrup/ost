@@ -4868,12 +4868,19 @@ impl LinksUpdate {
     /// roster pushes counted as the answer came. Only where they were last
     /// asked to go: an older answer that comes late doesn't take them back.
     pub fn answered(&self, pushes: u64) {
+        self.first_answered(pushes);
+    }
+
+    /// [`Self::answered`], and whether it was the first answer there.
+    pub(super) fn first_answered(&self, pushes: u64) -> bool {
         let mut r = self.relinked.lock().unwrap_or_else(|e| e.into_inner());
-        if r.at != self.to && r.asked == self.to {
+        let first = r.at != self.to && r.asked == self.to;
+        if first {
             r.at = self.to.clone();
             r.count += 1;
             r.pushes = pushes;
         }
+        first
     }
 
     /// Where it moves the callbacks: (callback base, endpoint id).
