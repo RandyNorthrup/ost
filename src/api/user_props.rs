@@ -16,7 +16,8 @@
 //! refusal (400, 403, …) only answers the readers that waited for it, and a
 //! throttle, a server error or a failed connection isn't kept at all. A
 //! write made from what a property holds (the team order, the recent
-//! reactions) starts from a read of its own ([`change`]).
+//! reactions, a setting changed in its JSON object) starts from a read of
+//! its own ([`change`], TASK-1371).
 
 use super::client::{HttpError, TeamsClient};
 use anyhow::{Context, Result};

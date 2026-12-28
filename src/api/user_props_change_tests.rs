@@ -1,11 +1,15 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
-//! The writes that start from a fresh read of the user properties
-//! (TASK-0883): the team order and the recent reactions.
+//! The writes that start from a fresh read of the user properties: the team
+//! order and the recent reactions (TASK-0883), a setting changed in the JSON
+//! object it is saved in (TASK-1371).
 
 use super::*;
 use crate::api::emoticons::add_recent_reactions;
+use crate::api::preferences::{
+    set_property, update_call_accessibility_settings, update_personal_settings,
+};
 use crate::api::teams::{move_team, team_moved};
 use crate::test_support::{MockServer, Reply};
 use serde_json::{Value, json};
@@ -191,8 +195,116 @@ async fn a_failed_fresh_read_writes_nothing() {
     }
 }
 
+/// A property of each of the three writers of settings saved whole.
+const SETTINGS: [&str; 3] = [
+    "userPersonalSettings",
+    "callAccessibilitySettings",
+    "keyboardShortcutsSettings",
+];
+
+/// Change a setting in the property `name`, by its own writer.
+async fn change_setting(client: &TeamsClient, name: &str, patch: Value) -> Result<()> {
+    match name {
+        "userPersonalSettings" => update_personal_settings(client, &patch).await?,
+        "callAccessibilitySettings" => {
+            update_call_accessibility_settings(client, &patch).await?;
+        }
+        _ => {
+            set_property(client, name, &patch).await?;
+        }
+    }
+    Ok(())
+}
+
+/// The settings saved in the property `name`, those of `names`.
+fn saved_settings(props: &Mutex<Value>, name: &str, names: [&str; 3]) -> [Value; 3] {
+    let all: Value = serde_json::from_str(props.lock().unwrap()[name].as_str().unwrap()).unwrap();
+    names.map(|n| all[n].clone())
+}
+
+/// Another device changes settings after the last read here kept them: they
+/// stay as it left them when one beside them is changed here (written back
+/// whole from the kept answer, they were lost).
+#[tokio::test]
+async fn a_setting_changed_here_leaves_another_devices_as_they_are() {
+    keep_in_this_test();
+    for name in SETTINGS {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let props = keep_properties(&server, json!({name: r#"{"theirs":"old"}"#}));
+        // Kept by the app's own reads.
+        user_properties(&client).await.unwrap();
+        props.lock().unwrap()[name] = json!(r#"{"theirs":"new","added":true}"#);
+        change_setting(&client, name, json!({"mine": 1}))
+            .await
+            .unwrap();
+        assert_eq!(
+            saved_settings(&props, name, ["theirs", "added", "mine"]),
+            [json!("new"), json!(true), json!(1)],
+            "{name}"
+        );
+        assert_eq!(asked(&server), ["GET", "GET", &format!("PUT {name}")]);
+    }
+}
+
+/// Two settings of one property changed at once, by its own writer and from
+/// Settings (the header's call button and a switch there, say): both stay.
+#[tokio::test]
+async fn two_settings_changed_at_once_are_both_saved() {
+    for name in SETTINGS {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let props = keep_properties(&server, json!({name: r#"{"old":true}"#}));
+        let written = props.clone();
+        server.on("PUT", PROPS, move |r| {
+            // (A read sent before this one is answered gives the older ones.)
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            written.lock().unwrap()[name] = r.json()[name].clone();
+            Reply::json(200, json!({}))
+        });
+        let (one, two) = (json!({"one": 1}), json!({"two": 2}));
+        let (first, second) = tokio::join!(
+            change_setting(&client, name, one),
+            set_property(&client, name, &two)
+        );
+        first.unwrap();
+        second.unwrap();
+        assert_eq!(
+            saved_settings(&props, name, ["old", "one", "two"]),
+            [json!(true), json!(1), json!(2)],
+            "{name}"
+        );
+    }
+}
+
+/// The fresh read fails: no setting is written from the answer kept before,
+/// and the error says so.
+#[tokio::test]
+async fn a_setting_isnt_written_when_the_fresh_read_fails() {
+    keep_in_this_test();
+    for name in SETTINGS {
+        for status in [403, 500, 429] {
+            let server = MockServer::start();
+            let client = server.sign_in();
+            keep_properties(&server, json!({name: r#"{"theirs":"old"}"#}));
+            user_properties(&client).await.unwrap();
+            server.on("GET", PROPS, move |_| {
+                Reply::json(status, json!({})).header("retry-after", "60")
+            });
+            let e = change_setting(&client, name, json!({"mine": 1}))
+                .await
+                .unwrap_err();
+            let said = format!("{e:#}");
+            assert!(said.contains("not written"), "{name}: {said}");
+            assert!(said.contains(&format!("HTTP {status}")), "{name}: {said}");
+            assert_eq!(asked(&server), ["GET", "GET"], "{name} {status}");
+        }
+    }
+}
+
 /// An account that never saved a property (404): its first order is the one
-/// shown, its first recent reaction goes before Teams' own list.
+/// shown, its first recent reaction goes before Teams' own list, and its
+/// first settings are saved.
 #[tokio::test]
 async fn an_account_with_no_properties_saves_its_first() {
     let server = MockServer::start();
@@ -216,6 +328,11 @@ async fn an_account_with_no_properties_saves_its_first() {
         "a team not in the list moves nowhere"
     );
     assert_eq!(asked(&server).len(), 4);
+    for name in SETTINGS {
+        let saved = change_setting(&client, name, json!({"mine": 1})).await;
+        assert!(saved.is_ok(), "{name}: {saved:?}");
+    }
+    assert_eq!(asked(&server).len(), 10);
 }
 
 /// The sign-in ends while the fresh read is on its way (a sign-out, another

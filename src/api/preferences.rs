@@ -42,19 +42,38 @@ pub async fn update_personal_settings(
     client: &TeamsClient,
     patch: &serde_json::Value,
 ) -> Result<()> {
-    let all = merged(personal_settings(client).await?, patch);
-    let url = format!(
-        "{}/v1/users/ME/properties?name={PROPERTY}",
-        client.chat_service_url()
-    );
-    client
-        .chat_request(
-            reqwest::Method::PUT,
-            &url,
-            &serde_json::json!({ PROPERTY: all.to_string() }),
-        )
-        .await?;
+    change_json(client, PROPERTY, |now| {
+        merged(saved_object(now, PROPERTY), patch)
+    })
+    .await?;
     Ok(())
+}
+
+/// Write the JSON property `name` whole, as `next` makes it from the
+/// properties a fresh read gives: another device may have changed the rest
+/// of it since OST last read them (TASK-1371). The value written; nothing
+/// is when that read fails.
+async fn change_json(
+    client: &TeamsClient,
+    name: &str,
+    next: impl FnOnce(&serde_json::Value) -> serde_json::Value,
+) -> Result<serde_json::Value> {
+    let mut saved = serde_json::Value::Null;
+    super::user_props::change(client, name, |now| {
+        saved = next(now);
+        Ok(serde_json::json!({ name: saved.to_string() }))
+    })
+    .await?;
+    Ok(saved)
+}
+
+/// The JSON property `name` as saved, `{}` when it holds no object.
+fn saved_object(props: &serde_json::Value, name: &str) -> serde_json::Value {
+    parsed_properties(props)
+        .get(name)
+        .filter(|v| v.is_object())
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}))
 }
 
 /// The 1:1 header's call button: video when the last call you placed from
@@ -122,22 +141,14 @@ pub async fn update_call_accessibility_settings(
     client: &TeamsClient,
     patch: &serde_json::Value,
 ) -> Result<serde_json::Value> {
-    let mut all = merged(call_accessibility_settings(client).await?, patch);
-    if let Some(o) = all.as_object_mut() {
-        o.insert("__typename".into(), "CallAccessibilitySettings".into());
-    }
-    let url = format!(
-        "{}/v1/users/ME/properties?name={CALL_ACCESSIBILITY}",
-        client.chat_service_url()
-    );
-    client
-        .chat_request(
-            reqwest::Method::PUT,
-            &url,
-            &serde_json::json!({ CALL_ACCESSIBILITY: all.to_string() }),
-        )
-        .await?;
-    Ok(all)
+    change_json(client, CALL_ACCESSIBILITY, |now| {
+        let mut all = merged(call_accessibility_from_properties(now), patch);
+        if let Some(o) = all.as_object_mut() {
+            o.insert("__typename".into(), "CallAccessibilitySettings".into());
+        }
+        all
+    })
+    .await
 }
 
 /// Settings kept as user properties whose value is a JSON object in a
@@ -223,27 +234,19 @@ pub async fn set_property(
     name: &str,
     value: &serde_json::Value,
 ) -> Result<serde_json::Value> {
-    let saved = if JSON_PROPERTIES.contains(&name) {
-        if name == CALL_ACCESSIBILITY {
-            return update_call_accessibility_settings(client, value).await;
-        }
-        let all = all_properties(client).await?;
-        let base = all
-            .get(name)
-            .cloned()
-            .filter(|b| b.is_object())
-            .unwrap_or_else(|| serde_json::json!({}));
-        let next = merged(base, value);
-        (next.to_string(), next)
-    } else if PLAIN_PROPERTIES.contains(&name) {
-        let s = value
-            .as_str()
-            .map(str::to_string)
-            .unwrap_or_else(|| value.to_string());
-        (s.clone(), serde_json::Value::String(s))
-    } else {
+    if name == CALL_ACCESSIBILITY {
+        return update_call_accessibility_settings(client, value).await;
+    }
+    if JSON_PROPERTIES.contains(&name) {
+        return change_json(client, name, |now| merged(saved_object(now, name), value)).await;
+    }
+    if !PLAIN_PROPERTIES.contains(&name) {
         anyhow::bail!("Not a setting: {name}");
-    };
+    }
+    let saved = value
+        .as_str()
+        .map(str::to_string)
+        .unwrap_or_else(|| value.to_string());
     let url = format!(
         "{}/v1/users/ME/properties?name={name}",
         client.chat_service_url()
@@ -252,10 +255,10 @@ pub async fn set_property(
         .chat_request(
             reqwest::Method::PUT,
             &url,
-            &serde_json::json!({ name: saved.0 }),
+            &serde_json::json!({ name: saved }),
         )
         .await?;
-    Ok(saved.1)
+    Ok(serde_json::Value::String(saved))
 }
 
 /// Settings Teams keeps in the middle tier (captured on winpc 2026-11-10):
