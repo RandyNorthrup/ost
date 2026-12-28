@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-11T23:57:00Z'
-updated_date: '2026-12-28T04:01:00Z'
+updated_date: '2026-12-28T09:41:00Z'
 labels:
   - parity
   - desktop
@@ -43,4 +43,6 @@ Task state (2026-12-26, calendar agent): no criterion is met on main. The work i
 2026-12-28 (calendar agent): the parked branch is taken up again, on main of the day, together with TASK-0682. Its rule (Unknown is always Browser) was only half of Teams': read in the scripts of Teams web 26334.1703.5459.7547 (settings app, GetUserFileOpenSettings), the default is Browser while the file open experiment and its web default are on (ECS' files settings enableFileOpenExperimentInMultiWindow, or InBIM with showPreferenceDialog, and enableWebAsDefaultFileOpenPreferenceInMultiWindow; both on in Teams' own settings for work and school), or when Teams is turned off (disableTeamsFileOpenPreference); else Teams. A synced word Teams doesn't know, 'desktop' too, counts as Unknown. OST now does the same in one place for the page and for opening a file (files_logic::file_open_default, three tests; tst_settings_files_page.qml, 11). Before, opening a file didn't look at the synced choice at all. Not taken over: removeFileOpenInTeamsOption (off in Teams' settings) and Flora, the value Office on Windows shares with Teams. Open: #3 and the live side by side for #1 and #2 (slot on testpc2, 2026-12-30).
 
 Until the synced settings have been read after a start, an Office file opened without a choice on this device opens in the browser too: with nothing read the synced choice counts as missing, and Teams' default applies (backend_files.rs open_default).
+
+Built so far (#1237, on main since 2026-12-28): the choice for an Unknown or missing synced preference by Teams' own rule, and the Downloads Change button. Open: the side by side with Teams desktop (#3, and with it #1 and #2; slot on testpc2, 2026-12-30). The branch parked/task-0683-files-links named above is gone; its work is in #1237.
 <!-- SECTION:NOTES:END -->

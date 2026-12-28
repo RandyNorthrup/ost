@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-25T16:51:00Z'
-updated_date: '2026-12-27T14:46:00Z'
+updated_date: '2026-12-28T09:41:00Z'
 labels:
   - calendar
   - accessibility
@@ -51,4 +51,11 @@ Done in #1143 (on main since 2026-12-27):
 - #4 open: needs OST running with Orca or Accessibility Inspector on a booked box; OST doesn't run on the laptop.
 
 Built so far (#1143): #1-#3. #4, Orca's reading, is open: its first run on linuxlt (2026-12-27 06:08 UTC) read no list by Tab (the keys went to the calendar's grid), and a second run with the focus proven before every key is booked for Monday 2026-12-28 07:45 UTC.
+
+2026-12-28 (calendar agent), second run with a real screen reader (Orca, linuxlt, Qt 6.10, 07:53-07:58 UTC): #4 stays open.
+- Read by a real Tab: "Unit of time combo box. week.", and after a change by keys "Unit of time combo box. month.".
+- In the first run, with the focus given by the test and not by Tab: Start date, End date, Recurrence and Repeat unit, each with its name and value.
+- Never read: Start time, End time, Interval, Response.
+- Why: the tested build was older than TASK-1110 (the arrow beside New took no keys) and than the fix that lets Tab leave an invitation's page, and the walk began on Interval instead of the title.
+- Next: a run on a build of main that also has the keyboard work of TASK-0857.02 and TASK-0857.03, walking from the title, with an invitation in the week shown for Response.
 <!-- SECTION:NOTES:END -->

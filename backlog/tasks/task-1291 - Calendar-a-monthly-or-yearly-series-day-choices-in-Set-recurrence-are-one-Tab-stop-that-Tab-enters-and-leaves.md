@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-27T06:18:00Z'
-updated_date: '2026-12-27T23:19:00Z'
+updated_date: '2026-12-28T09:41:00Z'
 labels:
   - calendar
   - accessibility
@@ -43,4 +43,6 @@ In Set recurrence with Month (or Year), the day choices ("On day 21", "On the th
 - Test: tst_calendar_repeat_choices, test_set_recurrence_day_choices_are_one_tab_stop (month by place, month by date, year). On main without the fix it is red on 6.10 and on 6.11, 3 of 3 rows each; with it green on both.
 - Drills with the fix in: the choices as stops of their own, and the group no stop at all; both red in all three rows and in test_the_choices_are_one_keyboard_group.
 - #3 waits for TASK-1161's second Orca run.
+
+2026-12-28 (calendar agent): #3 is still open. In the second run with a real screen reader (Orca, linuxlt, 07:53-07:58 UTC) the walk didn't reach Start date, so it neither confirms nor refutes that a changed date is spoken; in the first run the change was silent, but there the focus was given by the test and not by Tab. The next run is the one in TASK-1161's notes.
 <!-- SECTION:NOTES:END -->
