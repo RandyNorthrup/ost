@@ -73,6 +73,8 @@
 "5 minutes before"		MeetingForm.qml:1000 OutlookEmailReminder.qml:57	
 "60 minutes - Least space for details"		CalendarView.qml:260	
 "<0>Early Access</0> through"		SettingsView.qml:4938	
+"A Loop component can't go with files in a scheduled message or a post with its own settings yet. Remove the files or the component, then send."		ComposeSend.qml:84	
+"A Loop component can't go with files in a scheduled message yet. Remove the files or the component, then send."		ComposeBox.qml:3571	
 "A chat or channel can only be shared to by itself"		ShareFileDialog.qml:171 backend_files_logic.rs:114	
 "A message is waiting to be sent"		Conversation.qml:6056	
 "About to leave meeting ..."		RoomAutoExit.qml:94	
@@ -122,6 +124,7 @@
 "Auto %1"		CameraSettingsDialog.qml:109	
 "Backward menu."		ClipEditOverlay.qml:324	
 "Blur options"		EffectTile.qml:127	
+"Couldn't confirm that the message with files was scheduled."		backend_chat_files_post.rs:283	
 "Couldn't load this background, so your video is still off. Please try again."		StyleMyRoomView.qml:176	
 "Beige"		OutlookNewCategory.qml:45	
 "Bike"		CalendarView.qml:267	
