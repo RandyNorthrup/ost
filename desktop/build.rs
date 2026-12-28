@@ -1196,8 +1196,14 @@ fn build_websso_plugin(cxx: Option<std::process::Command>) {
     ]);
     cmd.args(["-fvisibility-inlines-hidden", "-DQT_NO_DEBUG"]);
     // Qt's headers as system headers, the base folder and each module's.
+    // Not /usr/include itself, where Flatpak's KDE runtime has Qt's base
+    // folder: the compiler searches it anyway, and -isystem would move it
+    // ahead of libstdc++'s own, whose <cstdlib> then finds no <stdlib.h>
+    // after it.
     let mut include = |d: &std::path::Path| {
-        cmd.arg("-isystem").arg(d);
+        if d != std::path::Path::new("/usr/include") {
+            cmd.arg("-isystem").arg(d);
+        }
     };
     for dir in header_dirs.iter().filter(|d| d.join("QtCore").is_dir()) {
         include(dir.as_path());
