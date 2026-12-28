@@ -212,10 +212,11 @@ Popup {
         Rectangle {
             id: applyBtn
             readonly property bool usable: root.chosen !== window.shortcutProfile
-            x: 258; y: 90; width: 62; height: 31; radius: 4
+            x: 258; y: 90; width: Math.max(62, applyText.implicitWidth + 24); height: 31; radius: 4
             color: !usable ? root.th.bgDisabled : applyHover.hovered ? root.th.brandHover : root.th.brand
             border.color: root.th.highContrast ? root.th.text : "transparent"; border.width: 0.67
             Text {
+                id: applyText
                 anchors.centerIn: parent
                 text: qsTr("Apply")
                 font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
@@ -229,7 +230,7 @@ Popup {
         Rectangle {
             id: viewBtn
             visible: root.chosen !== "default"
-            x: 328; y: 90; width: 32; height: 31; radius: 4
+            x: applyBtn.x + applyBtn.width + 8; y: 90; width: 32; height: 31; radius: 4
             color: viewMenu.opened || viewHover.hovered ? root.th.rowHover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: "options-20"; size: 20; color: root.th.onFill(viewBtn, root.th.textStrong) }
             HoverHandler { id: viewHover; cursorShape: Qt.PointingHandCursor }

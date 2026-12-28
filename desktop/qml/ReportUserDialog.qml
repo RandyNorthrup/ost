@@ -27,9 +27,11 @@ Popup {
     parent: Overlay.overlay
     modal: true; focus: true
     padding: 0
-    // (763 tall as Teams, less in a short window: the reasons and details
-    // then scroll, the footer and Cancel / Send stay at the bottom.)
-    width: 600; height: stage === "thanks" ? thanksCol.height + 48 : Math.min(763, (parent ? parent.height : 763) - 24)
+    // (763 tall as Teams, more where a translation wraps, less in a short
+    // window: the reasons and details then scroll, the footer and Cancel /
+    // Send stay at the bottom.)
+    readonly property real formHeight: formFlick.contentHeight + 65 + footerNote.height
+    width: 600; height: stage === "thanks" ? thanksCol.height + 48 : Math.min(formHeight, (parent ? parent.height : formHeight) - 24)
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
@@ -84,8 +86,8 @@ Popup {
             visible: root.stage === "form"
             Flickable {
                 id: formFlick
-                width: parent.width; height: parent.height - 85
-                contentWidth: width; contentHeight: 678
+                width: parent.width; height: footerNote.y
+                contentWidth: width; contentHeight: detailsBox.y + detailsBox.height + (errorLine.visible ? errorLine.height + 12 : 16)
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
@@ -102,6 +104,7 @@ Popup {
                 font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
             }
             Column {
+                id: reasonsCol
                 x: 25; y: 100; width: 550; spacing: 10
                 Repeater {
                     model: root.reasons
@@ -109,16 +112,17 @@ Popup {
                         id: radio
                         required property var modelData
                         readonly property bool on: root.reason === modelData.key
-                        width: Math.min(550, 32 + radioLabel.implicitWidth); height: 32
+                        width: 32 + radioLabel.width; height: radioLabel.height + 12
+                        // (The mark stays beside the first line of a label that wraps.)
                         Rectangle {
-                            x: 8; anchors.verticalCenter: parent.verticalCenter
+                            x: 8; y: 8
                             width: 16; height: 16; radius: 8; color: "transparent"
                             border.width: 1; border.color: radio.on ? root.th.brand : radioHover.hovered ? root.th.text : root.th.textSecondary
                             Rectangle { visible: radio.on; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: root.th.brand }
                         }
                         Text {
                             id: radioLabel
-                            x: 32; anchors.verticalCenter: parent.verticalCenter
+                            x: 32; y: 6; width: Math.min(implicitWidth, 518); wrapMode: Text.Wrap
                             textFormat: Text.PlainText
                             text: radio.modelData.label
                             font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -135,7 +139,8 @@ Popup {
                 }
             }
             Rectangle {
-                x: 25; y: 568; width: 550; height: 94; radius: 4
+                id: detailsBox
+                x: 25; y: reasonsCol.y + reasonsCol.height + 16; width: 550; height: 94; radius: 4
                 color: root.th.pick("#F5F5F5", "#1F1F1F", "#000000")
                 border.width: details.activeFocus ? 1 : 0; border.color: root.th.brand
                 Flickable {
@@ -157,15 +162,17 @@ Popup {
                 }
             }
             Text {
+                id: errorLine
                 visible: !!root.error
-                x: 25; y: 666; width: 550
+                x: 25; y: detailsBox.y + detailsBox.height + 4; width: 550; wrapMode: Text.Wrap
                 textFormat: Text.PlainText
-                text: root.error; font.family: root.th.font; font.pixelSize: 12; color: root.th.redForeground1
+                text: root.error; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.redForeground1
                 Accessible.role: Accessible.AlertMessage; Accessible.name: text
             }
             }
             Text {
-                x: 25; y: parent.height - 85; width: 550; wrapMode: Text.Wrap
+                id: footerNote
+                x: 25; y: parent.height - 65 - height; width: 550; wrapMode: Text.Wrap
                 text: qsTr("Please do not provide any personal or sensitive information.") + " <a href=\"https://go.microsoft.com/fwlink/?LinkId=521839\">" + qsTr("Privacy and cookies") + "</a>"
                 textFormat: Text.StyledText; linkColor: root.th.brandForeground1
                 onLinkActivated: l => Backends.core.openExternal(l)
