@@ -2189,6 +2189,11 @@ fn main() {
     // aside when the refresh token is refused, back for the same account
     // (TASK-0917).
     timeline_cache::follow_kept_aside();
+    // What an ended sign-in set aside goes at its deadline: checked now,
+    // with the timelines following, before the window. A start with no
+    // account stays at the sign-in page and never reads the kept chat list,
+    // whose reads check it too.
+    teams_cli::auth::kept_aside::at_start();
     // Unsandboxed, OST names itself to xdg-desktop-portal before any portal
     // request (each waits for it): KDE's camera portal cancels an app it
     // can't name (TASK-0819).

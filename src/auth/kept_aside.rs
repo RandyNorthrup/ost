@@ -234,25 +234,35 @@ fn signed_in_in(dir: &Path, mri: Option<&str>, now: u64) {
 }
 
 /// At a start: files set aside longer than [`ASIDE_FOR`] ago are deleted,
-/// so they never outlive a crash. Once per process.
+/// so they never outlive a crash, and those still waiting go at their
+/// deadline, sign-in or not. Once per process. The desktop calls it before
+/// its window: a refused sign-in restarts OST (TASK-1188), which ends the
+/// wait of the process that set them aside, and the next one may stay at the
+/// sign-in page, where nothing reads the kept files (TASK-0917).
 pub fn at_start() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        if let Some(dir) = dir() {
-            let now = now_secs();
-            expire_in(&dir, now);
-            // (Still waiting: deleted at the deadline, sign-in or not.)
-            if let Some(tag) = read_tag(&dir) {
-                let left = (tag.at + ASIDE_FOR.as_secs()).saturating_sub(now);
-                expire_later(dir, std::time::Duration::from_secs(left));
-            }
+        if let Some(dir) = dir()
+            && let Some(left) = at_start_in(&dir, now_secs())
+        {
+            expire_later(dir, left);
         }
     });
 }
 
+/// [`at_start`] in `dir`: how long what still waits there has left, none
+/// when nothing waits.
+fn at_start_in(dir: &Path, now: u64) -> Option<std::time::Duration> {
+    expire_in(dir, now);
+    let until = read_tag(dir)?.at + ASIDE_FOR.as_secs();
+    Some(std::time::Duration::from_secs(until.saturating_sub(now)))
+}
+
 fn expire_in(dir: &Path, now: u64) {
     match read_tag(dir) {
-        Some(tag) if now.saturating_sub(tag.at) < ASIDE_FOR.as_secs() => {}
+        // (Either way: a time further ahead than that is no time they were
+        // set aside at, and would keep them until the clock reaches it.)
+        Some(tag) if now.abs_diff(tag.at) < ASIDE_FOR.as_secs() => {}
         _ => wipe_aside_in(dir),
     }
 }
@@ -422,6 +432,51 @@ mod tests {
         expire_in(&d2, T + ASIDE_FOR.as_secs());
         assert!(nothing_aside(&d2));
         for d in [d, d2] {
+            let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+
+    /// A refused sign-in restarts OST (TASK-1188): the wait of the process
+    /// that set the files aside is gone with it, and the next one may stay
+    /// at the sign-in page. Its start leaves what is within the 15 minutes,
+    /// for the rest of them, and the same account's sign-in still gets it
+    /// back; past them its start deletes it, with no sign-in (TASK-0917).
+    #[test]
+    fn a_start_after_a_refusals_restart_keeps_to_the_fifteen_minutes() {
+        let all = ASIDE_FOR.as_secs();
+        let refused = || {
+            let d = folder();
+            set_aside_in(&d, Some(ME), T);
+            set_aside_again_in(&d, None, T + 1);
+            d
+        };
+        // Within them, two starts: nothing goes, and the wait is the rest.
+        let d = refused();
+        let left = |secs: u64| Some(std::time::Duration::from_secs(secs));
+        assert_eq!(at_start_in(&d, T + 2), left(all - 2));
+        assert_eq!(at_start_in(&d, T + all - 1), left(1));
+        assert!(kept(&d).is_empty(), "still aside, nobody signed in");
+        signed_in_in(&d, Some(ME), T + all - 1);
+        assert_eq!(kept(&d).len(), FILES.len(), "back for the same account");
+        assert!(nothing_aside(&d));
+        // At the deadline and after it: gone, and nothing waits.
+        for late in [all, all + 1, 10 * all] {
+            let d = refused();
+            assert_eq!(at_start_in(&d, T + late), None);
+            assert!(kept(&d).is_empty() && nothing_aside(&d), "{late} s");
+            let _ = std::fs::remove_dir_all(&d);
+        }
+        // Files without a tag are nobody's, and a tag naming a time to come
+        // (a clock set back since, a damaged file) isn't waited for: gone.
+        let d2 = refused();
+        std::fs::remove_file(d2.join(TAG)).unwrap();
+        assert_eq!(at_start_in(&d2, T + 2), None);
+        assert!(nothing_aside(&d2));
+        let d3 = folder();
+        set_aside_in(&d3, Some(ME), u64::MAX);
+        assert_eq!(at_start_in(&d3, T), None);
+        assert!(nothing_aside(&d3));
+        for d in [d, d2, d3] {
             let _ = std::fs::remove_dir_all(&d);
         }
     }
