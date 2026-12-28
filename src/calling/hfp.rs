@@ -331,6 +331,7 @@ mod watch {
     /// `mic` as the watcher keeps it, for the tests: PipeWire's word of its
     /// gain (OST's own zero first, with `ours`), and the mute change in it.
     #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
     pub(super) fn gain_for_tests(mic: &str, gain: f32, ours: bool) -> Option<bool> {
         let mut mics = MICS.lock().unwrap_or_else(|e| e.into_inner());
         if !mics.iter().any(|(_, m)| m.name == mic) {
