@@ -3830,6 +3830,22 @@ impl WebRtcAudioSession {
         false
     }
 
+    /// Our camera and sharing stop, whichever is on: a recording needs our
+    /// agreement first (Teams' ExplicitRecordingConsentMixin's
+    /// _stopAVOutput). The call isn't told here.
+    pub fn stop_camera_and_share(&mut self) {
+        if !self.camera_on() && !self.is_sharing() {
+            return;
+        }
+        tracing::info!(
+            camera = self.camera_on(),
+            sharing = self.is_sharing(),
+            "recording consent needed: our camera and sharing stop"
+        );
+        let _ = self.set_camera(false, None);
+        self.stop_share();
+    }
+
     /// Answerer side: ICE controlled, DTLS client (we answered `active`).
     pub async fn start(local: LocalAudio, offer: WebRtcOffer) -> Result<Self> {
         #[cfg(feature = "video")]

@@ -1575,7 +1575,9 @@ impl OutgoingCall {
 
     /// Note what a conversation or roster update says of recording consent
     /// (the meeting's details, our published agreement); true when it
-    /// changed.
+    /// changed. While our agreement is needed, our camera and sharing stop
+    /// here, with the change itself: the app may not show them as on yet,
+    /// and would leave them on (Codex on #1139).
     pub fn apply_recording_consent(&mut self, json: &serde_json::Value) -> bool {
         let me = self
             .me
@@ -1583,7 +1585,13 @@ impl OutgoingCall {
             .get("id")
             .and_then(|i| i.as_str())
             .unwrap_or_default();
-        self.recording_consent.apply(json, me)
+        let changed = self.recording_consent.apply(json, me);
+        if self.recording_consent.required()
+            && let Some(m) = self.media.as_mut()
+        {
+            m.stop_camera_and_share();
+        }
+        changed
     }
 
     /// Agree (Yes) or not (No) to being recorded, as Teams'

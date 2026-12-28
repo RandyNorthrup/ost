@@ -1976,10 +1976,18 @@ impl ActiveCall {
 
     /// Note what a conversation or roster update says of recording consent
     /// (the meeting's details, our published agreement); true when it
-    /// changed.
+    /// changed. While our agreement is needed, our camera and sharing stop
+    /// here, with the change itself: the app may not show them as on yet,
+    /// and would leave them on (Codex on #1139).
     pub fn apply_recording_consent(&mut self, json: &serde_json::Value) -> bool {
         let me = self.me_id().to_string();
-        self.recording_consent.apply(json, &me)
+        let changed = self.recording_consent.apply(json, &me);
+        if self.recording_consent.required()
+            && let Some(w) = self.webrtc.as_mut()
+        {
+            w.stop_camera_and_share();
+        }
+        changed
     }
 
     /// Agree (Yes) or not (No) to being recorded, as a joined meeting does
@@ -3155,6 +3163,11 @@ impl ActiveCall {
             .map_or(super::network_quality::Strength::Good, |m| {
                 m.network_strength()
             })
+    }
+
+    /// Our camera is sending.
+    pub fn camera_on(&self) -> bool {
+        self.webrtc.as_ref().is_some_and(|w| w.camera_on())
     }
 
     /// Turn the camera on or off.

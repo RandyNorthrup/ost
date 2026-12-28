@@ -4030,3 +4030,50 @@ async fn the_keep_alive_follows_the_conversation_out_of_the_lobby() {
     c.links_update_here().unwrap().send().await.unwrap();
     only(&server, &there);
 }
+
+/// A recording that begins asking for our agreement stops our camera and
+/// sharing with the change itself, whatever the app shows of them by then
+/// (TASK-1200, Codex on #1139). Nothing else a meeting says does.
+#[cfg(all(feature = "audio", feature = "screencast"))]
+#[tokio::test]
+async fn a_recording_that_asks_stops_a_placed_calls_camera_and_share() {
+    use super::super::webrtc_audio::session_tests as media;
+    use super::super::{camera::AVATAR_DEVICE, screencast::ScreenCapture};
+    let _server = server();
+    let (la, lb) = (media::local(51, true).await, media::local(52, true).await);
+    let offer_sdp = la.offer_sdp_with_video();
+    let offer = WebRtcOffer::parse(&offer_sdp).unwrap();
+    let answer_sdp = lb.answer_sdp_with(&offer, true);
+    let (ours, _theirs) = media::call(la, lb, &offer_sdp, &answer_sdp).await;
+    let mut c = call();
+    c.media = Some(ours);
+    // A drawn picture for both: no device is opened.
+    let start = |c: &mut OutgoingCall| {
+        c.set_camera(true, Some(AVATAR_DEVICE.to_string())).unwrap();
+        let (capture, frames) = ScreenCapture::from_camera(AVATAR_DEVICE).unwrap();
+        c.start_share(capture, frames).unwrap();
+        assert!(c.camera_on() && c.is_sharing());
+    };
+    let consent = |given: bool| {
+        json!({ "meetingDetails": { "recordingConsentDetails": {
+            "explicitRecordingConsentEnabled": true,
+            "consentActivelyRequired": !given,
+        } } })
+    };
+    start(&mut c);
+    let other = json!({ "meetingDetails": { "meetingCapability": { "isRecapEnabled": true } } });
+    c.apply_recording_consent(&other);
+    c.apply_recording_consent(&consent(true));
+    assert!(!c.recording_consent_required());
+    assert!(c.camera_on() && c.is_sharing(), "stopped for nothing");
+
+    assert!(c.apply_recording_consent(&consent(false)));
+    assert!(c.recording_consent_required());
+    assert!(!c.camera_on(), "the camera sends on unasked");
+    assert!(!c.is_sharing(), "the share goes on unasked");
+
+    // No longer asked: nothing comes back by itself, and both start again.
+    assert!(c.apply_recording_consent(&consent(true)));
+    assert!(!c.camera_on() && !c.is_sharing());
+    start(&mut c);
+}

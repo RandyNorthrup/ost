@@ -2503,6 +2503,10 @@ impl MediaCall<'_> {
         either!(self, c => c.stop_share())
     }
 
+    fn camera_on(&self) -> bool {
+        either!(self, c => c.camera_on())
+    }
+
     fn is_sharing(&self) -> bool {
         either!(self, c => c.is_sharing())
     }
@@ -3114,10 +3118,11 @@ async fn offer_capture(
             }
             return Err(e);
         }
-        if undo_unconsented(&queue, false, true).await {
-            return Err(anyhow::Error::new(ConsentNeeded));
-        }
-        return Ok(true);
+        return match undo_unconsented(&queue, false, true).await {
+            Started::Runs => Ok(true),
+            Started::Asks => Err(anyhow::Error::new(ConsentNeeded)),
+            Started::Stopped => Ok(false),
+        };
     }
     // The call whose capture waits for its answer.
     let mut waiting = None;
@@ -3150,37 +3155,66 @@ async fn offer_capture(
     offered.map(|()| false)
 }
 
+/// What became of a camera or share that started, once its meeting has
+/// been told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Started {
+    Runs,
+    /// The recording asks for our agreement: it's stopped.
+    Asks,
+    /// Stopped meanwhile, and nothing asks any more: a recording asked and
+    /// we agreed while the meeting was being told. It doesn't come back by
+    /// itself (Codex on #1139).
+    Stopped,
+}
+
+/// Stops what started on that call (`queue`) if its recording needs our
+/// consent by now, and says what became of it.
+fn stop_unconsented(slot: &mut CallSlot, queue: &OpQueue, camera: bool, share: bool) -> Started {
+    let asks = consent_needed_on(slot, queue);
+    let Some(mut call) = media_by_queue(slot, queue) else {
+        return Started::Runs;
+    };
+    if !asks {
+        let stopped = (camera && !call.camera_on()) || (share && !call.is_sharing());
+        return if stopped {
+            Started::Stopped
+        } else {
+            Started::Runs
+        };
+    }
+    if camera {
+        let _ = either!(&mut call, c => c.set_camera(false, None));
+    }
+    if share {
+        call.stop_share();
+    }
+    Started::Asks
+}
+
 /// The meeting's recording began needing our consent while our camera or
 /// share was being described (no lock is held across that any more): what
 /// started stops again on that call (`queue`) and the meeting is told.
-/// Whether it did.
-async fn undo_unconsented(queue: &OpQueue, camera: bool, share: bool) -> bool {
-    let describe = {
+async fn undo_unconsented(queue: &OpQueue, camera: bool, share: bool) -> Started {
+    let (describe, became) = {
         let mut guard = call_slot().lock().await;
         let slot = &mut *guard;
-        if !consent_needed_on(slot, queue) {
-            return false;
+        let became = stop_unconsented(slot, queue, camera, share);
+        if became == Started::Runs {
+            return became;
         }
-        let Some(mut call) = media_by_queue(slot, queue) else {
-            return false;
-        };
         tracing::info!(
             camera,
             share,
+            ?became,
             "recording consent needed: what just started stops"
         );
-        if camera {
-            let _ = either!(&mut call, c => c.set_camera(false, None));
-        }
-        if share {
-            call.stop_share();
-        }
-        describe_of(slot)
+        (describe_of(slot), became)
     };
     if let Err(e) = describe_media(describe).await {
         tracing::warn!("media descriptions (consent needed): {}", short_error(&e));
     }
-    true
+    became
 }
 
 /// Re-offer the meeting's audio when spatial audio wants it the other way
@@ -6132,10 +6166,11 @@ fn watch_reoffer(call: &MediaCall<'_>) {
 /// call it's for (TASK-1200): the placed or joined call, else the one we
 /// answered (before, an answered call never took it, so it was never
 /// asked). When it makes our agreement needed, that call's mic is muted
-/// here, under the slot's lock, before the window is told: none of our
-/// audio goes out meanwhile. (The window then stops the camera and
-/// sharing, one queue hop later, and asks.) The consent as it now stands
-/// when it changed.
+/// here and its camera and sharing stop with the change itself
+/// (`apply_recording_consent`), under the slot's lock, before the window
+/// is told: nothing of ours goes out meanwhile. (The window then only
+/// shows it, tells the call and asks.) The consent as it now stands when
+/// it changed.
 fn consent_update(
     slot: &mut CallSlot,
     v: &serde_json::Value,
@@ -6202,6 +6237,23 @@ fn slot_owns_tag(slot: &CallSlot, tag: &str) -> bool {
         (None, None) => None,
     };
     own.is_none_or(|own| own.eq_ignore_ascii_case(tag))
+}
+
+/// The consent the window is told once a join shows: always the one the
+/// call has now. What the join shows was read before the call was stored,
+/// so a change that came in between, shown already, would be undone by it.
+fn consent_once_shown(
+    slot: &mut CallSlot,
+) -> Option<(
+    teams_cli::calling::recording_consent::Details,
+    teams_cli::calling::recording_consent::Consent,
+)> {
+    let kept = std::mem::take(&mut slot.early_consent_adopted);
+    let state = slot.outgoing.as_ref()?.recording_consent();
+    if kept {
+        tracing::info!(?state, "recording consent changed while joining");
+    }
+    Some(state)
 }
 
 /// An answered call about to be stored takes the consent changes kept for
