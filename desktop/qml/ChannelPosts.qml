@@ -410,6 +410,9 @@ Item {
         root.pendingMarks[id] = true
         if (!markTimer.running) markTimer.start()
     }
+    // (On its own, not a closure in markTimer's loop: before Qt 6.12 compiled
+    // JavaScript can crash there, QTBUG-151325; TASK-1372.)
+    function postOf(id) { return root.posts.find(p => p.id === id) }
     // A card that left the screen (not one made again by a messages
     // change, which is still on it) comes into view anew when it's back.
     function postOnScreen(id) {
@@ -435,7 +438,7 @@ Item {
             // meantime is looked at when it comes back.)
             for (const id of ids) {
                 if (!root.postOnScreen(id)) { delete root.postsInView[id]; continue }
-                root.markShownReplies(root.posts.find(p => p.id === id), true)
+                root.markShownReplies(root.postOf(id), true)
             }
         }
     }
