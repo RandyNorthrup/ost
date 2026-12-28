@@ -240,15 +240,92 @@ fn a_share_that_ended_before_its_answer_is_taken_back() {
     };
     let reply = body("pub(crate) async fn reoffer_reply(");
     let pos = |s: &str| reply.find(s).unwrap_or_else(|| panic!("{s}"));
-    let gone = pos("Ok(ReofferStep::ShareGone) =>");
-    let arm = &reply[gone..gone + reply[gone..].find("}\n").unwrap()];
-    assert!(arm.contains("share_gone = Some(call.queue().clone())"));
-    assert!(arm.contains("Ok((None, Some(false)))"), "sharing shows off");
+    assert!(
+        reply.contains("Ok(ReofferStep::ShareGone) => Ok((None, Some(false))),"),
+        "sharing shows off"
+    );
     assert!(pos("acknowledge_answer_request(") < pos("if let Some(queue) = share_gone"));
-    assert!(pos("if let Some(queue) = share_gone") < pos("stop_screen_on(queue)"));
+    assert!(pos("if let Some(queue) = share_gone") < pos("close_share_line(queue)"));
+    // TASK-1369: whatever kept the share from starting (the consent, the
+    // policy, a capture that doesn't start), asked once, of what came out.
+    let line = pos("let line_open = step.as_ref().is_ok_and(ReofferStep::opens_share_line);");
+    let gone = pos("(line_open && !matches!(result, Ok((_, Some(true)))))");
+    for kept in [
+        "Ok(ReofferStep::StartShare(_)) if blocked =>",
+        "Ok(ReofferStep::StartShare(_)) if !share_still_allowed() =>",
+        ".start_share(capture, frames)",
+    ] {
+        assert!(line < pos(kept) && pos(kept) < gone, "{kept}");
+    }
+    assert!(reply[gone..].starts_with(
+        "(line_open && !matches!(result, Ok((_, Some(true))))).then(|| call.queue().clone());"
+    ));
     let glare = body("pub(crate) async fn resend_after_glare(");
     let pos = |s: &str| glare.find(s).unwrap_or_else(|| panic!("{s}"));
     assert!(pos("!share_waits_on(slot, queue)") < pos(".offer_media_op(&auth, change)"));
+}
+
+/// TASK-1369: the line is closed only while no newer share of ours is on
+/// that call: one waiting for its answer, or running, has its own offer.
+#[test]
+fn a_newer_share_keeps_its_line() {
+    use teams_cli::calling::screencast::ScreenCapture;
+    let call = ActiveCall::answered_for_tests(json!({}));
+    let queue = call.queue().clone();
+    let mut slot = CallSlot {
+        active: Some(call),
+        ..Default::default()
+    };
+    assert!(!shares_on(&mut slot, &queue), "nothing of ours is there");
+    let waits_on = |slot: &mut CallSlot, queue: &OpQueue| {
+        let (capture, frames, _) = ScreenCapture::for_tests();
+        slot.share_pending = Some(PendingShare {
+            queue: queue.clone(),
+            media: (capture, frames),
+        });
+    };
+    waits_on(&mut slot, &OpQueue::default());
+    assert!(!shares_on(&mut slot, &queue), "it waits in another call");
+    waits_on(&mut slot, &queue);
+    assert!(shares_on(&mut slot, &queue), "a newer share waits");
+
+    let src = include_str!("backend.rs");
+    let body = |name: &str| {
+        let at = src.find(name).unwrap_or_else(|| panic!("{name}"));
+        &src[at..at + src[at..].find("\n}\n").unwrap()]
+    };
+    assert!(body("\nfn shares_on(").contains(".is_some_and(|c| c.is_sharing())"));
+    let close = body("async fn close_share_line(");
+    let asks = close.find("if shares_on(").unwrap();
+    assert!(asks < close.find("stop_screen_on(queue)").unwrap());
+}
+
+/// TASK-1369: a share we ended ourselves (Hold, Stop) isn't reported as
+/// refused, whichever way its re-offer comes to nothing: refused, given up
+/// after glare, not offered again, or never answered. Each asks whether a
+/// share still waited as it lets that one go.
+#[test]
+fn a_share_we_ended_isnt_reported_as_refused() {
+    let src = include_str!("backend_calling.rs");
+    let body = |name: &str| {
+        let at = src.find(name).unwrap_or_else(|| panic!("{name}"));
+        &src[at..at + src[at..].find("\n}\n").unwrap()]
+    };
+    let reply = body("pub(crate) async fn reoffer_reply(");
+    let pos = |s: &str| reply.find(s).unwrap_or_else(|| panic!("{s}"));
+    assert!(pos("let waited = pending.is_some();") < pos("call.take_reoffer_answer("));
+    assert!(reply.contains(".or_else(|e| calling_logic::reoffer_error(failed, waited, e))"));
+    let nothing = body("fn reoffer_came_to_nothing(");
+    assert!(nothing.contains("reoffer_step(change, false, waited.then_some(()))"));
+    for (name, ways) in [
+        ("pub(crate) async fn reoffer_timed_out(", 1),
+        ("pub(crate) async fn resend_after_glare(", 2),
+    ] {
+        let way = body(name);
+        let asks = way.matches("slot.share_pending.take().is_some()").count();
+        let says = way.matches("reoffer_came_to_nothing(qt, generation, change, waited)");
+        assert_eq!((asks, says.count()), (ways, ways), "{name}");
+    }
 }
 
 /// TASK-1220: a breakout room's main meeting (a local hold) ends our share
@@ -262,6 +339,21 @@ fn a_breakout_rooms_main_meeting_ends_our_share_and_camera_before_its_hold() {
     assert!(pos("call.stop_share()") < pos("call.set_held(true)"));
     assert!(pos("call.set_camera(false, None)") < pos("call.set_held(true)"));
     assert!(pos("calling::set_call_sharing(false)") > pos("call.set_held(true)"));
+    // TASK-1369: with a turn of its own, in the lock that ends it: a share
+    // the meeting is still being told of doesn't show in the room's window
+    // when it's through (it shows only as the latest turn).
+    assert!(pos("call.stop_share()") < pos("SHARE_TURNS.fetch_add(1, Ordering::SeqCst);"));
+    assert!(pos("SHARE_TURNS.fetch_add(1, Ordering::SeqCst);") < pos("drop(slot);"));
+    let start = &src[src.find("fn share_kind(").unwrap()..];
+    let shown = start
+        .find("call_generation() == generation && SHARE_TURNS.load(Ordering::SeqCst) == turn;")
+        .unwrap();
+    assert!(
+        shown
+            < start
+                .find("this.as_mut().show_call_sharing(true);")
+                .unwrap()
+    );
 }
 
 /// TASK-1220: the share's end goes to the call our hold ended it on, found
