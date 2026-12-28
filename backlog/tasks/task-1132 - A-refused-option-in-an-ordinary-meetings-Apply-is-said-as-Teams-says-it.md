@@ -2,8 +2,10 @@
 id: TASK-1132
 title: A refused option in an ordinary meeting's Apply is said, as Teams says it
 status: To Do
-assignee: []
+assignee:
+  - '@calendar-agent'
 created_date: '2026-12-25T03:03:00Z'
+updated_date: '2026-12-28T10:00:00Z'
 labels:
   - calendar
   - parity
@@ -19,7 +21,19 @@ In an ordinary meeting (not one whose options OST set at creation), an option th
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Teams' behaviour on a refused option at Apply noted, with the Teams version it was seen on
+- [x] #1 Teams' behaviour on a refused option at Apply noted, with the Teams version it was seen on
 - [ ] #2 OST names the refused option, or does what Teams does
 - [ ] #3 One test with the service's single refusal, with a red drill
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Read in the code of Teams 26334.1703.5459.7547 on 2026-12-27 (nothing refused live: no option of a test account is refused on demand). Teams has two options dialogs:
+- The calendar form's (the new one): when the service refuses something, or the save fails, the changes stay as you made them, Apply stays on, and the footer says one general sentence that names no option. It goes at the next change.
+- The call window's side panel (the older one, also webinars' and town halls'): the service's values are shown, so a refused option goes back; nothing counts as unsaved any more; and it says "Something went wrong. Try again." A sentence that names the option ("{{option}} didn't save. Your other changes were saved.") exists behind a switch that is off in Teams' defaults; its value for our tenant wasn't read.
+The new dialog takes its sentence from the service's texts. Those were read live on 2026-12-28 (OST Test 2's new meeting, 470 texts): no general sentence about a failed save among them, only two that match error, fail, wrong, problem or try again at all, both about something else. So OST says Teams' own "Something went wrong. Try again." in both places.
+
+OST today: MeetingOptionsDialog.qml forgets the changes as soon as Apply is pressed, so a refused option goes back without a word. The meeting form is told what was refused and says it only for a meeting it made itself; the call window isn't told at all (backend_calling.rs drops the names; api::meeting_options::unconfirmed has them).
+To build, one dialog and two behaviours: opened from the calendar it keeps the changes, leaves Apply on and shows the sentence; in a call it shows the service's values and the sentence.
+<!-- SECTION:NOTES:END -->
