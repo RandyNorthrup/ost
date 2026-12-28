@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-25T07:30:00Z'
-updated_date: '2026-12-28T01:49:00Z'
+updated_date: '2026-12-28T05:05:00Z'
 labels:
   - notifications
   - chat
@@ -66,4 +66,7 @@ Built on main (2026-12-28), one commit each:
 - #7: the banner names a picture, a file, a voice message, a location or a video also when the message has text, as Teams' toast does. For the picture this is measured, for the others it rests on Teams' code (shared worker offset 10486050, pre-warm-jobs 42386). A message that mentions you or everyone, a forward and an edit keep their text (other toast types in Teams, whose banner is the text). Open: a file with text read live.
 - #2 corrected to what Teams does and built: the call's bubble has a function of its own there (calling-app, onChatServiceEvent). The text first; without any, "Sent a file", "🎙 Audio message" or "📍 Location"; no bubble for the rest, so none for a picture either, where OST showed "Sent an image". A text over 200 characters is cut to 199 and "…". Names are masked before the cut now, which could leave half a hidden name. From the code and tests, no call was made with it.
 - #5: docs/spec/message-types.md §26 has the words of both, with what was measured.
+
+2026-12-28 (shell), the whole run on another machine, on this branch's code (bdc6666ad): 7005 tests pass, none fails; both clippy runs and the format are clean. 16 changes to the code, tried in four batches, each made the test named for it fail: the words for a GIF, a picture, a bot's card, a file, a video, a voice message, a location and an empty message; the label before the text; the exceptions (a mention, a forward, a message to everyone); a mention with previews off; a reminder's masked names; the bubble's length and its silence for a picture.
+#6 stays open: a Loop component has no test, and a sticker is tested only as the picture it is to Teams' toast, with no change of its own tried. #7 stays open until a file with text is read live.
 <!-- SECTION:NOTES:END -->
