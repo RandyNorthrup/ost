@@ -1537,10 +1537,11 @@ Item {
     }
     /// From an item just hidden: out of the pane to the page's Tracking
     /// button, which opens it again; in the bar to its first button; else
-    /// to the next stop of the page, or the last when none follows.
+    /// to the next stop of the page, or the last when none follows. (Not
+    /// from formPane: that gives it back to the button it was opened from.)
     function leaveHidden() {
         const f = focusItem
-        if (!outlookPage || !f || f.visible || !treeInside(f, root)) return
+        if (!outlookPage || !f || f.visible || !treeInside(f, root) || treeInside(f, formPane)) return
         const c = tabChain()
         // (None when the page itself is hidden.)
         if (!c.length) return

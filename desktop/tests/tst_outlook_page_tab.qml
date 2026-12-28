@@ -273,6 +273,35 @@ Item {
             tryVerify(() => !root.cal.formShownForTest(), 1000, "the next Esc closes the page")
         }
 
+        // Opened by keyboard from its button in the bar under the description,
+        // the pane has the keyboard; Esc and its Close give it back there.
+        function test_a_pane_by_keyboard_data() {
+            return [{ tag: "graphics", from: "Insert emoji, images and stickers." }, { tag: "accessibility", from: "Check for accessibility issues" }]
+        }
+        function test_a_pane_by_keyboard(d) {
+            const form = open("own"), pane = form.formPaneForTest()
+            const inPane = () => { for (let p = focused(); p; p = p.parent) if (p === pane) return true; return false }
+            tryVerify(() => name() === "Add title", 3000)
+            const button = form.tabChain().find(it => String(it.Accessible.name) === d.from)
+            verify(button, "its button is a stop of the page")
+            for (const close of ["Esc", "Close"]) {
+                button.forceActiveFocus(Qt.TabFocusReason)
+                keyClick(Qt.Key_Return)
+                compare(form.sidePane, d.tag)
+                tryVerify(inPane, 1000, "the pane has the keyboard, not " + name())
+                if (close === "Close") {
+                    for (let i = 0; i < 12 && !(inPane() && name() === "Close"); i++) keyClick(Qt.Key_Tab, Qt.ShiftModifier)
+                    verify(inPane(), "on the pane's own Close")
+                    compare(name(), "Close")
+                    keyClick(Qt.Key_Return)
+                } else keyClick(Qt.Key_Escape)
+                tryCompare(form, "sidePane", "")
+                wait(50)
+                compare(name(), d.from, close + ": back on its button")
+                verify(root.cal.formShownForTest(), "the page is still there")
+            }
+        }
+
         // Tab in Response options' menu closes it and goes on from its button.
         function test_tab_leaves_a_switch_menu_data() {
             return [{ tag: "Tab", mods: Qt.NoModifier, to: "Scheduler" }, { tag: "Shift+Tab", mods: Qt.ShiftModifier, to: "Tracking" }]
