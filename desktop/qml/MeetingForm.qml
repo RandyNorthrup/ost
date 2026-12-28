@@ -6596,8 +6596,11 @@ Item {
             // changed of it go with it, TASK-1065. A day's or week's keeps
             // its pattern and only its range's dates move, TASK-1015; a
             // month's or year's day follows the new start, as the form shows
-            // it and Teams sends it, a new start of its own, TASK-1098.)
-            recurrence = SeriesKept.startMoved(SeriesKept.keepRead(r, makeRecurrence(r.unit, r.interval, r.days, moved.start, moved.end, r.choice && RepeatChoices.follow(r.choice, moved.start))))
+            // it and Teams sends it, a new start of its own, TASK-1098. A
+            // week's single weekday follows too, in a series made here in
+            // Outlook's form, TASK-1260.)
+            const days = r.unit === "week" && !isSeries && defaultEnds ? SeriesStart.daysAfterMove(r.days, moved.start) : r.days
+            recurrence = SeriesKept.startMoved(SeriesKept.keepRead(r, makeRecurrence(r.unit, r.interval, days, moved.start, moved.end, r.choice && RepeatChoices.follow(r.choice, moved.start))))
         }
         if (timeOpen) suggestTimer.restart()
     }
