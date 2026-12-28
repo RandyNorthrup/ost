@@ -1985,6 +1985,61 @@ mod tests {
         }
     }
 
+    /// The code from `from` on, up to where the call `call` goes into the
+    /// slot: under one lock it takes its kept consent changes first, then
+    /// the window's mute, is resumed, and only then read for the window.
+    fn takes_its_kept_consent_first(source: &str, from: &str, call: &str, resume: bool) {
+        let way = &source[source.find(from).unwrap_or_else(|| panic!("no {from}"))..];
+        let stored = way.find(&format!("slot.outgoing = Some({call});")).unwrap();
+        let locked = way[..stored].rfind("call_slot().lock().await;").unwrap();
+        let way = &way[locked..stored];
+        let at = |step: String| {
+            way.find(&step)
+                .unwrap_or_else(|| panic!("not there: {step}"))
+        };
+        let taken = at(format!(
+            "adopt_early_consent_placed(&mut slot, &mut {call});"
+        ));
+        let shown = at(format!("as_window_shows(&{call}, {resume});"));
+        assert!(taken < shown, "resumed before the consent is read");
+        assert!(shown < at(format!("JoinedView::of(&{call})")));
+    }
+
+    // TASK-1321: leaving the room is awaited while the main meeting is in no
+    // slot. A recording that begins to ask just then shuts its mic before
+    // it's resumed, not only once the window shows the meeting again.
+    #[test]
+    fn back_from_a_room_the_meeting_takes_its_kept_consent_before_its_resumed() {
+        takes_its_kept_consent_first(
+            include_str!("backend_calling.rs"),
+            "    pub fn leave_room(",
+            "main",
+            true,
+        );
+    }
+
+    // The same, let in from the main meeting's lobby.
+    #[test]
+    fn let_in_from_its_lobby_the_meeting_takes_its_kept_consent_first() {
+        takes_its_kept_consent_first(
+            include_str!("backend.rs"),
+            "let in from the main meeting's lobby; leaving the room",
+            "call",
+            false,
+        );
+    }
+
+    // The same, when the room ends while the lobby still holds us.
+    #[test]
+    fn the_room_ended_the_meeting_in_its_lobby_takes_its_kept_consent_first() {
+        takes_its_kept_consent_first(
+            include_str!("backend.rs"),
+            "the room ended; waiting in the main meeting's lobby",
+            "call",
+            false,
+        );
+    }
+
     // TASK-1200: a meeting we were invited into (answered) takes its
     // recording consent as a joined one does. When the meeting asks our
     // agreement, the call is muted under the slot's lock, before the

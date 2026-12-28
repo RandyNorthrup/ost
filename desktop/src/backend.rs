@@ -5133,8 +5133,9 @@ fn adopt_early_consent(slot: &mut CallSlot, call: &mut ActiveCall) {
     }
 }
 
-/// A placed call about to be stored takes the consent changes kept for it
-/// while it rang (TASK-1321), under the slot's lock: its mic is shut if our
+/// A placed call about to be stored, or the main meeting on its way back
+/// from a breakout room, takes the consent changes kept for it meanwhile
+/// (TASK-1321), under the slot's lock: its mic is shut if our
 /// agreement is needed, and what starts after it reads its consent. (A
 /// joined one takes them as the join shows, `replay_early_rosters`.)
 fn adopt_early_consent_placed(slot: &mut CallSlot, call: &mut OutgoingCall) {
@@ -12435,6 +12436,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 // the slot, in the same lock (TASK-1131).
                 let view = {
                     let mut slot = call_slot().lock().await;
+                    // Consent changes that came while it was in no slot.
+                    adopt_early_consent_placed(&mut slot, &mut call);
                     as_window_shows(&call, false);
                     let view = JoinedView::of(&call);
                     window_shows_audio(call.audio_on());
@@ -13804,7 +13807,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             // The room ended while the main meeting's lobby still holds
             // us: we're in that lobby now.
             if slot.outgoing.as_ref().is_some_and(|c| c.call_id() == id)
-                && let Some((call, url, title)) = slot.lobby_return.take()
+                && let Some((mut call, url, title)) = slot.lobby_return.take()
             {
                 tracing::info!("the room ended; waiting in the main meeting's lobby");
                 slot.outgoing = None;
@@ -13821,6 +13824,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 // the slot, in the same lock (TASK-1131).
                 let view = {
                     let mut slot = call_slot().lock().await;
+                    // Consent changes that came while it was in no slot.
+                    adopt_early_consent_placed(&mut slot, &mut call);
                     as_window_shows(&call, false);
                     let view = JoinedView::of(&call);
                     window_shows_audio(call.audio_on());
