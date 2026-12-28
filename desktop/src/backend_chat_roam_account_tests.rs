@@ -218,12 +218,15 @@ fn a_sent_draft_is_kept_from_the_send_and_deleted_after_a_start() {
     let steps = [
         "self.as_mut().drafts_mut();",
         "RESUMED.swap(true",
+        "left_behind(kept(), &roam_slots().lock().unwrap());",
         "at_start(k, &list)",
         "runtime().spawn(",
         "TeamsClient::new().await?",
         "draft_roams_as(client.identity(), &k.account, drafts_sealed())",
+        "let left = left_behind(kept(), &roam_slots().lock().unwrap());",
+        "if ours {",
         "api::drafts::delete(&client, &k.id)",
-        "Ok(()) => forget(&k.id)",
+        "Ok(true) => forget(&k.id)",
     ];
     for pair in steps.windows(2) {
         assert!(at(resume, pair[0]) < at(resume, pair[1]), "{pair:?}");

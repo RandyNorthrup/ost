@@ -18801,8 +18801,8 @@ fn taken_draft(rd: &RemoteDraft, local: Option<&Draft>, time: u64, now: u64) -> 
 #[path = "backend_roam_step.rs"]
 mod roam_step;
 use roam_step::{
-    RoamStep, drafts_read, places_at_start, remote_draft, roam_step, roaming_its_quote,
-    with_their_quote,
+    RoamStep, drafts_read, left_behind, places_at_start, remote_draft, roam_step,
+    roaming_its_quote, with_their_quote,
 };
 
 /// What each chat's draft last roamed as, for the roaming tasks: its

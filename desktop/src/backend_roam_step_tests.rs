@@ -553,6 +553,55 @@ fn a_text_sent_before_a_restart_comes_back_from_no_list() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A message sent in this run before its first drafts list, and a new text
+/// in the same chat, which goes to the same draft: that isn't among those an
+/// earlier run left to delete, or the new text would go with it. The same
+/// for one left by an earlier run whose chat goes there by the time its
+/// delete's turn comes.
+#[test]
+fn a_text_written_again_is_not_deleted_as_an_earlier_runs() {
+    use crate::draft_deletes;
+    let _one = draft_deletes::TEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let now = teams_cli::clock::now_ms();
+    let left = |slots: &HashMap<String, RoamSlot>| {
+        left_behind(draft_deletes::kept(), slots)
+            .into_iter()
+            .map(|k| k.id)
+            .collect::<Vec<_>>()
+    };
+    draft_deletes::open(None, now);
+    let mut slots = HashMap::from([(
+        CHAT.to_string(),
+        RoamSlot {
+            id: Some("7".into()),
+            ..Default::default()
+        },
+    )]);
+    let slot = slots.get_mut(CHAT).unwrap();
+    slot.keep_delete(CHAT, "8:orgid:aaaa");
+    slot.begin();
+    assert_eq!(left(&slots), [""; 0], "just sent");
+    // Written again before the delete went: its turn updates "7".
+    let slot = slots.get_mut(CHAT).unwrap();
+    let number = slot.begin();
+    assert_eq!(slot.turn(true).as_deref(), Some("7"));
+    assert_eq!(left(&slots), [""; 0], "written again");
+    let slot = slots.get_mut(CHAT).unwrap();
+    slot.placed(Some("7".into()));
+    slot.answered(number);
+    assert_eq!(left(&slots), [""; 0], "there");
+    // After a start it's an earlier run's, until its chat goes there.
+    let mut slots = HashMap::new();
+    let again = places_at_start(&HashMap::new(), draft_deletes::kept(), &mut slots);
+    assert_eq!(again, [""; 0]);
+    assert_eq!(left(&slots), ["7"], "an earlier run's");
+    slots.get_mut(CHAT).unwrap().placed(Some("7".into()));
+    assert_eq!(left(&slots), [""; 0], "its chat's own by now");
+    draft_deletes::clear();
+}
+
 /// A conflict's draft discarded here is offered by no list read before it
 /// was deleted, and offered again where the delete failed.
 #[test]

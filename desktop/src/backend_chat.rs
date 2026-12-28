@@ -14315,7 +14315,8 @@ impl qobject::ChatBackend {
     /// answered: the first drafts list after the start (`page`) has them
     /// deleted once more, each only with its own account's sign-in; until
     /// then, and where it fails again, no list brings them back. One that
-    /// another device wrote in since is that device's, and arrives.
+    /// another device wrote in since is that device's, and arrives. What
+    /// this run sent meanwhile is its own saves' (`left_behind`).
     fn resume_draft_deletes(mut self: Pin<&mut Self>, page: &serde_json::Value) {
         use crate::draft_deletes::{AtStart, at_start, forget, kept};
         static RESUMED: AtomicBool = AtomicBool::new(false);
@@ -14325,7 +14326,7 @@ impl qobject::ChatBackend {
             return;
         }
         let list = api::drafts::roamed_from(page);
-        let mut deletes = kept();
+        let mut deletes = left_behind(kept(), &roam_slots().lock().unwrap());
         deletes.retain(|k| {
             let step = at_start(k, &list);
             tracing::info!("DRAFT {} to delete at start: {step:?}", k.id);
@@ -14352,11 +14353,18 @@ impl qobject::ChatBackend {
                         draft_roams_as(client.identity(), &k.account, drafts_sealed()),
                         DRAFTS_LEFT_ALONE
                     );
-                    api::drafts::delete(&client, &k.id).await
+                    // (Asked again last: it may be a chat's own by now.)
+                    let left = left_behind(kept(), &roam_slots().lock().unwrap());
+                    let ours = left.iter().any(|q| q.id == k.id);
+                    if ours {
+                        api::drafts::delete(&client, &k.id).await?;
+                    }
+                    anyhow::Ok(ours)
                 }
                 .await;
                 match result {
-                    Ok(()) => forget(&k.id),
+                    Ok(true) => forget(&k.id),
+                    Ok(false) => {}
                     Err(e) => {
                         tracing::warn!("DRAFT {} not deleted: {}", k.id, short_error(&e));
                     }

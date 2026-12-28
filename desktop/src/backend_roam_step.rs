@@ -46,6 +46,22 @@ pub(super) fn places_at_start(
     again
 }
 
+/// Of the drafts to be deleted (`kept`), those an earlier run left. One its
+/// chat's draft goes to now (`slots`) is this run's: its own save deletes
+/// it, or the chat has a text again, which is there under that id and would
+/// go with it.
+pub(super) fn left_behind(
+    mut kept: Vec<crate::draft_deletes::Kept>,
+    slots: &HashMap<String, RoamSlot>,
+) -> Vec<crate::draft_deletes::Kept> {
+    kept.retain(|k| {
+        slots
+            .get(&k.chat)
+            .is_none_or(|s| s.id.as_deref() != Some(k.id.as_str()))
+    });
+    kept
+}
+
 /// The drafts in a drafts list (`page`), newest first, a channel reply's by
 /// "{channel};messageid={post}" (Teams' -4.{post} reply chain), as the
 /// thread view keeps it. Without a chat's whose last save here still waits
