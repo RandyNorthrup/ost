@@ -455,6 +455,7 @@
 "Public Team"		TeamSettingsView.qml:111	
 "Punctuation Conventions"		OutlookEditorSettings.qml:106	
 "Quick Share Failed"		ShareFileDialog.qml:80	
+"Recording consent unavailable"		RecordingConsent.qml:265	
 "Red heart"		OutlookFormPane.qml:114	
 "Refinements"		OutlookEditorSettings.qml:120	
 "Remind me:"		OutlookEmailReminder.qml:147 OutlookEmailReminder.qml:177	
@@ -523,6 +524,7 @@
 "Steel"		OutlookNewCategory.qml:42	
 "Stock images"		OutlookFormPane.qml:145 OutlookFormPane.qml:271	
 "Stop consulting and resume"		CallWindow.qml:5630	
+"This call can't take your answer, so your mic, camera and sharing stay off."		RecordingConsent.qml:265	
 "Stroke menu."		ClipEditOverlay.qml:309	
 "This wasn't sent: a chat's window can't write to this conversation. Open it in the main window."		backend_chat.rs:2739	
 "This wasn't sent: its post can't be found."		backend_chat.rs:11270	
