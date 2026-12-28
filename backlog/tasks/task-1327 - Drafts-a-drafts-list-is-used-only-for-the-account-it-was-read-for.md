@@ -31,6 +31,14 @@ A sent message that comes back as a draft, from a list read before its delete we
 - [x] #5 A chat opened before the window knows its own account (from the list kept from the last run) still shows its scheduled messages
 <!-- AC:END -->
 
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. One function that asks the sign-in stored now whose a drafts list is, by the account its request was made with.
+2. load_scheduled_for asks it before the first use of the list and again before the translated rows show; what is kept on this device also needs the drafts not sealed. sync_roamed_drafts uses the same function.
+3. Tests with a stand-in chat service: another account signed in meanwhile, nobody signed in, a chat opened before the window knows its account, a personal account whose Skype ID comes late; a red drill for each part.
+<!-- SECTION:PLAN:END -->
+
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
@@ -40,3 +48,9 @@ Checked in a cloud run (2026-12-28, on main e9c73340dd): the format check, both 
 
 Not seen live: it takes a sign-out and another sign-in within one request, and drafts don't roam on our tenant.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A chat's drafts and scheduled messages, read for one account, are no longer used once another account has signed in, or nobody is: the scheduled messages' reader asks before it uses the list and again before it shows the translated rows, by the request's own account. A chat opened before the window knows its account still shows its scheduled messages. 0.6.12 has the fix for released versions.
+<!-- SECTION:FINAL_SUMMARY:END -->
