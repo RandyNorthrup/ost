@@ -610,6 +610,88 @@ pub fn stream_changed(conv: &str) {
     }
 }
 
+/// The streams whose row in the chat list was measured to get a new version
+/// with every change, a save and an un-save alike (TASK-0909, 2026-12-25).
+/// Any other is read whatever its row says.
+const ROW_TELLS: [&str; 1] = ["48:saved"];
+
+/// A stream's row in the chat list.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct StreamRow {
+    pub id: String,
+    pub version: String,
+}
+
+fn listed_row(client: &TeamsClient, conv: &str) -> Option<StreamRow> {
+    let (id, version) = super::chat::listed_stream(client, conv)?;
+    Some(StreamRow { id, version })
+}
+
+fn written_at(client: &TeamsClient) -> Option<std::time::Instant> {
+    MAY_EXIST_SINCE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(&account_key(client)).copied())
+}
+
+/// What a read of a stream was a read of: its row as listed before the read
+/// began, and the pushes and the writes here so far. With either of those
+/// moved on, during the read or after it, the row isn't the read's any more.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReadOf {
+    conv: String,
+    row: Option<StreamRow>,
+    pushes: u64,
+    written: Option<std::time::Instant>,
+}
+
+impl ReadOf {
+    /// A read of `conv` that begins now.
+    fn begins(client: &TeamsClient, conv: &str) -> Self {
+        Self {
+            // (The pushes first: one that comes in between counts as since.)
+            pushes: stream_changes(conv),
+            written: written_at(client),
+            row: listed_row(client, conv),
+            conv: conv.to_string(),
+        }
+    }
+
+    /// The last run's read of `conv`, of `row`.
+    pub fn kept(conv: &str, row: Option<StreamRow>) -> Self {
+        Self {
+            conv: conv.to_string(),
+            row,
+            pushes: stream_changes(conv),
+            written: None,
+        }
+    }
+
+    /// The row to keep for the next start: none once a push named the stream.
+    pub fn row(&self) -> Option<&StreamRow> {
+        self.row
+            .as_ref()
+            .filter(|_| stream_changes(&self.conv) == self.pushes)
+    }
+
+    /// Whether what was read still stands, so the stream needn't be read
+    /// again: its row is listed with the same id and version, and nothing
+    /// here changed it nor a push named it since.
+    pub fn stands(&self, client: &TeamsClient) -> bool {
+        ROW_TELLS.contains(&self.conv.as_str())
+            && self.row().is_some()
+            && self.written == written_at(client)
+            && self.row == listed_row(client, &self.conv)
+    }
+}
+
+/// [`saved`], and what it was a read of.
+pub async fn saved_read(client: &TeamsClient) -> Result<(Vec<QuickItem>, ReadOf)> {
+    let of = ReadOf::begins(client, "48:saved");
+    Ok((saved(client).await?, of))
+}
+
 async fn read(client: &TeamsClient, conv: &str) -> Result<serde_json::Value> {
     let key = missing_key(client, conv);
     let empty = || serde_json::json!({ "messages": [] });

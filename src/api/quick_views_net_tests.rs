@@ -249,6 +249,9 @@ async fn reminders_say_which_messages_you_saved() {
 /// following or a reminder here, reads it again.
 #[tokio::test]
 async fn a_missing_stream_is_asked_once_until_it_may_exist() {
+    // (Its push names 48:saved for every test of the process: not while one
+    // counts on none, chat_listed_stream_tests.rs.)
+    let _turn = crate::api::chat_sync::net_tests::turn().await;
     let server = MockServer::start();
     let client = server.sign_in();
     server.json("GET", &stream("48:saved"), 404, json!({}));

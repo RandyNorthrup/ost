@@ -5803,6 +5803,34 @@ fn listed(client: &TeamsClient, chat_id: &str) -> Option<Option<bool>> {
         .map(|m| m.get(&chat_id.to_ascii_lowercase()).copied())
 }
 
+/// The id and version of the row your stream `conv` (`48:saved`) has in the
+/// chat list as this sign-in last read it (TASK-0909). None before a whole
+/// list is read (what the last run kept isn't brought up to date before), for
+/// slices kept longer than [`KEPT_OLDER_FOR`], and without a row or a version.
+/// Asks the service nothing.
+pub(super) fn listed_stream(client: &TeamsClient, conv: &str) -> Option<(String, String)> {
+    listed(client, conv)?;
+    let me = client.self_mri().unwrap_or_default();
+    let kept = OLDER.lock().unwrap_or_else(|e| e.into_inner());
+    let older = kept.as_ref().filter(|o| {
+        o.session == client.session() && o.mri.eq_ignore_ascii_case(&me) && o.age() < KEPT_OLDER_FOR
+    })?;
+    let mut rows = older.conversations.iter().filter_map(|c| {
+        let id = c["id"]
+            .as_str()
+            .filter(|id| id.eq_ignore_ascii_case(conv))?;
+        let version = match &c["version"] {
+            serde_json::Value::String(v) if v.chars().any(|d| d != '0') => v.clone(),
+            serde_json::Value::Number(v) if v.as_u64() != Some(0) => v.to_string(),
+            _ => String::new(),
+        };
+        Some((id.to_string(), version))
+    });
+    let row = rows.next().filter(|(_, version)| !version.is_empty())?;
+    // (Two slices with different ones: which is newer can't be told.)
+    rows.all(|other| other == row).then_some(row)
+}
+
 /// Read messages from a specific chat thread and return structured data.
 pub async fn read_messages_data(
     client: &TeamsClient,
@@ -7655,3 +7683,7 @@ mod call_log_edge_tests;
 #[cfg(test)]
 #[path = "chat_first_list_tests.rs"]
 mod first_list_tests;
+
+#[cfg(test)]
+#[path = "chat_listed_stream_tests.rs"]
+mod listed_stream_tests;
