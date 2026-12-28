@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@close-out-agent'
 created_date: '2026-12-28T02:33:00Z'
-updated_date: '2026-12-28T06:01:00Z'
+updated_date: '2026-12-28T06:39:00Z'
 labels:
   - compose
   - files
@@ -64,7 +64,9 @@ In OST:
 - In a group in which some have an address, the file is shared with those and the message goes, as in Teams.
 - A file uploaded for a try that failed and then removed from the box stays in OneDrive, as before; it is shared only if that try got as far as sharing it.
 
-Built and tested (2026-12-28; nothing was sent to Microsoft's servers):
+Built so far (#1245):
+
+Built and tested in it (2026-12-28; nothing was sent to Microsoft's servers):
 - Attaching only uploads (upload_for_chat); share_with_chat does the sharing. Every message with a file from this device goes through send_files_in (a chat, a chat's own window, a thread's reply, a scheduled message) and an edit's new files through edit_message_with: both upload everything, then share, then post. A personal account's file gets its link at Send as well.
 - #1 and #4: a_file_attached_and_not_sent_is_shared_with_nobody. On the code before, it is red with two invites. Before Send there is nothing left that could share, so removing the file or closing the box shares nothing.
 - #2: a_small_file_is_uploaded_shared_with_the_chat_and_recorded_as_teams_does and files_are_shared_after_the_uploads_and_before_the_message, which reads the order in the source for both ways.
