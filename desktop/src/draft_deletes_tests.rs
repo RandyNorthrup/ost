@@ -15,9 +15,10 @@ fn one(id: &str, at_ms: i64, text: &str) -> Kept {
     }
 }
 
-/// Kept from the send until it's answered, over a restart: by id, the later
-/// send of the same one, without its words, and gone from the disk with the
-/// last of them, at a sign-out or once too old.
+/// Kept from the send until it's answered, over a restart: by id, without its
+/// words, and gone from the disk with the last of them, at a sign-out or once
+/// too old. Kept again with the same text there, it is as old as it was; with
+/// another, as the later send.
 #[test]
 fn a_draft_to_delete_is_kept_until_it_is_answered() {
     let _one = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -36,12 +37,14 @@ fn a_draft_to_delete_is_kept_until_it_is_answered() {
     let disk = std::fs::read_to_string(&path).unwrap();
     assert!(disk.contains("\"7\"") && !disk.contains("secret"), "{disk}");
     assert_eq!(again(), [a.clone(), b.clone()]);
-    let later = Kept {
+    add(Kept {
         at_ms: NOW - 10,
         ..a.clone()
-    };
+    });
+    assert_eq!(again(), [b.clone(), a.clone()], "the same text: as old");
+    let later = one("7", NOW - 10, "<p>other words</p>");
     add(later.clone());
-    assert_eq!(again(), [b.clone(), later]);
+    assert_eq!(again(), [b.clone(), later], "another text: its own time");
     forget("7");
     forget("5");
     assert_eq!(again(), [b]);
@@ -61,10 +64,10 @@ fn a_draft_to_delete_is_kept_until_it_is_answered() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A start's decision: what was sent here goes, whatever the two clocks say;
+/// A list's decision: what was sent here goes, whatever the two clocks say;
 /// a text another device wrote in it since the send is that device's.
 #[test]
-fn a_start_deletes_what_was_sent_here_and_no_other_text() {
+fn a_list_deletes_what_was_sent_here_and_no_other_text() {
     let sent = one("7", 100, "<p>on  my way</p>");
     let unknown = Kept {
         text: String::new(),
@@ -85,46 +88,50 @@ fn a_start_deletes_what_was_sent_here_and_no_other_text() {
             "as sent",
             &sent,
             there("7", 90, "<p>on my way</p>"),
-            AtStart::Delete,
+            ByList::Delete,
         ),
         (
             "as sent, the service's clock ahead",
             &sent,
             there("7", 900, "<p>on my way</p>"),
-            AtStart::Delete,
+            ByList::Delete,
         ),
         (
             "an older text",
             &sent,
             there("7", 100, "<p>on</p>"),
-            AtStart::Delete,
+            ByList::Delete,
         ),
         (
             "written in since",
             &sent,
             there("7", 101, "<p>on my way home</p>"),
-            AtStart::Theirs,
+            ByList::Theirs,
         ),
         (
             "not known what it was, older",
             &unknown,
             there("7", 100, "<p>on</p>"),
-            AtStart::Delete,
+            ByList::Delete,
         ),
         (
             "not known what it was, newer",
             &unknown,
             there("7", 101, "<p>on</p>"),
-            AtStart::Theirs,
+            ByList::Theirs,
         ),
-        ("deleted there", &sent, there("7", 900, ""), AtStart::Gone),
-        (
-            "not in the list",
-            &sent,
-            there("9", 900, "<p>x</p>"),
-            AtStart::Delete,
-        ),
+        ("deleted there", &sent, there("7", 900, ""), ByList::Gone),
     ] {
-        assert_eq!(at_start(k, &[list]), want, "{name}");
+        assert_eq!(by_list(k, &[list]), want, "{name}");
+    }
+    // A list that doesn't show it says nothing of it: a full page of others
+    // (the service gives 200), a short one, none at all.
+    let others = |n: usize| -> Vec<_> {
+        (0..n)
+            .map(|i| there(&format!("9{i}"), 900, "<p>x</p>"))
+            .collect()
+    };
+    for n in [200, 1, 0] {
+        assert_eq!(by_list(&sent, &others(n)), ByList::Wait, "{n} others");
     }
 }

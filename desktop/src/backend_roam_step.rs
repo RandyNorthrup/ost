@@ -46,20 +46,52 @@ pub(super) fn places_at_start(
     again
 }
 
-/// Of the drafts to be deleted (`kept`), those an earlier run left. One its
-/// chat's draft goes to now (`slots`) is this run's: its own save deletes
-/// it, or the chat has a text again, which is there under that id and would
-/// go with it.
-pub(super) fn left_behind(
-    mut kept: Vec<crate::draft_deletes::Kept>,
-    slots: &HashMap<String, RoamSlot>,
+/// What the drafts just read (`list`) say about those still to be deleted
+/// (`kept`), left by an earlier run or by a delete of this one that failed
+/// (TASK-1381): the ones to delete now, each until [`RoamSlot::deleted`].
+/// One deleted there already is done; one that another device wrote in since
+/// is that device's, and arrives. One whose own save waits for its answer is
+/// left to it, and one that the list doesn't show, whose chat has a text
+/// again or whose delete is on its way already, to a later list.
+pub(super) fn deletes_by_list(
+    kept: Vec<crate::draft_deletes::Kept>,
+    list: &[Roamed],
+    slots: &mut HashMap<String, RoamSlot>,
 ) -> Vec<crate::draft_deletes::Kept> {
-    kept.retain(|k| {
-        slots
-            .get(&k.chat)
-            .is_none_or(|s| s.id.as_deref() != Some(k.id.as_str()))
-    });
-    kept
+    use crate::draft_deletes::{ByList, by_list, forget};
+    let mut deletes = Vec::new();
+    for k in kept {
+        let slot = slots.entry(k.chat.clone()).or_default();
+        if slot.pending && slot.id.as_deref() == Some(k.id.as_str()) {
+            continue;
+        }
+        match by_list(&k, list) {
+            ByList::Wait => {}
+            ByList::Gone => forget(&k.id),
+            ByList::Theirs => {
+                tracing::info!("DRAFT {} was written on elsewhere: not deleted", k.id);
+                slot.discard(&k.id, true);
+                forget(&k.id);
+            }
+            ByList::Delete => {
+                if slot.lets_go(&k.id) && slot.deleting.insert(k.id.clone()) {
+                    deletes.push(k);
+                }
+            }
+        }
+    }
+    deletes
+}
+
+/// Whether the draft `k`, which a list said to delete, still is to be, asked
+/// last before its delete: not once its chat has a text again (`slots`), nor
+/// when it is `kept` no more (a later list had another device's text in it).
+pub(super) fn still_to_delete(
+    k: &crate::draft_deletes::Kept,
+    kept: &[crate::draft_deletes::Kept],
+    slots: &HashMap<String, RoamSlot>,
+) -> bool {
+    kept.iter().any(|q| q.id == k.id) && slots.get(&k.chat).is_none_or(|s| s.lets_go(&k.id))
 }
 
 /// The drafts in a drafts list (`page`), newest first, a channel reply's by

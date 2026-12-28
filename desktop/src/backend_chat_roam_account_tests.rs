@@ -164,7 +164,7 @@ fn a_save_holds_the_lists_back_until_its_answer_is_in() {
         "s.turn(form.is_some())",
         "TeamsClient::new().await?",
         "api::drafts::create(",
-        "slot.placed(id.clone())",
+        "slot.saved(&chat, &writer, id.as_deref(), ",
         "r.synced = synced;",
         "slot.answered(generation)",
     ];
@@ -190,21 +190,22 @@ fn a_save_holds_the_lists_back_until_its_answer_is_in() {
     );
 }
 
-/// What is sent is kept to be deleted before anything waits, and until the
-/// answer; a start's first list deletes it once more, before that list is
-/// taken in, and only with its own account's sign-in (TASK-1381).
+/// What is sent is kept to be deleted before anything waits, as of then, and
+/// until the answer; every list decides about it, before that list is taken
+/// in, and has it deleted only with its own account's sign-in (TASK-1381).
 #[test]
 fn a_sent_draft_is_kept_from_the_send_and_deleted_after_a_start() {
     let f = body("pub(super) fn roam_draft(", "pub(super) fn apply_roamed(");
     let steps = [
+        "let now = teams_cli::clock::now_ms();",
+        "slot.sent = form.is_none().then_some(now);",
         "slot.keep_delete(&chat, &writer)",
+        "slot.begin()",
         "runtime().spawn(",
-        "s.keep_delete(&chat, &writer)",
         "s.turn(form.is_some())",
         "api::drafts::delete(",
         "api::drafts::create(",
-        "draft_deletes::forget(id)",
-        "slot.placed(id.clone())",
+        "slot.saved(&chat, &writer, id.as_deref(), ",
     ];
     for pair in steps.windows(2) {
         assert!(at(f, pair[0]) < at(f, pair[1]), "{pair:?}");
@@ -217,16 +218,15 @@ fn a_sent_draft_is_kept_from_the_send_and_deleted_after_a_start() {
     let resume = body("fn resume_draft_deletes(", "pub fn send_refusal(");
     let steps = [
         "self.as_mut().drafts_mut();",
-        "RESUMED.swap(true",
-        "left_behind(kept(), &roam_slots().lock().unwrap());",
-        "at_start(k, &list)",
+        "deletes_by_list(kept(), &list, &mut roam_slots().lock().unwrap());",
         "runtime().spawn(",
+        "busy.lock().await",
         "TeamsClient::new().await?",
         "draft_roams_as(client.identity(), &k.account, drafts_sealed())",
-        "let left = left_behind(kept(), &roam_slots().lock().unwrap());",
+        "still_to_delete(&k, &kept(), &roam_slots().lock().unwrap());",
         "if ours {",
         "api::drafts::delete(&client, &k.id)",
-        "Ok(true) => forget(&k.id)",
+        "slot.deleted(&k.id, matches!(result, Ok(true)))",
     ];
     for pair in steps.windows(2) {
         assert!(at(resume, pair[0]) < at(resume, pair[1]), "{pair:?}");

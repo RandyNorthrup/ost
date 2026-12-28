@@ -7,7 +7,9 @@
 //! still there at the next start, and the text came back into its chat's box
 //! to be sent twice. So its id is kept in the profile's state folder from the
 //! moment it is sent until the delete is answered: no drafts list brings it
-//! back meanwhile, and the delete goes once more after a start. Kept with the
+//! back meanwhile, and one that shows it as it went from here has it deleted
+//! once more. What another device wrote in it since is that device's: it is
+//! never deleted for this one, nor hidden ([`by_list`]). Kept with the
 //! account it was made in, never sent with another's sign-in; the file goes
 //! at sign-out and when another account signs in here, as the drafts' does.
 //! The text itself isn't kept, only its digest ([`text_mark`]).
@@ -86,10 +88,16 @@ fn save(s: &Store) {
 }
 
 /// `k` was sent or cleared here: kept until [`forget`]. Again for the same
-/// id (another text in it since, or its turn) it is the later one.
-pub(crate) fn add(k: Kept) {
+/// id it is the later one, but with the same text there it keeps the earlier
+/// time: what is there since that one is another device's.
+pub(crate) fn add(mut k: Kept) {
     let mut s = lock();
-    s.kept.retain(|q| q.id != k.id);
+    if let Some(i) = s.kept.iter().position(|q| q.id == k.id) {
+        let was = s.kept.remove(i);
+        if was.text == k.text {
+            k.at_ms = k.at_ms.min(was.at_ms);
+        }
+    }
     s.kept.push(k);
     save(&s);
 }
@@ -111,27 +119,30 @@ pub(crate) fn clear() {
     save(&s);
 }
 
-/// What to do about a kept draft at a start.
+/// What a drafts list says about a kept draft.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum AtStart {
-    /// It is to be deleted (also where the list doesn't have it: a list is
-    /// not whole, and a delete of a gone draft does no harm).
+pub(crate) enum ByList {
+    /// It is there as it went from here: to be deleted.
     Delete,
     /// It is deleted there already.
     Gone,
     /// Another device wrote another text in it since: that one's now.
     Theirs,
+    /// Nothing: the list doesn't show it. A list isn't whole, and what is in
+    /// it by now may be another device's, so it waits for one that does.
+    Wait,
 }
 
 /// The decision for `k`, by the drafts read. A text that is there still as
 /// it went from here is deleted whatever the times say, as this device's
 /// clock isn't the service's; another text only where it isn't newer than
 /// the send.
-pub(crate) fn at_start(k: &Kept, list: &[Roamed]) -> AtStart {
+pub(crate) fn by_list(k: &Kept, list: &[Roamed]) -> ByList {
     match list.iter().find(|r| r.id == k.id) {
-        Some(r) if r.deleted => AtStart::Gone,
-        Some(r) if r.time_ms > k.at_ms && text_mark(&r.content) != k.text => AtStart::Theirs,
-        _ => AtStart::Delete,
+        None => ByList::Wait,
+        Some(r) if r.deleted => ByList::Gone,
+        Some(r) if r.time_ms > k.at_ms && text_mark(&r.content) != k.text => ByList::Theirs,
+        Some(_) => ByList::Delete,
     }
 }
 

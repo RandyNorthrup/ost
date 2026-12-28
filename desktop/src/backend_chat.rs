@@ -13992,10 +13992,10 @@ impl qobject::ChatBackend {
         let (generation, busy) = {
             let mut slots = roam_slots().lock().unwrap();
             let slot = slots.entry(chat.clone()).or_default();
-            // (From now on: OST may be closed before the delete goes.)
-            if form.is_none() {
-                slot.keep_delete(&chat, &writer);
-            }
+            // (From now on: OST may be closed before the delete goes. The
+            // time is this moment's, however long that waits.)
+            slot.sent = form.is_none().then_some(now);
+            slot.keep_delete(&chat, &writer);
             (slot.begin(), slot.busy.clone())
         };
         let current = move |chat: &str| {
@@ -14011,13 +14011,11 @@ impl qobject::ChatBackend {
             if !current(&chat) {
                 return;
             }
-            let id = roam_slots().lock().unwrap().get_mut(&chat).and_then(|s| {
-                // (Its first save may have been answered only now.)
-                if form.is_none() {
-                    s.keep_delete(&chat, &writer);
-                }
-                s.turn(form.is_some())
-            });
+            let id = roam_slots()
+                .lock()
+                .unwrap()
+                .get_mut(&chat)
+                .and_then(|s| s.turn(form.is_some()));
             let result: anyhow::Result<Option<String>> = async {
                 let client = TeamsClient::new().await?;
                 // After every wait (the 400 ms, the chat's turn, the
@@ -14064,18 +14062,11 @@ impl qobject::ChatBackend {
             .await;
             let id = match result {
                 Ok(there) => {
-                    // (Deleted, or the chat's new text is there.)
-                    if let Some(id) = &id {
-                        crate::draft_deletes::forget(id);
-                    }
-                    let id = there;
+                    let text = form.as_ref().map(|(c, _)| api::drafts::text_mark(c));
                     if let Some(slot) = roam_slots().lock().unwrap().get_mut(&chat) {
-                        slot.placed(id.clone());
-                        if let Some((content, _)) = &form {
-                            slot.text = api::drafts::text_mark(content);
-                        }
+                        slot.saved(&chat, &writer, id.as_deref(), there.clone().zip(text));
                     }
-                    id
+                    there
                 }
                 Err(e) => {
                     tracing::warn!("DRAFT roam failed for {chat}: {}", short_error(&e));
@@ -14134,13 +14125,16 @@ impl qobject::ChatBackend {
                 .get(&chat)
                 .and_then(|s| s.id.clone());
             let local = self.as_mut().drafts_mut().get(&chat).cloned();
-            let set_place = |id: Option<String>| {
+            let set_place = |there: Option<&api::drafts::Roamed>| {
+                let (id, text) = there
+                    .map(|r| (r.id.clone(), api::drafts::text_mark(&r.content)))
+                    .unzip();
                 roam_slots()
                     .lock()
                     .unwrap()
                     .entry(chat.clone())
                     .or_default()
-                    .id = id;
+                    .took(id, text.unwrap_or_default());
             };
             let step = roam_step(local.as_ref(), known.as_deref(), &chat, &roamed, |r| {
                 view(r).is_some()
@@ -14158,7 +14152,7 @@ impl qobject::ChatBackend {
                 RoamStep::Adopt(i) => {
                     let Some(rd) = view(&roamed[i]) else { continue };
                     let shared = known.as_ref() == Some(&rd.id);
-                    set_place(Some(rd.id.clone()));
+                    set_place(Some(&roamed[i]));
                     let taken = taken_draft(&rd, local.as_ref(), rd.time.min(now), now);
                     self.as_mut().drafts_mut().insert(chat.clone(), taken);
                     if shared {
@@ -14187,7 +14181,7 @@ impl qobject::ChatBackend {
                 }
                 RoamStep::Same(i) => {
                     let r = &roamed[i];
-                    set_place(Some(r.id.clone()));
+                    set_place(Some(r));
                     let quote = api::messages::split_quote(&r.content).0;
                     if let Some(d) = self.as_mut().drafts_mut().get_mut(&chat) {
                         d.roam = Some(RoamState {
@@ -14261,13 +14255,11 @@ impl qobject::ChatBackend {
         // Teams: "Use this version" makes the other device's draft this
         // chat's and deletes the one it replaces; Discard deletes it.
         let gone = if use_it {
-            let old = roam_slots()
-                .lock()
-                .unwrap()
-                .entry(chat.clone())
-                .or_default()
-                .id
-                .replace(conflict.id.clone());
+            let mut slots = roam_slots().lock().unwrap();
+            let slot = slots.entry(chat.clone()).or_default();
+            let old = slot.id.take();
+            slot.took(Some(conflict.id.clone()), String::new());
+            drop(slots);
             let now = teams_cli::clock::now_ms() as u64;
             let local = self.as_mut().drafts_mut().remove(&chat);
             self.as_mut().drafts_mut().insert(
@@ -14311,63 +14303,53 @@ impl qobject::ChatBackend {
         }
     }
 
-    /// The drafts sent or cleared here in an earlier run whose delete wasn't
-    /// answered: the first drafts list after the start (`page`) has them
-    /// deleted once more, each only with its own account's sign-in; until
-    /// then, and where it fails again, no list brings them back. One that
-    /// another device wrote in since is that device's, and arrives. What
-    /// this run sent meanwhile is its own saves' (`left_behind`).
+    /// The drafts sent or cleared here whose delete isn't answered, one of an
+    /// earlier run or one that failed in this: every drafts list (`page`)
+    /// decides about those it shows (`deletes_by_list`). Those still there as
+    /// they went from here are deleted once more, each only with its own
+    /// account's sign-in; until then, and where that fails again, no list
+    /// brings them back. One that another device wrote in since arrives.
     fn resume_draft_deletes(mut self: Pin<&mut Self>, page: &serde_json::Value) {
-        use crate::draft_deletes::{AtStart, at_start, forget, kept};
-        static RESUMED: AtomicBool = AtomicBool::new(false);
+        use crate::draft_deletes::kept;
         // (Reads what is kept.)
         self.as_mut().drafts_mut();
-        if RESUMED.swap(true, Ordering::Relaxed) {
-            return;
-        }
         let list = api::drafts::roamed_from(page);
-        let mut deletes = left_behind(kept(), &roam_slots().lock().unwrap());
-        deletes.retain(|k| {
-            let step = at_start(k, &list);
-            tracing::info!("DRAFT {} to delete at start: {step:?}", k.id);
-            match step {
-                AtStart::Delete => return true,
-                AtStart::Gone => {}
-                AtStart::Theirs => {
-                    if let Some(slot) = roam_slots().lock().unwrap().get_mut(&k.chat) {
-                        slot.discard(&k.id, true);
-                    }
-                }
-            }
-            forget(&k.id);
-            false
-        });
+        let deletes = deletes_by_list(kept(), &list, &mut roam_slots().lock().unwrap());
         if deletes.is_empty() {
             return;
         }
         runtime().spawn(async move {
             for k in deletes {
+                let busy = roam_slots()
+                    .lock()
+                    .unwrap()
+                    .entry(k.chat.clone())
+                    .or_default()
+                    .busy
+                    .clone();
+                // (A text written in the chat meanwhile goes after this: to
+                // a new draft, never to one that is just being deleted.)
+                let _turn = busy.lock().await;
                 let result = async {
                     let client = TeamsClient::new().await?;
                     anyhow::ensure!(
                         draft_roams_as(client.identity(), &k.account, drafts_sealed()),
                         DRAFTS_LEFT_ALONE
                     );
-                    // (Asked again last: it may be a chat's own by now.)
-                    let left = left_behind(kept(), &roam_slots().lock().unwrap());
-                    let ours = left.iter().any(|q| q.id == k.id);
+                    // (Asked again last: it may be the chat's own by now.)
+                    let ours = still_to_delete(&k, &kept(), &roam_slots().lock().unwrap());
                     if ours {
                         api::drafts::delete(&client, &k.id).await?;
+                        tracing::info!("DRAFT {} deleted after its send", k.id);
                     }
                     anyhow::Ok(ours)
                 }
                 .await;
-                match result {
-                    Ok(true) => forget(&k.id),
-                    Ok(false) => {}
-                    Err(e) => {
-                        tracing::warn!("DRAFT {} not deleted: {}", k.id, short_error(&e));
-                    }
+                if let Err(e) = &result {
+                    tracing::warn!("DRAFT {} not deleted: {}", k.id, short_error(e));
+                }
+                if let Some(slot) = roam_slots().lock().unwrap().get_mut(&k.chat) {
+                    slot.deleted(&k.id, matches!(result, Ok(true)));
                 }
             }
         });

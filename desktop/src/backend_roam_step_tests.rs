@@ -498,7 +498,7 @@ fn an_overtaken_saves_answer_brings_no_text_back() {
 /// what one wrote in the same draft since the send.
 #[test]
 fn a_text_sent_before_a_restart_comes_back_from_no_list() {
-    use crate::draft_deletes::{self, AtStart};
+    use crate::draft_deletes::{self, ByList};
     let _one = draft_deletes::TEST_LOCK
         .lock()
         .unwrap_or_else(|e| e.into_inner());
@@ -515,9 +515,11 @@ fn a_text_sent_before_a_restart_comes_back_from_no_list() {
     };
     // The run it's written in: roamed as "7", then sent.
     let all = HashMap::from([(CHAT.to_string(), shared("mine", 40, None, None))]);
-    let (slots, again) = start(&all);
+    let (mut slots, again) = start(&all);
     assert_eq!(again, [""; 0]);
-    slots[CHAT].keep_delete(CHAT, "8:orgid:aaaa");
+    let slot = slots.get_mut(CHAT).unwrap();
+    slot.sent = Some(now);
+    slot.keep_delete(CHAT, ME);
     // The next one: its draft is gone here.
     let none = HashMap::new();
     let (mut slots, again) = start(&none);
@@ -527,15 +529,15 @@ fn a_text_sent_before_a_restart_comes_back_from_no_list() {
     assert_eq!(list_does(&slots[CHAT], None, &mine), Leave);
     assert_eq!(list_does(&slots[CHAT], None, &phones), Adopt(0));
     let kept = draft_deletes::kept().remove(0);
-    assert_eq!(kept.account, "8:orgid:aaaa");
+    assert_eq!((&*kept.account, kept.at_ms), (ME, now));
     // Its own text, also where the service's clock is ahead: deleted.
     let late = page(&[("7", now + 60_000, "<p>mine</p>")]);
     let list = api::drafts::roamed_from(&late);
-    assert_eq!(draft_deletes::at_start(&kept, &list), AtStart::Delete);
+    assert_eq!(draft_deletes::by_list(&kept, &list), ByList::Delete);
     // Written on elsewhere since: that arrives.
     let on = page(&[("7", now + 60_000, "<p>mine, and more</p>")]);
     let list = api::drafts::roamed_from(&on);
-    assert_eq!(draft_deletes::at_start(&kept, &list), AtStart::Theirs);
+    assert_eq!(draft_deletes::by_list(&kept, &list), ByList::Theirs);
     slots.get_mut(CHAT).unwrap().discard("7", true);
     assert_eq!(list_does(&slots[CHAT], None, &on), Adopt(0));
     // A draft that goes there now isn't one to delete.
@@ -553,53 +555,230 @@ fn a_text_sent_before_a_restart_comes_back_from_no_list() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A message sent in this run before its first drafts list, and a new text
-/// in the same chat, which goes to the same draft: that isn't among those an
-/// earlier run left to delete, or the new text would go with it. The same
-/// for one left by an earlier run whose chat goes there by the time its
-/// delete's turn comes.
+/// The account the drafts to delete are of.
+const ME: &str = "8:orgid:aaaa";
+
+/// No draft is kept to be deleted, and the slots of [`CHAT`]: its draft there
+/// as "7" with "mine" in it.
+fn shared_as_7() -> HashMap<String, RoamSlot> {
+    crate::draft_deletes::open(None, 0);
+    HashMap::from([(
+        CHAT.to_string(),
+        RoamSlot {
+            id: Some("7".into()),
+            text: api::drafts::text_mark("<p>mine</p>"),
+            ..Default::default()
+        },
+    )])
+}
+
+/// The chat's text is sent or cleared at `now`, as `roam_draft` does it: the
+/// number of its delete.
+fn sent(slot: &mut RoamSlot, now: i64) -> u64 {
+    slot.sent = Some(now);
+    slot.keep_delete(CHAT, ME);
+    slot.begin()
+}
+
+/// What `page` has deleted, and what it then does to the chat's draft.
+fn list_has(
+    slots: &mut HashMap<String, RoamSlot>,
+    local: Option<&Draft>,
+    page: &serde_json::Value,
+) -> (Vec<String>, RoamStep) {
+    let list = api::drafts::roamed_from(page);
+    let deletes = deletes_by_list(crate::draft_deletes::kept(), &list, slots);
+    let step = list_does(&slots[CHAT], local, page);
+    (deletes.into_iter().map(|k| k.id).collect(), step)
+}
+
+/// The ids of the drafts still to be deleted, and when each was sent.
+fn to_delete() -> Vec<(String, i64)> {
+    let kept = crate::draft_deletes::kept();
+    kept.into_iter().map(|k| (k.id, k.at_ms)).collect()
+}
+
+/// A message sent in this run, and a new text in the same chat, which goes to
+/// the same draft: no list has that deleted, or the new text would go with
+/// it. The same for one left by an earlier run whose chat goes there by the
+/// time its delete's turn comes.
 #[test]
-fn a_text_written_again_is_not_deleted_as_an_earlier_runs() {
+fn a_text_written_again_is_not_deleted_as_the_one_before() {
     use crate::draft_deletes;
     let _one = draft_deletes::TEST_LOCK
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    let now = teams_cli::clock::now_ms();
-    let left = |slots: &HashMap<String, RoamSlot>| {
-        left_behind(draft_deletes::kept(), slots)
-            .into_iter()
-            .map(|k| k.id)
-            .collect::<Vec<_>>()
-    };
-    draft_deletes::open(None, now);
-    let mut slots = HashMap::from([(
-        CHAT.to_string(),
-        RoamSlot {
-            id: Some("7".into()),
-            ..Default::default()
-        },
-    )]);
-    let slot = slots.get_mut(CHAT).unwrap();
-    slot.keep_delete(CHAT, "8:orgid:aaaa");
-    slot.begin();
-    assert_eq!(left(&slots), [""; 0], "just sent");
+    let list = page(&[("7", 60, "<p>mine</p>")]);
+    let none = || (Vec::new(), Leave);
+    let mut slots = shared_as_7();
+    sent(slots.get_mut(CHAT).unwrap(), 100);
+    assert_eq!(list_has(&mut slots, None, &list), none(), "just sent");
     // Written again before the delete went: its turn updates "7".
     let slot = slots.get_mut(CHAT).unwrap();
+    slot.sent = None;
     let number = slot.begin();
     assert_eq!(slot.turn(true).as_deref(), Some("7"));
-    assert_eq!(left(&slots), [""; 0], "written again");
+    let again = typed("again", None);
+    let has = list_has(&mut slots, Some(&again), &list);
+    assert_eq!(has, none(), "written again");
+    // That failed: the chat's text still goes there, at its next change.
+    slots.get_mut(CHAT).unwrap().answered(number);
+    let (deletes, _) = list_has(&mut slots, Some(&again), &list);
+    assert_eq!(deletes, [""; 0], "its save failed");
+    let kept = draft_deletes::kept();
+    assert_eq!(kept.len(), 1);
+    assert!(!still_to_delete(&kept[0], &kept, &slots));
+    // It went: "7" is that text's.
     let slot = slots.get_mut(CHAT).unwrap();
-    slot.placed(Some("7".into()));
-    slot.answered(number);
-    assert_eq!(left(&slots), [""; 0], "there");
+    slot.saved(CHAT, ME, Some("7"), Some(("7".into(), "again".into())));
+    assert_eq!(to_delete(), []);
     // After a start it's an earlier run's, until its chat goes there.
+    sent(slots.get_mut(CHAT).unwrap(), 100);
     let mut slots = HashMap::new();
-    let again = places_at_start(&HashMap::new(), draft_deletes::kept(), &mut slots);
+    let kept = draft_deletes::kept();
+    let again = places_at_start(&HashMap::new(), kept.clone(), &mut slots);
     assert_eq!(again, [""; 0]);
-    assert_eq!(left(&slots), ["7"], "an earlier run's");
+    let has = list_has(&mut slots, None, &list);
+    assert_eq!(has, (vec!["7".to_string()], Leave), "an earlier run's");
+    assert!(still_to_delete(&kept[0], &kept, &slots));
     slots.get_mut(CHAT).unwrap().placed(Some("7".into()));
-    assert_eq!(left(&slots), [""; 0], "its chat's own by now");
+    let ours = still_to_delete(&kept[0], &kept, &slots);
+    assert!(!ours, "its chat's own by now");
     draft_deletes::clear();
+}
+
+/// A draft sent here is as old as its send, however long its delete waits
+/// and however often it's tried: what another device wrote in it meanwhile
+/// is newer, so it arrives and is not deleted.
+#[test]
+fn a_text_from_elsewhere_while_a_delete_waits_arrives() {
+    let _one = crate::draft_deletes::TEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut slots = shared_as_7();
+    let slot = slots.get_mut(CHAT).unwrap();
+    sent(slot, 100);
+    assert_eq!(to_delete(), [("7".to_string(), 100)]);
+    // (Cleared once more: a second try of the same delete.)
+    let number = sent(slot, 500);
+    assert_eq!(slot.turn(false).as_deref(), Some("7"));
+    assert_eq!(to_delete(), [("7".to_string(), 100)], "as old as its send");
+    let theirs = page(&[("7", 300, "<p>theirs</p>")]);
+    // Its answer is on its way: a list changes nothing.
+    assert_eq!(list_has(&mut slots, None, &theirs), (vec![], Leave));
+    assert_eq!(to_delete().len(), 1);
+    // It failed.
+    slots.get_mut(CHAT).unwrap().answered(number);
+    assert_eq!(list_has(&mut slots, None, &theirs), (vec![], Adopt(0)));
+    assert_eq!(to_delete(), [], "that device's now");
+    // The chat's draft now: no delete of this one goes for it.
+    let slot = slots.get_mut(CHAT).unwrap();
+    slot.took(Some("7".into()), api::drafts::text_mark("<p>theirs</p>"));
+    slot.keep_delete(CHAT, ME);
+    assert_eq!(to_delete(), [], "nothing sent since");
+    assert!(!slot.lets_go("7"));
+}
+
+/// A delete that failed is tried again in the same run, by each list that
+/// shows the text as it was sent, one at a time; until it's answered no list
+/// brings the text back.
+#[test]
+fn a_failed_delete_goes_again_with_the_next_list_that_shows_it() {
+    let _one = crate::draft_deletes::TEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut slots = shared_as_7();
+    let slot = slots.get_mut(CHAT).unwrap();
+    let number = sent(slot, 100);
+    slot.turn(false);
+    slot.answered(number);
+    let mine = page(&[("7", 60, "<p>mine</p>")]);
+    let seven = || (vec!["7".to_string()], Leave);
+    let none = || (Vec::new(), Leave);
+    assert_eq!(list_has(&mut slots, None, &mine), seven());
+    assert_eq!(list_has(&mut slots, None, &mine), none(), "on its way");
+    slots.get_mut(CHAT).unwrap().deleted("7", false);
+    assert_eq!(to_delete().len(), 1, "failed again");
+    assert_eq!(list_has(&mut slots, None, &mine), seven());
+    // Before its turn came, a later list has another device's text in it.
+    let kept = crate::draft_deletes::kept();
+    assert!(still_to_delete(&kept[0], &kept, &slots));
+    let theirs = page(&[("7", 300, "<p>theirs</p>")]);
+    let mut later = HashMap::from([(CHAT.to_string(), RoamSlot::default())]);
+    later.get_mut(CHAT).unwrap().deleting.insert("7".into());
+    assert_eq!(list_has(&mut later, None, &theirs), (vec![], Adopt(0)));
+    let now = crate::draft_deletes::kept();
+    assert!(!still_to_delete(&kept[0], &now, &later));
+    // Deleted: done, and the chat's next text goes to a new draft.
+    let slot = slots.get_mut(CHAT).unwrap();
+    slot.keep_delete(CHAT, ME);
+    slot.deleted("7", true);
+    assert_eq!(to_delete(), []);
+    assert_eq!(slot.turn(true), None);
+    assert_eq!(list_has(&mut slots, None, &mine), none());
+}
+
+/// A list that doesn't show a draft sent here says nothing of it, be it a
+/// full page or a short one: nothing is deleted, and it stays kept and out of
+/// the lists until one shows it.
+#[test]
+fn a_draft_no_list_shows_waits_for_one_that_does() {
+    let _one = crate::draft_deletes::TEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut slots = shared_as_7();
+    sent(slots.get_mut(CHAT).unwrap(), 100);
+    let mut slots = HashMap::new();
+    places_at_start(&HashMap::new(), crate::draft_deletes::kept(), &mut slots);
+    let ids: Vec<String> = (0..200).map(|i| format!("9{i}")).collect();
+    let full: Vec<_> = ids.iter().map(|i| (i.as_str(), 70, "")).collect();
+    let missing = json!({ "drafts": [], "missing": true });
+    for list in [page(&full), page(&full[..1]), page(&[]), missing] {
+        assert_eq!(list_has(&mut slots, None, &list), (vec![], Leave));
+        assert_eq!(to_delete(), [("7".to_string(), 100)]);
+    }
+    let mine = page(&[("7", 60, "<p>mine</p>")]);
+    let has = list_has(&mut slots, None, &mine);
+    assert_eq!(has, (vec!["7".to_string()], Leave));
+    crate::draft_deletes::clear();
+}
+
+/// A save on its way when the message is sent: its answer, which comes after
+/// the send, leaves the draft to be deleted, by what that save put there.
+/// The same for a draft's first save, whose id is known only then.
+#[test]
+fn an_older_saves_answer_leaves_the_draft_to_be_deleted() {
+    let _one = crate::draft_deletes::TEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let more = page(&[("7", 300, "<p>mine, and more</p>")]);
+    for first in [false, true] {
+        let mut slots = shared_as_7();
+        let slot = slots.get_mut(CHAT).unwrap();
+        if first {
+            *slot = RoamSlot::default();
+        }
+        let save = slot.begin();
+        let was = slot.turn(true);
+        let delete = sent(slot, 100);
+        assert_eq!(to_delete().len(), usize::from(!first));
+        let text = api::drafts::text_mark("<p>mine, and more</p>");
+        let there = Some(("7".to_string(), text));
+        slot.saved(CHAT, ME, was.as_deref(), there);
+        slot.answered(save);
+        assert_eq!(to_delete(), [("7".to_string(), 100)], "{first}");
+        // OST is closed before the delete goes: it goes after the start.
+        let kept = crate::draft_deletes::kept();
+        let mut next = HashMap::new();
+        places_at_start(&HashMap::new(), kept, &mut next);
+        let has = list_has(&mut next, None, &more);
+        assert_eq!(has, (vec!["7".to_string()], Leave), "{first}");
+        // Else its own answer has it done.
+        assert_eq!(slot.turn(false).as_deref(), Some("7"));
+        slot.saved(CHAT, ME, Some("7"), None);
+        slot.answered(delete);
+        assert_eq!(to_delete(), [], "{first}");
+    }
 }
 
 /// A conflict's draft discarded here is offered by no list read before it

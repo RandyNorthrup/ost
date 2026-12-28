@@ -18801,16 +18801,18 @@ fn taken_draft(rd: &RemoteDraft, local: Option<&Draft>, time: u64, now: u64) -> 
 #[path = "backend_roam_step.rs"]
 mod roam_step;
 use roam_step::{
-    RoamStep, drafts_read, left_behind, places_at_start, remote_draft, roam_step,
-    roaming_its_quote, with_their_quote,
+    RoamStep, deletes_by_list, drafts_read, places_at_start, remote_draft, roam_step,
+    roaming_its_quote, still_to_delete, with_their_quote,
 };
 
 /// What each chat's draft last roamed as, for the roaming tasks: its
 /// service id and a save counter (a newer save makes an older one moot).
 /// `pending` while the last save (a delete too) waits for its answer, and
 /// `gone` the drafts deleted from here: a drafts list may still have what
-/// was sent or cleared here meanwhile (`drafts_read`). `text` is what it
-/// last roamed with (`text_mark`).
+/// was sent or cleared here meanwhile (`drafts_read`). `text` is what is
+/// there as far as this device knows (`text_mark`), `sent` when the chat's
+/// draft was sent or cleared here (None once there's one again), and
+/// `deleting` the drafts whose delete a list asked for is on its way.
 #[derive(Default)]
 struct RoamSlot {
     id: Option<String>,
@@ -18819,6 +18821,8 @@ struct RoamSlot {
     pending: bool,
     gone: HashSet<String>,
     text: String,
+    sent: Option<i64>,
+    deleting: HashSet<String>,
 }
 
 impl RoamSlot {
@@ -18857,19 +18861,66 @@ impl RoamSlot {
         }
     }
 
-    /// The chat's draft there, sent or cleared here, is kept to be deleted
-    /// until that is answered, over a restart too (TASK-1381).
+    /// The chat's draft is the one there as `id` now, with `text` in it (""
+    /// where not known), or (None) there's none.
+    fn took(&mut self, id: Option<String>, text: String) {
+        self.id = id;
+        self.text = text;
+        self.sent = None;
+    }
+
+    /// The chat's draft there, once sent or cleared here, is kept to be
+    /// deleted until that is answered, over a restart too (TASK-1381).
     fn keep_delete(&self, chat: &str, account: &str) {
-        let Some(id) = &self.id else {
+        let (Some(id), Some(at_ms)) = (&self.id, self.sent) else {
             return;
         };
         crate::draft_deletes::add(crate::draft_deletes::Kept {
             id: id.clone(),
             chat: chat.to_string(),
             account: account.to_string(),
-            at_ms: teams_cli::clock::now_ms(),
+            at_ms,
             text: self.text.clone(),
         });
+    }
+
+    /// A save of the chat's draft, there as `was` until then, went through:
+    /// it is `there` (its id and text), or (None) isn't any more. So `was`
+    /// isn't to be deleted for what was in it; but what was sent or cleared
+    /// while the save was on its way is, by what the save put there.
+    fn saved(
+        &mut self,
+        chat: &str,
+        account: &str,
+        was: Option<&str>,
+        there: Option<(String, String)>,
+    ) {
+        let (id, text) = there.unzip();
+        self.placed(id);
+        self.text = text.unwrap_or_default();
+        if let Some(was) = was {
+            crate::draft_deletes::forget(was);
+        }
+        self.keep_delete(chat, account);
+    }
+
+    /// Whether the draft `id` there may be deleted for this device: not while
+    /// a save of the chat waits for its answer, nor with a text in the chat
+    /// again, as that goes there.
+    fn lets_go(&self, id: &str) -> bool {
+        self.id.as_deref() != Some(id) || (!self.pending && self.sent.is_some())
+    }
+
+    /// The delete of the draft `id`, which a list asked for, was answered: it
+    /// is gone, or (not `done`) the next list decides again.
+    fn deleted(&mut self, id: &str, done: bool) {
+        self.deleting.remove(id);
+        if done {
+            crate::draft_deletes::forget(id);
+            if self.id.as_deref() == Some(id) {
+                self.id = None;
+            }
+        }
     }
 
     /// Save `number` was answered, or failed, and its draft here says so:
