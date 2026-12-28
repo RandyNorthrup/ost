@@ -71,3 +71,12 @@ test	a_group_chats_upload_keeps_the_files_own_address_when_no_one_can_be_shared_
 test	clearing_history_sets_the_clear_time_it_returns	2f23cb1b8f	TASK-1179: the time is taken at the press: clearing_history_sets_the_clear_time_it_is_given
 test	group_chat_ids_are_the_thread_v2_chats	0e3b681eb0	TASK-1352: group chats made in Skype count too: group_chat_ids_are_the_group_chats
 test	a_chats_members_still_list_when_profiles_fail	706d00db98	TASK-1350: members without a name are listed too: a_chats_members_all_list_when_profiles_are_refused
+commit	caf631a2c	replaced	48f5bdaea (TASK-1202): the same check of the first audio device list, in main's form
+commit	343675759	replaced	ae0e0d15d (TASK-1202): the same, with main's account restart
+commit	998c2c905	replaced	90186b9217 (TASK-1220): the same; the share's end uses main's call_qt(), and the tests main's own forwarder
+commit	438a61601	replaced	0369b4d85c (TASK-1220): the same; told in the call's own queue (media_op_for), as main tells every media change
+commit	bbef9feda	replaced	096dcfc919 (TASK-1220): the same; a control also knows if the call is a meeting
+commit	8acfc8752	replaced	41f5c9369e (TASK-1220): the same; main's sender keeps the last camera picture's time (camera_at) instead of last_frame
+commit	558c797f3	replaced	671f410d93 (TASK-1086): the same, over main's data_channel_logic.rs; its QML test is tst_transcript_pane_open.qml
+commit	ca1dcbee0	replaced	52de6f371c (TASK-1086): the same check; comment and test certificate differ
+commit	9aef0f7d5	replaced	f4a968cd9a (TASK-1153): the same; main has sealed drafts, so it asks drafts_sealed()
