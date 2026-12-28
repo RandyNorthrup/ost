@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-28T01:29:00Z'
-updated_date: '2026-12-28T04:35:00Z'
+updated_date: '2026-12-28T10:42:00Z'
 labels:
   - bug
   - calls
@@ -48,4 +48,10 @@ Built so far: #1, the share that ends with its call. The rest follows after #113
 - #5 in part: that test was red with each of two faults put in on purpose: the slot no longer asks as it is let go, and the question for the call turned round. No other test it ran with was red.
 - Run on 2026-12-28 on main 0fcfceb7e with this change: teams-cli 5173 tests, ost-desktop 1683 and ost-vfx 156, none failed; both clippys clean. Not tried in a live call.
 - #2, #3, #4 and #6 are open.
+
+Built (2026-12-28), on #1139's code:
+- #2: one rule for every reason. The call took our screen and nothing of it runs (ended by Hold, recording consent asked, the policy, a capture that doesn't start): that call is told that we don't share, once its answer is acknowledged. Not when a newer share is on that call by then; its own offer decides. Tests: only_a_taken_screen_opens_a_sharing_line, a_share_that_ended_before_its_answer_is_taken_back, a_newer_share_keeps_its_line.
+- #3: joining a breakout room takes a share turn as it ends the main meeting's share, so a start still on its way there doesn't show in the room's window. Test: a_breakout_rooms_main_meeting_ends_our_share_and_camera_before_its_hold.
+- #4: refused, given up after glare or never answered, for a share that no longer waits because we ended it (Hold, Stop): sharing shows off and nothing is said. While it still waits, the message stays. Tests: a_failed_offer_of_a_share_we_ended_says_nothing, a_share_we_ended_isnt_reported_as_refused, a_reoffers_answer_starts_what_the_call_took_and_shows_the_rest.
+Not tried in a live call. #6 is open.
 <!-- SECTION:NOTES:END -->
