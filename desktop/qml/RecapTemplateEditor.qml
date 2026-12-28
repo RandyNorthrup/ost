@@ -193,6 +193,9 @@ Popup {
                     clip: true
                     TextArea {
                         id: area
+                        // Teams' box follows what is written in it
+                        // (dir="auto"; src/i18n.cpp).
+                        readonly property bool ostAutoDirection: true
                         topPadding: 6; bottomPadding: 6; leftPadding: 12; rightPadding: 12
                         wrapMode: TextEdit.Wrap
                         background: null
