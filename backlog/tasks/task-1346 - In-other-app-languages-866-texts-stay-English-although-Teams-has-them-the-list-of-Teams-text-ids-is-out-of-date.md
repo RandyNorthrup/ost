@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-27T20:04:00Z'
-updated_date: '2026-12-28T02:50:00Z'
+updated_date: '2026-12-28T05:01:00Z'
 labels:
   - desktop
   - bug
@@ -50,7 +50,7 @@ Order: first a lint check, so that no new text is missed; then the two points ab
 
 <!-- SECTION:PLAN:BEGIN -->
 1. A lint that names every text in neither list, with a baseline that only shrinks (#1209).
-2. The missing texts whose Teams id is settled get it.
+2. The missing texts whose Teams id is settled get it (#1228).
 3. Rust texts behind variables and Teams' other bundles.
 4. A look at the running app in German and in a right-to-left language.
 <!-- SECTION:PLAN:END -->
@@ -75,7 +75,8 @@ Found on the way, in rows that were there before:
 - ids.json has 660 rows from Teams' other bundles (ids that begin with "x."), so the app can read those already.
 
 Built so far (#1209): the lint check, tools/lint/text_ids.py, with its baseline (#1).
-Built so far (with this record): the ids of 804 texts, the loader's check for a translation that lost a name, and the reasoning's time in every language (#2, #3, #8). Still to come: the look at the running app (#4), Rust texts behind variables (#5), the ids that Teams' newer build changes (#6) and Teams' other bundles (#7).
+Built so far (#1228): the ids of 804 texts, the loader's check for a translation that lost a name, and the reasoning's time in every language (#2, #3, #8).
+Built so far (with this record): 105 texts from Teams' other bundles and the work plan's place button (#7), Rust texts behind variables in the lint (#5), four corrected ids and the list of ids that Teams' newer build changes (#6). Still to come: the look at the running app (#4).
 
 Teams' other bundles (#7): the 409 texts that Teams' main tables lack were searched in the other bundles Teams loads (75,113 English texts: OneDrive's file list and file picker, Outlook's calendar, Planner, Loop, the profile card, town halls, the player, the recorder, the camera, Teams Rooms). WebView2's own texts weren't searched. 119 are there word for word, 9 differ only in a capital or the last mark, 281 are nowhere and stay on the lint's list.
 
