@@ -286,3 +286,19 @@ async fn premium_shows_nothing_when_the_service_cant_be_asked() {
             .is_empty()
     );
 }
+
+/// Nobody is signed in: no licence to read, so no Premium anywhere, and
+/// nothing is asked of any service.
+#[tokio::test]
+async fn premium_shows_nothing_with_nobody_signed_in() {
+    let server = MockServer::start();
+    server.sign_in_with(Default::default());
+    let http = teams_cli::auth::token_hosts::http_client();
+    let (v, user, marks) = premium_view(&http).await;
+    assert_eq!(v["mode"], "none");
+    assert!(v["error"].as_str().is_some_and(|e| !e.is_empty()), "{v}");
+    assert!(v.get("pill").is_none() && v.get("menu").is_none(), "{v}");
+    assert_eq!(user, "");
+    assert_eq!(marks, premium_marks(""));
+    assert!(server.requests().is_empty());
+}
