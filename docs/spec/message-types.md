@@ -1172,6 +1172,32 @@ Read from Teams desktop 26334's bundles (2026-12-15):
 
 ---
 
+## 26. What a new message is called: banner, call bubble (Teams 26334)
+
+The banner and the call's chat bubble are two functions with an order of their own. Read from the
+bundle (the shared worker's classifier at offset 10486050, react-web-client-on-pre-warm-jobs at
+42386, calling-app's `onChatServiceEvent`) and, where the table says so, in Teams' own banner on
+testpc2 on 2026-12-28, beside OST's banner for the same message.
+
+| Message | Banner | Previews off | Call bubble |
+|---|---|---|---|
+| file (`properties.files`) | Sent a file | the same | the text, else "Sent a file" |
+| voice message (a card whose type has "audio") | 🎙 Audio message | the same | the text, else "🎙 Audio message" |
+| location card | 📍 Location | the same | the text, else "📍 Location" |
+| picture, sticker | Sent an image (measured) | the same (measured) | the text, else no bubble |
+| video (`<video`) | 🎥 Video | the same | the text, else no bubble |
+| GIF from GIPHY | 📷 GIF in the text (measured) | Message preview hidden (measured) | as the banner |
+| emoticon | its character, a custom one `:name:` (measured) | Message preview hidden | as the banner |
+| nothing of these, no text | Message has no preview | Message preview hidden | no bubble |
+
+- The order is the table's. In the banner the label comes before the text: a picture sent with
+  text is "Sent an image", without the text (measured).
+- That holds for a plain message, a group message and a reply. A message that mentions you or
+  everyone and a forwarded one have toast types of their own, whose banner is the text.
+- With Teams minimised its banner comes also while another client of the same account (OST) is
+  signed in and in front (measured).
+- The bubble cuts a text over 200 characters to 199 and "…".
+
 ## Unconfirmed points
 **Skype/TFL family**
 - The tag name of the contact child (`<c>`). The renderer reads only `f`/`s` of the first child.
