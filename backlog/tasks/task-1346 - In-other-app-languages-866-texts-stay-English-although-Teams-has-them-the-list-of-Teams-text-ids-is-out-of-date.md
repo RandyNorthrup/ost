@@ -42,7 +42,7 @@ Order: first a lint check, so that no new text is missed; then the two points ab
 - [ ] #4 Pages in German and in one right-to-left language are looked at in the running app
 - [ ] #5 Rust texts that reach tr() through a variable are counted and are in one of the lists
 - [ ] #6 Written in the notes, id by id: what becomes of the 8 ids of ids.json that Teams 26304 (the build the app reads) lacks, and of the 14 texts whose id is gone or reads differently in German in 26334
-- [ ] #7 The texts Teams' main tables have no wording for (410 on 2026-12-27) are searched once in Teams' other bundles (OneDrive, Loop, the recorder), counted and listed
+- [x] #7 The texts Teams' main tables have no wording for (410 on 2026-12-27) are searched once in Teams' other bundles (OneDrive, Loop, the recorder), counted and listed
 - [x] #8 The missing texts that have a Teams id settled by the rule or by Teams' own code are in ids.json, no id that was there is changed and the build the app reads stays the same; the baseline names only the texts left undecided
 <!-- AC:END -->
 
@@ -76,4 +76,15 @@ Found on the way, in rows that were there before:
 
 Built so far (#1209): the lint check, tools/lint/text_ids.py, with its baseline (#1).
 Built so far (with this record): the ids of 804 texts, the loader's check for a translation that lost a name, and the reasoning's time in every language (#2, #3, #8). Still to come: the look at the running app (#4), Rust texts behind variables (#5), the ids that Teams' newer build changes (#6) and Teams' other bundles (#7).
+
+Teams' other bundles (#7): the 409 texts that Teams' main tables lack were searched in the other bundles Teams loads (75,113 English texts: OneDrive's file list and file picker, Outlook's calendar, Planner, Loop, the profile card, town halls, the player, the recorder, the camera, Teams Rooms). WebView2's own texts weren't searched. 119 are there word for word, 9 differ only in a capital or the last mark, 281 are nowhere and stay on the lint's list.
+
+Settled, 106: 63 have one wording there, 42 have several and got the id their place asks for, 1 took Outlook's sentence (the place button of a day's work plan now also says the hours). The places were read in Outlook's calendar code (2,222 scripts) and OneDrive's (3,096). Read only from the texts around it: the four buttons of a For you card and "Folder upload" (their module isn't in those scripts), and the four texts of the profile card. Same sentence, but another place than OST's: "Choose an account" (Outlook's account choice), "Last modified %1" (a suggested file's tip), "Please do not provide any personal or sensitive information." (OneDrive's report form), "Previous week" (a chart's back arrow). "Open event" isn't used in the scripts. All 106 were compared in the 62 languages of the loaded build: no text missing, no placeholder missing or extra (6,572 of 6,572). The list goes from 473 to 367.
+
+Left in English, 22, with what there is:
+Whole sentences in Outlook where OST joins two pieces (CalendarView.qml, peekPerson): "%1 is following", "%1 tentatively accepted", "You're the organizer" and the lines made of them. Outlook's event card has x.owacal: G3XHL, Vc89sb (accepted), Gf4EFe (tentatively), GtTZcc (declined), nO0wlc (following), AAK4jd (no answer), jt5DAe (%1 of %2 accepted), InBgk, jW4uG, tEm85, GeSgNe, F6zdOc (the one invited).
+Several wordings, and no code that names our place: "1 minute ago", "1 hour ago", "1 day ago" (x.odsp.fb.o:14333 oneMinuteAgoText, oneHourAgoText, oneDayAgoText, a date library's; x.owacal s$v1Hc, UDO7Md, kXtv1 and others); "%1h %2m" (x.odsp.fb.o:5758.c, x.owacal:sBFhN); "Canceling…" (x.odsp.fb.o:8249.f, x.owacal:VP9n6b); "Created %1" (x.owacal:KNu1ue, sNRFPd); "Expanded" (x.owacal:akpeKe, vfPFuc, x.odsp.fb.o:11057.o); "Uploading" (x.owacal:ERjnnb); "information" (x.odsp.fb.o:8514.infoButtonAriaLabel, x.owacal:dso8o); "Folders" (x.odsp.fb.i:1146.i; the pill itself says "Folder" in Teams' code, x.odsp.fb.o:4334.k).
+Another place or another sense: "Chat with" (x.owacal:_VhKj; OST's is the first half of a heading), " channel." (half a sentence), "Channel Calendar" (x.roomremote:extensioncatalog_tabChannelCalendarName), "Forwarding…" (x.owacal:pFoA0 is a settings page), "PIN" (the hits are the verb), "Presenters from your org" (x.ve:k8nc8tic7, a label with a colon), "sent by %1" (x.owacal:d_o8cc, a sentence of its own).
+Can't be used: the thanks after a report (x.roomremote:reportConcernTYDialogText_label has a link tag around its placeholder, which OST would show), "Today, %1" (only in Planner's bundle, which the app doesn't load).
+Also seen: "+1 more event" would have x.owacal:ENVMB if the 1 were a placeholder (CalendarView.qml).
 <!-- SECTION:NOTES:END -->
