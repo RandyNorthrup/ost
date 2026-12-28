@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-13T20:11:00Z'
-updated_date: '2026-12-28T08:53:00Z'
+updated_date: '2026-12-28T10:41:00Z'
 labels:
   - qml
   - lint
@@ -82,4 +82,9 @@ With the second part OST's binary grew by 212,496 bytes, not stripped (389,223,8
 - 2026-12-27, small files, part 2 (written with Gemini Neon, reviewed and corrected with Claude): 26 more files read their theme, backends and loaded items by type; ConnectorCard's binding loop on its fact names is gone (tst_connector_card_facts_loop.qml). The PR has the counts per file. Still to come from the same patch, after the branches that touch them: TitleBar, DiscoverView, EmojiPicker, PeoplePane, NotificationBanners, TeamActionDialog, ChannelPosts, LoopCard, OneDriveShare, RecapWindow, ShareTray, BreakoutTab, ClipCanvasItems, FindPane, MeetingOptionsDialog, SearchView, TagDialog, PreJoin, CalendarView, MeetingForm.
 
 Built so far (#1243): part 2 of the small files, 25 files from 67 to 27 findings by qmllint 6.10.2, and ConnectorCard's binding loop.
+
+Small files, part 2, the rest (2026-12-28; written with Gemini Neon, read and cut down with Claude): ChannelPosts, ClipCanvasItems, DiscoverView, EmojiPicker, LoopCard, RecapWindow, SearchView and ShareTray, 31 to 9 findings by qmllint 6.10.2, no baseline entry raised. AppDetailsDialog, CalendarView and SharingControlBar had fewer findings than the baseline allowed and are lowered to CI's count.
+tst_clip_canvas_text_lines.qml checks the clip canvas's text lines, and tst_channel_posts_edit_keep.qml presses Tab out of a reply and Shift+Tab back. These and the 17 other test files that make the eight pass on Qt 6.10 and 6.11 without a binding loop.
+Of the same patch still to do, each on the main of then: PreJoin, TitleBar, PeoplePane, NotificationBanners, TagDialog, TeamActionDialog, OneDriveShare, BreakoutTab, FindPane, CalendarView, MeetingForm. AnalyticsView, CallsView and ReasoningBlock need nothing more from it: main has what it brought. MeetingOptionsDialog's part wasn't only typed: its Escape went past the field's closeDropForEscape.
+Not measured: speed and the size of the binary.
 <!-- SECTION:NOTES:END -->
