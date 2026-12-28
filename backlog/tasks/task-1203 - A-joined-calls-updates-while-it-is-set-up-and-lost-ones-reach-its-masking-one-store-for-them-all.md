@@ -7,7 +7,7 @@ status: To Do
 assignee:
   - '@coverage-agent'
 created_date: '2026-12-26T08:11:00Z'
-updated_date: '2026-12-27T14:47:00Z'
+updated_date: '2026-12-31T21:05:00Z'
 labels:
   - desktop
   - calling
@@ -40,5 +40,5 @@ Agreed with @calls-agent (2026-12-26): one store on main, after #803 and the pul
 - d) Order to the window: no older state queued after a newer one; joined meetings take consent first under the lock, then the rosters (replay_early_rosters).
 @calls-agent reads the consent part of the PR.
 
-#3 (a call's roster and masking read anew after Lagged or MessageLoss) comes with the pull request for the updates lost while the pre-join is open, whose task takes it over (in work on 2026-12-27, not on main yet). This task keeps #1, #2 and #4, the one store for early updates.
+#3 is half met since a meeting's state after lost updates is asked for again: after Lagged or MessageLoss a call's masking is worked out anew, and what isn't known takes the strict side, with tests and drills. The participant list isn't read again after a loss, so #3 stays open here, beside #1, #2 and #4.
 <!-- SECTION:NOTES:END -->
