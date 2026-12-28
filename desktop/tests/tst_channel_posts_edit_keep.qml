@@ -67,6 +67,8 @@ Item {
             messages: root.base
         }
     }
+    /// A stop for Tab outside the posts, as the app's window has.
+    Item { id: outside; objectName: "outside"; width: 20; height: 20; activeFocusOnTab: true }
     readonly property QtObject postsHost: host
     readonly property Ost.ChannelPosts cp: made.item as Ost.ChannelPosts
 
@@ -80,6 +82,12 @@ Item {
     function editBox() {
         for (let i = 0; i < 4; i++) { const b = root.editBoxIn(root.cp.postSlotForTest(i)); if (b) return b }
         return null
+    }
+
+    /// Whether the focused item is `item` or in it.
+    function focusIn(item) {
+        for (let p = root.Window.activeFocusItem; p; p = p.parent) if (p === item) return true
+        return false
     }
 
     TestCase {
@@ -118,6 +126,31 @@ Item {
                                      message: root.msg("7002", "later", { root_id: "300" }) }]
             compare(root.editBox(), box)
             compare(root.editBox().objectName, "typed in")
+        }
+
+        // The post whose reply has the focus (the list keeps it in view and
+        // gives it the focus back) is found by the ReplyBox around the
+        // focused item (TASK-0782): each stop inside counts, one outside
+        // clears it, and the way back sets it again.
+        function test_tab_out_of_a_reply_and_back() {
+            const box = root.cp.openReplyForTest("200")
+            verify(box)
+            tryVerify(() => root.focusIn(box), 2000, "the reply box takes the focus")
+            compare(root.cp.replyFocus, "200")
+            let inside = 0
+            for (let i = 0; i < 40 && root.focusIn(box); i++) {
+                compare(root.cp.replyFocus, "200", "stop " + i + " in the box")
+                inside++
+                keyClick(Qt.Key_Tab)
+            }
+            compare(root.Window.activeFocusItem, outside, "Tab leaves the box")
+            verify(inside > 1, "the box has more than its editor to stop at: " + inside)
+            compare(root.cp.replyFocus, "", "outside, no reply has the focus")
+            keyClick(Qt.Key_Tab, Qt.ShiftModifier)
+            verify(root.focusIn(box), "Shift+Tab goes back into the box")
+            compare(root.cp.replyFocus, "200", "and the reply has the focus again")
+            root.cp.closeReply("200", true)
+            compare(root.cp.replyFocus, "")
         }
     }
 }
