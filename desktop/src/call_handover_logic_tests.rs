@@ -124,6 +124,22 @@ fn a_replaced_placed_calls_events_are_left_behind_by_its_tag() {
     assert!(!shown.start_muted);
 }
 
+/// The person of an answered call replaced earlier isn't kept past the
+/// next one: the end of a call with them would be taken for the old one's.
+/// With no call left to replace they are (its end may still come).
+#[test]
+fn a_replaced_placed_call_forgets_the_last_ones_person() {
+    let _server = MockServer::start();
+    let mut slot = CallSlot::default();
+    note_replaced(&mut slot, Some("8:orgid:ann".into()), Some("call-1".into()));
+    assert!(!replaces_a_call(&take_replaced(&mut slot)));
+    assert_eq!(slot.replaced_peer.as_deref(), Some("8:orgid:ann"));
+    slot.outgoing = Some(test_call::call());
+    assert!(replaces_a_call(&take_replaced(&mut slot)));
+    assert_eq!(slot.replaced_peer, None);
+    assert_eq!(slot.left_calls, ["call-1"], "a call left stays left");
+}
+
 /// The call ended while its replacement was on its way: nothing to leave
 /// or to stop sharing in, no mute to carry; the replacement rings all the
 /// same.
@@ -395,9 +411,12 @@ const TAKEN: Option<TransferEvent> = Some(TransferEvent::Outcome(Ok(())));
 #[test]
 fn a_transfers_outcome_is_its_completions_code_and_phrase() {
     assert_eq!(completion(json!({ "code": 0 })), TAKEN);
-    assert_eq!(completion(json!({ "code": 200, "phrase": "OK" })), TAKEN);
-    // No code: nothing says it failed.
-    assert_eq!(completion(json!({})), TAKEN);
+    // Only 0 says they took it (Teams); without it the call stays with us.
+    assert_eq!(
+        completion(json!({ "code": 200, "phrase": "OK" })),
+        failed("OK")
+    );
+    assert_eq!(completion(json!({})), failed("Transfer failed"));
     assert_eq!(
         completion(json!({ "code": 486, "phrase": "Busy" })),
         failed("Busy")
@@ -415,6 +434,98 @@ fn a_transfers_outcome_is_its_completions_code_and_phrase() {
     assert_eq!(
         completion(json!({ "code": 987_654, "phrase": "New one" })),
         failed("New one")
+    );
+}
+
+/// An outcome tagged for a call that has ended says nothing of the call
+/// shown now; an untagged one is the shown call's, as ever.
+#[test]
+fn an_outcome_counts_for_its_own_call() {
+    let _server = MockServer::start();
+    let _serial = CANCEL_PLACING_TESTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let with = |active, outgoing| CallSlot {
+        active,
+        outgoing,
+        ..Default::default()
+    };
+    // (Their tags: "a1b2c3d4e5f6" and "1234".)
+    let shown_answered = with(Some(answered()), None);
+    let shown_placed = with(None, Some(test_call::call()));
+    for (slot, own, other) in [
+        (&shown_answered, "a1b2c3d4e5f6", "1234"),
+        (&shown_placed, "1234", "a1b2c3d4e5f6"),
+    ] {
+        assert!(outcome_counts(slot, Some(own)), "{own}");
+        assert!(outcome_counts(slot, None), "untagged, {own}");
+        assert!(!outcome_counts(slot, Some(other)), "{own} ended by {other}");
+    }
+    // The call has ended already: its outcome is still told, unless
+    // another one rings.
+    let mut slot = CallSlot::default();
+    assert!(outcome_counts(&slot, Some("1234")));
+    ring_replacement(&mut slot, replacement("r-1", "8:orgid:bob", "Bob"));
+    assert!(!outcome_counts(&slot, Some("1234")), "a call that rings");
+    assert!(outcome_counts(&slot, None));
+}
+
+/// A hold for a merge or a consult of ours isn't yours, and a call without
+/// media (a test's) is on none.
+#[test]
+fn only_your_own_hold_leaves_a_replacement() {
+    assert!(is_your_hold(true, true));
+    for (counts, held) in [(true, false), (false, true), (false, false)] {
+        assert!(!is_your_hold(counts, held), "{counts} {held}");
+    }
+    let _server = MockServer::start();
+    let mut slot = CallSlot::default();
+    assert!(!on_your_hold(&mut slot));
+    slot.active = Some(answered());
+    assert!(!on_your_hold(&mut slot));
+}
+
+/// Where on_call_event asks: before anything of the call shown is touched,
+/// in the same lock.
+#[test]
+fn holds_and_outcomes_are_asked_about_first() {
+    let source = include_str!("backend.rs");
+    let from = |what: &str| {
+        let at = source.find(what).unwrap_or_else(|| panic!("{what}"));
+        &source[at..]
+    };
+    let asked_first = |part: &str, asks: &str, then: &str| {
+        let lock = part.find("call_slot().lock().await;").expect("the lock");
+        let asks = part
+            .find(asks)
+            .unwrap_or_else(|| panic!("not asked: {asks}"));
+        let then = part.find(then).unwrap_or_else(|| panic!("{then}"));
+        assert!(lock < asks && asks < then, "{asks} {then}");
+        assert!(part[asks..then].contains("return;"));
+        assert!(!part[asks..then].contains(".lock()"));
+    };
+    asked_first(
+        from("replacement_invitation(json) {\n"),
+        "on_your_hold(&mut slot)",
+        "take_replaced(&mut slot)",
+    );
+    let outcome = "outcome_counts(&slot, call_tag.as_deref())";
+    asked_first(
+        from("park_pickup_code(json) {\n"),
+        outcome,
+        "slot.drop_shown()",
+    );
+    asked_first(
+        from("TransferEvent::Accepted) => {\n"),
+        outcome,
+        "Some(Ok(()))",
+    );
+    let outcomes = from("if let Some(outcome) = outcome {\n");
+    asked_first(outcomes, outcome, "slot.drop_shown()");
+    asked_first(
+        &outcomes[outcomes.find("Err(phrase) => {").unwrap()..],
+        outcome,
+        "transfer_failed(&mut slot)",
     );
 }
 

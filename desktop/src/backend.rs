@@ -15763,8 +15763,12 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // call replaces our call with them, answered at once (Teams'
     // replacementRequested). The replaced call's end is not ours.
     if let Some(call) = teams_cli::calling::incoming::replacement_invitation(json) {
-        tracing::info!("call replaced by a transferred call");
         let mut slot = call_slot().lock().await;
+        if call_handover_logic::on_your_hold(&mut slot) {
+            tracing::info!("a transferred call for a call you have on hold: left, as Teams does");
+            return;
+        }
+        tracing::info!("call replaced by a transferred call");
         let replaced = call_handover_logic::take_replaced(&mut slot);
         // Nothing of a share in the replaced call carries over.
         if call_handover_logic::replaces_a_call(&replaced) {
@@ -16003,8 +16007,12 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     // Our park's completion: its pickup code, and the call is over for us.
     if let Some(code) = teams_cli::calling::incoming::park_pickup_code(json) {
-        tracing::info!("call parked");
         let mut slot = call_slot().lock().await;
+        if !call_handover_logic::outcome_counts(&slot, call_tag.as_deref()) {
+            tracing::info!("another call was parked: the one shown goes on");
+            return;
+        }
+        tracing::info!("call parked");
         // Teams leaves it once parked (CallParkService: handleCallParkSuccess,
         // then leaveCall), so its leg isn't left open on the service.
         leave_dropped(slot.drop_shown());
@@ -16043,7 +16051,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     let outcome = match call_handover_logic::TransferEvent::read(json) {
         Some(call_handover_logic::TransferEvent::Outcome(outcome)) => Some(outcome),
         Some(call_handover_logic::TransferEvent::Accepted) => {
-            if !call_handover_logic::acceptance_ends(&*call_slot().lock().await) {
+            let slot = call_slot().lock().await;
+            if !call_handover_logic::outcome_counts(&slot, call_tag.as_deref())
+                || !call_handover_logic::acceptance_ends(&slot)
+            {
                 tracing::info!("transfer accepted; its completion ends it");
                 return;
             }
@@ -16059,8 +16070,12 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 // after the transfer's promise; the one transferred only
                 // signals the completion), else it stays live on the service
                 // for both sides ("in a call on another device").
-                tracing::info!("call transferred");
                 let mut slot = call_slot().lock().await;
+                if !call_handover_logic::outcome_counts(&slot, call_tag.as_deref()) {
+                    tracing::info!("another call was transferred: the one shown goes on");
+                    return;
+                }
+                tracing::info!("call transferred");
                 leave_dropped(slot.drop_shown());
                 shared_call_gone(qt);
                 let consult = call_handover_logic::consult_replaced(&mut slot);
@@ -16091,6 +16106,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 tracing::info!(%phrase, "transfer failed");
                 {
                     let mut slot = call_slot().lock().await;
+                    if !call_handover_logic::outcome_counts(&slot, call_tag.as_deref()) {
+                        tracing::info!("(another call's: the one shown goes on)");
+                        return;
+                    }
                     call_handover_logic::transfer_failed(&mut slot);
                     publish_consult(qt, &slot);
                 }

@@ -2532,6 +2532,8 @@ impl OutgoingCall {
 
     /// A state update for a session we joined (newer than the last), or
     /// its end: (correlation id, Some(new state)) or (correlation id, None).
+    /// (One without a number is taken as the newest, and the last number is
+    /// lost with it; Teams 26334 does the same.)
     pub fn content_event(&mut self, event: &serde_json::Value) -> Option<(String, Option<String>)> {
         use super::content_sharing as cs;
         if let Some((corr, state, seq)) = cs::session_update(event) {

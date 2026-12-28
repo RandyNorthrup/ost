@@ -18,6 +18,20 @@ pub(super) struct Ringing {
     pub peer_id: String,
 }
 
+/// Whether the call shown is on a hold of yours: a replacement is neither
+/// answered nor rung then, and the call stays as it is, as in Teams (26334:
+/// the app finds the call on local hold and leaves the invitation).
+pub(super) fn on_your_hold(slot: &mut CallSlot) -> bool {
+    let counts = slot.own_hold_counts();
+    MediaCall::of(slot).is_some_and(|shown| is_your_hold(counts, shown.is_held()))
+}
+
+/// The call's media is held, and not for a merge or a consult of ours
+/// (`counts`: [`CallSlot::own_hold_counts`]).
+fn is_your_hold(counts: bool, held: bool) -> bool {
+    counts && held
+}
+
 /// A replacement takes the place of the call shown, whichever that is: an
 /// answered one's person and id are noted (its end isn't the new call's),
 /// and both kinds leave the slot, for the caller to hang up.
@@ -25,6 +39,10 @@ pub(super) fn take_replaced(slot: &mut CallSlot) -> Dropped {
     let old = slot.active.as_ref().map(|c| (c.peer_id(), c.call_id()));
     if let Some((peer, id)) = old {
         note_replaced(slot, peer, id);
+    } else if slot.outgoing.is_some() {
+        // (A placed call's events are told by its tag; the person of an
+        // earlier replacement may be the new call's.)
+        slot.replaced_peer = None;
     }
     // The new call is answered (untagged): its end is ours, whatever
     // an earlier transfer or park left behind.
@@ -191,6 +209,20 @@ impl TransferEvent {
             }
             None => None,
         }
+    }
+}
+
+/// Whether a transfer's or a park's outcome (its event's callback tag,
+/// `tag`) is for the call shown: tagged as that call, or not at all. One
+/// tagged for a call that has ended says nothing of the call we're in now.
+/// With no call left it still tells how that one went, but not over a call
+/// that rings or is being placed.
+pub(super) fn outcome_counts(slot: &CallSlot, tag: Option<&str>) -> bool {
+    use teams_cli::calling::incoming::tag_owns;
+    match (&slot.active, &slot.outgoing) {
+        (Some(shown), _) => tag_owns(shown.call_tag(), tag),
+        (None, Some(shown)) => tag_owns(Some(shown.call_tag()), tag),
+        (None, None) => tag.is_none() || !slot.busy(),
     }
 }
 

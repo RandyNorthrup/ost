@@ -1250,8 +1250,6 @@ pub async fn answer_transfer_request(
     Ok(())
 }
 
-/// A transfer's outcome from `call/transferCompletion`: Some(Ok) when the
-/// target took the call, Some(Err(phrase)) when it failed.
 /// Whether an event is a transfer's acceptance (`call/transferAcceptance`,
 /// `{transferAcceptance: {}}`): the one transferred has taken the call. A
 /// blind transfer is done then (Teams resolves its BlindTransfer on it);
@@ -1270,6 +1268,15 @@ pub fn transfer_accepted(json: &str) -> bool {
                 || v.get("transferAcceptance").is_some()))
 }
 
+/// Whether a completion's `code` says that it worked: 0 and nothing else, as
+/// in Teams (26334). Text, null, a negative number or none at all is a
+/// failure: taken for a success, OST would leave a call that goes on.
+fn completed(completion: &serde_json::Value) -> bool {
+    completion.get("code").and_then(|c| c.as_i64()) == Some(0)
+}
+
+/// A transfer's outcome from `call/transferCompletion`: Some(Ok) when the
+/// target took the call ([`completed`]), Some(Err(phrase)) when it failed.
 pub fn transfer_outcome(json: &str) -> Option<std::result::Result<(), String>> {
     let v: serde_json::Value = serde_json::from_str(json).ok()?;
     let path = v
@@ -1280,8 +1287,7 @@ pub fn transfer_outcome(json: &str) -> Option<std::result::Result<(), String>> {
         .pointer("/body/transferCompletion")
         .or_else(|| v.get("transferCompletion"))
         .filter(|_| path.is_empty() || path.starts_with("call/transferCompletion"))?;
-    let code = t.get("code").and_then(|c| c.as_u64()).unwrap_or(0);
-    if code < 300 {
+    if completed(t) {
         Some(Ok(()))
     } else {
         Some(Err(t
@@ -1300,8 +1306,7 @@ pub fn retarget_hold(json: &str) -> Option<bool> {
     let r = v
         .pointer("/body/retargetCompleted")
         .or_else(|| v.get("retargetCompleted"))?;
-    let ok = r.get("code").and_then(|c| c.as_u64()).unwrap_or(0) < 300;
-    Some(ok && r.get("audioBotType").and_then(|b| b.as_str()) == Some("audioPlayback"))
+    Some(completed(r) && r.get("audioBotType").and_then(|b| b.as_str()) == Some("audioPlayback"))
 }
 
 /// POST a JSON body to a call-controller link and return the JSON reply
@@ -2271,6 +2276,8 @@ impl ActiveCall {
 
     /// A state update for a session we joined (newer than the last), or
     /// its end: (correlation id, Some(new state)) or (correlation id, None).
+    /// (One without a number is taken as the newest, and the last number is
+    /// lost with it; Teams 26334 does the same.)
     pub fn content_event(&mut self, event: &serde_json::Value) -> Option<(String, Option<String>)> {
         use super::content_sharing as cs;
         if let Some((corr, state, seq)) = cs::session_update(event) {
@@ -4409,6 +4416,50 @@ mod tests {
             r#"{"callAgentPath":"call/end/","body":{"code":0}}"#
         ));
         assert!(!transfer_accepted("not json"));
+    }
+
+    /// Only the number 0 is a success (Teams: `0 === code`): anything else
+    /// isn't, and the call stays with us.
+    #[test]
+    fn only_code_zero_completes_a_transfer_or_a_hold() {
+        let completion = |body: serde_json::Value| {
+            serde_json::json!({
+                "callAgentPath": "call/transferCompletion/",
+                "body": { "transferCompletion": body },
+            })
+            .to_string()
+        };
+        let held = |mut body: serde_json::Value| {
+            body["audioBotType"] = "audioPlayback".into();
+            retarget_hold(&serde_json::json!({ "body": { "retargetCompleted": body } }).to_string())
+        };
+        let ok = serde_json::json!({ "code": 0, "phrase": "OK" });
+        assert_eq!(transfer_outcome(&completion(ok.clone())), Some(Ok(())));
+        assert_eq!(held(ok), Some(true));
+        for code in [
+            serde_json::json!("486"),
+            serde_json::json!("0"),
+            serde_json::json!(-1),
+            serde_json::json!(200),
+            serde_json::json!(486),
+            serde_json::json!(true),
+            serde_json::Value::Null,
+        ] {
+            let failed = serde_json::json!({ "code": code, "phrase": "Busy Here" });
+            let outcome = transfer_outcome(&completion(failed.clone()));
+            assert_eq!(outcome, Some(Err("Busy Here".into())), "code {code}");
+            assert_eq!(held(failed), Some(false), "code {code}");
+        }
+        // No code, and no phrase that says why.
+        for none in [
+            serde_json::json!({}),
+            serde_json::json!({ "phrase": null }),
+            serde_json::Value::Null,
+        ] {
+            let outcome = transfer_outcome(&completion(none.clone()));
+            assert_eq!(outcome, Some(Err("Transfer failed".into())), "{none}");
+        }
+        assert_eq!(held(serde_json::json!({})), Some(false));
     }
 
     #[test]

@@ -1045,6 +1045,12 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
         tracing::info!("call waiting: the held call ended");
         return true;
     }
+    // The held call was transferred to someone: Teams neither answers nor
+    // rings such a replacement (on_your_hold), and the call stays held.
+    if teams_cli::calling::incoming::replacement_invitation(json).is_some() {
+        tracing::info!("call waiting: a transferred call for the held call: left, as Teams does");
+        return true;
+    }
     let mut kept = false;
     // The mixer taking a held 1:1 call over names its media descriptions
     // link: kept with the call, so its camera and share are described
@@ -2302,6 +2308,46 @@ mod tests {
         let event = &src[src.find("pub(super) async fn held_event(").unwrap()..];
         let event = &event[..event.find("\n}\n").unwrap()];
         assert!(event.contains("if let Some(muted) = held_server_mute(held, json) {"));
+    }
+
+    /// The held call was transferred to someone: nothing rings, and both
+    /// calls stay as they are, as in Teams.
+    #[test]
+    fn the_replacement_of_a_held_call_is_left() {
+        use teams_cli::calling::outgoing::test_call;
+        let _serial = CALL_SLOT_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let _server = teams_cli::test_support::MockServer::start();
+        let event = serde_json::json!({
+            "callTag": "a1b2c3d4e5f6",
+            "callAgentPath": "call/replacement/",
+            "body": { "callNotification": {
+                "from": { "id": "8:orgid:bob", "displayName": "Bob" },
+                "links": { "attach": "https://x" },
+            } },
+        })
+        .to_string();
+        assert!(teams_cli::calling::incoming::replacement_invitation(&event).is_some());
+        let (left, shown, held, placed, ringing) = runtime.block_on(async {
+            let answered = ActiveCall::answered_for_tests(serde_json::json!({}));
+            {
+                let mut slot = call_slot().lock().await;
+                slot.waiting_held = Some(Held::for_tests(Some(answered), None));
+                slot.outgoing = Some(test_call::call());
+            }
+            let left = held_event(&event, Some("a1b2c3d4e5f6")).await;
+            // (Tagged for the call shown, it's that one's.)
+            let shown = held_event(&event, Some("1234")).await;
+            let mut slot = call_slot().lock().await;
+            let held = slot.waiting_held.take();
+            (left, shown, held, slot.outgoing.take(), slot.ringing.take())
+        });
+        assert!(left && !shown);
+        assert!(held.is_some_and(|h| h.active.is_some()), "it was given up");
+        assert!(placed.is_some() && ringing.is_none());
     }
 
     /// Codex on #1034: the meeting mutes a held call, then lifts its mute
