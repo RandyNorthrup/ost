@@ -100,7 +100,10 @@ Item {
     readonly property real dateW: teamScope ? 197.1 : 192.5
     readonly property real dropW: Math.max(120, (controlsW - 20 - dateW) / 2)
     Text { x: 30; y: 30; text: qsTr("Select a channel"); font.family: av.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: av.th.text }
+    /// Popups declared in an item of their own (close_popups.mjs).
+    readonly property var morePopups: [channelPick, periodPick]
     Dropdown {
+        id: channelPick
         x: 30; y: 50; width: av.dropW; height: 31.3
         options: [["", qsTr("All Channels")]].concat(av.channels.map(c => [c.id, c.general ? qsTr("General") : c.name]))
         label: { const o = options.find(o => o[0] === (av.teamScope ? "" : av.channelId)); return o ? o[1] : "" }
@@ -109,6 +112,7 @@ Item {
     }
     Text { x: 30 + av.dropW + 10; y: 30; text: qsTr("Time period"); font.family: av.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: av.th.text }
     Dropdown {
+        id: periodPick
         x: 30 + av.dropW + 10; y: 50; width: av.dropW; height: 31.3
         options: av.periods
         label: av.periods.find(p => p[0] === av.period)[1]

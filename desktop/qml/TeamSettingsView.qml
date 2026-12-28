@@ -37,6 +37,8 @@ Item {
     property string code: ""
     property bool codeLoaded: false
     property var open: ({ details: true })
+    /// Popups declared in an item of their own (close_popups.mjs).
+    readonly property var morePopups: [ratingMenu]
     property bool saving: false
     readonly property bool owner: !!team.owner
     readonly property var user: settings && settings.userSettings ? settings.userSettings : ({})

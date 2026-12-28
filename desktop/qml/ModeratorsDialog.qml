@@ -32,6 +32,9 @@ Popup {
     property int ownersCount: 0
     property var owners: []
     property var moderators: []
+    /// The channel it was opened for, {team, channel, moderators}: the page
+    /// may show another one by the time it is done.
+    property var asked: ({ team: "", channel: "", moderators: [] })
     // The list as edited here.
     property var local: []
     property var results: []
@@ -39,6 +42,7 @@ Popup {
     property bool searching: false
 
     function start() {
+        asked = { team: teamId, channel: channelId, moderators: moderators }
         local = moderators.slice()
         results = []; searched = ""; searching = false
         search.text = ""
@@ -46,12 +50,12 @@ Popup {
         search.forceActiveFocus()
     }
     function done() {
-        const before = moderators.map(m => m.mri)
+        const before = asked.moderators.map(m => m.mri)
         const after = local.map(m => m.mri)
         const add = after.filter(id => before.indexOf(id) < 0)
         const remove = before.filter(id => after.indexOf(id) < 0)
         if (add.length || remove.length)
-            chatBackend.channelAction("moderators", teamId, channelId, JSON.stringify({ add: add, remove: remove }))
+            chatBackend.channelAction("moderators", asked.team, asked.channel, JSON.stringify({ add: add, remove: remove }))
         close()
     }
     function pick(p) {
@@ -70,14 +74,14 @@ Popup {
             const q = search.text.trim()
             if (!q) { dlg.results = []; dlg.searched = ""; return }
             dlg.searching = true
-            chatBackend.channelAction("moderator-search", dlg.teamId, dlg.channelId, q)
+            chatBackend.channelAction("moderator-search", dlg.asked.team, dlg.asked.channel, q)
         }
     }
     Connections {
         target: chatBackend
         function onChannelActionResultChanged() {
             const r = JSON.parse(chatBackend.channelActionResult || "{}")
-            if (r.op !== "moderator-search" || r.channel !== dlg.channelId || !dlg.opened) return
+            if (r.op !== "moderator-search" || r.channel !== dlg.asked.channel || !dlg.opened) return
             if (!r.ok || r.data.query.trim() !== search.text.trim()) { dlg.searching = false; return }
             dlg.searching = false
             dlg.searched = r.data.query

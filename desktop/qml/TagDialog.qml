@@ -27,6 +27,9 @@ Popup {
     readonly property Theme th: theme
     property string teamId: ""
     property string teamThread: ""
+    /// The team it was opened for, {id, thread}: the page may show another
+    /// one by the time it is answered.
+    property var asked: ({ id: "", thread: "" })
     property string mode: "create"
     property var tag: null
     property var existing: []
@@ -46,6 +49,7 @@ Popup {
     }
 
     function reset() {
+        asked = { id: teamId, thread: teamThread }
         picked = []; results = []; searched = ""; picker.text = ""
         nameField.text = ""; descField.text = ""
     }
@@ -57,7 +61,7 @@ Popup {
         // The tag's people: names come with the members list when it was read.
         const known = people || []
         picked = (t.member_ids || []).map(m => known.find(p => p.mri === m) || { mri: m, name: "", mail: "" })
-        if (!people) chatBackend.channelAction("tag-members", teamId, teamThread, t.id)
+        if (!people) chatBackend.channelAction("tag-members", asked.id, asked.thread, t.id)
         open(); nameField.forceActiveFocus()
     }
     function startEdit(t) { mode = "edit"; tag = t; reset(); nameField.text = t.name; descField.text = t.description || ""; open(); nameField.forceActiveFocus() }
@@ -65,18 +69,18 @@ Popup {
     function startDelete(t) { mode = "delete"; tag = t; reset(); open() }
     function submit() {
         if (!valid) return
-        const act = (op, a) => chatBackend.channelAction(op, teamId, teamThread, JSON.stringify(a))
+        const act = (op, a) => chatBackend.channelAction(op, asked.id, asked.thread, JSON.stringify(a))
         if (mode === "create") act("tag-create", { name: nameField.text.trim(), description: descField.text.trim(), members: picked.map(p => p.mri) })
         else if (mode === "edit") act("tag-update", { id: tag.id, version: tag.version, name: nameField.text.trim(), description: descField.text.trim() })
         else if (mode === "add") act("tag-add-members", { id: tag.id, name: tag.name, members: picked.map(p => p.mri) })
-        else if (mode === "delete") chatBackend.channelAction("tag-delete", teamId, teamThread, tag.id)
+        else if (mode === "delete") chatBackend.channelAction("tag-delete", asked.id, asked.thread, tag.id)
         close()
     }
 
     Timer {
         id: debounce
         interval: 300
-        onTriggered: if (picker.text.trim()) chatBackend.channelAction("tag-member-search", dlg.teamId, dlg.teamThread, picker.text.trim())
+        onTriggered: if (picker.text.trim()) chatBackend.channelAction("tag-member-search", dlg.asked.id, dlg.asked.thread, picker.text.trim())
     }
     Connections {
         target: chatBackend
@@ -89,7 +93,7 @@ Popup {
                 dlg.picked = dlg.picked.map(p => people.find(x => x.mri === p.mri) || p)
                 return
             }
-            if (r.op !== "tag-member-search" || r.channel !== dlg.teamThread || !r.ok || r.data.query.trim() !== picker.text.trim()) return
+            if (r.op !== "tag-member-search" || r.channel !== dlg.asked.thread || !r.ok || r.data.query.trim() !== picker.text.trim()) return
             dlg.searched = r.data.query
             dlg.results = (r.data.people || []).filter(p => dlg.existing.indexOf(p.mri.toLowerCase()) < 0 && !dlg.picked.some(x => x.mri === p.mri))
         }

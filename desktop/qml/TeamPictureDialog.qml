@@ -20,20 +20,23 @@ Popup {
     property string teamId: ""
     property string teamThread: ""
     property string teamName: ""
+    /// The team it was opened for: the page may show another one by the time
+    /// it is saved.
+    property var asked: ({ id: "", thread: "", name: "" })
     // "" untouched, "remove", or a file URL.
     property string pending: ""
     property bool saving: false
 
-    function start() { pending = ""; saving = false; open() }
+    function start() { asked = { id: teamId, thread: teamThread, name: teamName }; pending = ""; saving = false; open() }
     function save() {
         saving = true
-        chatBackend.channelAction("team-picture", teamId, teamThread, JSON.stringify({ path: pending === "remove" ? "" : pending.toString() }))
+        chatBackend.channelAction("team-picture", asked.id, asked.thread, JSON.stringify({ path: pending === "remove" ? "" : pending.toString() }))
     }
     Connections {
         target: chatBackend
         function onChannelActionResultChanged() {
             const r = JSON.parse(chatBackend.channelActionResult || "{}")
-            if (r.op !== "team-picture" || r.channel !== dlg.teamThread || !dlg.saving) return
+            if (r.op !== "team-picture" || r.channel !== dlg.asked.thread || !dlg.saving) return
             dlg.saving = false
             if (r.ok) dlg.close()
             else backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
@@ -68,9 +71,9 @@ Popup {
                 visible: dlg.pending === "" || dlg.pending === "remove"
                 anchors.fill: parent
                 size: 196; square: true; squareRadius: 4
-                name: dlg.teamName
-                initialsText: dlg.teamName.split(/\s+/).filter(w => w).slice(0, 2).map(w => w[0]).join("").toUpperCase()
-                photoId: dlg.pending === "remove" || !dlg.teamId ? "" : "team:" + dlg.teamId
+                name: dlg.asked.name
+                initialsText: dlg.asked.name.split(/\s+/).filter(w => w).slice(0, 2).map(w => w[0]).join("").toUpperCase()
+                photoId: dlg.pending === "remove" || !dlg.asked.id ? "" : "team:" + dlg.asked.id
             }
             Image {
                 visible: dlg.pending !== "" && dlg.pending !== "remove"

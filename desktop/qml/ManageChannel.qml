@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import "close_popups.mjs" as ClosePopups
 
 // Manage channel (a channel's menu ▸ Manage channel), in the conversation's
 // place as Teams shows it (measured on winpc, 2026-11-09):
@@ -60,7 +61,11 @@ Rectangle {
         if (general) chatBackend.channelAction("moderation-load", teamId, channelId, "")
     }
     readonly property int channelType: channel.channel_type || 0
-    onChannelIdChanged: { appsSeen = false; tagsSeen = false; tab = channelType > 0 ? "members" : "settings"; loadModeration(); detailsOpen = true; moderationOpen = true; loadMembers() }
+    /// What has popups here besides those declared right in this item
+    /// (close_popups.mjs).
+    readonly property var morePopups: [channelMenu, shareMenu, channelModeration, analytics, channelApps, channelTags]
+    // (What is open over the page was opened for the last channel.)
+    onChannelIdChanged: { ClosePopups.closePopups(page); appsSeen = false; tagsSeen = false; tab = channelType > 0 ? "members" : "settings"; loadModeration(); detailsOpen = true; moderationOpen = true; loadMembers() }
     onChannelTypeChanged: if (channelType > 0 && tab === "settings") { tab = "members"; loadMembers() }
     // Members (private and shared channels): the channel's people (Graph)
     // and, shared, the teams it's shared with and its sent invites.

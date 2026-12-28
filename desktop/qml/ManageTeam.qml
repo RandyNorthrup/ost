@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import "close_popups.mjs" as ClosePopups
 
 // Manage team (a team's menu ▸ Manage team), in the conversation's place as
 // Teams shows it (measured on winpc, 2026-11-09):
@@ -42,7 +43,13 @@ Rectangle {
     signal channelWorkflows(string channelId)
     signal acrossTeams()
     color: page.th.pick("#FFFFFF", "#292929", "#000000")
-    onTeamIdChanged: { tab = "channels"; filter = "all"; sort = "az"; search.text = "" }
+    /// What has popups here besides those declared right in this item
+    /// (close_popups.mjs).
+    readonly property var morePopups: [teamMenu, rowMenu, moreMenu, sortMenu, settingsView, analytics, appsView, pendingView, tagsView]
+    // (What is open over the page was opened for the last team: a channel's
+    // own window can show another one here meanwhile. What asks to change a
+    // team keeps the one it was opened for besides: `asked` of each.)
+    onTeamIdChanged: { ClosePopups.closePopups(page); tab = "channels"; filter = "all"; sort = "az"; search.text = "" }
 
     readonly property var tabs: [["channels", qsTr("Channels")], ["members", qsTr("Members")], ["pending", qsTr("Pending requests")], ["settings", qsTr("Settings")], ["analytics", qsTr("Analytics")], ["apps", qsTr("Apps")], ["tags", qsTr("Tags")]]
 

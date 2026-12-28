@@ -453,15 +453,16 @@ Item {
     }
     readonly property var emailDialog: emailDialogHolder.item
     function needEmailDialog() { return emailDialogHolder.get() }
-    // What the dialogs show, kept up to date once they're made.
+    // What the dialogs show, kept up to date once they're made; an open one
+    // keeps the team of the channel it was opened for.
     component LiveValue: Binding { restoreMode: Binding.RestoreNone }
     LiveValue { target: root.sectionDialog; property: "existing"; value: root.folderList.map(f => f.title); when: !!root.sectionDialog }
-    LiveValue { target: root.notifyDialog; property: "teamId"; value: root.teamId; when: !!root.notifyDialog }
-    LiveValue { target: root.notifyDialog; property: "teamName"; value: root.teamName; when: !!root.notifyDialog }
+    LiveValue { target: root.notifyDialog; property: "teamId"; value: root.teamId; when: !!root.notifyDialog && !root.notifyDialog.visible }
+    LiveValue { target: root.notifyDialog; property: "teamName"; value: root.teamName; when: !!root.notifyDialog && !root.notifyDialog.visible }
     LiveValue { target: root.notifyDialog; property: "newestPost"; value: root.newestPost; when: !!root.notifyDialog }
     LiveValue { target: root.editDialog; property: "teamId"; value: root.teamId; when: !!root.editDialog }
-    LiveValue { target: root.emailDialog; property: "teamId"; value: root.teamId; when: !!root.emailDialog }
-    LiveValue { target: root.emailDialog; property: "teamName"; value: root.teamName; when: !!root.emailDialog }
+    LiveValue { target: root.emailDialog; property: "teamId"; value: root.teamId; when: !!root.emailDialog && !root.emailDialog.visible }
+    LiveValue { target: root.emailDialog; property: "teamName"; value: root.teamName; when: !!root.emailDialog && !root.emailDialog.visible }
 
     // Teams' channel dialogs (measured 2026-11-09): 600 wide, padding 20 30
     // 32, the title 18/28 semibold, the text 14/20, Cancel and the action
@@ -469,6 +470,9 @@ Item {
     component ChannelDialog: Popup {
         id: cd
         property var channel: ({})
+        /// The channel's team, as it was when this opened.
+        property string teamId: ""
+        property string teamName: ""
         property string titleText
         property string actionText
         property string cancelText: qsTr("Cancel")
@@ -476,7 +480,7 @@ Item {
         property bool actionShown: true
         default property alias body: bodyCol.data
         signal accepted()
-        function start(c) { channel = c; open() }
+        function start(c) { channel = c; teamId = root.teamId; teamName = root.teamName; open() }
         anchors.centerIn: Overlay.overlay
         modal: true; width: 600; padding: 0
         height: bodyCol.y + bodyCol.implicitHeight + 8 + 31.3 + 32.7
@@ -539,9 +543,9 @@ Item {
         actionShown: !lastOwner
         cancelText: lastOwner ? qsTr("OK") : qsTr("Cancel")
         function startFailed(c) { channel = c; lastOwner = false; failed = true; open() }
-        onAboutToShow: if (!failed) { lastOwner = false; if (channel.owner === true) root.backendRef.channelAction("channel-members", root.teamId, channel.id, "") }
+        onAboutToShow: if (!failed) { lastOwner = false; if (channel.owner === true) root.backendRef.channelAction("channel-members", leaveDialog.teamId, channel.id, "") }
         onClosed: failed = false
-        onAccepted: { leaving = true; root.backendRef.channelAction("leave-channel", root.teamId, channel.id, "") }
+        onAccepted: { leaving = true; root.backendRef.channelAction("leave-channel", leaveDialog.teamId, channel.id, "") }
         Text {
             width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText
             text: leaveDialog.failed ? qsTr("Something went wrong when you tried to leave.")
@@ -568,7 +572,7 @@ Item {
         titleText: qsTr("Archive the %1 channel?").arg(channel.name || "")
         actionText: qsTr("Archive")
         onOpened: readOnly = false
-        onAccepted: root.backendRef.channelAction("archive", root.teamId, channel.id, JSON.stringify({ readOnly: readOnly }))
+        onAccepted: root.backendRef.channelAction("archive", archiveDialog.teamId, channel.id, JSON.stringify({ readOnly: readOnly }))
         Text {
             width: parent.width; wrapMode: Text.Wrap
             text: qsTr("This will freeze all conversations in the channel. You can restore the channel any time.")
@@ -593,10 +597,10 @@ Item {
     }
     ChannelDialog {
         id: deleteDialog
-        titleText: qsTr("Delete the %1 channel from the %2 team").arg(channel.name || "").arg(root.teamName)
+        titleText: qsTr("Delete the %1 channel from the %2 team").arg(channel.name || "").arg(deleteDialog.teamName)
         actionText: qsTr("Delete")
-        onAccepted: root.backendRef.channelAction("delete-channel", root.teamId, channel.id, "")
-        readonly property string site: { const t = JSON.parse(root.backendRef.teamsJson || "[]").find(t => t.id === root.teamId); return t ? t.site_url || "" : "" }
+        onAccepted: root.backendRef.channelAction("delete-channel", deleteDialog.teamId, channel.id, "")
+        readonly property string site: { const t = JSON.parse(root.backendRef.teamsJson || "[]").find(t => t.id === deleteDialog.teamId); return t ? t.site_url || "" : "" }
         Text {
             width: parent.width; wrapMode: Text.Wrap
             textFormat: Text.StyledText

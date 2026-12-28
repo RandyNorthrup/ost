@@ -28,13 +28,16 @@ Popup {
     property string teamId: ""
     property string teamThread: ""
     property var team: ({})
+    /// The team it was opened for, {id, thread}: the page may show another
+    /// one by the time it is saved.
+    property var asked: ({})
     property bool isPublic: false
     property bool saving: false
     readonly property bool changed: nameField.text.trim() !== (team.name || "") || descField.text !== (team.description || "") || isPublic !== !!team["public"]
     readonly property bool valid: nameField.text.trim().length > 0 && nameField.text.trim().length <= 256
 
     function start(t) {
-        team = t; isPublic = !!t["public"]; saving = false
+        team = t; asked = { id: teamId, thread: teamThread }; isPublic = !!t["public"]; saving = false
         nameField.text = t.name || ""; descField.text = t.description || ""
         open(); nameField.forceActiveFocus()
     }
@@ -45,13 +48,13 @@ Popup {
         if (descField.text !== (team.description || "")) a.description = descField.text
         if (isPublic !== !!team["public"]) a["public"] = isPublic
         saving = true
-        chatBackend.channelAction("team-edit", teamId, teamThread, JSON.stringify(a))
+        chatBackend.channelAction("team-edit", asked.id, asked.thread, JSON.stringify(a))
     }
     Connections {
         target: chatBackend
         function onChannelActionResultChanged() {
             const r = JSON.parse(chatBackend.channelActionResult || "{}")
-            if (r.op !== "team-edit" || r.channel !== dlg.teamThread || !dlg.saving) return
+            if (r.op !== "team-edit" || r.channel !== dlg.asked.thread || !dlg.saving) return
             dlg.saving = false
             if (r.ok) dlg.close()
             else backend.showToast(qsTr("Something went wrong on our end. Please try again."), "error")

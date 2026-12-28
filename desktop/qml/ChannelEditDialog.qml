@@ -28,6 +28,8 @@ Popup {
     readonly property Theme th: theme
     property string teamId: ""
     property var channel: ({})
+    /// The channel's team, as it was when this opened.
+    property string asked: ""
     property string name: ""
     property string description: ""
     property string layout: "PostReply"
@@ -51,7 +53,7 @@ Popup {
     readonly property bool canSave: changed && !saving && !nameError && !descriptionError && (general || name.trim().length > 0)
 
     function start(c) {
-        channel = c; name = c.name || ""; description = c.description || ""
+        channel = c; asked = teamId; name = c.name || ""; description = c.description || ""
         layout = c.layout || "PostReply"; saving = false; failure = ""
         open()
     }
@@ -61,7 +63,7 @@ Popup {
         if (!general && description !== (channel.description || "")) change.description = description
         if (layout !== (channel.layout || "PostReply")) change.chatModalityType = layout
         saving = true; failure = ""
-        chatBackend.channelAction("edit", teamId, channel.id, JSON.stringify(change))
+        chatBackend.channelAction("edit", asked, channel.id, JSON.stringify(change))
     }
     Connections {
         target: chatBackend
