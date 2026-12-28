@@ -13430,7 +13430,7 @@ fn build_app_language_catalogue(
         Ok(c) => c,
         Err(e) => {
             tracing::warn!(
-                "app language {locale}: Teams' strings unavailable ({}); showing English",
+                "app language {locale}: no new catalogue, Teams' strings are unavailable ({})",
                 short_error(&e)
             );
             return None;
