@@ -163,6 +163,51 @@ fn our_hold_ends_a_share_still_starting_in_its_call_only() {
     assert!(slot.share_pending.is_some() && !stopped.load(Ordering::SeqCst));
 }
 
+/// TASK-1369: a share still starting ends with its call, however that ends:
+/// its capture stops as the slot is let go. It goes on while its call is
+/// anywhere in the slot (held for a waiting call, say), and another call's
+/// end doesn't touch it.
+#[test]
+fn a_share_still_starting_ends_with_its_call() {
+    use teams_cli::calling::screencast::ScreenCapture;
+    let call = ActiveCall::answered_for_tests(json!({}));
+    let (capture, frames, stopped) = ScreenCapture::for_tests();
+    let mut slot = CallSlot {
+        share_pending: Some(PendingShare {
+            queue: call.queue().clone(),
+            media: (capture, frames),
+        }),
+        active: Some(call),
+        ..Default::default()
+    };
+    let goes_on = |slot: &mut CallSlot, why: &str| {
+        end_share_of_a_gone_call(slot);
+        assert!(slot.share_pending.is_some(), "{why}");
+        assert!(!stopped.load(Ordering::SeqCst), "{why}");
+    };
+    goes_on(&mut slot, "its call is shown");
+    let call = slot.active.take();
+    slot.waiting_held = Some(call_waiting::Held::for_tests(call, None));
+    slot.active = Some(ActiveCall::answered_for_tests(json!({})));
+    goes_on(&mut slot, "its call is held for another");
+    slot.active = None;
+    goes_on(&mut slot, "the other call ended");
+
+    // Its own call ends; another one is there already.
+    slot.waiting_held = None;
+    slot.active = Some(ActiveCall::answered_for_tests(json!({})));
+    end_share_of_a_gone_call(&mut slot);
+    assert!(slot.share_pending.is_none(), "nothing to share is left");
+    assert!(stopped.load(Ordering::SeqCst), "its capture stopped");
+
+    // Every holder of the slot asks as it lets go, before anything else.
+    let src = include_str!("backend.rs");
+    let at = src.find("impl Drop for CallSlotGuard<'_>").unwrap();
+    let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+    let asks = body.find("end_share_of_a_gone_call(&mut self.0)").unwrap();
+    assert!(asks < body.find("publish_call_ids(").unwrap());
+}
+
 /// TASK-1220: a share whose start is still on its way when Hold is pressed
 /// (its picker, a token, its turn in the call's queue) isn't offered to the
 /// held call, nor started in a held meeting: Resume would send it.
