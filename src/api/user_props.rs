@@ -11,10 +11,12 @@
 //! reads it 0 times. Readers asking while a read is on its way wait for it
 //! and share its answer, and a read within [`KEPT_FOR`] of it uses it too.
 //! A change written here (`chat_request` of `…/users/ME/properties?name=…`)
-//! makes the next read ask again ([`wrote`]). The service's refusal (a
-//! 4xx such as an account's "UserProperties not found") is kept like an
-//! answer, as an [`HttpError`]; a throttle, a server error or a failed
-//! connection isn't kept.
+//! makes the next read ask again ([`wrote`]). An account's "UserProperties
+//! not found" (404) is kept like an answer, as an [`HttpError`]; any other
+//! refusal (400, 403, …) only answers the readers that waited for it, and a
+//! throttle, a server error or a failed connection isn't kept at all. A
+//! write made from what a property holds (the team order, the recent
+//! reactions) starts from a read of its own ([`change`]).
 
 use super::client::{HttpError, TeamsClient};
 use anyhow::{Context, Result};
@@ -35,6 +37,12 @@ enum Answer {
 }
 
 impl Answer {
+    /// Whether later readers use it too: the properties, or that there are
+    /// none (404). Another refusal may be over by the next read.
+    fn lasts(&self) -> bool {
+        matches!(self, Answer::Props(_) | Answer::Refused(404, ..))
+    }
+
     fn into_result(self) -> Result<Arc<serde_json::Value>> {
         match self {
             Answer::Props(v) => Ok(v),
@@ -67,6 +75,9 @@ struct Slot {
     /// the kept answer: a write of any property doesn't forget the others
     /// (TASK-0916, Codex on #980).
     known: Mutex<HashMap<String, String>>,
+    /// Held by a write made from what a property holds, from its fresh
+    /// read to its answer ([`change`]).
+    changing: tokio::sync::Mutex<()>,
 }
 
 static SLOTS: Mutex<Option<HashMap<String, Arc<Slot>>>> = Mutex::new(None);
@@ -74,12 +85,64 @@ static SLOTS: Mutex<Option<HashMap<String, Arc<Slot>>>> = Mutex::new(None);
 /// Whose properties: the account and the URL (and, in tests, the test
 /// server, so tests at once don't share an answer).
 fn key(client: &TeamsClient, url: &str) -> String {
-    let k = format!("{} {url}", client.self_mri().unwrap_or_default());
+    format!("{url} {}", whose(client))
+}
+
+/// Whose reads are shared: the account (and, in tests, the test server).
+pub(super) fn whose(client: &TeamsClient) -> String {
+    client.self_mri().unwrap_or_default() + &scope()
+}
+
+/// In tests, this test's server: what others keep at the same time isn't
+/// its own.
+pub(super) fn scope() -> String {
     #[cfg(any(test, feature = "test-support"))]
     if let Some((addr, id)) = crate::auth::token_hosts::test_route::id() {
-        return format!("{k}@{addr}#{id}");
+        return format!("@{addr}#{id}");
     }
-    k
+    String::new()
+}
+
+/// What `client` keeps under `key` in `slots`. One that isn't there yet is
+/// added only while the client's sign-in lasts, under the session's lock,
+/// as the sign-out that empties `slots`: a reader that comes after it gets
+/// one of its own, which goes with it (Codex on #1192). (Locks: the
+/// session's, then `slots`'.)
+pub(super) fn slot_in<S: Default>(
+    slots: &Mutex<Option<HashMap<String, Arc<S>>>>,
+    key: String,
+    client: &TeamsClient,
+) -> Arc<S> {
+    let slots = || slots.lock().unwrap_or_else(|e| e.into_inner());
+    let there = slots().as_ref().and_then(|s| s.get(&key).cloned());
+    there.unwrap_or_else(|| {
+        let mut slot = Arc::default();
+        crate::auth::save_in_session(client.session(), || {
+            let mut slots = slots();
+            let slots = slots.get_or_insert_with(Default::default);
+            slot = slots.entry(key).or_default().clone();
+        });
+        slot
+    })
+}
+
+/// Every account's properties go (a sign-out, a new sign-in stored).
+pub fn forget() {
+    if let Some(slots) = SLOTS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        // (In tests, this test's server's alone.)
+        let mine = scope();
+        slots.retain(|key, _| !key.ends_with(&mine));
+    }
+}
+
+/// How many accounts' properties this test's server has given.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+fn held() -> usize {
+    let mine = scope();
+    let slots = SLOTS.lock().unwrap_or_else(|e| e.into_inner());
+    let slots = slots.iter().flat_map(HashMap::keys);
+    slots.filter(|key| key.ends_with(&mine)).count()
 }
 
 fn properties_url(client: &TeamsClient) -> String {
@@ -87,13 +150,7 @@ fn properties_url(client: &TeamsClient) -> String {
 }
 
 fn slot(client: &TeamsClient) -> Arc<Slot> {
-    SLOTS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get_or_insert_with(Default::default)
-        .entry(key(client, &properties_url(client)))
-        .or_default()
-        .clone()
+    slot_in(&SLOTS, key(client, &properties_url(client)), client)
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -105,7 +162,7 @@ thread_local! {
 
 /// Whether an answer is used again: always, but in a test with its own mock
 /// server that didn't ask for it (readers asking at once still share one).
-fn keeping() -> bool {
+pub(super) fn keeping() -> bool {
     #[cfg(any(test, feature = "test-support"))]
     if crate::auth::token_hosts::test_route::id().is_some() {
         return KEEP_IN_TEST.with(|k| k.get());
@@ -182,17 +239,25 @@ pub fn wrote(client: &TeamsClient, method: &reqwest::Method, url: &str) {
 /// The user's properties as the chat service has them, shared and kept for
 /// [`KEPT_FOR`].
 pub async fn user_properties(client: &TeamsClient) -> Result<Arc<serde_json::Value>> {
+    read(client, false).await
+}
+
+/// [`user_properties`], or (`fresh`) as a request sent from now on answers,
+/// whatever was kept or is on its way.
+async fn read(client: &TeamsClient, fresh: bool) -> Result<Arc<serde_json::Value>> {
     let url = properties_url(client);
     let slot = slot(client);
     let asked = Instant::now();
     let mut kept = slot.kept.lock().await;
     let writes = slot.writes.load(Ordering::SeqCst);
-    // (Kept within the minute; in a test that doesn't keep answers, only
-    // one that came while this reader waited.)
+    // (Kept within the minute; a refusal that doesn't last, or in a test
+    // that doesn't keep answers, only one that came while this reader
+    // waited.)
     if let Some(k) = kept.as_ref()
+        && !fresh
         && k.writes == writes
         && k.at.elapsed() < KEPT_FOR
-        && (keeping() || k.at >= asked)
+        && (k.at >= asked || (keeping() && k.answer.lasts()))
     {
         tracing::debug!("user properties shared");
         return k.answer.clone().into_result();
@@ -226,6 +291,58 @@ pub async fn user_properties(client: &TeamsClient) -> Result<Arc<serde_json::Val
     });
     read
 }
+
+/// Change the property `name` from what it holds now: one fresh read of the
+/// properties (`{}` for an account that has none), then its write, the body
+/// `make` gives for them. One change of an account's at a time, so a second
+/// one starts from the first. When the read fails, or the sign-in `client`
+/// was made in has ended, nothing is written.
+pub(super) async fn change(
+    client: &TeamsClient,
+    name: &str,
+    make: impl FnOnce(&serde_json::Value) -> Result<serde_json::Value>,
+) -> Result<()> {
+    let slot = slot(client);
+    let _turn = slot.changing.lock().await;
+    let still = || {
+        anyhow::ensure!(
+            crate::auth::session() == client.session(),
+            "the sign-in has ended"
+        );
+        anyhow::Ok(())
+    };
+    still()?;
+    let now = match read(client, true).await {
+        Ok(v) => v,
+        Err(e) if none_yet(&e) => Arc::new(serde_json::json!({})),
+        Err(e) => return Err(e.context(format!("{name} not read, so not written"))),
+    };
+    let body = make(&now)?;
+    still()?;
+    client
+        .chat_request(
+            reqwest::Method::PUT,
+            &format!("{}?name={name}", properties_url(client)),
+            &body,
+        )
+        .await?;
+    Ok(())
+}
+
+/// Whether a read failed because the account never saved a property (404).
+fn none_yet(e: &anyhow::Error) -> bool {
+    e.chain()
+        .find_map(|c| c.downcast_ref::<HttpError>())
+        .is_some_and(|h| h.status == 404)
+}
+
+#[cfg(test)]
+#[path = "user_props_change_tests.rs"]
+mod change_tests;
+
+#[cfg(test)]
+#[path = "user_props_refusal_tests.rs"]
+mod refusal_tests;
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
@@ -385,6 +502,26 @@ mod tests {
             Some("compact"),
             "the value saved meanwhile was overwritten by the older read"
         );
+    }
+
+    /// A sign-out forgets them, and a reader of the ended sign-in that asks
+    /// only after it (it waited for something else meanwhile) keeps none.
+    #[tokio::test]
+    async fn a_sign_out_forgets_them_and_a_later_read_of_its_keeps_nothing() {
+        keep_in_this_test();
+        let server = MockServer::start();
+        server.json("GET", PROPS, 200, json!({"readReceiptsEnabled": "false"}));
+        let client = server.sign_in();
+        let receipts = || known(&client, "readReceiptsEnabled");
+        user_properties(&client).await.unwrap();
+        assert_eq!((held(), receipts().as_deref()), (1, Some("false")));
+        crate::auth::oauth::sign_out_on_this_thread();
+        crate::auth::oauth::forget_account_caches();
+        assert_eq!(held(), 0, "forgotten at the sign-out");
+        user_properties(&client).await.unwrap();
+        note_saved(&client, "readReceiptsEnabled", "false");
+        assert_eq!((held(), receipts()), (0, None), "read after it");
+        assert_eq!(reads(&server), 2);
     }
 
     #[tokio::test]

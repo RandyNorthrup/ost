@@ -5,7 +5,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
-import QtQuick.Pdf
 
 // Teams' file Preview (OneDrive's viewer, docs/spec/file-preview.md): over
 // the whole view, a rgba(0,0,0,.4) backdrop under a rgba(31,31,31,.88)
@@ -460,8 +459,8 @@ Item {
         modal: true; focus: true; padding: 24
         width: 598.67
         closePolicy: Popup.CloseOnEscape
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
-        background: Rectangle { radius: 4; color: root.th.hc("#1B1A19", "#000000"); border.width: root.th.highContrast ? 1 : 0; border.color: "#FFFFFF" }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
+        background: Rectangle { radius: 4; color: root.th.hc("#1B1A19", "#000000"); border.width: root.th.highContrast ? 1 : 0; border.color: "#FFFFFF"; PopupStart {} }
         readonly property string stem: root.item ? root.item.name.replace(/\.[^.]*$/, "") : ""
         readonly property string code: root.item ? "<iframe src=\"" + String(root.item.sp_site || "").replace(/\/$/, "") + "/_layouts/15/embed.aspx?UniqueId=" + root.item.sp_item
                                                     + "\" width=\"640\" height=\"360\" frameborder=\"0\" scrolling=\"no\" allowfullscreen title=\"" + stem + "\"></iframe>" : ""

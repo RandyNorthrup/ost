@@ -224,3 +224,181 @@ fn the_glue_ends_an_unanswered_renewal_without_signing_out() {
         assert!(!end.contains(gone), "{gone} in renewal_unanswered");
     }
 }
+
+/// What follows a silent renewal whose answer or redeem failed, one
+/// decision for both stages (TASK-1188): only an error that needs the user
+/// refuses the sign-in; anything passing (a state mismatch, a busy service,
+/// a timeout or no network in the redeem) keeps it for the next check, as
+/// an unanswered page does; a personal account with its refresh token
+/// carries on. The outcome line says the same.
+#[test]
+fn only_an_error_that_needs_the_user_refuses_a_renewals_sign_in() {
+    use anyhow::anyhow;
+    let rows: [(anyhow::Error, Stage, Then); 10] = [
+        (
+            anyhow!("Sign-in answer doesn't match this sign-in"),
+            Stage::Answer,
+            Then::TriesAgain,
+        ),
+        (
+            anyhow!("Sign-in returned no code"),
+            Stage::Answer,
+            Then::TriesAgain,
+        ),
+        (
+            anyhow!(
+                "Sign-in failed: temporarily_unavailable: AADSTS90033: A transient error has occurred."
+            ),
+            Stage::Answer,
+            Then::TriesAgain,
+        ),
+        (
+            anyhow!("Sign-in failed: server_error"),
+            Stage::Answer,
+            Then::TriesAgain,
+        ),
+        (
+            anyhow!(
+                "error sending request for url (https://login.microsoftonline.com/x/oauth2/v2.0/token): operation timed out"
+            ),
+            Stage::Redeem,
+            Then::TriesAgain,
+        ),
+        (
+            anyhow!("dns error: failed to lookup address information"),
+            Stage::Redeem,
+            Then::TriesAgain,
+        ),
+        (
+            anyhow!(
+                "Sign-in failed: login_required: AADSTS50058: A silent sign-in request was sent but no user is signed in."
+            ),
+            Stage::Answer,
+            Then::SignInPage,
+        ),
+        (
+            anyhow!(
+                "Sign-in failed: consent_required: AADSTS65001: The user or administrator has not consented."
+            ),
+            Stage::Answer,
+            Then::SignInPage,
+        ),
+        (
+            anyhow!(
+                "Sign-in failed: interaction_required: AADSTS50076: Due to a configuration change you must use multi-factor authentication."
+            ),
+            Stage::Answer,
+            Then::SignInPage,
+        ),
+        (
+            anyhow!(
+                "token endpoint: invalid_grant: AADSTS700084: The refresh token was issued to a single page app"
+            ),
+            Stage::Redeem,
+            Then::SignInPage,
+        ),
+    ];
+    for (err, stage, want) in rows {
+        let then = after_failed_renewal(needs_user(&err), false);
+        assert_eq!(then, want, "{err:#}");
+        let line = not_renewed_line(&format!("{err:#}"), stage, then);
+        let says = match want {
+            Then::TriesAgain => "the sign-in kept, tried again at the next check",
+            Then::SignInPage => "the sign-in page next",
+            Then::KeepsRefreshToken => unreachable!(),
+        };
+        assert!(line.ends_with(says), "{line}");
+        // A personal account with its refresh token carries on, whatever
+        // the error.
+        assert_eq!(
+            after_failed_renewal(needs_user(&err), true),
+            Then::KeepsRefreshToken
+        );
+    }
+}
+
+/// The glue: both failing stages take one decision, write it in the
+/// outcome line and do it; only its sign-in page refuses, and keeping the
+/// sign-in signs nobody out, as an unanswered page doesn't.
+#[test]
+fn both_failing_stages_do_what_their_outcome_line_says() {
+    let src = include_str!("backend_qobject.rs");
+    let body = |name: &str| {
+        let from = src.find(&format!("fn {name}(")).unwrap();
+        let rest = &src[from..];
+        rest[..rest.find("\n    }\n").unwrap()].to_string()
+    };
+    let nav = body("sign_in_navigated");
+    assert_eq!(nav.matches("let then = renewal_then(&e);").count(), 2);
+    for stage in ["Stage::Answer", "Stage::Redeem"] {
+        let at = nav.find(stage).unwrap();
+        let rest = &nav[at..];
+        let then = rest.find("then,").unwrap();
+        let done = rest.find(".renewal_failed(then);").unwrap();
+        assert!(then < done, "{stage}");
+    }
+    assert!(!nav.contains(".refused("), "only through renewal_failed");
+    assert!(!nav.contains("renewal_then()"));
+    let then = body("renewal_then");
+    assert!(then.contains("super::renewal_log::needs_user(e)"));
+    let failed = body("renewal_failed");
+    let page = failed.find("Then::SignInPage =>").unwrap();
+    let again = failed.find("Then::TriesAgain =>").unwrap();
+    assert!(failed[page..again].contains(".refused(crate::account_restart::Reason::NeedsUser {"));
+    assert!(failed[again..].contains("renewal_tries_again(why)"));
+    let unanswered = body("renewal_unanswered");
+    assert!(unanswered.contains("renewal_tries_again(why)"));
+    let tries = body("renewal_tries_again");
+    for gone in [
+        "set_has_credentials",
+        "set_signed_in",
+        "sign_out",
+        "begin_sign_in",
+        "refused(",
+    ] {
+        assert!(
+            !failed[again..].contains(gone),
+            "{gone} in renewal_failed's TriesAgain"
+        );
+        assert!(!tries.contains(gone), "{gone} in renewal_tries_again");
+    }
+}
+
+/// A load that ended waiting for a renewal ("overview waits for the
+/// sign-in renewal") isn't left on "Loading…" when the renewal keeps the
+/// sign-in: one started because the refresh token ends soon loads again;
+/// one for a refused token doesn't (it would be refused again, in a
+/// circle). Any load clears the wait.
+#[test]
+fn a_load_that_waited_for_a_kept_renewal_loads_again() {
+    let src = include_str!("backend_qobject.rs");
+    let body = |name: &str| {
+        let from = src.find(&format!("fn {name}(")).unwrap();
+        let rest = &src[from..];
+        rest[..rest.find("\n    }\n").unwrap()].to_string()
+    };
+    let waits = src
+        .find("tracing::info!(\"overview waits for the sign-in renewal\");")
+        .unwrap();
+    let rest = &src[waits..];
+    let noted = rest.find("load_waits_for_renewal = true;").expect("noted");
+    assert!(noted < rest.find("return;").unwrap());
+    let refresh = body("refresh");
+    let first: Vec<&str> = refresh.lines().skip(1).take(2).collect();
+    assert!(
+        first
+            .iter()
+            .any(|l| l.contains("load_waits_for_renewal = false;")),
+        "cleared first thing: {first:?}"
+    );
+    let tries = body("renewal_tries_again");
+    let ends_soon = tries
+        .find("why == super::renewal_log::Why::EndsSoon")
+        .expect("ends soon only");
+    let taken = tries
+        .find("std::mem::take(&mut self.as_mut().rust_mut().load_waits_for_renewal)")
+        .unwrap();
+    let load = tries.find("self.as_mut().refresh();").unwrap();
+    assert!(ends_soon < taken && taken < load);
+    assert_eq!(tries.matches("refresh()").count(), 1);
+}

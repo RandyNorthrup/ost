@@ -87,8 +87,8 @@ export const RICH_TEXT_ALLOW = [
   // ComposeSuggest.qml
   { file: "ComposeSuggest.qml", id: "5d1105fa75", why: "every outside string in it is escaped in QML first" }, // at < 0 ? root.th.esc(label) : root.th.esc(label.slice(0, at)) + "<b>" + t
   // ConnectorCard.qml
-  { file: "ConnectorCard.qml", id: "506f93c29e", why: "connector HTML through the engine's sanitizer (backend.safeCardHtml); markdown and plain text escaped by inline()" }, // parent.modelData.para ? card.th.linkCss(linkColor) + parent.modelData.pa
-  { file: "ConnectorCard.qml", id: "7b023941ef", why: "connector HTML through the engine's sanitizer (backend.safeCardHtml); markdown and plain text escaped by inline()" }, // card.th.linkCss(linkColor) + parent.modelData
+  { file: "ConnectorCard.qml", id: "535274e178", why: "connector HTML through the engine's sanitizer (backend.safeCardHtml); markdown and plain text escaped by inline()" }, // blockItem.modelData.para ? card.th.linkCss(linkColor) + blockItem.model
+  { file: "ConnectorCard.qml", id: "ef7c2867ae", why: "connector HTML through the engine's sanitizer (backend.safeCardHtml); markdown and plain text escaped by inline()" }, // card.th.linkCss(linkColor) + liRow.modelData
   // ContentCameraDialog.qml
   { file: "ContentCameraDialog.qml", id: "ba13beca6c", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("%1 (only you can see this)").arg("<b>" + qsTr("Preview") + "</b>
   // Conversation.qml
@@ -139,7 +139,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "ForwardDialog.qml", id: "82cfd82791", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bolded(opt.modelData.name)
   { file: "ForwardDialog.qml", id: "b575768d43", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bolded(opt.modelData.sub)
   // FunPicker.qml
-  { file: "FunPicker.qml", id: "4a5047c23a", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("When you search for images, your search terms are sent to GIPHY.
+  { file: "FunPicker.qml", id: "6747927d6c", why: "only OST's own strings: a translation and two fixed links with the app's language in them (termsPopup.pages: a whole xx_YY, else en-us)" }, // qsTr("When you search for images, your search terms are sent to GIPHY.
   // HelpView.qml
   { file: "HelpView.qml", id: "7b1563bc09", why: "help article titles shipped with OST" }, // "<a href=\"home\">" + qsTr("Help") + "</a> &nbsp;›&nbsp; <a href=\"cat
   { file: "HelpView.qml", id: "4288869e4d", why: "help article Markdown shipped with OST" }, // parent.art ? parent.art.body : ""
@@ -233,7 +233,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "SearchSuggest.qml", id: "6afa324eef", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // pr.kind === "pcs" ? qsTr("%1 in all results").arg("<b>" + root.th.esc(pr
   { file: "SearchSuggest.qml", id: "1c79e2e587", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // pr.kind === "person" || (pr.kind === "chat" && root.mode === "goto") ?
   { file: "SearchSuggest.qml", id: "b7f32de664", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(er.it.title)
-  { file: "SearchSuggest.qml", id: "bb9982ef35", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.eventTime(er.it)
+  { file: "SearchSuggest.qml", id: "93f67d8f3b", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.eventTime(er.it, root.th.onFill(erf, root.th.brand))
   { file: "SearchSuggest.qml", id: "1677e1b433", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.th.esc(mr.it.prefix) + root.bold(String(mr.it.title || "").replace(
   { file: "SearchSuggest.qml", id: "8586d5c39d", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(mr.it.topic || "")
   { file: "SearchSuggest.qml", id: "42f62f1931", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(parent.place)

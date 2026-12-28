@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import com.ost.desktop
+import "mark_key.mjs" as MarkKey
 
 // The title bar search's suggestions under the box, as Teams desktop draws
 // them (measured on winpc 2026-11-27, Teams 26304, from its DOM at 1x):
@@ -68,8 +69,39 @@ FluentSurface {
     /// Ask Copilot about the query (a licensed user, two words or more).
     property bool copilot: false
     property real maxHeight: 476
-    /// The keyboard's pick (an index into `options`), -1 for none.
-    property int current: -1
+    /// The keyboard's pick, by its row's kind and id ("": none): a later
+    /// answer for the same text, apps or people loaded late move the rows
+    /// under it, and Enter opens, calls or runs the one marked, not whoever
+    /// took its place (TASK-1272).
+    property string marked: ""
+    /// Its place among the options (-1: none; gone from a new answer, -1
+    /// with `lost`). A picker and go-to mode pick their first row, as Teams.
+    readonly property int current: marked ? MarkKey.at(options, marked, keyOf) : (pickFirst && options.length ? 0 : -1)
+    readonly property bool lost: marked !== "" && current < 0
+    /// What names a row of each kind (autosuggest.rs, TitleBar's own rows):
+    /// a chat by its thread, but a message by its thread and its id, an
+    /// image by its message and picture, a meeting by its chat and start (a
+    /// series' meetings share the chat): no two rows of one answer share a
+    /// key (Codex on #1125).
+    readonly property var keyFields: ({
+        person: ["mri", "oid"], pcs: ["mri", "oid", "title"],
+        chat: ["thread"], team: ["thread", "group"], channel: ["thread", "group"],
+        file: ["id", "url", "title"], event: ["id", "uid", "start"],
+        message: ["thread", "id", "parent"], image: ["thread", "id", "ams"],
+        community: ["id"], text: ["query", "title"], seemore: ["query", "from"],
+        copilot: ["title"], filetype: ["value"], scope: ["key"], slash: ["name", "app"],
+        "": ["mri", "oid", "thread", "id", "url", "key", "value", "name", "title", "query"]
+    })
+    /// A row's key: its kind and what names it (`keyFields`).
+    function keyOf(it) {
+        if (!it) return ""
+        return (it.kind || "") + ":" + (keyFields[it.kind] || keyFields[""]).map(n => {
+            var v = n === "app" ? (it.app ? it.app.id || it.app.name : "") : it[n]
+            return v === undefined || v === null ? "" : String(v)
+        }).join("\u001f")
+    }
+    /// The keyboard on row `i` (-1: none).
+    function mark(i) { marked = i >= 0 && options[i] ? keyOf(options[i]) : "" }
     signal activate(var item)
     signal pickScope(string key)
     signal pickPill(var pill)
@@ -121,7 +153,7 @@ FluentSurface {
     function picked(item) { return root.current >= 0 && !!item && item._i === root.current }
     function move(step) {
         if (!options.length) return
-        current = current < 0 ? (step > 0 ? 0 : options.length - 1) : (current + step + options.length) % options.length
+        mark(current < 0 ? (step > 0 ? 0 : options.length - 1) : (current + step + options.length) % options.length)
     }
     // Keep the keyboard's pick in view.
     onCurrentChanged: if (current >= 0) Qt.callLater(root.showCurrent)
@@ -145,13 +177,11 @@ FluentSurface {
     property string answered: ""
     // (A picker and go-to mode pick their first row, as Teams.)
     readonly property bool pickFirst: mode === "picker" || mode === "goto" || mode === "slash" || mode === "slashperson"
-    onKeyChanged: current = pickFirst ? 0 : -1
-    onModeChanged: current = pickFirst ? 0 : -1
+    onKeyChanged: marked = ""
+    onModeChanged: marked = ""
     onReplyChanged: {
         const q = String((reply || {}).query || "")
-        if (q !== answered) current = pickFirst ? 0 : -1
-        // (options isn't there yet as the reply is set at creation)
-        else if (current >= (options || []).length) current = (options || []).length - 1
+        if (q !== answered) marked = ""
         answered = q
     }
 
@@ -175,15 +205,16 @@ FluentSurface {
                    : ["mp4", "mov", "wmv", "avi", "mkv", "webm", "m4v"].indexOf(t) >= 0 ? "video" : "genericfile"
         return "ft-" + kind + "-32"
     }
-    // A meeting's time line: "Now" or "in N minutes" (brand) for one on or
-    // starting within 15 minutes, else "Friday 10:00 AM - 10:30 AM".
-    function eventTime(e) {
+    // A meeting's time line: "Now" or "in N minutes" (in `soon`, the brand
+    // colour) for one on or starting within 15 minutes, else "Friday
+    // 10:00 AM - 10:30 AM".
+    function eventTime(e, soon) {
         const s = new Date(e.start), en = new Date(e.end), now = new Date()
         if (isNaN(s) || isNaN(en)) return ""
-        if (s <= now && en >= now) return "<font color=\"" + root.th.brand + "\">" + qsTr("Now") + "</font>"
+        if (s <= now && en >= now) return "<font color=\"" + soon + "\">" + qsTr("Now") + "</font>"
         const mins = Math.floor((s - now) / 60000)
         if (s > now && mins <= 15)
-            return "<font color=\"" + root.th.brand + "\">" + (mins > 1 ? qsTr("in %1 minutes").arg(mins) : qsTr("in %1 minute").arg(mins)) + "</font>"
+            return "<font color=\"" + soon + "\">" + (mins > 1 ? qsTr("in %1 minutes").arg(mins) : qsTr("in %1 minute").arg(mins)) + "</font>"
         return root.th.esc(qsTr("%1 %2 - %3").arg(root.th.fmtDate(s, "dddd")).arg(root.th.time(s)).arg(root.th.time(en)))
     }
     // A message's date: the time today, else the day (and year before this one).
@@ -194,6 +225,18 @@ FluentSurface {
         return d.getFullYear() === now.getFullYear() ? root.th.dateNoYear(d) : root.th.date(d)
     }
     readonly property var metaIcons: ({ attach: "attach-20", image: "image-20", link: "link-16", important: "important-20", mention: "mention-16", urgent: "important-20-filled" })
+
+    // The dropdown keeps what its rows and buttons don't take, so nothing
+    // under it gets it (TASK-1005): right-clicks, clicks and taps on its
+    // empty places, hover and the wheel. The rows and buttons take their
+    // own press (ReleaseWithinBounds): with the default policy it also
+    // reaches the handlers under the dropdown.
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.AllButtons
+        hoverEnabled: true
+        onWheel: w => w.accepted = true
+    }
 
     // Scope pills; with one chosen, it (filled, with ×), its filters and
     // the from:<person> pill (TitleBar's pillList).
@@ -232,7 +275,7 @@ FluentSurface {
                         name: pill.modelData.name || ""; photoId: pill.modelData.photo || ""
                         square: !!pill.modelData.square; squareRadius: 2
                     }
-                    FluentIcon { visible: !pill.modelData.photo && !!pill.modelData.icon; x: 4; anchors.verticalCenter: parent.verticalCenter; name: pill.modelData.icon || ""; size: 16 }
+                    FluentIcon { visible: !pill.modelData.photo && !!pill.modelData.icon; x: 4; anchors.verticalCenter: parent.verticalCenter; name: pill.modelData.icon || ""; size: 16; color: root.th.onFill(pill, root.th.icon) }
                     Text {
                         id: pillText
                         x: pill.pic ? 26 : 10.7; anchors.verticalCenter: parent.verticalCenter
@@ -244,6 +287,7 @@ FluentSurface {
                     FluentIcon { visible: pill.chosen; x: parent.width - 24; anchors.verticalCenter: parent.verticalCenter; name: "dismiss-12"; size: 12; color: root.th.textOnBrand }
                     HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
+                        gesturePolicy: TapHandler.ReleaseWithinBounds
                         onTapped: {
                             if (root.pillList.length) root.pickPill(pill.modelData)
                             else root.pickScope(pill.chosen ? "" : pill.modelData.key)
@@ -337,7 +381,7 @@ FluentSurface {
         color: on ? root.th.menuHover : "transparent"
         border.width: ringed ? 2 : 0; border.color: root.th.text
         HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: root.activate(rf.it) }
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.activate(rf.it) }
     }
     // Teams' secondary actions for a row (see the top).
     function eventState(e) {
@@ -373,6 +417,8 @@ FluentSurface {
         id: ra
         property var it
         property bool on
+        // The row it lies on, which lights up under the pointer.
+        property Rectangle under
         readonly property var acts: root.actionsFor(it)
         anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
         spacing: 4
@@ -384,9 +430,9 @@ FluentSurface {
                 required property var modelData
                 width: 32; height: 32; radius: 4
                 color: abh.hovered ? root.th.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: ab.modelData.icon; size: 20; color: abh.hovered ? root.th.brand : root.th.onFill(ab, root.th.textStrong) }
+                FluentIcon { anchors.centerIn: parent; name: ab.modelData.icon; size: 20; color: root.th.onFill([ab, ra.under], abh.hovered ? root.th.brand : root.th.textStrong) }
                 HoverHandler { id: abh; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.action(ra.it, ab.modelData.act) }
+                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.action(ra.it, ab.modelData.act) }
                 ToolTip.visible: abh.hovered; ToolTip.delay: 500; ToolTip.text: ab.modelData.label
                 Accessible.role: Accessible.Button
                 Accessible.name: ab.modelData.label
@@ -416,7 +462,7 @@ FluentSurface {
             width: parent ? parent.width : 0
             height: glyph ? 44 : kind === "person" || kind === "channel" || kind === "team" ? 48 : 50
             RowFill { id: prf; it: pr.it }
-            RowActions { id: pra; it: pr.it; on: prf.on }
+            RowActions { id: pra; it: pr.it; on: prf.on; under: prf }
             Avatar {
                 visible: !pr.glyph && pr.kind !== "file" && pr.kind !== "filetype" && !(pr.kind === "community" && !!pr.it.avatar)
                 x: 16; anchors.verticalCenter: parent.verticalCenter; size: 32
@@ -510,15 +556,15 @@ FluentSurface {
             property var it: ({})
             width: parent ? parent.width : 0; height: 50
             RowFill { id: erf; it: er.it }
-            RowActions { id: era; it: er.it; on: erf.on }
+            RowActions { id: era; it: er.it; on: erf.on; under: erf }
             Rectangle {
                 x: 16; anchors.verticalCenter: parent.verticalCenter
                 width: 32; height: 32; radius: 4; color: "transparent"
-                border.width: 0.67; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
+                border.width: 0.67; border.color: root.th.onFill(erf, root.th.pick("#D1D1D1", "#666666", "#FFFFFF"))
                 Column {
                     anchors.centerIn: parent
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; height: 14; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: new Date(er.it.start).getDate(); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; height: 14; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.th.fmtDate(new Date(er.it.start), "MMM"); font.family: root.th.font; font.pixelSize: 10; color: root.th.text }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; height: 14; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: new Date(er.it.start).getDate(); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(erf, root.th.text) }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; height: 14; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.th.fmtDate(new Date(er.it.start), "MMM"); font.family: root.th.font; font.pixelSize: 10; color: root.th.onFill(erf, root.th.text) }
                 }
             }
             Column {
@@ -527,12 +573,12 @@ FluentSurface {
                 Row {
                     spacing: 4
                     Text { textFormat: Text.StyledText; text: root.bold(er.it.title); lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(erf, root.th.text) }
-                    FluentIcon { visible: !!er.it.recurring; anchors.verticalCenter: parent.verticalCenter; name: "arrow-repeat-all-16"; size: 16; color: root.th.textStrong }
+                    FluentIcon { visible: !!er.it.recurring; anchors.verticalCenter: parent.verticalCenter; name: "arrow-repeat-all-16"; size: 16; color: root.th.onFill(erf, root.th.textStrong) }
                 }
                 Row {
                     spacing: 6
-                    Text { textFormat: Text.StyledText; text: root.eventTime(er.it); lineHeight: 17; lineHeightMode: Text.FixedHeight; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(erf, root.th.text) }
-                    Rectangle { visible: !!er.it.who; anchors.verticalCenter: parent.verticalCenter; width: root.th.tableBorder; height: 14; color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF") }
+                    Text { textFormat: Text.StyledText; text: root.eventTime(er.it, root.th.onFill(erf, root.th.brand)); lineHeight: 17; lineHeightMode: Text.FixedHeight; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(erf, root.th.text) }
+                    Rectangle { visible: !!er.it.who; anchors.verticalCenter: parent.verticalCenter; width: root.th.tableBorder; height: 14; color: root.th.onFill(erf, root.th.pick("#D1D1D1", "#666666", "#FFFFFF")) }
                     Text { textFormat: Text.PlainText; text: er.it.who || ""; lineHeight: 17; lineHeightMode: Text.FixedHeight; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(erf, root.th.text) }
                 }
             }
@@ -575,19 +621,19 @@ FluentSurface {
                     square: !!mr.it.channel; squareRadius: 2
                     group: !mr.it.channel
                 }
-                Text { visible: !!mr.it.topic; textFormat: Text.StyledText; text: root.bold(mr.it.topic || ""); font.family: root.th.font; font.pixelSize: 11; color: root.th.textSecondary }
-                Rectangle { visible: !!mr.it.topic && !!parent.place; anchors.verticalCenter: parent.verticalCenter; width: root.th.tableBorder; height: 12; color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF") }
-                Text { textFormat: Text.StyledText; text: root.bold(parent.place); font.family: root.th.font; font.pixelSize: 11; color: root.th.textSecondary }
+                Text { visible: !!mr.it.topic; textFormat: Text.StyledText; text: root.bold(mr.it.topic || ""); font.family: root.th.font; font.pixelSize: 11; color: root.th.onFill(mrf, root.th.textSecondary) }
+                Rectangle { visible: !!mr.it.topic && !!parent.place; anchors.verticalCenter: parent.verticalCenter; width: root.th.tableBorder; height: 12; color: root.th.onFill(mrf, root.th.pick("#D1D1D1", "#666666", "#FFFFFF")) }
+                Text { textFormat: Text.StyledText; text: root.bold(parent.place); font.family: root.th.font; font.pixelSize: 11; color: root.th.onFill(mrf, root.th.textSecondary) }
             }
             Column {
                 anchors.right: parent.right; anchors.rightMargin: 12; y: 7
                 spacing: 6
-                Text { anchors.right: parent.right; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.messageDate(mr.it.time); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+                Text { anchors.right: parent.right; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.messageDate(mr.it.time); font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(mrf, root.th.textSecondary) }
                 Row {
                     anchors.right: parent.right; spacing: 8
                     Repeater {
                         model: mr.it.icons || []
-                        FluentIcon { required property string modelData; name: root.metaIcons[modelData] || ""; size: 16; color: root.th.textSecondary }
+                        FluentIcon { required property string modelData; name: root.metaIcons[modelData] || ""; size: 16; color: root.th.onFill(mrf, root.th.textSecondary) }
                     }
                 }
             }
@@ -631,14 +677,15 @@ FluentSurface {
             readonly property string rest: (nm.indexOf(" ") > 0 ? nm.slice(nm.indexOf(" ") + 1) : "") + (it.you ? (nm.indexOf(" ") > 0 ? " " : "") + qsTr("(You)", "autosuggest:k9m83y7y2") : "")
             width: 80; height: 84
             Rectangle {
+                id: hcFill1
                 anchors.fill: parent; radius: 4
                 color: pch.hovered || root.picked(pc.it) ? root.th.menuHover : "transparent"
             }
             Avatar { x: 24; y: 4; size: 32; name: pc.nm; photoId: pc.it.mri || "" }
-            Text { x: 0; y: 41; width: 80; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: pc.first; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
-            Text { x: 0; y: 58; width: 80; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: pc.rest; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
+            Text { x: 0; y: 41; width: 80; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: pc.first; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill1, root.th.text) }
+            Text { x: 0; y: 58; width: 80; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: pc.rest; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill1, root.th.text) }
             HoverHandler { id: pch; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.activate(pc.it) }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.activate(pc.it) }
             Accessible.role: Accessible.ListItem
             Accessible.name: qsTr("Person") + " " + nm
         }
@@ -660,7 +707,7 @@ FluentSurface {
                 RoundedCorners { anchors.fill: parent; radius: 8; background: root.th.menu }
             }
             HoverHandler { id: ich; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.activate(ic.it) }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.activate(ic.it) }
             Accessible.role: Accessible.ListItem
             Accessible.name: qsTr("Image")
         }
@@ -683,13 +730,13 @@ FluentSurface {
             id: tip
             visible: root.mode === "plain" && !root.typed
             width: parent.width; height: visible ? 44 : 0
-            RowFill { it: ({ kind: "tip" }) }
+            RowFill { id: hcFill2; it: ({ kind: "tip" }) }
             GlyphCircle { x: 16; anchors.verticalCenter: parent.verticalCenter; icon: "lightbulb-20" }
             Text {
                 x: 58; anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: qsTr("Tip: Go right to a chat or channel (%1)").arg("Ctrl+G")
-                font.family: root.th.font; font.pixelSize: 14; color: root.th.text
+                font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill2, root.th.text)
             }
             Accessible.role: Accessible.ListItem
             Accessible.name: qsTr("Tip: Go right to a chat or channel (%1)").arg("Ctrl+G")
@@ -697,21 +744,21 @@ FluentSurface {
         Item {
             visible: root.showEnter
             width: parent.width; height: visible ? 32 : 0
-            Rectangle { anchors.fill: parent; color: enterHover.hovered ? root.th.menuHover : "transparent" }
+            Rectangle { id: hcFill3; anchors.fill: parent; color: enterHover.hovered ? root.th.menuHover : "transparent" }
             Row {
                 anchors.centerIn: parent; spacing: 4
                 readonly property var parts: root.enterLabel.split("%1")
-                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parts[0].trim(); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.brand }
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parts[0].trim(); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, root.th.brand) }
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     width: keyText.implicitWidth + 17.3; height: 20; radius: 2; color: "transparent"
                     border.width: 0.67; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
-                    Text { id: keyText; anchors.centerIn: parent; text: qsTr("Enter"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.textSecondary }
+                    Text { id: keyText; anchors.centerIn: parent; text: qsTr("Enter"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, root.th.textSecondary) }
                 }
-                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: (parent.parts[1] || "").trim(); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.brand }
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: (parent.parts[1] || "").trim(); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, root.th.brand) }
             }
             HoverHandler { id: enterHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.activate({ kind: "enter" }) }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.activate({ kind: "enter" }) }
             Accessible.role: Accessible.Button
             Accessible.name: root.enterLabel.arg(qsTr("Enter"))
         }
@@ -725,12 +772,13 @@ FluentSurface {
                 Repeater {
                     model: [{ icon: "thumb-like-16", name: qsTr("This was helpful"), kind: "compliment" }, { icon: "thumb-dislike-16", name: qsTr("Didn't help"), kind: "problem" }]
                     Rectangle {
+                        id: hcFill4
                         required property var modelData
                         width: 21.3; height: 21.3; radius: 4
                         color: thh.hovered ? root.th.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; size: 16; name: parent.modelData.icon; color: thh.hovered ? root.th.brand : root.th.textStrong }
+                        FluentIcon { anchors.centerIn: parent; size: 16; name: parent.modelData.icon; color: root.th.onFill(hcFill4, thh.hovered ? root.th.brand : root.th.textStrong) }
                         HoverHandler { id: thh; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: root.feedback(parent.modelData.kind) }
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.feedback(parent.modelData.kind) }
                         Accessible.role: Accessible.Button
                         Accessible.name: modelData.name
                     }

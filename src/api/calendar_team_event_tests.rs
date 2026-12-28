@@ -23,6 +23,7 @@ fn a_team_events_body_repeat_and_place_change_as_the_form_says() {
     });
     let form = MeetingForm {
         body_changed: true,
+        details_known: true,
         recurrence_changed: true,
         location: "Room 4".into(),
         online: false,

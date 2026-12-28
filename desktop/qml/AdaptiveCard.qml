@@ -159,9 +159,12 @@ Item {
             x: 16; y: card.topInset; width: card.cardWidth - 32
             items: card.content && card.content.body ? card.content.body : []
             parentStyle: "default"
-            // The card's own selectAction: its body is the button.
+            // The card's own selectAction: its body is the button. (Every
+            // action or input inside takes its click for itself: all of the
+            // card's TapHandlers grab on press.)
             TapHandler {
                 enabled: !!(card.content && card.content.selectAction)
+                gesturePolicy: TapHandler.ReleaseWithinBounds
                 onTapped: card.run(card.content.selectAction)
             }
             HoverHandler { enabled: !!(card.content && card.content.selectAction); cursorShape: Qt.PointingHandCursor }
@@ -403,6 +406,7 @@ Item {
                 }
                 TapHandler {
                     enabled: !!img.e.selectAction
+                    gesturePolicy: TapHandler.ReleaseWithinBounds
                     onTapped: card.run(img.e.selectAction)
                 }
                 Accessible.role: Accessible.Graphic
@@ -460,7 +464,7 @@ Item {
                 x: card.lc(ic.e.horizontalAlignment, "left") === "center" ? (ic.width - width) / 2 : card.lc(ic.e.horizontalAlignment, "left") === "right" ? ic.width - width : 0
                 source: ic.svg
                 sourceSize: Qt.size(ic.px * 2, ic.px * 2)
-                TapHandler { enabled: !!ic.e.selectAction; onTapped: card.run(ic.e.selectAction) }
+                TapHandler { enabled: !!ic.e.selectAction; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: card.run(ic.e.selectAction) }
             }
             Accessible.role: Accessible.Graphic
             Accessible.name: String(e.name || "")
@@ -513,7 +517,7 @@ Item {
                 items: cont.e.items || []
                 parentStyle: cont.myStyle
             }
-            TapHandler { enabled: !!cont.e.selectAction; onTapped: card.run(cont.e.selectAction) }
+            TapHandler { enabled: !!cont.e.selectAction; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: card.run(cont.e.selectAction) }
         }
     }
     // Carousel (Adaptive Cards 1.6; Teams' enableAdaptiveCardCarousel),
@@ -550,7 +554,7 @@ Item {
                     parentStyle: car.parentStyle
                     onHeightChanged: car.measure()
                     Component.onCompleted: car.measure()
-                    TapHandler { enabled: !!parent.modelData.selectAction; onTapped: card.run(parent.modelData.selectAction) }
+                    TapHandler { enabled: !!parent.modelData.selectAction; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: card.run(parent.modelData.selectAction) }
                 }
             }
             Timer {
@@ -570,7 +574,7 @@ Item {
                     color: nbh.hovered ? card.th.menuHover : "transparent"
                     FluentIcon { anchors.centerIn: parent; size: 20; name: nb.next ? "chevron-right-20" : "chevron-left-20"; color: card.th.onFill(nb, card.th.textStrong) }
                     HoverHandler { id: nbh; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: car.step(nb.next ? 1 : -1) }
+                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: car.step(nb.next ? 1 : -1) }
                     Accessible.role: Accessible.Button
                     Accessible.name: next ? qsTr("Next page") : qsTr("Previous page")
                 }
@@ -588,7 +592,7 @@ Item {
                                 opacity: parent.index === car.page ? 1 : 0.65
                             }
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: car.page = parent.index }
+                            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: car.page = parent.index }
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("Page %1 of %2").arg(index + 1).arg(car.pages.length)
                         }
@@ -665,13 +669,13 @@ Item {
                             readonly property real natural: card.naturalWidth(colSlot.modelData.items || [])
                             Component.onCompleted: cs.noteAuto(colSlot.index, natural)
                             onNaturalChanged: cs.noteAuto(colSlot.index, natural)
-                            TapHandler { enabled: !!colSlot.modelData.selectAction; onTapped: card.run(colSlot.modelData.selectAction) }
+                            TapHandler { enabled: !!colSlot.modelData.selectAction; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: card.run(colSlot.modelData.selectAction) }
                         }
                     }
                 }
             }
             function noteAuto(i, w) { if (autoWidths[i] === w) return; const o = Object.assign({}, autoWidths); o[i] = w; autoWidths = o }
-            TapHandler { enabled: !!cs.e.selectAction; onTapped: card.run(cs.e.selectAction) }
+            TapHandler { enabled: !!cs.e.selectAction; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: card.run(cs.e.selectAction) }
         }
     }
     Component {
@@ -839,7 +843,7 @@ Item {
                 FluentIcon { visible: tg.on; anchors.centerIn: parent; name: "checkmark-12-filled"; size: 12; color: card.th.onFill(hcFill1, "white") }
             }
             Text { x: 36; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 44; textFormat: Text.PlainText; text: tg.e.title || ""; font.family: card.th.font; font.pixelSize: 14; color: tg.on ? card.th.text : card.th.textSecondary; wrapMode: Text.Wrap }
-            TapHandler { onTapped: { tg.on = !tg.on; card.setValue(tg.e.id, tg.on ? (tg.e.valueOn === undefined ? "true" : tg.e.valueOn) : (tg.e.valueOff === undefined ? "false" : tg.e.valueOff)) } }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: { tg.on = !tg.on; card.setValue(tg.e.id, tg.on ? (tg.e.valueOn === undefined ? "true" : tg.e.valueOn) : (tg.e.valueOff === undefined ? "false" : tg.e.valueOff)) } }
             Accessible.role: Accessible.CheckBox
             Accessible.checked: on
             Accessible.name: e.title || ""
@@ -873,7 +877,7 @@ Item {
                 }
                 FluentIcon { anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: card.th.textStrong }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { choiceMenu.width = drop.width; choiceMenu.open() } }
+                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: { choiceMenu.width = drop.width; choiceMenu.open() } }
                 MenuPopup {
                     id: choiceMenu
                     y: drop.height + 2
@@ -903,6 +907,7 @@ Item {
                         }
                         Text { x: 36; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: opt.modelData.title || ""; font.family: card.th.font; font.pixelSize: 14; color: opt.on ? card.th.text : card.th.textSecondary }
                         TapHandler {
+                            gesturePolicy: TapHandler.ReleaseWithinBounds
                             onTapped: {
                                 const v = String(opt.modelData.value)
                                 let p = ch.picked.slice()
@@ -947,7 +952,7 @@ Item {
                     color: card.th.onFill(btn, btn.expanded ? "white" : card.th.text)
                 }
                 HoverHandler { id: btnHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: card.run(btn.modelData) }
+                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: card.run(btn.modelData) }
                 ToolTip {
                     visible: btnHover.hovered && card.lc(btn.modelData.type, "") === "action.openurl"; delay: 500
                     y: -height - 4; padding: 8

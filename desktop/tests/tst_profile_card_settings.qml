@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtTest
+import com.ost.desktop
 import "../qml" as Ost
 
 // ProfileCard.qml's LinkedIn notice (TASK-0788): its "Check your own
@@ -19,29 +20,13 @@ Item {
     width: 900
     height: 1000
 
-    // What ProfileCard reads from Main.qml's context.
+    // What ProfileCard reads from Main.qml's context and the Backends registry.
     Ost.Theme { id: theme }
-    QtObject {
-        id: backend
-        property bool personalAccount: false
-        property string profileCardJson: ""
-        property var opened: []
-        function loadProfileCard(id) {}
-        function openExternal(url) { opened = opened.concat([url]) }
-        function copyText(text) {}
-        // (The card's avatar: a person's name and picture, TASK-0853.)
-        property string userMri: ""
-        signal photoReady(string id)
-        signal personNameReady(string id, string name)
-        function personName(id) { return "" }
-        function knownPersonName(id) { return "" }
-        function photoFor(id, name) { return "" }
-        function photoAbsent(id, name) { return false }
-        function rememberPersonName(id, name) {}
-    }
-    QtObject {
-        id: chatBackend
-        function contactsOp() {}
+    Backend { id: backend }
+    ChatBackend { id: chatBackend }
+    Component.onCompleted: {
+        Backends.core = backend
+        Backends.chat = chatBackend
     }
 
     Ost.ProfileCard { id: card }
@@ -84,10 +69,13 @@ Item {
             return button
         }
 
+        function opened() {
+            return backend.mockCalls.filter(c => c[0] === "openExternal").map(c => c[1])
+        }
         function init() {
             theme.dark = false
             theme.highContrast = false
-            backend.opened = []
+            backend.mockCalls = []
         }
         function cleanup() {
             card.close()
@@ -103,7 +91,7 @@ Item {
             tryVerify(() => Qt.colorEqual(button.color, "#383966"), 1000, "held: BrandBackgroundPressed")
             mouseRelease(button, button.width / 2, button.height / 2)
             tryVerify(() => !Qt.colorEqual(button.color, "#383966"), 1000, "released")
-            compare(backend.opened, ["https://aka.ms/LinkedInVisibility"])
+            compare(opened(), ["https://aka.ms/LinkedInVisibility"])
         }
 
         function test_darkFills() {
@@ -119,7 +107,7 @@ Item {
             mouseMove(root, 1, 1)
             mouseRelease(root, 1, 1)
             tryVerify(() => Qt.colorEqual(button.color, "#4F52B2"), 1000, "back to rest")
-            compare(backend.opened, [])
+            compare(opened(), [])
         }
 
         function test_highContrastFills() {
@@ -135,7 +123,7 @@ Item {
             tryVerify(() => Qt.colorEqual(button.color, "#1AEBFF"), 1000, "held: BrandBackgroundPressed")
             verify(Qt.colorEqual(label.color, "#000000"), "black text held")
             mouseRelease(button, button.width / 2, button.height / 2)
-            compare(backend.opened, ["https://aka.ms/LinkedInVisibility"])
+            compare(opened(), ["https://aka.ms/LinkedInVisibility"])
         }
     }
 }

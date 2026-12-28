@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import com.ost.desktop
+import "collab_pane.mjs" as CollabPane
 
 // Quick views ▸ Followed threads and Saved, as Teams desktop lays them out
 // (measured on winpc 2026-11-09): a 380 px list beside the conversation's
@@ -91,12 +92,19 @@ Rectangle {
         return r.is_due ? qsTr("Due %1").arg(t) : t
     }
     readonly property var teams: Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []
+    function withChannel(i) {
+        if (i.channel || !CollabPane.isChannelConversation(i.thread_id || "", !!channelOf(i.thread_id || "")))
+            return i
+        return Object.assign({}, i, { channel: true })
+    }
     // (Teams drops a thread whose conversation it doesn't know — its slice
     // item needs one — so a followed thread of a channel you're no longer
     // in, or one that was deleted, isn't listed.)
-    readonly property var shown: reminders ? reminderItems.filter(r => !pills.length || pills.indexOf(reminderState(r)) >= 0) : items.filter(i => (!chip
-        || (chip === "unread" ? i.unread : chip === "channels" ? i.channel : !i.channel))
-        && (!followed || !i.channel || !teams.length || !!channelOf(i.thread_id)))
+    readonly property var shown: reminders
+        ? reminderItems.map(r => withChannel(r)).filter(r => !pills.length || pills.indexOf(reminderState(r)) >= 0)
+        : items.map(i => withChannel(i)).filter(i => (!chip
+            || (chip === "unread" ? i.unread : chip === "channels" ? i.channel : !i.channel))
+            && (!followed || !i.channel || !teams.length || !!channelOf(i.thread_id)))
     color: root.th.surface
     // Up / Down / Home / End through the rows, as Teams' (ListKeys).
     property alias enterToOpen: keys.enterToOpen
@@ -389,7 +397,7 @@ Rectangle {
                         visible: row.rem && !(row.modelData.completed > 0)
                         width: 24; height: 24; radius: 4
                         color: doneHover.hovered ? root.th.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: doneHover.hovered ? "checkmark-circle-20-filled" : "checkmark-circle-20"; size: 20; color: root.th.onFill(hcFillDone, root.th.text) }
+                        FluentIcon { anchors.centerIn: parent; name: doneHover.hovered ? "checkmark-circle-20-filled" : "checkmark-circle-20"; size: 20; color: root.th.onFill([hcFillDone, hcFill1], root.th.text) }
                         HoverHandler { id: doneHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: Backends.chat.completeReminder(row.modelData.thread_id, row.modelData.message_id, row.modelData.reply_chain || "") }
                         ToolTip.visible: doneHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Mark as completed")
@@ -400,7 +408,7 @@ Rectangle {
                         id: hcFillRemMore
                         width: 24; height: 24; radius: 4
                         color: remMoreHover.hovered ? root.th.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFillRemMore, root.th.text) }
+                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill([hcFillRemMore, hcFill1], root.th.text) }
                         HoverHandler { id: remMoreHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler {
                             gesturePolicy: TapHandler.ReleaseWithinBounds
@@ -468,7 +476,7 @@ Rectangle {
                         id: hcFill2
                         width: 24; height: 23.3; radius: 4
                         color: actHover.hovered ? root.th.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: root.followed ? "followed-threads-20" : "bookmark-20-filled"; size: 20; color: root.th.onFill(hcFill2, root.th.text) }
+                        FluentIcon { anchors.centerIn: parent; name: root.followed ? "followed-threads-20" : "bookmark-20-filled"; size: 20; color: root.th.onFill([hcFill2, hcFill1], root.th.text) }
                         HoverHandler { id: actHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: row.toggle() }
                         Accessible.role: Accessible.Button
@@ -478,7 +486,7 @@ Rectangle {
                         id: hcFill3
                         width: 24; height: 23.3; radius: 4
                         color: moreHover.hovered ? root.th.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFill3, root.th.text) }
+                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill([hcFill3, hcFill1], root.th.text) }
                         HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: rowMenu.openFor(hcFill3) }
                         Accessible.role: Accessible.Button

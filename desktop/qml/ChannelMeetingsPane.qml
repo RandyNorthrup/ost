@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import com.ost.desktop
+import "mark_key.mjs" as MarkKey
 
 // Teams' channel Meetings pane (View meetings in the channel header's
 // meeting menu and its ··· menu; measured in Teams on the web as OST Test 2,
@@ -363,7 +364,7 @@ Rectangle {
         // At most what the pane has below it; the rest scroll.
         readonly property real listHeight: Math.min(people.length * 50, Math.max(150, pane.height - y - 66.7 - 24))
         height: 66.7 + (people.length ? listHeight + 8 : 0)
-        onOpened: { who.text = ""; who.forceActiveFocus() }
+        onOpened: { marked = ""; who.text = ""; who.forceActiveFocus() }
         readonly property var people: {
             const q = who.text.trim().toLowerCase()
             const me = String(Backends.core.userMri || "").toLowerCase()
@@ -373,7 +374,23 @@ Rectangle {
                 return r.keyword && r.keyword.toLowerCase() === q ? r.people || [] : []
             } catch (e) { return [] }
         }
+        /// The person Up and Down went to, by MRI ("": none, the first is
+        /// current): the team's roster and the search answer after the
+        /// typing, and Enter filters by the one marked, not whoever took
+        /// their row (TASK-1272).
+        property string marked: ""
+        readonly property int current: marked ? MarkKey.at(people, marked, p => p.mri) : 0
+        function move(step) { if (people.length) marked = people[Math.max(0, Math.min(current + step, people.length - 1))].mri }
         function pick(p) { pane.organizer = { mri: p.mri, name: p.name }; close() }
+        /// Gone from a new answer, Return only marks the first (announced);
+        /// a second Return takes them.
+        function choose() {
+            const e = MarkKey.enter(people, marked, p => p.mri)
+            if (!e) return
+            if (e.take !== undefined) { pick(people[e.take]); return }
+            marked = people[0].mri
+            who.Accessible.announce(people[0].name || "")
+        }
         background: FluentSurface { depth: 16; radius: 4; color: pane.th.surface }
         Rectangle {
             x: 12.7; y: 16.7; width: 230; height: 33.3; radius: 4
@@ -385,10 +402,10 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 font.family: pane.th.font; font.pixelSize: 14; color: pane.th.text
                 clip: true
-                onTextChanged: { personList.currentIndex = 0; if (text.trim()) whoTimer.restart() }
-                Keys.onReturnPressed: if (organizerPop.people.length) organizerPop.pick(organizerPop.people[Math.max(0, personList.currentIndex)])
-                Keys.onDownPressed: personList.currentIndex = Math.min(personList.currentIndex + 1, organizerPop.people.length - 1)
-                Keys.onUpPressed: personList.currentIndex = Math.max(personList.currentIndex - 1, 0)
+                onTextChanged: { organizerPop.marked = ""; if (text.trim()) whoTimer.restart() }
+                Keys.onReturnPressed: organizerPop.choose()
+                Keys.onDownPressed: organizerPop.move(1)
+                Keys.onUpPressed: organizerPop.move(-1)
                 Keys.onEscapePressed: organizerPop.close()
                 Text { visible: !who.text; text: qsTr("Filter by person"); font: who.font; color: pane.th.textSecondary }
                 Accessible.role: Accessible.EditableText
@@ -402,7 +419,7 @@ Rectangle {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             model: organizerPop.people
-            currentIndex: 0
+            currentIndex: organizerPop.current
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
             delegate: Rectangle {
                     id: personRow
@@ -410,7 +427,7 @@ Rectangle {
                     required property int index
                     readonly property bool me: String(modelData.mri || "").toLowerCase() === String(Backends.core.userMri || "").toLowerCase()
                     width: 222; height: 50; radius: 4
-                    color: personHover.hovered || (personList.currentIndex === index && who.text.trim() !== "") ? pane.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
+                    color: personHover.hovered || (organizerPop.current === index && (who.text.trim() !== "" || organizerPop.marked !== "")) ? pane.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
                     Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: personRow.modelData.name || ""; photoId: personRow.modelData.mri || "" }
                     Text {
                         x: 60; y: 7; width: parent.width - 68
@@ -475,7 +492,7 @@ Rectangle {
                 visible: !row.heading && !row.now
                 anchors.fill: parent
                 readonly property var m: row.modelData
-                Rectangle { anchors.fill: parent; color: cardHover.hovered ? pane.th.rowHover : "transparent" }
+                Rectangle { id: cardFill; anchors.fill: parent; color: cardHover.hovered ? pane.th.rowHover : "transparent" }
                 HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: pane.openMeeting(pane.withOrganizer(card.m)) }
                 Rectangle {
@@ -536,7 +553,7 @@ Rectangle {
                     visible: items.length > 0
                     x: card.width - 17 - width; y: 13; width: 32; height: 25; radius: 4
                     color: moreHover.hovered || moreMenu.opened ? pane.th.hover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 16; color: pane.th.onFill(moreButton, pane.th.textStrong) }
+                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 16; color: pane.th.onFill([moreButton, cardFill], pane.th.textStrong) }
                     HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: moreMenu.open() }
                     ToolTip.visible: moreHover.hovered && !moreMenu.opened; ToolTip.delay: 500; ToolTip.text: qsTr("More options")
@@ -614,6 +631,7 @@ Rectangle {
         return {
             width: width, dateChoice: dateChoice, organizer: organizer ? organizer.name : "",
             people: organizerPop.opened ? organizerPop.people.map(p => p.name) : [],
+            marked: organizerPop.opened && organizerPop.people[organizerPop.current] ? organizerPop.people[organizerPop.current].name : "",
             meetings: meetings.map(m => [m.subject, m.start, isMine(m), !!m.join_url, invitedBy(m)])
         }
     }

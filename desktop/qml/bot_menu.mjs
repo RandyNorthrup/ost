@@ -12,8 +12,9 @@ export function opens(bot, configEnabled) {
 }
 
 /// The menu's rows for what's typed after the bot (`query`): its commands
-/// that start with it (`{kind: "command", name, mail}`), then, for a bot
-/// with a configuration, Teams' Settings item whatever is typed (`In`
+/// that start with it (`{kind: "command", key, name, mail}`; two may have
+/// one name, so `key` is the command's place in the bot's list), then, for a
+/// bot with a configuration, Teams' Settings item whatever is typed (`In`
 /// pushes it after the commands without checking the query), with
 /// `settings: true`. `texts` holds the Settings item's title and
 /// description (extensibility bot_configuration_settings_option_title and
@@ -22,10 +23,10 @@ export function rows(menu, query, configEnabled, texts) {
     if (!menu) return [];
     const ql = String(query || "").replace(/\u00a0/g, " ").toLowerCase();
     const out = (menu.commands || [])
-        .filter(c => !ql || String(c.title).toLowerCase().startsWith(ql))
-        .map(c => ({ kind: "command", name: c.title, mail: c.description || "" }));
+        .map((c, i) => ({ kind: "command", key: String(i), name: c.title, mail: c.description || "" }))
+        .filter(r => !ql || String(r.name).toLowerCase().startsWith(ql));
     if (configEnabled && menu.configuration)
-        out.push({ kind: "command", settings: true, name: texts.title, mail: texts.description });
+        out.push({ kind: "command", key: "settings", settings: true, name: texts.title, mail: texts.description });
     return out;
 }
 

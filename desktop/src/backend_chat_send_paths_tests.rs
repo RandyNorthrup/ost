@@ -651,8 +651,8 @@ fn every_send_way_checks_for_a_lost_picture() {
         ("backend_chat.rs", "clip_send_html"), // send_clip, after its upload step
         ("backend_chat.rs", "sent_len"),    // a size, nothing sent
         ("backend_chat.rs", "compose_too_large"), // a size, nothing sent
-        // Edits of a sent or scheduled message: their edit form, not a
-        // box's new message.
+        // Edits of a sent or scheduled message: each checks itself
+        // (edit_picture_lost, TASK-1108).
         ("backend_chat.rs", "edit_message_rich"),
         ("backend_chat.rs", "edit_message_with"),
         ("backend_chat.rs", "edit_scheduled"),
@@ -660,11 +660,29 @@ fn every_send_way_checks_for_a_lost_picture() {
         ("backend.rs", "draft_teams_form"),
         // The share dialog's note: a text box with no pictures.
         ("backend_files.rs", "share_action"),
-        // A test of the box's export (TASK-1171): HTML compared, nothing sent.
+        // Tests of the box's export (TASK-1171): HTML compared, nothing sent.
         (
             "rich_text.rs",
             "nested_lists_keep_their_structure_every_way_out",
         ),
+        (
+            "rich_text.rs",
+            "a_table_gains_no_empty_line_however_often_it_is_edited",
+        ),
+        (
+            "rich_text.rs",
+            "a_quote_stays_a_quote_however_often_it_is_edited",
+        ),
+        (
+            "rich_text.rs",
+            "a_mention_in_a_quote_stays_a_mention_of_the_same_person",
+        ),
+        (
+            "rich_text.rs",
+            "an_edited_reply_keeps_its_reply_quote_as_sent",
+        ),
+        ("rich_text.rs", "blank_lines_come_back_from_every_edit"),
+        ("rich_text.rs", "sent"),
     ];
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut seen = 0;
@@ -849,6 +867,30 @@ fn a_clips_send_clears_only_the_draft_it_had_at_send() {
     assert!(rich.contains("draft_still_at_send("), "{rich}");
 }
 
+/// A message that isn't its chat's draft (New chat's first one) leaves the
+/// draft on the other ways out of the box too: plain text and a clip's
+/// message say so to the send, and opening another chat forgets it
+/// (TASK-1071; the rich way: a_rich_send_that_isnt_the_chats_draft_leaves_it).
+#[test]
+fn plain_text_and_a_clip_that_arent_the_draft_leave_it() {
+    let plain = body_of("send_message");
+    let clip = body_of("send_with_clip");
+    for (body, takes) in [
+        (
+            &plain,
+            "            compose,\n            done,\n            None,\n",
+        ),
+        (&clip, "media_json, compose, done)"),
+    ] {
+        let at = body.find("let done = !compose.keeps_draft;").unwrap();
+        assert!(at > body.find("take_compose()").unwrap(), "{body}");
+        assert!(body[at..].contains(takes), "{body}");
+    }
+    let src = include_str!("backend_chat.rs");
+    let reset = src.find(".next_schedule_ms = None;").unwrap();
+    assert!(src[reset..reset + 120].contains(".next_keeps_draft = false;"));
+}
+
 /// A message with a card picked from an app (no link: the box can't make
 /// it again from its text) that comes back to its box says so: rich and
 /// window messages (rich_back), clip messages (clip_back) and channel
@@ -870,27 +912,15 @@ fn a_message_back_without_its_apps_card_says_so() {
     let mut chat = ChatRust::showing_for_tests(CHAT);
     chat.next_app_card = Some(picked());
     let send = chat.rich_send(BOX_HTML.into(), Vec::new()).unwrap();
-    assert_eq!(chat.rich_back(send).unwrap().draft["appCardLost"], true);
+    assert_eq!(chat.rich_back(send).draft["appCardLost"], true);
     chat.next_app_card = Some(picked());
     let send = chat.window_send(OTHER.into(), BOX_HTML.into(), Vec::new(), None);
-    assert_eq!(chat.rich_back(send).unwrap().draft["appCardLost"], true);
+    assert_eq!(chat.rich_back(send).draft["appCardLost"], true);
     chat.next_app_card = Some(linked());
     let send = chat.rich_send(BOX_HTML.into(), Vec::new()).unwrap();
-    assert!(
-        chat.rich_back(send)
-            .unwrap()
-            .draft
-            .get("appCardLost")
-            .is_none()
-    );
+    assert!(chat.rich_back(send).draft.get("appCardLost").is_none());
     let send = chat.rich_send(BOX_HTML.into(), Vec::new()).unwrap();
-    assert!(
-        chat.rich_back(send)
-            .unwrap()
-            .draft
-            .get("appCardLost")
-            .is_none()
-    );
+    assert!(chat.rich_back(send).draft.get("appCardLost").is_none());
     // A clip message.
     let media = serde_json::to_string(&[pasted(false)]).unwrap();
     let compose = super::Compose {
@@ -936,4 +966,27 @@ fn a_message_back_without_its_apps_card_says_so() {
     assert!(b.contains("core_folder_toast("), "{b}");
     assert!(b.contains("\"error\""), "{b}");
     assert!(!b.contains("core_status"), "{b}");
+}
+
+/// A link's app card goes to the box of the chat it was asked from: every
+/// answer names the link, that chat and the card, in the signal's order (all
+/// three are strings; ComposeBox.onAppLinkCardFetched, TASK-1068).
+#[test]
+fn a_links_card_is_answered_with_the_chat_it_was_asked_from() {
+    let src = include_str!("backend_chat.rs");
+    let flat = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let src = flat(src);
+    assert_eq!(
+        src.matches(".app_link_card_fetched(").count(),
+        src.matches(
+            ".app_link_card_fetched( QString::from(url.as_str()), \
+             QString::from(chat.as_str()), QString::from(json.as_str()), )"
+        )
+        .count(),
+    );
+    assert_eq!(src.matches(".app_link_card_fetched(").count(), 2);
+    assert!(src.contains(
+        "fn app_link_card_fetched( self: Pin<&mut ChatBackend>, \
+         url: QString, chat_id: QString, json: QString, );"
+    ));
 }

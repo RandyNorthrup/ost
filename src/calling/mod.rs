@@ -19,6 +19,7 @@ pub mod audio_test;
 pub mod breakout;
 pub mod call_account;
 pub mod call_health;
+pub mod call_links;
 pub mod call_monitor;
 pub mod call_request;
 pub mod call_test;
@@ -128,8 +129,11 @@ pub mod transcript;
 pub mod turn;
 pub mod twcc;
 pub mod ubar;
+pub mod update_order;
 #[cfg(all(feature = "video", target_os = "linux"))]
 pub mod vaapi;
+#[cfg(all(test, feature = "video", target_os = "linux"))]
+mod vaapi_gpu_tests;
 #[cfg(all(feature = "video", target_os = "linux"))]
 pub mod vaapi_h264;
 #[cfg(all(feature = "video", target_os = "linux"))]
@@ -263,6 +267,10 @@ pub struct CallNotification {
     /// a join's response has them.
     #[serde(skip)]
     pub conversation: Option<serde_json::Value>,
+    /// That join as it was sent: our participant and the callbacks it
+    /// registered, for UpdateConversationLinks (TASK-1041).
+    #[serde(skip)]
+    pub joined: Option<call_links::Joined>,
 }
 
 /// Simple call lifecycle state.

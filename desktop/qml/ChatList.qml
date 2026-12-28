@@ -586,13 +586,15 @@ Rectangle {
     function dragEnd() {
         if (drag && !dragCancelled && dropAt) {
             if (drag.slots) root.dropToSlot(drag)
-            else commitOrder(drag.group, dropAt.order)
+            else commitOrder(drag.group, dropAt.order, drag.key)
         }
         drag = null; dropAt = null; dragCancelled = false
     }
-    function commitOrder(group, order) {
+    /// (`key`: the row that moved. A team's move is made again in the
+    /// order the service has now, so its save says which team it was.)
+    function commitOrder(group, order, key) {
         console.warn("REORDER", group, JSON.stringify(order))
-        if (group === "teams") root.backendRef.reorderTeams(JSON.stringify(order))
+        if (group === "teams") root.backendRef.reorderTeams(JSON.stringify(order), key)
         else if (group === "sections") root.backendRef.folderAction("reorder-sections", JSON.stringify({ order: order }))
         else root.backendRef.folderAction("reorder", JSON.stringify({ id: group, order: order }))
     }
@@ -611,7 +613,7 @@ Rectangle {
         const i = o.indexOf(reorderKey), j = i + d
         if (i < 0 || j < 0 || j >= o.length) return
         o.splice(i, 1); o.splice(j, 0, reorderKey)
-        commitOrder(reorderGroup, o)
+        commitOrder(reorderGroup, o, reorderKey)
     }
     function reordering(group, key) { return reorderGroup === group && reorderKey === key && !!key }
     // Teams fold up while one moves (dragged, or Start reordering).
@@ -760,7 +762,7 @@ Rectangle {
         if (k.at === k.from || k.at < 0 || k.from < 0 || !k.slots[k.at] || !k.slots[k.from]) return
         const s = k.slots[k.at], from = k.slots[k.from]
         const fromId = from.folder && (from.folder.kind === "Favorites" || root.isUsers(from.folder)) ? from.folder.id : ""
-        if (k.kind === "team") { const o = s.order.slice(); o.splice(s.index, 0, k.key); root.commitOrder("teams", o); return }
+        if (k.kind === "team") { const o = s.order.slice(); o.splice(s.index, 0, k.key); root.commitOrder("teams", o, k.key); return }
         if (s.home) { root.backendRef.folderAction("remove", JSON.stringify({ item: k.key, from: fromId })); return }
         if (fromId === s.folder.id && s.group) { const o = s.order.slice(); o.splice(s.index, 0, k.key); root.commitOrder(s.group, o); return }
         root.backendRef.folderAction("move", JSON.stringify({ item: k.key, to: s.folder.id, from: fromId, index: s.whole ? 0 : s.index }))
@@ -2124,13 +2126,14 @@ Rectangle {
             Component.onCompleted: root.rowsForTest["seeAllTeams"] = seeAllRow
             Component.onDestruction: if (root.rowsForTest["seeAllTeams"] === seeAllRow) delete root.rowsForTest["seeAllTeams"]
             Rectangle {
+                id: seeAllFill
                 x: 16; width: parent.width - 32; height: 28; radius: root.th.radius
                 color: root.yourTeamsOpen ? root.th.selected : "transparent"
                 border.color: root.ringColor; border.width: root.ringOn("seeAllTeams") ? 2 : 0
             }
             Text {
                 // (Channels only: "See all your teams and channels".)
-                x: 31; y: 4; textFormat: Text.PlainText; text: (parent.parent as RowLoader)?.row?.flat ? qsTr("See all your teams and channels") : qsTr("See all your teams"); font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.brand
+                x: 31; y: 4; textFormat: Text.PlainText; text: (parent.parent as RowLoader)?.row?.flat ? qsTr("See all your teams and channels") : qsTr("See all your teams"); font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.onFill(seeAllFill, root.th.brand)
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.openYourTeams() }
                 Accessible.role: Accessible.Link; Accessible.name: text
@@ -2343,7 +2346,7 @@ Rectangle {
             padding: 24
             closePolicy: Popup.CloseOnEscape
             background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-            Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
+            Overlay.modal: Rectangle { color: root.th.dialogScrim }
             contentItem: Column {
                 spacing: 16
                 Text {
@@ -2612,7 +2615,7 @@ Rectangle {
                     photoId: sr.modelData.type === "chat" ? (sr.modelData.chat.peerMri || "") : sr.modelData.type === "community" ? "" : "team:" + sr.modelData.team.id
                     group: sr.modelData.type === "chat" && sr.modelData.chat.isGroup === true && !sr.modelData.chat.peerMri
                 }
-                Text { x: 48; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - 12; elide: Text.ElideRight; textFormat: Text.PlainText; text: sr.itemName; font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text }
+                Text { x: 48; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - 12; elide: Text.ElideRight; textFormat: Text.PlainText; text: sr.itemName; font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.onFill(sr, root.th.text) }
                 HoverHandler { id: srHover; cursorShape: Qt.PointingHandCursor }
                 // (Opened by its own name: a channel's shown title can be its
                 // team's, or carry the team.)
@@ -2660,7 +2663,6 @@ Rectangle {
         if (at === "0" || Date.now() - new Date(at).getTime() > 7 * 864e5) return false
         return collab.hasUserVisitedSettings !== true
     }
-    Connections { target: Backends.core; function onSignedInChanged() { if (root.appBackend.signedIn) Backends.settings.loadSettings() } }
     function stamp(t) {
         if (!t) return ""
         const d = new Date(t), n = new Date()
@@ -2794,7 +2796,7 @@ Rectangle {
                     width: 6; height: 6; radius: 3
                     color: root.th.hc("#C8C6C4", "#000000")
                     SequentialAnimation on color {
-                        running: row.twoLine && row.typingHere
+                        running: dot.visible
                         loops: Animation.Infinite
                         PauseAnimation { duration: dot.index * 200 }
                         ColorAnimation { to: root.th.brand; duration: 200 }
@@ -3070,7 +3072,7 @@ Rectangle {
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: custText.implicitWidth + 8; height: 18; radius: 4
                                         color: "transparent"; border.color: root.th.divider; border.width: 0.67
-                                        Text { id: custText; anchors.centerIn: parent; text: qsTr("Customized"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+                                        Text { id: custText; anchors.centerIn: parent; text: qsTr("Customized"); font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(nChoice, root.th.textSecondary) }
                                     }
                                 }
                                 Text { width: 232; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: nChoice.modelData.hint; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.onFill(nChoice, root.th.textSecondary) }
@@ -3412,7 +3414,7 @@ Rectangle {
         activeFocusOnTab: true
         FluentIcon { anchors.centerIn: parent; name: rbButton.up ? "arrow-up-20" : "arrow-down-20"; size: 20; color: root.th.onFill(rbButton, root.th.textStrong) }
         HoverHandler { id: rbHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: { rbButton.forceActiveFocus(); root.reorderStep(rbButton.up ? -1 : 1) } }
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: { rbButton.forceActiveFocus(); root.reorderStep(rbButton.up ? -1 : 1) } }
         Keys.onReturnPressed: root.reorderStep(rbButton.up ? -1 : 1)
         Keys.onSpacePressed: root.reorderStep(rbButton.up ? -1 : 1)
         Accessible.role: Accessible.Button
@@ -3715,7 +3717,11 @@ Rectangle {
         signal seeReadRequested(Item anchor)
         function openKeyMenu() { sh.menuRequested(hcFill4.x, hcFill4.y + hcFill4.height) }
         readonly property bool seeReadOpen: seeReadPopup.opened && !!root.seeReadSection && "sec:" + root.sectionKey(root.seeReadSection) === sh.navId
-        readonly property bool showButtons: shHover.hovered || root.kbOn(sh.navId) || seeReadOpen
+        /// Its ··· menu is up: the buttons stay, as a row's (TASK-1249).
+        readonly property bool moreOpen: sectionMenu.opened && !!root.menuSection && "sec:" + root.sectionKey(root.menuSection) === sh.navId
+        readonly property bool showButtons: shHover.hovered || root.kbOn(sh.navId) || seeReadOpen || moreOpen
+        readonly property Item moreForTest: hcFill4
+        readonly property Item moreIconForTest: hcIcon4
         width: list.width; height: 28
         // (Teams 26334, testpc2 2026-12-22: a section header hovers as every
         // tree row, its fui-TreeItemLayout white at 0.7 in Light over the
@@ -3782,7 +3788,7 @@ Rectangle {
             color: srbHover.hovered ? root.th.hover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: "eye-20"; size: 20; color: root.th.onFill(seeReadButton, sh.seeReadOpen ? root.th.brand : root.th.textStrong) }
             HoverHandler { id: srbHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: sh.seeReadRequested(seeReadButton) }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: sh.seeReadRequested(seeReadButton) }
             ToolTip.visible: srbHover.hovered
             ToolTip.delay: 600
             ToolTip.text: qsTr("See read")
@@ -3794,10 +3800,10 @@ Rectangle {
             visible: sh.hasMenu && sh.showButtons
             x: parent.width - 16 - 32; y: 2; width: 24; height: 23.3; radius: 4
             color: smHover.hovered ? root.th.hover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFill4, root.th.textStrong) }
+            FluentIcon { id: hcIcon4; anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFill4, sh.moreOpen ? root.th.brand : root.th.textStrong) }
             FocusRing { visible: root.moreRingOn(sh.navId) }
             HoverHandler { id: smHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: sh.menuRequested(parent.x, parent.y + parent.height) }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: sh.menuRequested(parent.x, parent.y + parent.height) }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("More section options")
         }

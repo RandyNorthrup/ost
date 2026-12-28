@@ -1248,7 +1248,7 @@ pub async fn thumbnail_sized(
     if bytes.is_empty() {
         return Ok(None);
     }
-    std::fs::write(&path, &bytes)?;
+    crate::private_fs::write_private(&path, &bytes)?;
     Ok(Some(path))
 }
 
@@ -1681,10 +1681,7 @@ pub async fn location_picture(
     if bytes.is_empty() {
         bail!("No logo");
     }
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    std::fs::write(&path, &bytes)?;
+    crate::private_fs::write_private(&path, &bytes)?;
     Ok(serde_json::json!({ "path": format!("file://{}", path.display()) }))
 }
 

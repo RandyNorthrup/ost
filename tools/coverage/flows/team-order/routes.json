@@ -1,0 +1,95 @@
+[
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats",
+  "json": {
+   "conversations": [],
+   "_metadata": {}
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=msnp24Equivalent",
+  "json": {
+   "conversations": [],
+   "_metadata": {}
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://teams.microsoft.com/api/csa/amer/api/v1/teams/users/me/teams?",
+  "json": [
+   {
+    "id": "19:flowa@thread.tacv2",
+    "displayName": "Flow team A",
+    "channels": [
+     {
+      "id": "19:flowa@thread.tacv2",
+      "displayName": "General",
+      "isGeneral": true,
+      "groupId": "66666666-0000-4000-8000-000000000001",
+      "isFavorite": true,
+      "isMessageRead": true
+     }
+    ]
+   },
+   {
+    "id": "19:flowb@thread.tacv2",
+    "displayName": "Flow team B",
+    "channels": [
+     {
+      "id": "19:flowb@thread.tacv2",
+      "displayName": "General",
+      "isGeneral": true,
+      "groupId": "66666666-0000-4000-8000-000000000002",
+      "isFavorite": true,
+      "isMessageRead": true
+     }
+    ]
+   },
+   {
+    "id": "19:flowc@thread.tacv2",
+    "displayName": "Flow team C",
+    "channels": [
+     {
+      "id": "19:flowc@thread.tacv2",
+      "displayName": "General",
+      "isGeneral": true,
+      "groupId": "66666666-0000-4000-8000-000000000003",
+      "isFavorite": true,
+      "isMessageRead": true
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties",
+  "json": {
+   "teamsOrder": "[{\"teamId\":\"19:flowa@thread.tacv2\",\"order\":0},{\"teamId\":\"19:flowb@thread.tacv2\",\"order\":1},{\"teamId\":\"19:flowc@thread.tacv2\",\"order\":2}]"
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties",
+  "phase": "elsewhere",
+  "json": {
+   "teamsOrder": "[{\"teamId\":\"19:flowc@thread.tacv2\",\"order\":0},{\"teamId\":\"19:flowa@thread.tacv2\",\"order\":1},{\"teamId\":\"19:flowb@thread.tacv2\",\"order\":2}]"
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties",
+  "phase": "broken",
+  "status": 500,
+  "json": {
+   "message": "flow"
+  }
+ },
+ {
+  "method": "PUT",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties",
+  "json": {}
+ }
+]

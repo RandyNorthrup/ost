@@ -6,6 +6,7 @@ import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
+import "mark_key.mjs" as MarkKey
 
 // Teams' new chat form (measured on Teams web, 2026-11-16; the spec is
 // docs/spec/chat-list-and-header.md §2.4):
@@ -100,7 +101,7 @@ Rectangle {
     /// Show the refusal for `people` ([{id, name, mail}]) and `topic`;
     /// `message`: one message() or a JSON list of them.
     function showRefused(people, topic, message) {
-        picked = people; nameField.text = topic || ""; naming = !!topic
+        picked = people; awaited = []; nameField.text = topic || ""; naming = !!topic
         field.text = ""; suggestOpen = false
         let m = []
         try { m = message ? JSON.parse(message) : [] } catch (e) { m = [] }
@@ -133,8 +134,8 @@ Rectangle {
     /// An empty form (shown afresh, or filled by a new-chat link).
     function reset() {
         refused = null
-        picked = []; naming = false; field.text = ""; nameField.text = ""; compose.clear(); clearAttachments()
-        highlight = -1; suggestOpen = true; field.forceActiveFocus()
+        picked = []; awaited = []; naming = false; field.text = ""; nameField.text = ""; compose.clear(); clearAttachments()
+        markedKey = ""; suggestOpen = true; field.forceActiveFocus()
         root.search("")
     }
 
@@ -142,18 +143,18 @@ Rectangle {
         if (p.chat) { root.openChat(p.id, p.name); return }
         // A distribution list or group: its people join the To: line
         // (Teams' chat with a group, allowChatWithGroup).
-        if (p.kind === "dl") { root.backendRef.channelAction("group-people", "", "", p.id); field.text = ""; root.search(""); highlight = -1; field.forceActiveFocus(); return }
+        if (p.kind === "dl") { root.askPeople("group-people", "", "", p.id); field.text = ""; root.search(""); markedKey = ""; field.forceActiveFocus(); return }
         // A tag: its people join the To: line (Teams' teamTagResults; OST
         // Test 2 picking "OST test tag (OST Test Team)" got OST Test 1).
         if (p.kind === "tag") {
             const t = JSON.parse(root.backendRef.teamsJson || "[]").find(x => x.thread_id === p.team)
-            if (t) { root.pendingTag = p.id; root.backendRef.channelAction("tag-members", t.id, t.thread_id, p.id) }
-            field.text = ""; root.search(""); highlight = -1; field.forceActiveFocus(); return
+            if (t) root.askPeople("tag-members", t.id, t.thread_id, p.id)
+            field.text = ""; root.search(""); markedKey = ""; field.forceActiveFocus(); return
         }
         if (!picked.some(x => x.id === p.id)) picked = picked.concat([{ id: p.id, name: (p.plain_name || p.name), mail: p.guest || p.external ? (p.sub || "") : (p.upn || p.mail || ""), external: p.external === true }])
         field.text = ""
         root.search("")
-        highlight = -1
+        markedKey = ""
         field.forceActiveFocus()
     }
     // Teams bolds what was typed where a word starts with it, in the name
@@ -177,26 +178,36 @@ Rectangle {
         function onChannelActionResultChanged() {
             if (!root.visible) return
             const r = JSON.parse(root.backendRef.channelActionResult || "{}")
-            const tag = r.op === "tag-members" && r.ok && root.pendingTag !== "" && r.data.tag === root.pendingTag
-            if (tag) root.pendingTag = ""
-            if (!tag && (r.op !== "group-people" || !r.ok)) return
+            if (!r.ok || (r.op !== "group-people" && r.op !== "tag-members")) return
+            const id = r.op === "tag-members" ? r.data.tag : r.data.group
+            const mine = root.awaited.find(a => a.op === r.op && a.channel === r.channel && a.id === id)
+            if (!mine) return
+            root.awaited = root.awaited.filter(a => a !== mine)
             const me = (root.chats.find(c => c.isSelf) || {}).peerMri || ""
             const add = (r.data.people || []).filter(x => x.mri && x.mri !== me).map(x => ({ id: x.mri.replace(/^8:orgid:/, ""), name: x.name, mail: x.mail || "" }))
                 .filter(x => !root.picked.some(y => y.id === x.id))
             root.picked = root.picked.concat(add)
         }
     }
-    /// The tag picked, its people on their way (tag-members).
-    property string pendingTag: ""
+    /// The groups and tags picked here, their people on their way: {op,
+    /// channel, id}. Every form hears every answer, also to the Add members
+    /// dialog's groups: only these join, and none once the form starts over
+    /// or shows a refused message's people (TASK-0959;
+    /// tst_new_chat_group_people.qml).
+    property var awaited: []
+    function askPeople(op, team, channel, id) {
+        awaited = awaited.concat([{ op: op, channel: channel, id: id }])
+        root.backendRef.channelAction(op, team, channel, id)
+    }
     function unpick(id) { picked = picked.filter(x => x.id !== id) }
     /// What the compose box holds, for the chat's own box to send
-    /// (Conversation.adoptAndSend): {text, html, media, importance, files,
-    /// cloud, clip}; "" when there is nothing to send.
+    /// (Conversation.adoptAndSend): {text, html, media, preview, importance,
+    /// files, cloud, clip}; "" when there is nothing to send.
     function message() {
         const d = compose.draftState()
         const text = compose.plainText()
         const m = {
-            text: text, html: text.trim() ? compose.formattedText() : "", media: compose.mediaInUse(),
+            text: text, html: text.trim() ? compose.formattedText() : "", media: compose.mediaInUse(), preview: compose.previewAtSend(),
             importance: compose.importance, files: root.externalPicked ? [] : root.pendingFiles, cloud: root.externalPicked ? [] : cloudAttach.pending, clip: root.externalPicked ? null : compose.videoClip
         }
         const empty = !text.trim() && m.media.length === 0 && m.files.length === 0 && m.cloud.length === 0 && !m.clip
@@ -257,8 +268,27 @@ Rectangle {
     readonly property var suggestions: (field.text.length > 0
         ? (typedItems !== null ? typedItems : root.people.map(p => ({ id: p.id, name: p.name, sub: p.mail || "" })))
         : zeroItems).filter(p => !root.picked.some(x => x.id === p.id))
-    /// The row Up / Down reached (-1: none; Return then takes the first).
-    property int highlight: -1
+    /// The suggestion Up / Down went to, by its kind and id ("": none;
+    /// Return then takes the first). The service's answer replaces the
+    /// interim list after the typing, and Return picks the one marked, not
+    /// whoever took its row (TASK-1272).
+    property string markedKey: ""
+    function keyOf(p) { return (p.kind || (p.chat ? "chat" : "person")) + ":" + p.id }
+    readonly property int highlight: markedKey ? MarkKey.at(suggestions, markedKey, keyOf) : -1
+    function move(step) {
+        if (!suggestions.length) return
+        const i = highlight < 0 ? 0 : Math.max(0, Math.min(suggestions.length - 1, highlight + step))
+        markedKey = keyOf(suggestions[i])
+    }
+    /// Gone from a new answer, Return only marks the first (announced); a
+    /// second Return picks it.
+    function enter() {
+        const e = MarkKey.enter(suggestions, markedKey, keyOf)
+        if (!e) return
+        if (e.take !== undefined) { pick(suggestions[e.take]); return }
+        markedKey = keyOf(suggestions[0])
+        field.Accessible.announce(suggestions[0].plain_name || suggestions[0].name)
+    }
     /// Esc closes the suggestions first; typing or a click shows them again.
     property bool suggestOpen: true
     readonly property bool suggesting: field.activeFocus && suggestOpen && suggestions.length > 0
@@ -357,13 +387,13 @@ Rectangle {
                     color: root.th.text
                     background: Item {}
                     focus: true
-                    onTextEdited: { root.suggestOpen = true; root.highlight = -1; debounce.restart() }
+                    onTextEdited: { root.suggestOpen = true; root.markedKey = ""; debounce.restart() }
                     onActiveFocusChanged: if (activeFocus) root.suggestOpen = true
                     Keys.onEscapePressed: { if (root.suggesting) root.suggestOpen = false; else root.cancelled() }
-                    Keys.onDownPressed: if (root.suggesting) root.highlight = Math.min(root.suggestions.length - 1, root.highlight + 1)
-                    Keys.onUpPressed: if (root.suggesting) root.highlight = Math.max(0, root.highlight - 1)
+                    Keys.onDownPressed: if (root.suggesting) root.move(1)
+                    Keys.onUpPressed: if (root.suggesting) root.move(-1)
                     Keys.onReturnPressed: {
-                        if (root.suggesting) root.pick(root.suggestions[Math.max(0, Math.min(root.highlight, root.suggestions.length - 1))])
+                        if (root.suggesting) root.enter()
                         else if (root.picked.length > 0) compose.focusEditor()
                     }
                     Keys.onPressed: e => {
@@ -670,6 +700,7 @@ Rectangle {
             if (compose.videoClip) {
                 if (compose.videoClip.path) Backends.core.removeRecorderFile(compose.videoClip.path)
                 if (compose.videoClip.spec) for (const sg of compose.videoClip.spec.segments) Backends.core.removeRecorderFile(sg.path)
+                if (compose.videoClip.thumb) Backends.core.removeRecorderFile(compose.videoClip.thumb)
             }
             compose.videoClip = null
         }
@@ -765,13 +796,13 @@ Rectangle {
                         width: 12 + 16 + 2 + guestText.implicitWidth; height: 24; radius: 4
                         color: root.th.pick("#EBEBEB", "#3D3D3D", "transparent")
                         border.width: root.th.highContrast ? 1 : 0; border.color: root.th.text
-                        FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "guest-16-filled"; size: 16; color: root.th.onFill(guestTag, root.th.textSecondary) }
+                        FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "guest-16-filled"; size: 16; color: root.th.onFill([guestTag, person], root.th.textSecondary) }
                         Text {
                             id: guestText
                             x: 24; anchors.verticalCenter: parent.verticalCenter
                             text: qsTr("Guest")
                             font.family: root.th.font; font.pixelSize: root.th.small; font.weight: Font.DemiBold
-                            color: root.th.onFill(guestTag, root.th.textSecondary)
+                            color: root.th.onFill([guestTag, person], root.th.textSecondary)
                         }
                     }
                     // Someone on Teams free found by their address: Teams'

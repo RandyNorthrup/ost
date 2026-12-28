@@ -37,6 +37,7 @@ Item {
         function setNextImportance() { rec("setNextImportance", arguments) }
         function setNextSchedule() { rec("setNextSchedule", arguments) }
         function setNextPost() { rec("setNextPost", arguments) }
+        function setNextKeepsDraft() { rec("setNextKeepsDraft", arguments) }
         // false: refused at the send itself (its time passed since the check).
         property bool clipGoes: true
         function sendWithClip() { rec("sendWithClip", arguments); return clipGoes }
@@ -44,9 +45,12 @@ Item {
         function sendFilesHtml() { rec("sendFilesHtml", arguments) }
         function sendRich() { rec("sendRich", arguments) }
         function sendRichMedia() { rec("sendRichMedia", arguments) }
-        function sendChatWindowFiles() { rec("sendChatWindowFiles", arguments) }
-        function sendChatWindowFilesHtml() { rec("sendChatWindowFilesHtml", arguments) }
-        function sendChatWindowMessage() { rec("sendChatWindowMessage", arguments) }
+        // A chat window's sends give back why they can't write to its
+        // conversation, or "".
+        property string windowSays: ""
+        function sendChatWindowFiles() { rec("sendChatWindowFiles", arguments); return windowSays }
+        function sendChatWindowFilesHtml() { rec("sendChatWindowFilesHtml", arguments); return windowSays }
+        function sendChatWindowMessage() { rec("sendChatWindowMessage", arguments); return windowSays }
         // keepDraftOptions: [chat, options] kept; false when the chat has
         // no draft (`hasDraft`).
         property bool hasDraft: true
@@ -79,13 +83,13 @@ Item {
     readonly property var picture: ({ kind: "pasted", src: "file:///tmp/p.png", path: "file:///tmp/p.png", title: "image" })
     function boxState(extra) {
         return Object.assign({ popout: false, chatId: "19:c@thread.v2", hasFiles: false, fileLines: "", text: "hello", formatted: "<p>hello</p>", editorHtml: "<html><body>hello</body></html>",
-                               media: [], loop: false, loopJson: "", appCardFromApp: false, preview: "", appCard: "", clip: null, quoting: null, importance: "", scheduleAt: 0, post: "" }, extra || {})
+                               media: [], loop: false, loopJson: "", appCardFromApp: false, previewsAllowed: true, preview: "", appCard: "", clip: null, quoting: null, importance: "", scheduleAt: 0, post: "" }, extra || {})
     }
     function names() { return chats.calls.map(c => c[0]) }
 
     TestCase {
         name: "ComposeSend"
-        function init() { chats.refuse = ({}); chats.refuseIf = null; chats.clipGoes = true; chats.calls = []; chats.asked = []; chats.kept = []; chats.hasDraft = true; sender.texts = []; box.emptied = 0; box.paths = [] }
+        function init() { chats.refuse = ({}); chats.refuseIf = null; chats.clipGoes = true; chats.windowSays = ""; chats.calls = []; chats.asked = []; chats.kept = []; chats.hasDraft = true; sender.texts = []; box.emptied = 0; box.paths = [] }
 
         // Refused: nothing sent or staged, the reason given back.
         function refusedKeepsAll(st, kind, why) {
@@ -260,6 +264,30 @@ Item {
             compare(sender.sendFrom(box), "")
             compare(chats.calls.find(c => c[0] === "setNextImportance"), ["setNextImportance", "high"])
             verify(names().indexOf("setNextImportance") < names().indexOf("sendChatWindowFiles"), JSON.stringify(names()))
+        }
+        // A window on a conversation its sends can't write to (a channel's,
+        // from a notification): the send says why, and the box keeps its
+        // text, its files and its draft (before, no answer was taken as
+        // sent, and all of it was gone). Nothing it set stays for the next
+        // message, and a Loop component doesn't go without its files.
+        function test_a_chat_window_whose_send_says_no_keeps_the_text_and_the_files() {
+            const why = "This wasn't sent."
+            const files = { hasFiles: true, fileLines: "/tmp/a.txt\n/tmp/b.txt" }
+            for (const [name, extra] of [["sendChatWindowMessage", { importance: "urgent" }],
+                                         ["sendChatWindowFiles", files],
+                                         ["sendChatWindowFilesHtml", Object.assign({ quoting: root.quote }, files)],
+                                         ["sendChatWindowFiles", Object.assign({ loop: true, loopJson: "{\"itemId\":\"x\"}" }, files)]]) {
+                init()
+                chats.windowSays = why
+                const st = boxState(Object.assign({ popout: true, chatId: "19:c@thread.tacv2" }, extra))
+                box.st = st
+                compare(sender.sendFrom(box), why, name)
+                compare(names().filter(n => n.startsWith("sendChatWindow")), [name])
+                compare(box.emptied, 0, name)
+                compare(box.st, st, name)
+                for (const next of ["setNextUrlPreview", "setNextAppCard", "setNextLoop", "setNextImportance"])
+                    compare(chats.calls.filter(c => c[0] === next).pop(), [next, ""], name + " " + next)
+            }
         }
         // After an Urgent message from a chat's own window its box is back
         // to normal (Conversation.composeWent clears it, the pop-out's too:
@@ -634,6 +662,24 @@ Item {
                     compare(last, [set, ""], k + " " + set)
                     const n = names()
                     verify(n.lastIndexOf(set) > Math.max(...["sendWithClip", "sendFiles", "sendFilesHtml", "sendRich", "sendRichMedia", "sendChatWindowFiles", "sendChatWindowFilesHtml", "sendChatWindowMessage"].map(x => n.lastIndexOf(x))), k + " " + set + " " + JSON.stringify(n))
+                }
+                // (The box's own message is its chat's draft; New chat's
+                // isn't: TASK-1071.)
+                const keeps = chats.calls.filter(c => c[0] === "setNextKeepsDraft").map(c => c[1])
+                compare(keeps, paths[k].popout ? [false] : [false, false], k + " setNextKeepsDraft")
+            }
+        }
+        // A link's preview is fetched only where the chat takes previews
+        // (TASK-1071): asked here, so a message that comes with "fetch" from
+        // elsewhere than the box can't get past it, nor one that doesn't say.
+        function test_a_preview_goes_only_where_the_chat_takes_them() {
+            const forms = { message: {}, rich: { formatted: "<p><b>hello</b></p>" }, window: { popout: true } }
+            for (const k in forms) {
+                for (const [allowed, want] of [[true, "fetch"], [false, ""], [undefined, ""]]) {
+                    init()
+                    box.st = boxState(Object.assign({ preview: "fetch", previewsAllowed: allowed }, forms[k]))
+                    compare(sender.sendFrom(box), "", k)
+                    compare(chats.calls.find(c => c[0] === "setNextUrlPreview"), ["setNextUrlPreview", want], k + " " + allowed)
                 }
             }
         }

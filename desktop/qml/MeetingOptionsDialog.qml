@@ -172,7 +172,7 @@ Popup {
         ProducerOption: { OrganizerAndCoOrganizersOnly: qsTr("Organizer and co-organizers", "reply:meetingsOptions"), OrganizersAndPresentersOnly: qsTr("Organizer, co-organizers, and presenters", "reply:meetingsOptions"), SpecifiedPeople: qsTr("Specific people") },
         AllowMeetingChat: { Enabled: qsTr("On", "calling:kar4y63pl"), Disabled: qsTr("Off"), InMeeting: qsTr("In meeting only") },
         WhoCanStartAnnotations: { ActiveSharer: qsTr("Active sharer", "reply:meetingsOptions"), Everyone: qsTr("Everyone") },
-        AutoRecordAndTranscribeMode: { AutoRecordingAndTranscription: qsTr("Record and transcribe"), AutoTranscriptionOnly: qsTr("Transcribe only", "reply:meetingsOptions"), Off: qsTr("Off") },
+        AutoRecordAndTranscribeMode: { AutoRecordingAndTranscription: qsTr("Record and transcribe"), AutoTranscriptionOnly: qsTr("Transcribe only", "reply:meetingsOptions"), AutoRecordingOnly: qsTr("Record only", "reply:meetingsOptions"), Off: qsTr("Off") },
         WhoCanManageQna: { OrganizersAndCoorganizers: qsTr("Only organizers and co-organizers"), OrganizersAndPresenters: qsTr("Organizers, co-organizers, and presenters") },
         RecorderOption: { OrganizersAndPresentersOnly: qsTr("Organizers, co-organizers, and presenters"), OrganizerAndCoOrganizersOnly: qsTr("Organizers and co-organizers") },
         WhoCanAccessTranscriptAndRecording: { Default: qsTr("Everyone") },
@@ -404,7 +404,7 @@ Popup {
             width: upLabel.implicitWidth + 18; height: 24; radius: 4
             color: upH.hovered ? root.th.rowHover : root.th.surface
             border.color: root.th.brand; border.width: 1
-            Text { id: upLabel; anchors.centerIn: parent; text: qsTr("Upgrade"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.text }
+            Text { id: upLabel; anchors.centerIn: parent; text: qsTr("Upgrade"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(upgradeButton, root.th.text) }
             HoverHandler { id: upH; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.upgrade() }
             Accessible.role: Accessible.Button

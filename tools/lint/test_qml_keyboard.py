@@ -551,6 +551,228 @@ class Accepts(unittest.TestCase):
         self.assertEqual(run({"A": src}), [])
 
 
+class UnusualConstructions(unittest.TestCase):
+    """TASK-0870: what the reviews of #693 found the scanner still misread."""
+
+    BUTTON = "import QtQuick\nItem {\n    Rectangle {\n%s        TapHandler { onTapped: go() }\n    }\n}\n"
+    ALL_FOUR = "Rectangle with a TapHandler: no focus, keys, role, name"
+
+    def test_an_exemption_inside_a_string_is_none(self):
+        for text in (
+            '        property string help: "// keyboard: sample help text"\n',
+            "        property string help: `\n// keyboard: sample help text\n`\n",
+            "        /* // keyboard: an old note, commented out */\n",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual([f[2] for f in run({"A": self.BUTTON % text})], [self.ALL_FOUR])
+
+    def test_an_exemption_inside_a_string_on_the_handlers_line_is_none(self):
+        src = 'import QtQuick\nRectangle {\n    TapHandler { onTapped: say("// keyboard: sample text") }\n}\n'
+        self.assertEqual([f[2] for f in run({"A": src})], [self.ALL_FOUR])
+
+    def test_a_group_marker_inside_a_string_is_none(self):
+        src = (
+            'import QtQuick\nItem {\n    property string help: "// keyboard-group: sample text"\n    Rectangle {\n'
+            '        Accessible.role: Accessible.Button\n        Accessible.name: "Copy"\n'
+            "        TapHandler { onTapped: copy() }\n    }\n}\n"
+        )
+        self.assertEqual([f[2] for f in run({"A": src})], ["Rectangle with a TapHandler: no focus, keys"])
+
+    def test_an_exemption_after_a_quote_in_a_regular_expression_counts(self):
+        text = "        property string t: s.replace(/\"/, '')\n        // keyboard: a decoration\n"
+        self.assertEqual(run({"A": self.BUTTON % text}), [])
+
+    def test_a_javascript_bodys_properties_are_no_bindings(self):
+        keys = KEYS.replace("activeFocusOnTab: true", "%s")
+        for body in (
+            "function metadata() { return { activeFocusOnTab: true } }",
+            "function metadata() {\n        return {\n            activeFocusOnTab: true\n        }\n    }",
+            "property var metadata: ({ activeFocusOnTab: true })",
+            "property var metadata: [{ activeFocusOnTab: true }]",
+            "function set(activeFocusOnTab: bool) { on = activeFocusOnTab }",
+            "property bool on: far ? activeFocusOnTab : near",
+            "property bool on: far ?\n        activeFocusOnTab : near",
+            "property var way: { return { 'KeyNavigation.tab': 1, next: 2 }; KeyNavigation.tab: next }",
+        ):
+            src = "import QtQuick\nRectangle {\n" + keys % body + "    TapHandler { onTapped: go() }\n}\n"
+            with self.subTest(body=body):
+                self.assertEqual([f[2] for f in run({"A": src})], ["Rectangle with a TapHandler: no focus"])
+
+    def test_a_handler_is_not_turned_off_by_a_javascript_body(self):
+        src = (
+            "import QtQuick\nRectangle {\n    TapHandler {\n        function off() { return { enabled: false } }\n"
+            "        onTapped: go()\n    }\n}\n"
+        )
+        self.assertEqual([f[2] for f in run({"A": src})], [self.ALL_FOUR])
+
+    def test_bindings_after_a_javascript_body_or_a_child_still_count(self):
+        src = (
+            "import QtQuick\nRectangle {\n    function f(s) { return s.replace(/[{\"]/g, '}') }\n    Item {}"
+            + KEYS.replace("\n    activeFocusOnTab", " activeFocusOnTab", 1)
+            + "    TapHandler { onTapped: go() }\n}\n"
+        )
+        self.assertEqual(run({"A": src}), [])
+
+    def test_a_reusable_tap_handler_wrapped_in_another_component(self):
+        files = {
+            "Tapper": "import QtQuick\nTapHandler {\n    onTapped: go()\n}\n",
+            "Wrapped": "import QtQuick\nTapper {}\n",
+            "Twice": "import QtQuick\nWrapped {}\n",
+            "A": "import QtQuick\nItem {\n    Rectangle { Wrapped {} }\n    Rectangle { Twice {} }\n}\n",
+        }
+        self.assertEqual(
+            run(files),
+            [
+                ("A.qml", 3, "Rectangle with a Wrapped: no focus, keys, role, name"),
+                ("A.qml", 4, "Rectangle with a Twice: no focus, keys, role, name"),
+            ],
+        )
+
+    def test_a_wrapped_tap_handler_turned_off_on_the_way(self):
+        files = {
+            "Tapper": "import QtQuick\nTapHandler {\n    onTapped: go()\n}\n",
+            "Wrapped": "import QtQuick\nTapper { acceptedButtons: Qt.RightButton }\n",
+            "A": "import QtQuick\nItem {\n    Rectangle { Wrapped {} }\n"
+            "    Rectangle { Wrapped { acceptedButtons: Qt.LeftButton } }\n}\n",
+        }
+        self.assertEqual(run(files), [("A.qml", 4, "Rectangle with a Wrapped: no focus, keys, role, name")])
+
+    def test_a_wrapped_mouse_area_is_reported_once_where_it_is_defined(self):
+        files = {
+            "Clicker": "import QtQuick\nMouseArea {\n    onClicked: go()\n}\n",
+            "Wrapped": "import QtQuick\nClicker {}\n",
+            "A": "import QtQuick\nItem {\n    Wrapped { enabled: on }\n}\n",
+        }
+        self.assertEqual([f[0] for f in run(files)], ["Clicker.qml"])
+
+
+class FocusRings(unittest.TestCase):
+    """A ring bound to visualFocus or focusReason, which only a Control has (TASK-0870 #4)."""
+
+    def rings(self, body, files=None, head="Item {\n"):
+        found = run(dict(files or {}, A="import QtQuick\nimport QtQuick.Controls\n" + head + body + "}\n"))
+        return [(line, detail) for _p, line, detail in found]
+
+    def test_a_ring_on_a_plain_item_or_rectangle(self):
+        for typ in ("Item", "Rectangle"):
+            ring = "Rectangle { visible: b.visualFocus; border.width: 2 }"
+            body = f"    {typ} {{\n        id: b\n        {ring}\n    }}\n"
+            with self.subTest(typ=typ):
+                self.assertEqual(
+                    self.rings(body), [(6, f"Rectangle bound to b.visualFocus: {typ} has none, only a Control does")]
+                )
+
+    def test_the_object_itself_its_parent_and_the_reason(self):
+        for body in (
+            "    Rectangle { border.width: visualFocus ? 2 : 0 }\n",
+            "    Rectangle { border { width: activeFocus && focusReason === Qt.TabFocusReason ? 2 : 0 } }\n",
+            "    Rectangle { Rectangle { visible: parent.visualFocus } }\n",
+            "    Rectangle { id: b; onActiveFocusChanged: ring.shown = b.focusReason !== Qt.MouseFocusReason }\n",
+            "    Rectangle { id: b; Rectangle { visible: b?.visualFocus ?? false } }\n",
+            "    Rectangle { visible: wide ? visualFocus : false }\n",
+            "    Button { Rectangle { visible: visualFocus } }\n",
+        ):
+            with self.subTest(body=body):
+                self.assertEqual(len(self.rings(body)), 1)
+
+    def test_a_ring_on_a_control(self):
+        chip = "import QtQuick\nimport QtQuick.Controls\nAbstractButton {\n    id: root\n"
+        files = {"Chip": chip + "    Rectangle { visible: root.visualFocus }\n    Item { visible: visualFocus }\n}\n"}
+        for body in (
+            "    Button { id: b; background: Rectangle { visible: b.visualFocus } }\n",
+            "    Button { background: Rectangle { visible: parent.visualFocus } }\n",
+            "    Control { id: b; Rectangle { visible: b.focusReason === Qt.TabFocusReason } }\n",
+            "    TextField { id: b; Rectangle { visible: b.focusReason === Qt.TabFocusReason } }\n",
+            "    Chip { id: b; Rectangle { visible: b.visualFocus } }\n",
+            "    ListView { delegate: ItemDelegate { background: Rectangle { visible: visualFocus } } }\n",
+        ):
+            with self.subTest(body=body):
+                self.assertEqual(self.rings(body, files), [])
+
+    def test_a_text_field_has_a_reason_but_no_visual_focus(self):
+        body = "    TextField { id: b; Rectangle { visible: b.visualFocus } }\n"
+        self.assertEqual(len(self.rings(body)), 1)
+
+    def test_a_property_of_its_own(self):
+        for body in (
+            "    Rectangle { id: b; property bool visualFocus: false; Rectangle { visible: b.visualFocus } }\n",
+            "    Rectangle { id: b; property int focusReason; border.width: focusReason ? 2 : 0 }\n",
+            "    Ring { id: b; visualFocus: true; Rectangle { visible: b.visualFocus } }\n",
+        ):
+            with self.subTest(body=body):
+                self.assertEqual(
+                    self.rings(body, {"Ring": "import QtQuick\nItem {\n    property bool visualFocus\n}\n"}), []
+                )
+
+    def test_what_is_not_read_from_an_object_the_check_knows(self):
+        for body in (
+            "    // the ring shows for visualFocus only\n    Item { property string s: 'visualFocus' }\n",
+            "    Item { visible: target.visualFocus }\n",
+            "    Repeater { Rectangle { visible: parent.visualFocus } }\n",
+            "    Item { function f(focusReason) { return focusReason === Qt.TabFocusReason } }\n",
+            "    Item { function f() { const focusReason = g(); return focusReason } }\n",
+        ):
+            with self.subTest(body=body):
+                self.assertEqual(self.rings(body), [])
+
+
+def stops(src):
+    """What stops_that_stick says about one file: [(line, expression)]."""
+    tree = qk.Tree({"desktop/qml/A.qml": src})
+    return [(line, expr) for _path, line, expr in qk.stops_that_stick(tree)]
+
+
+def item(binding, around=""):
+    return f"import QtQuick\nItem {{\n    id: root\n{around}    Item {{\n        id: b\n        {binding}\n    }}\n}}\n"
+
+
+class Stops(unittest.TestCase):
+    """A Tab stop bound to a state lets go once the focus leaves (TASK-1223)."""
+
+    def test_a_state_without_the_focus_in_it(self):
+        for expr in (
+            "root.on",
+            "checked",
+            "!root.grouped",
+            "!!modelData.stop",
+            "enabled && root.on",
+            "enabled || root.on",
+        ):
+            self.assertEqual(stops(item(f"activeFocusOnTab: {expr}")), [(6, expr)])
+
+    def test_with_its_own_active_focus(self):
+        for expr in ("root.on || b.activeFocus", "root.on || activeFocus", "root.tab && (root.on || b.activeFocus)"):
+            self.assertEqual(stops(item(f"activeFocusOnTab: {expr}")), [])
+
+    def test_another_items_active_focus_is_not_its_own(self):
+        self.assertEqual(len(stops(item("activeFocusOnTab: root.on || other.activeFocus"))), 1)
+        self.assertEqual(len(stops(item("activeFocusOnTab: root.on || root.activeFocus"))), 1)
+
+    def test_constants_and_enabled_and_visible_need_nothing(self):
+        for expr in ("true", "false", "enabled", "visible", "b.enabled", "root.enabled", "enabled && visible"):
+            self.assertEqual(stops(item(f"activeFocusOnTab: {expr}")), [])
+
+    def test_another_objects_enabled_is_a_state(self):
+        self.assertEqual(stops(item("activeFocusOnTab: field.enabled")), [(6, "field.enabled")])
+
+    def test_a_binding_over_two_lines_is_read_whole(self):
+        self.assertEqual(stops(item("activeFocusOnTab: root.on\n            || b.activeFocus")), [])
+        self.assertEqual(stops(item("activeFocusOnTab: root.on ||\n            b.activeFocus")), [])
+        # (The next line's own text isn't this binding's.)
+        self.assertEqual(stops(item("activeFocusOnTab: root.on\n        visible: b.activeFocus")), [(6, "root.on")])
+
+    def test_an_item_that_never_keeps_the_focus_says_why(self):
+        self.assertEqual(stops(item("activeFocusOnTab: root.on  // focus-stop: hands the focus on")), [])
+        self.assertEqual(len(stops(item("activeFocusOnTab: root.on  // focus-stop:"))), 1)
+
+    def test_the_line_is_the_items_own_not_that_of_one_inside_it(self):
+        inside = "TextInput { activeFocusOnTab: true }\n        // activeFocusOnTab: root.old\n        "
+        self.assertEqual(stops(item(inside + "activeFocusOnTab: root.on")), [(8, "root.on")])
+
+    def test_no_such_stop_in_the_tree(self):
+        self.assertEqual(qk.stops_that_stick(qk.load_tree()), [])
+
+
 class Baseline(unittest.TestCase):
     def test_above_fails_and_below_is_a_notice(self):
         self.assertEqual(qk.compare({"a.qml": 2}, {"a.qml": 2}), ("", ""))
@@ -589,6 +811,73 @@ class Baseline(unittest.TestCase):
         # Nothing above it (below is allowed: a stale PR merged after a button
         # was fixed elsewhere must not turn main red).
         self.assertEqual(qk.compare(qk.counts(qk.findings(qk.load_tree())), baseline)[0], "")
+
+
+class Modals(unittest.TestCase):
+    """A modal popup takes the keyboard (TASK-1271)."""
+
+    def modals(self, files):
+        tree = qk.Tree({f"desktop/qml/{name}.qml": src for name, src in files.items()})
+        return [(os.path.basename(p), line, typ) for p, line, typ in qk.modals_without_focus(tree)]
+
+    def test_a_modal_popup_without_focus(self):
+        src = "import QtQuick\nItem {\n    Popup {\n        modal: true\n        Item { focus: true }\n    }\n}\n"
+        for own in ("modal: true", "modal: root.big", "modal: true; width: 9", "modal: true; focus: false"):
+            self.assertEqual(self.modals({"A": src.replace("modal: true", own)}), [("A.qml", 3, "Popup")], own)
+
+    def test_focus_or_not_modal_is_fine(self):
+        for own in ("modal: true; focus: true", "modal: false; focus: false", "modal: false", "width: 9"):
+            self.assertEqual(self.modals({"A": "Item { Popup {\n" + own + "\n} }\n"}), [], own)
+
+    def test_other_controls_and_a_qualifier(self):
+        self.assertEqual([t for *_, t in self.modals({"A": "Item { QC.Dialog { modal: true } }\n"})], ["QC.Dialog"])
+        self.assertEqual(self.modals({"A": "Item { Card { modal: true } }\n"}), [])
+
+    def test_a_component_is_named_once_where_modal_stands(self):
+        dlg, use = "Popup {\n    modal: true\n}\n", "Item { Dlg { id: a } Dlg { id: b } }\n"
+        self.assertEqual(self.modals({"Dlg": dlg, "B": use}), [("Dlg.qml", 1, "Popup")])
+        # Every use says it itself: fine. One doesn't: not.
+        said = "Item { Dlg { focus: true } Dlg { focus: true } }\n"
+        self.assertEqual(self.modals({"Dlg": dlg, "B": said}), [])
+        self.assertEqual(self.modals({"Dlg": dlg, "B": said, "C": use}), [("Dlg.qml", 1, "Popup")])
+
+    def test_a_use_that_turns_it_off_or_makes_it_modal(self):
+        good = "Popup {\n    modal: true; focus: true\n}\n"
+        self.assertEqual(self.modals({"Dlg": good, "B": "Item { Dlg { focus: false } }\n"}), [("B.qml", 1, "Dlg")])
+        plain = "Popup {\n    width: 9\n}\n"
+        self.assertEqual(self.modals({"Dlg": plain, "B": "Item { Dlg { modal: true } }\n"}), [("B.qml", 1, "Dlg")])
+
+    def kept(self, files):
+        tree = qk.Tree({f"desktop/qml/{name}.qml": src for name, src in files.items()})
+        return [(os.path.basename(p), line, typ) for p, line, typ in qk.modals_that_keep_their_place(tree)]
+
+    def test_one_that_opens_on_the_button_used_last(self):
+        src = "Item {\n    Popup {\n        modal: true\n        BACK\n        Item { PopupStart {} }\n    }\n}\n"
+        for back in ("", "background: null", "background: Rectangle { radius: 4; FluentSurface { z: -1 } }"):
+            self.assertEqual(self.kept({"A": src.replace("BACK", back)}), [("A.qml", 2, "Popup")], back)
+        for back in (
+            "background: FluentSurface { depth: 64 }",
+            "background: Ost.FluentSurface {}",
+            "background: Rectangle { color: c; PopupStart {} }",
+            "background: Rectangle {\n    Item { }\n    Ost.PopupStart { }\n}",
+        ):
+            self.assertEqual(self.kept({"A": src.replace("BACK", back)}), [], back)
+        self.assertEqual(self.kept({"A": src.replace("BACK", "").replace("true", "false")}), [])
+
+    def test_a_components_background_counts_and_a_uses_own_wins(self):
+        good = "Popup {\n    modal: true\n    background: FluentSurface {}\n}\n"
+        self.assertEqual(self.kept({"Dlg": good, "B": "Item { Dlg { id: a } }\n"}), [])
+        other = "Item { Dlg { background: Rectangle {} } }\n"
+        self.assertEqual(self.kept({"Dlg": good, "B": other}), [("B.qml", 1, "Dlg")])
+        plain = "Popup {\n    background: FluentSurface {}\n}\n"
+        self.assertEqual(self.kept({"Dlg": plain, "B": "Item { Dlg { modal: true } }\n"}), [])
+        bare = "Popup {\n    modal: true\n}\n"
+        self.assertEqual(self.kept({"Dlg": bare, "B": "Item { Dlg { id: a } }\n"}), [("Dlg.qml", 1, "Popup")])
+
+    def test_every_one_in_the_tree_takes_it(self):
+        tree = qk.load_tree()
+        self.assertEqual(qk.modals_without_focus(tree), [])
+        self.assertEqual(qk.modals_that_keep_their_place(tree), [])
 
 
 if __name__ == "__main__":

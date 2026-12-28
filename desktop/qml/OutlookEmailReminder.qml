@@ -40,12 +40,12 @@ Popup {
     property date eventStart: new Date()
     signal saved(var list)
     parent: Overlay.overlay
-    modal: true; padding: 0
+    modal: true; focus: true; padding: 0
     x: (parent.width - width) / 2; y: Math.max(16, (parent.height - height) / 2)
     width: 660; height: 600
     closePolicy: Popup.CloseOnEscape
-    background: Rectangle { radius: 2; color: dlg.th.surface }
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    background: Rectangle { radius: 2; color: dlg.th.surface; PopupStart {} }
+    Overlay.modal: Rectangle { color: dlg.th.dialogScrim }
     property var list: []
     /// The row being edited (-1 a new one, -2 none).
     property int editing: -2

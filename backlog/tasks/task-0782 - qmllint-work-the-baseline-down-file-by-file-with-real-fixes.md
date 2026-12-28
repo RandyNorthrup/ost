@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-13T20:11:00Z'
-updated_date: '2026-12-25T22:14:00Z'
+updated_date: '2026-12-28T01:19:00Z'
 labels:
   - qml
   - lint
@@ -65,4 +65,17 @@ Progress (2026-12-14):
 - The one `readonly property Theme th: theme` per file (about 300 findings) stays, as the floor of this task: CallWindow and PreJoin make their own Theme (dark for "Always use dark theme for calls and meetings"), and every file drawn in them must get that one by context, so a single app-wide Backends.theme would be wrong (coordinator, 2026-12-24).
 
 2026-12-25 (ci, clean-up): worktrees ost-lintdebt, -5, -6 and -8 removed (clean). Waiting work parked as local branches: parked/lint-debt-1 (4a7191eda: AgendaTimerRow pill delegate as an inline component, RecapWindow notes header as LoopPage, SharingControlBar typed theme) and parked/lint-debt-6 (d956fa707: TranscriptPane, CaptionsWindow, TeamActionDialog typed theme); all six files are still in main's qmllint baseline. lint-debt-5 (a subset of -6) and lint-debt-8 (on main as 7ba8756ce) were deleted; shas in the clean-up log.
+
+Built so far (#1083): Main.qml from 847 to 674 findings: typed holders, `as` casts to the real types and qualified reads, no suppression and no bracket indexing. All 14 casts were reached in a second mocked run with 58 checks of their effect, and harness-tests ran 6,094 tests without a failure. Main.qml's second part (#1110), `pragma ComponentBehavior: Bound`, took the rest: it has no finding left and is out of the baseline. Still to come: the start-up time of both parts, compared in the app with a real sign-in.
+
+Part 1 of the medium files (2026-12-27; written with Gemini Neon, reviewed and corrected with Claude): 25 files, 378 -> 60 findings, no baseline entry raised. 17 new QML test files; 85 of the 91 delegates and Loader contents of these files are now made by a test. Not made by one: CallsView's Copilot button of a call's details, CoreAppWindow's Activity, Calls, OneDrive and Events in windows of their own, PostThread's hover bar. The first test that makes CallsView found a binding loop of main's in the voicemail transcript, fixed in a commit of its own. The QML tests have no qmldir, so Mri, Presence and IconCache are no singletons there (a later task). The binary's size wasn't measured.
+
+Built so far (#1119): part 1 of the medium files, 25 files from 378 to 60 findings by CI's qmllint 6.10.2, no baseline entry raised, with 17 new QML test files; the details are in that PR's own note, Part 1 of the medium files. Still to come: part 2 (PreJoin.qml and the files with 2 to 6 findings), and the size of the binary with part 1, which wasn't measured.
+
+The start-up time of Main.qml's two parts (#1083 and #1110), measured on 2026-12-28 on linuxlt by docs/perf/benchmarks.md: main 07b85002e against the same with both parts (886501cb7), two release test-harness builds of each, a real sign-in with 506 chats, six rounds in rotating order; each round a warm start, one under perf stat and a cold one (page cache emptied first). Medians, main and branch:
+- warm, to the chat list: 1,096 and 1,108 ms; to interactive: 1,112 and 1,128 ms;
+- cold, to the chat list: 2,008 and 2,004 ms; to interactive: 2,026 and 2,020 ms;
+- user-space instructions to the first frame: 8,032 and 8,071 million.
+Two builds of the same code differ by up to 45 ms cold and 20 ms warm, so none of this is a measurable change (#4 for Main.qml). Another login on the machine fell into round 6, which is left out; with it the differences are +8 and -6 ms to the chat list, warm and cold. No QML error in any start.
+With the second part OST's binary grew by 212,496 bytes, not stripped (389,223,896 to 389,436,392).
 <!-- SECTION:NOTES:END -->

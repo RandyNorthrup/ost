@@ -66,6 +66,8 @@ and Open in app (OneDrive's wording; not yet seen in Teams).
       Settings stays vertically centered on the sentence, and the dialog grows with it (138 tall with one line, 152 with two).
   - Copy copies the link. The title becomes "Link copied", the box goes, and the dialog shrinks by 32 (138 to 106 tall).
   - With existing access as the default, no link is made: the file's own address is shown, "People with existing access can use the link".
+  - When the link can't be made, the notice says "Couldn't copy link." and "Try again later.", the words of Teams' card
+    for link settings that failed. What SharePoint answered isn't shown (TASK-1248).
 - **Which sheet where** (Teams desktop 26304 on testpc2, OST Test 2, 2026-12-08):
   - A Files view (the OneDrive app's item menu and command bar, a channel's Shared tab, its toolbar's
     Copy link for the folder shown too): OneDrive's file browser opens "Link created" as above, in #616161.

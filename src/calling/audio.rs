@@ -39,7 +39,7 @@ static SPEAKER_VOLUME: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU
 /// Teams' in-call mic meter.
 static MIC_LEVEL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-/// Use these devices (by the names `list_devices` reports) for calls;
+/// Use these devices (by the names `query_device_picture` reports) for calls;
 /// `None` (or a name no longer present) means the system default. Calls
 /// in progress switch to them.
 pub fn set_preferred_devices(input: Option<String>, output: Option<String>) {
@@ -214,18 +214,6 @@ fn all_endpoints(host: &cpal::Host, input: bool) -> Vec<Device> {
         .collect()
 }
 
-/// The names of the audio devices: (microphones, speakers).
-pub fn list_devices() -> (Vec<String>, Vec<String>) {
-    let host = cpal::default_host();
-    let names = |input| {
-        endpoints(&host, input)
-            .iter()
-            .filter_map(device_name)
-            .collect::<Vec<_>>()
-    };
-    (names(true), names(false))
-}
-
 /// The system's default devices' names: (microphone, speaker).
 pub fn default_devices() -> (Option<String>, Option<String>) {
     let host = cpal::default_host();
@@ -268,7 +256,7 @@ fn pick_device(host: &cpal::Host, input: bool) -> Option<Device> {
     }
 }
 
-/// The device of a kind with this name as `list_devices` reports it, else
+/// The device of a kind with this name as `query_device_picture` reports it, else
 /// one the list leaves out whose node name it is; never another. A name
 /// given outside the settings (OST_MIC_DEVICE / OST_SPEAKER_DEVICE) may be
 /// a virtual endpoint the list leaves out, such as PulseAudio's
@@ -300,19 +288,173 @@ fn find_named(host: &cpal::Host, input: bool, name: &str) -> Option<Device> {
     named
 }
 
-/// The microphones a person picks from, as `list_devices` lists them:
-/// (unique device id, name). Names can repeat (two of the same headset);
-/// the id tells them apart.
-pub fn list_input_endpoints() -> Vec<(String, String)> {
-    let host = cpal::default_host();
-    endpoints(&host, true)
+/// The audio devices as one query of the sound server found them.
+#[cfg(target_os = "linux")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DevicePicture {
+    /// The microphones a person picks from: (unique device id, name), before
+    /// the organization's policy picks among them. Names can repeat (two of
+    /// the same headset); the id tells them apart.
+    pub inputs: Vec<(String, String)>,
+    /// The speakers' names.
+    pub outputs: Vec<String>,
+    /// The system's defaults' names.
+    pub default_input: Option<String>,
+    pub default_output: Option<String>,
+    /// The cards with a microphone and a speaker both listed above.
+    pub groups: Vec<super::pw_defaults::DeviceGroup>,
+    /// PipeWire's speakers by name, each with whether it can play spatial
+    /// audio (`spatial::speaker_capable`).
+    pub spatial: Vec<(String, bool)>,
+}
+
+#[cfg(target_os = "linux")]
+impl DevicePicture {
+    /// Teams' isSpatialCapable for the speaker calls use: `chosen`, else the
+    /// system's default. Not for one that isn't there.
+    pub fn plays_spatial(&self, chosen: Option<&str>) -> bool {
+        chosen
+            .or(self.default_output.as_deref())
+            .and_then(|name| self.spatial.iter().find(|s| s.0 == name))
+            .is_some_and(|s| s.1)
+    }
+}
+
+/// Ask the sound server for the audio devices, once for all of them.
+/// `None`: it didn't answer (stopped, stuck, restarting), which says
+/// nothing about the devices. Takes up to `pw_defaults::QUERY_LIMIT` then:
+/// never on the main thread.
+#[cfg(target_os = "linux")]
+pub fn query_device_picture() -> Option<DevicePicture> {
+    use super::pw_defaults::GraphAnswer;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    /// PipeWire has answered in this process: gone after that, it is being
+    /// restarted, and ALSA's own names wouldn't be the devices' ones.
+    static PIPEWIRE_SEEN: AtomicBool = AtomicBool::new(false);
+    match super::pw_defaults::query_graph() {
+        GraphAnswer::Whole(graph) if !graph.nodes.is_empty() => {
+            PIPEWIRE_SEEN.store(true, Ordering::Relaxed);
+            let mut picture = picture_of(&graph);
+            // (A question of its own: a speaker's bus is among its card's
+            // own properties only. Without an answer to it the devices are
+            // known all the same, and no speaker plays spatial audio.)
+            picture.spatial = spatial_speakers(&super::room_devices::audio_endpoints());
+            Some(picture)
+        }
+        GraphAnswer::Unfinished => None,
+        GraphAnswer::Absent if PIPEWIRE_SEEN.load(Ordering::Relaxed) => None,
+        // Without PipeWire, or with one that has no audio at all, cpal
+        // takes ALSA, and so do calls.
+        GraphAnswer::Whole(_) | GraphAnswer::Absent => alsa_picture(),
+    }
+}
+
+/// The devices a person picks from in PipeWire's graph: what
+/// [`all_endpoints`] keeps of cpal's list.
+#[cfg(target_os = "linux")]
+fn picture_of(graph: &super::pw_defaults::Graph) -> DevicePicture {
+    use super::pw_defaults::{AudioNode, Endpoint, group_devices};
+    let real = |n: &&AudioNode| !n.factory.is_empty() && n.factory != "client-node";
+    let input = |n: &&AudioNode| {
+        matches!(
+            n.class.as_str(),
+            "Audio/Source" | "Audio/Source/Internal" | "Stream/Input/Audio"
+        )
+    };
+    let output = |n: &&AudioNode| {
+        matches!(
+            n.class.as_str(),
+            "Audio/Sink"
+                | "Audio/Sink/Internal"
+                | "Audio/Duplex"
+                | "Audio/Duplex/Internal"
+                | "Stream/Output/Audio"
+        )
+    };
+    let described = |name: &Option<String>| {
+        let name = name.as_ref()?;
+        let node = graph.nodes.iter().find(|n| {
+            n.name == *name && matches!(n.class.as_str(), "Audio/Sink" | "Audio/Source")
+        })?;
+        (!node.description.is_empty()).then(|| node.description.clone())
+    };
+    let inputs: Vec<(String, String)> = graph
+        .nodes
         .iter()
-        .filter_map(|d| Some((d.id().ok()?.id().to_string(), device_name(d)?)))
+        .filter(real)
+        .filter(input)
+        .map(|n| (n.name.clone(), n.description.clone()))
+        .collect();
+    let outputs: Vec<String> = graph
+        .nodes
+        .iter()
+        .filter(real)
+        .filter(output)
+        .map(|n| n.description.clone())
+        .collect();
+    let on_cards: Vec<Endpoint> = graph
+        .nodes
+        .iter()
+        .filter(|n| n.class == "Audio/Sink" || n.class == "Audio/Source")
+        .filter(|n| !n.device.is_empty() && !n.description.is_empty())
+        .map(|n| Endpoint {
+            device: n.device.clone(),
+            sink: n.class == "Audio/Sink",
+            description: n.description.clone(),
+        })
+        .collect();
+    let groups = group_devices(&on_cards, &graph.cards)
+        .into_iter()
+        .filter(|g| inputs.iter().any(|(_, n)| *n == g.mic) && outputs.contains(&g.speaker))
+        .collect();
+    DevicePicture {
+        inputs,
+        outputs,
+        default_input: described(&graph.default_source),
+        default_output: described(&graph.default_sink),
+        groups,
+        spatial: Vec::new(),
+    }
+}
+
+/// The speakers among PipeWire's endpoints, each with whether it can play
+/// spatial audio.
+#[cfg(target_os = "linux")]
+fn spatial_speakers(endpoints: &[super::room_devices::Endpoint]) -> Vec<(String, bool)> {
+    endpoints
+        .iter()
+        .filter(|e| e.sink)
+        .map(|e| {
+            // PipeWire leaves audio.channels out for some sinks: stereo then.
+            let channels = if e.channels == 0 { 2 } else { e.channels };
+            let plays = super::spatial::speaker_capable(channels, &e.bus);
+            (e.name.clone(), plays)
+        })
         .collect()
 }
 
+/// ALSA's devices, where there is no PipeWire.
+#[cfg(target_os = "linux")]
+fn alsa_picture() -> Option<DevicePicture> {
+    let host = cpal::host_from_id(cpal::HostId::Alsa).ok()?;
+    Some(DevicePicture {
+        inputs: all_endpoints(&host, true)
+            .iter()
+            .filter_map(|d| Some((d.id().ok()?.id().to_string(), device_name(d)?)))
+            .collect(),
+        outputs: all_endpoints(&host, false)
+            .iter()
+            .filter_map(device_name)
+            .collect(),
+        default_input: host.default_input_device().and_then(|d| device_name(&d)),
+        default_output: host.default_output_device().and_then(|d| device_name(&d)),
+        groups: Vec::new(),
+        spatial: Vec::new(),
+    })
+}
+
 /// The microphone a recording may open: one device by its unique id (as
-/// `list_input_endpoints` gives it), one by name (the settings' and
+/// [`DevicePicture`] gives it), one by name (the settings' and
 /// OST_MIC_DEVICE's way), or the system's default when nothing names one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MicChoice {
@@ -363,7 +505,7 @@ impl ChosenMicCapture {
         })
     }
 
-    /// The opened device's unique id (as `list_input_endpoints` gives it).
+    /// The opened device's unique id (as [`DevicePicture`] gives it).
     pub fn id(&self) -> &str {
         &self.id
     }
@@ -1338,6 +1480,99 @@ mod tests {
             .map(|i| if i % 2 == 0 { 16384 } else { -16384 })
             .collect();
         assert!((rms_level(&half) - 0.5).abs() < 1e-9);
+    }
+
+    /// PipeWire's graph as the settings list it: the devices only, their
+    /// defaults by name, and the cards with both a microphone and a speaker
+    /// in the list.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_graph_becomes_the_devices_a_person_picks_from() {
+        use crate::calling::pw_defaults::{AudioNode, Card, Graph};
+        let node = |name: &str, class: &str, factory: &str, device: &str| AudioNode {
+            name: name.into(),
+            description: format!("{name} described"),
+            class: class.into(),
+            factory: factory.into(),
+            device: device.into(),
+        };
+        let card = |id: &str, name: &str| Card {
+            id: id.into(),
+            name: name.into(),
+            description: format!("{name} described"),
+        };
+        let graph = Graph {
+            nodes: vec![
+                node("speaker", "Audio/Sink", "api.alsa.pcm.sink", "50"),
+                node("mic", "Audio/Source", "api.alsa.pcm.source", "50"),
+                node("headset-out", "Audio/Sink", "api.alsa.pcm.sink", "60"),
+                // Another application's stream, and its own virtual sink.
+                node("music", "Stream/Output/Audio", "client-node", ""),
+                node("recorder", "Stream/Input/Audio", "client-node", ""),
+                // A loopback's end, with no factory.
+                node("remapped", "Audio/Source", "", "60"),
+                node("both-ways", "Audio/Duplex", "support.node", ""),
+                // An effects program's microphone: cpal doesn't list it, so
+                // a call that was to use it would open another one.
+                node("effects", "Audio/Source/Virtual", "support.node", ""),
+            ],
+            cards: vec![
+                card("50", "alsa_card.pci-test"),
+                card("60", "alsa_card.usb-test"),
+            ],
+            default_source: Some("mic".into()),
+            default_sink: Some("gone".into()),
+        };
+        let picture = picture_of(&graph);
+        assert_eq!(picture.inputs, [("mic".into(), "mic described".into())]);
+        assert_eq!(
+            picture.outputs,
+            [
+                "speaker described",
+                "headset-out described",
+                "both-ways described"
+            ]
+        );
+        assert_eq!(picture.default_input.as_deref(), Some("mic described"));
+        assert_eq!(picture.default_output, None);
+        // (The headset's microphone isn't one of the list.)
+        let groups: Vec<_> = picture.groups.iter().map(|g| g.id.as_str()).collect();
+        assert_eq!(groups, ["50"]);
+    }
+
+    /// Spatial audio needs a stereo speaker that isn't Bluetooth: the one
+    /// chosen, else the default, and never one that isn't there.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn spatial_audio_follows_the_speaker_calls_use() {
+        use crate::calling::room_devices::Endpoint;
+        let endpoint = |name: &str, sink: bool, channels: u32, bus: &str| Endpoint {
+            name: name.into(),
+            sink,
+            channels,
+            bus: bus.into(),
+            ..Default::default()
+        };
+        let mut picture = DevicePicture {
+            default_output: Some("Test monitor".into()),
+            spatial: spatial_speakers(&[
+                endpoint("Test mic", false, 2, "usb"),
+                endpoint("Test monitor", true, 0, "pci"),
+                endpoint("Test earbuds", true, 2, "bluetooth"),
+                endpoint("Test speakerphone", true, 1, "usb"),
+            ]),
+            ..Default::default()
+        };
+        assert!(
+            picture.plays_spatial(None),
+            "the default, its channels unsaid"
+        );
+        assert!(picture.plays_spatial(Some("Test monitor")));
+        for not in ["Test earbuds", "Test speakerphone", "Test mic", "gone"] {
+            assert!(!picture.plays_spatial(Some(not)), "{not}");
+        }
+        picture.default_output = None;
+        assert!(!picture.plays_spatial(None), "no speaker at all");
     }
 
     #[test]

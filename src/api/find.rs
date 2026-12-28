@@ -146,7 +146,7 @@ fn type_term(kind: &str) -> Option<String> {
 /// chats included, as Teams sent for OST group test), Channel for
 /// channels.
 fn conversation_type(thread: &str) -> &'static str {
-    if thread.ends_with("@thread.tacv2") || thread.ends_with("@thread.skype") {
+    if super::chat::is_channel_thread(thread) {
         "Channel"
     } else {
         "OneToOne"

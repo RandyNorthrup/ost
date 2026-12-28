@@ -305,6 +305,7 @@ Rectangle {
             width: list.width
             height: Math.max(64, body.y + body.height + (call ? 34 : 0) + 10)
             Rectangle {
+                id: ground
                 x: 4; width: 358; height: parent.height; radius: root.th.radius
                 color: it.selected ? root.th.selected : (hov.hovered ? root.th.rowHover : "transparent")
             }
@@ -319,7 +320,7 @@ Rectangle {
             Rectangle {
                 visible: it.modelData.unread
                 x: 10; y: 24; width: 5; height: 5; radius: 2.5
-                color: root.th.text
+                color: root.th.onFill(ground, root.th.text)
             }
             // People show their picture; apps (team owners, bots) an app tile.
             readonly property bool fromPerson: (modelData.actor_mri || "").startsWith("8:orgid:")
@@ -404,7 +405,7 @@ Rectangle {
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
                     font.family: root.th.font; font.pixelSize: root.th.base
                     font.weight: it.modelData.unread ? Font.Bold : Font.Normal
-                    color: root.th.text
+                    color: root.th.onFill(ground, root.th.text)
                 }
                 Text {
                     visible: text.length > 0
@@ -424,7 +425,7 @@ Rectangle {
                     // A deleted message's "This message has been deleted."
                     // (Teams' messagePreviewStyle ITALIC).
                     font.italic: !!it.modelData.deleted
-                    color: root.th.textSecondary
+                    color: root.th.onFill(ground, root.th.textSecondary)
                 }
                 // Where: a chat, an app's own place (its dates worded), or
                 // a channel as Teams' "Team > Channel".
@@ -442,12 +443,12 @@ Rectangle {
                         clip: marks
                         elide: Text.ElideRight
                         font.family: root.th.font; font.pixelSize: root.th.small
-                        color: root.th.textStrong
+                        color: root.th.onFill(ground, root.th.textStrong)
                     }
                     FluentIcon {
                         visible: channelText.visible
                         anchors.verticalCenter: parent.verticalCenter
-                        size: 12; name: "chevron-right-12"; color: root.th.textStrong
+                        size: 12; name: "chevron-right-12"; color: root.th.onFill(ground, root.th.textStrong)
                     }
                     Text {
                         id: channelText
@@ -459,7 +460,7 @@ Rectangle {
                         clip: marks
                         elide: Text.ElideRight
                         font.family: root.th.font; font.pixelSize: root.th.small
-                        color: root.th.textStrong
+                        color: root.th.onFill(ground, root.th.textStrong)
                     }
                 }
             }
@@ -473,7 +474,7 @@ Rectangle {
                 x: 345.5 - width; y: 4
                 width: 24; height: 24; radius: 4
                 color: moreBtnHover.hovered || itemMenu.opened ? moreBtn.th.hover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "more-20"; size: 20; color: moreBtn.th.onFill(moreBtn, itemMenu.opened || moreBtnHover.hovered ? moreBtn.th.brand : moreBtn.th.textStrong) }
+                FluentIcon { anchors.centerIn: parent; name: "more-20"; size: 20; color: moreBtn.th.onFill([moreBtn, ground], itemMenu.opened || moreBtnHover.hovered ? moreBtn.th.brand : moreBtn.th.textStrong) }
                 HoverHandler { id: moreBtnHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: itemMenu.opened ? itemMenu.close() : itemMenu.open() }
                 activeFocusOnTab: false
@@ -494,7 +495,7 @@ Rectangle {
                 textFormat: Text.PlainText
                 text: root.when(it.modelData.time)
                 font.family: root.th.font; font.pixelSize: root.th.small
-                color: root.th.textStrong
+                color: root.th.onFill(ground, root.th.textStrong)
             }
             // Missed calls: call back or chat, as in Teams.
             Row {
@@ -517,7 +518,7 @@ Rectangle {
                             color: root.th.onFill(hcFill3, root.th.text)
                         }
                         HoverHandler { id: bh; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: hcFill3.modelData === qsTr("Call") ? root.callBack(it.modelData) : root.chatWith(it.modelData) }
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: hcFill3.modelData === qsTr("Call") ? root.callBack(it.modelData) : root.chatWith(it.modelData) }
                         Accessible.role: Accessible.Button
                         Accessible.name: hcFill3.modelData
                     }

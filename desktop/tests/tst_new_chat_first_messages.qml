@@ -17,24 +17,26 @@ Item {
     QtObject {
         id: chats
         property string currentChatId: ""
+        property string currentChatName: ""
         property var rows: ({})
         signal groupChatCreated(string id)
         signal newChatAnswered(string asked, string id, string outcome)
         readonly property var madeOrder: ["select", "groupChatCreated", "newChatAnswered", "reloadChats"]
-        function select(id) { currentChatId = id }
+        // (The id first, then the name: select_chat.)
+        function select(id, name) { currentChatId = id; currentChatName = name || "" }
         // A work account's 1:1s (TASK-0954). openChatWith refuses, as
         // ChatBackend::open_chat_with does, a person the meeting masks
         // (`masked`) or with no signed-in account (`signedIn` false).
         property var masked: []
         property bool signedIn: true
         function oneOnOneChatId(oid) { return signedIn ? "19:me_" + oid + "@unq.gbl.spaces" : "" }
-        function openChatWith(oid, name) { if (signedIn && masked.indexOf(oid) < 0) currentChatId = oneOnOneChatId(oid) }
-        function selectChat(id, name) { currentChatId = id }
+        function openChatWith(oid, name) { if (signedIn && masked.indexOf(oid) < 0) select(oneOnOneChatId(oid), name) }
+        function selectChat(id, name) { select(id, name) }
         // ChatBackend's answer for `asked`: made as `id`, or "refused"/"failed".
-        function answer(asked, id, outcome) {
+        function answer(asked, id, outcome, name) {
             if (outcome !== "made") { newChatAnswered(asked, "", outcome); return }
             for (const step of madeOrder) {
-                if (step === "select") currentChatId = id
+                if (step === "select") select(id, name)
                 else if (step === "groupChatCreated") groupChatCreated(id)
                 else if (step === "newChatAnswered") newChatAnswered(asked, id, "made")
                 else { const r = Object.assign({}, rows); r[id] = asked; rows = r }
@@ -48,6 +50,10 @@ Item {
         property var sent: []
         // [names, topic, text, refused]
         property var back: []
+        // [chat, name, messages sent by then]: a New message window's chats
+        // in windows of their own (Main.qml's popOutNewChat).
+        property var windows: []
+        function popOut() { windows = windows.concat([[chats.currentChatId, chats.currentChatName, sent.length]]) }
         onSend: message => sent = sent.concat([[chats.currentChatId, JSON.parse(message).text]])
         onGivenBack: (people, topic, message, refused) => back = back.concat([[people.map(p => p.name).join(","), topic, JSON.parse(message).text, refused]])
     }
@@ -57,7 +63,7 @@ Item {
 
     TestCase {
         name: "NewChatFirstMessages"
-        function init() { chats.currentChatId = "19:me_t3@unq.gbl.spaces"; chats.rows = ({}); chats.masked = []; chats.signedIn = true; first.waiting = []; first.held = []; first.sent = []; first.back = [] }
+        function init() { chats.currentChatId = "19:me_t3@unq.gbl.spaces"; chats.rows = ({}); chats.masked = []; chats.signedIn = true; first.waiting = []; first.held = []; first.sent = []; first.back = []; first.windows = [] }
 
         function test_sent_into_the_chat_made_for_it() {
             first.ask("8:live:test2", root.test2, "", root.msg("for test2"))
@@ -191,6 +197,51 @@ Item {
             compare(chats.currentChatId, "19:me_t1@unq.gbl.spaces")
             compare(first.sent, [])
             compare(first.back, [])
+        }
+        // New message in new window (TASK-0960): its chat, once made and
+        // open, gets a window under its own name, before its message goes.
+        function test_a_windows_new_chat_is_popped_out() {
+            first.request("t1,t2", root.test1, "Topic", root.msg("for the group"), null, first.popOut)
+            compare(first.windows, [])
+            chats.answer("t1,t2", "19:group@thread.v2", "made", "Topic")
+            compare(first.windows, [["19:group@thread.v2", "Topic", 0]])
+            compare(first.sent, [["19:group@thread.v2", "for the group"]])
+            // Once: the next chat opened stays in the main window.
+            chats.selectChat("19:me_t1@unq.gbl.spaces", "OST Test 1")
+            compare(first.windows.length, 1)
+        }
+        // The case that popped out the wrong chat: the new one was refused
+        // (or failed), and the next one opened got the window.
+        function test_a_windows_refused_or_failed_chat_pops_out_no_other() {
+            first.request("8:live:test2", root.test2, "", root.msg("one"), null, first.popOut)
+            chats.answer("8:live:test2", "", "refused")
+            chats.selectChat("19:me_t1@unq.gbl.spaces", "OST Test 1")
+            first.request("t1,t2", root.test1, "Topic", root.msg("two"), null, first.popOut)
+            chats.answer("t1,t2", "", "failed")
+            chats.selectChat("19:me_t3@unq.gbl.spaces", "OST Test 3")
+            compare(first.windows, [])
+        }
+        // Another chat opened while the new one is made stays where it is.
+        function test_a_chat_opened_meanwhile_is_not_popped_out() {
+            first.request("t1,t2", root.test1, "Topic", root.msg("x"), null, first.popOut)
+            chats.selectChat("19:me_t1@unq.gbl.spaces", "OST Test 1")
+            compare(first.windows, [])
+            chats.answer("t1,t2", "19:group@thread.v2", "made", "Topic")
+            compare(first.windows, [["19:group@thread.v2", "Topic", 0]])
+        }
+        // A person's 1:1: under their name, also when it was open already.
+        function test_a_windows_one_to_one_is_popped_out() {
+            first.sendInChatWith("t2", "OST Test 2", "", root.test2, root.msg("x"), first.popOut)
+            first.sendInChatWith("t2", "OST Test 2", "", root.test2, "", first.popOut)
+            compare(first.windows, [["19:me_t2@unq.gbl.spaces", "OST Test 2", 0], ["19:me_t2@unq.gbl.spaces", "OST Test 2", 1]])
+        }
+        // Their chat can't open (a person a meeting masks): no window, then
+        // or on the next chat opened.
+        function test_a_windows_refused_open_pops_out_no_other() {
+            chats.masked = ["t2"]
+            first.sendInChatWith("t2", "OST Test 2", "", root.test2, root.msg("x"), first.popOut)
+            chats.selectChat("19:me_t1@unq.gbl.spaces", "OST Test 1")
+            compare(first.windows, [])
         }
         function test_nothing_asked_nothing_waits() {
             first.ask("", root.test2, "", root.msg("x"))

@@ -32,7 +32,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 4; color: root.th.surface }
-    Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
+    Overlay.modal: Rectangle { color: root.th.dialogScrim }
 
     readonly property int maxSlots: 5
     // Client ids, as the hover bar shows them.
@@ -133,7 +133,7 @@ Popup {
                 required property int index
                 readonly property bool checked: root.tone === index
                 width: 42; height: 50
-                activeFocusOnTab: checked
+                activeFocusOnTab: checked || radio.activeFocus
                 Shape {
                     x: 6; y: 6; width: 30; height: 30
                     preferredRendererType: Shape.CurveRenderer

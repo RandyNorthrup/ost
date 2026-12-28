@@ -36,10 +36,9 @@ async fn reaction_settings_roam_as_user_properties() {
     let server = MockServer::start();
     let client = server.sign_in();
     server.on("PUT", PROPS, |_| Reply::status(200));
+    server.json("GET", PROPS, 200, json!({"recentReactions": "[\"like\"]"}));
 
-    set_recent_reactions(&client, &["fire".to_string(), "like".to_string()])
-        .await
-        .unwrap();
+    add_recent_reaction(&client, "fire").await.unwrap();
     set_default_reactions(
         &client,
         &["like".to_string(), "yes".to_string(), "heart".to_string()],
@@ -48,7 +47,8 @@ async fn reaction_settings_roam_as_user_properties() {
     .unwrap();
     set_skin_tone(&client, 9).await.unwrap();
 
-    let sent = server.requests_to(PROPS);
+    let mut sent = server.requests_to(PROPS);
+    sent.retain(|r| r.method == "PUT");
     assert_eq!(sent.len(), 3);
     assert!(
         sent.iter()
@@ -78,7 +78,7 @@ async fn reaction_settings_roam_as_user_properties() {
 
     server.on("PUT", PROPS, |_| Reply::status(500));
     assert!(set_skin_tone(&client, 1).await.is_err());
-    assert!(set_recent_reactions(&client, &[]).await.is_err());
+    assert!(add_recent_reaction(&client, "fire").await.is_err());
     assert!(set_default_reactions(&client, &[]).await.is_err());
 }
 
@@ -211,7 +211,7 @@ async fn the_catalogue_is_read_from_its_cache_file() {
 
 #[tokio::test]
 async fn emoticon_pictures_are_downloaded_once() {
-    use crate::net::mock::serve;
+    use crate::net::mock::{client, serve};
     let dir = TempDir::new("image");
     let base = serve(
         "HTTP/1.1 200 OK\r\ncontent-length: 4",
@@ -222,7 +222,7 @@ async fn emoticon_pictures_are_downloaded_once() {
     let url = format!("{base}smile/default/30_f.png?v=1");
     // The local server is plain http on loopback, which image_file's own
     // fetch refuses: the download goes through the plain helper.
-    let http = reqwest::Client::new();
+    let http = client();
     let max = REMOTE_IMAGE_MAX_BYTES;
     let path = image_file_with(&url, &dir.0, fetch_capped(&http, &url, max))
         .await

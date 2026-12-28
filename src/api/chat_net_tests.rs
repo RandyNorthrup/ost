@@ -23,19 +23,21 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-const CHAT_SVC: &str = "https://amer.ng.msg.teams.microsoft.com";
+pub(super) const CHAT_SVC: &str = "https://amer.ng.msg.teams.microsoft.com";
 const MT: &str = "https://teams.microsoft.com/api/mt/amer";
-const SHORT_PROFILE: &str = "https://teams.microsoft.com/api/mt/amer/beta/users/fetchShortProfile";
-const TFL_PROFILES: &str = "https://teams.microsoft.com/api/mt/amer/beta/users/fetchTflProfiles";
-const PERSONAL_MT: &str = "https://teams.live.com/api/mt";
-const PERSONAL_ME: &str = "8:live:.cid.5310b0b0b0b0b0b";
+pub(super) const SHORT_PROFILE: &str =
+    "https://teams.microsoft.com/api/mt/amer/beta/users/fetchShortProfile";
+pub(super) const TFL_PROFILES: &str =
+    "https://teams.microsoft.com/api/mt/amer/beta/users/fetchTflProfiles";
+pub(super) const PERSONAL_MT: &str = "https://teams.live.com/api/mt";
+pub(super) const PERSONAL_ME: &str = "8:live:.cid.5310b0b0b0b0b0b";
 
-fn me_mri() -> String {
+pub(super) fn me_mri() -> String {
     format!("8:orgid:{ME_OID}")
 }
 
 /// The chat service's thread URL for `id`, as the code builds it.
-fn thread_url(id: &str) -> String {
+pub(super) fn thread_url(id: &str) -> String {
     format!(
         "{CHAT_SVC}/v1/threads/{}?view=msnp24Equivalent",
         super::super::path_segment(id)
@@ -44,7 +46,7 @@ fn thread_url(id: &str) -> String {
 
 /// Azure AD's token endpoint, for the middle tier's and the groups
 /// service's minted tokens.
-fn mock_aad(server: &MockServer, token: &str) {
+pub(super) fn mock_aad(server: &MockServer, token: &str) {
     server.json(
         "POST",
         "https://login.microsoftonline.com/",
@@ -55,7 +57,11 @@ fn mock_aad(server: &MockServer, token: &str) {
 
 /// fetchShortProfile answering with the records of `people` that were
 /// asked for.
-fn mock_short_profiles(server: &MockServer, prefix: &str, people: Vec<serde_json::Value>) {
+pub(super) fn mock_short_profiles(
+    server: &MockServer,
+    prefix: &str,
+    people: Vec<serde_json::Value>,
+) {
     server.on("POST", prefix, move |req| {
         let asked: Vec<String> = serde_json::from_slice(&req.body).unwrap_or_default();
         let value: Vec<serde_json::Value> = people
@@ -71,7 +77,7 @@ fn mock_short_profiles(server: &MockServer, prefix: &str, people: Vec<serde_json
     });
 }
 
-fn personal_config() -> Config {
+pub(super) fn personal_config() -> Config {
     let mut c = signed_in_config();
     c.set_identity(AccountIdentity {
         kind: AccountKind::Personal,
@@ -93,11 +99,11 @@ fn props(v: serde_json::Value) -> HashMap<String, serde_json::Value> {
     serde_json::from_value(v).unwrap()
 }
 
-fn conv(v: serde_json::Value) -> Conversation {
+pub(super) fn conv(v: serde_json::Value) -> Conversation {
     serde_json::from_value(v).unwrap()
 }
 
-fn person(mri: &str, display: &str) -> ChatPerson {
+pub(super) fn person(mri: &str, display: &str) -> ChatPerson {
     ChatPerson {
         mri: mri.into(),
         display: display.into(),
@@ -1138,8 +1144,8 @@ async fn a_teams_free_chat_is_made_as_a_sticky_thread() {
     );
 }
 
-const GROUPS: &str = "https://teams.live.com/api/groups/v1/threads";
-const BUDDIES: &str =
+pub(super) const GROUPS: &str = "https://teams.live.com/api/groups/v1/threads";
+pub(super) const BUDDIES: &str =
     "https://teams.live.com/api/mt/beta/contacts/buddylist/TflContacts/managebuddies";
 
 #[tokio::test]
@@ -1341,17 +1347,13 @@ async fn a_bots_chat_is_found_either_way_round() {
     // TASK-0893: once the chat list was read, it says which chat exists: the
     // listed one's thread alone is read (for the block), and a bot with no
     // listed chat reads nothing.
-    let listed_chat = |id: &str| ChatInfo {
-        id: id.into(),
-        ..Default::default()
-    };
     server.json(
         "GET",
         &thread_url(&second),
         200,
         json!({"id": second, "properties": {"messagingdisabled": "true"}}),
     );
-    note_listed(&client, Some(&[listed_chat(&second)]));
+    note_listed(&client, Some([(second.clone(), false)].into()));
     let before = server.requests().len();
     assert_eq!(bot_chat(&client, bot).await, Some((second.clone(), true)));
     let sent: Vec<String> = server.requests()[before..]
@@ -1465,7 +1467,7 @@ async fn failed_name_lookups_are_not_repeated_at_once() {
 
 // -- Calls --------------------------------------------------------------
 
-fn call_log(id: &str, call: &str) -> serde_json::Value {
+pub(super) fn call_log(id: &str, call: &str) -> serde_json::Value {
     json!({"id": id, "messagetype": "Text", "properties": {"call-log": json!({
         "callDirection": "incoming", "startTime": "2026-11-27T12:00:00Z", "callId": call,
         "callState": "missed", "callType": "twoParty", "userParticipantId": "leg",
@@ -1686,7 +1688,7 @@ async fn a_call_is_reported_through_the_middle_tier() {
 
 const CSA: &str = "https://teams.microsoft.com/api/csa/api/v1/teams/users/ME/conversations";
 const AGG: &str = "https://chatsvcagg.teams.microsoft.com/api/v2/users/ME/conversations";
-const SVC_LIST: &str =
+pub(super) const SVC_LIST: &str =
     "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats&pageSize=";
 const OLDER1: &str = "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats&syncState=net0531a";
 const OLDER2: &str = "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats&syncState=net0531b&pageSize=5";
@@ -1758,7 +1760,7 @@ fn first_page(back: Option<&str>) -> serde_json::Value {
     page
 }
 
-fn find<'a>(chats: &'a [ChatInfo], id: &str) -> &'a ChatInfo {
+pub(super) fn find<'a>(chats: &'a [ChatInfo], id: &str) -> &'a ChatInfo {
     chats
         .iter()
         .find(|c| c.id == id)

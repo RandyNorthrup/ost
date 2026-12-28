@@ -80,7 +80,7 @@ Popup {
     modal: true; focus: true; width: 600; padding: 24
     height: allShared ? 162 : mode === "team" ? 599 : 300
     background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    Overlay.modal: Rectangle { color: dlg.th.dialogScrim }
     contentItem: Item {
         Text {
             id: heading

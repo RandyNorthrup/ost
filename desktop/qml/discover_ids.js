@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 .pragma library
-// Discover's request ids (feed pages, polls, preference changes), one
-// counter for every Discover view: the main window's and its own window's
-// both hear each answer, and a window closed and opened again must not
-// reuse an id still in flight. A .pragma library is one instance per
+// Request ids for Discover (feed pages, polls, preference changes) and for
+// a tag's people (TagsView.qml), one counter for every view: the main
+// window's and another window's both hear each answer, and a window closed
+// and opened again must not reuse an id still in flight. A .pragma library is one instance per
 // engine, so the count outlives any view.
 var last = 0
 

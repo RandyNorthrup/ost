@@ -51,6 +51,7 @@ fn kept(tag: &str, participant: &str) -> KeptConversation {
         me: json!({ "id": ME }),
         http: crate::auth::token_hosts::http_client(),
         key: crate::calling::call_account::CallKey::for_tests("skype"),
+        links: Default::default(),
     }
 }
 
@@ -449,6 +450,7 @@ fn answered_with(
         preheat,
         links: CallLinks::read(body, true, None),
         registered: serde_json::Value::Null,
+        leg: Default::default(),
     }
     .answered(acceptance, None)
 }
@@ -466,6 +468,26 @@ fn acceptance() -> Acceptance {
         media_descriptions: Some(l("updateMediaDescriptions")),
         ..Default::default()
     }
+}
+
+/// TASK-0901: the join answer's word on hiding names is kept with the
+/// answered call (named either way, or nothing said).
+#[test]
+fn the_answered_call_keeps_what_the_join_said_about_hiding_names() {
+    let named = |cap: serde_json::Value| {
+        let body =
+            serde_json::json!({ "meetingDetails": { "meetingCapability": cap } }).to_string();
+        answered_with(&body, "19:meeting_m@thread.v2", acceptance(), true, false).masking_named()
+    };
+    assert_eq!(
+        named(serde_json::json!({ "maskIdentitiesForRole": "Attendee" })),
+        Some(true)
+    );
+    assert_eq!(
+        named(serde_json::json!({ "maskIdentitiesForRole": null })),
+        Some(false)
+    );
+    assert_eq!(named(serde_json::json!({ "lockMeeting": true })), None);
 }
 
 #[test]

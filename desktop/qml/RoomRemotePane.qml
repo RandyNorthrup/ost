@@ -5,6 +5,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Shapes
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
 
 // Teams' Room Remote pane (Control Room System on a Teams Room's ··· menu
 // in a meeting; measured on winpc 2026-11-24 with Teams controlling OST
@@ -69,6 +71,36 @@ Rectangle {
         return ""
     }
 
+    // By keyboard (TASK-0857; Teams' order isn't measured: reading order):
+    // Close, then Video, Mic and Captions as one Tab stop with Left / Right,
+    // Layout (its list with Up / Down), the volume box as one, and
+    // Disconnect room. A control the room doesn't offer is no stop.
+    // Closed from the keyboard, the focus is back on what had it before the
+    // pane (as MeetingAppsPane's), not on whatever stop comes before it: in
+    // a call that may be one to leave with.
+    property Item before: null
+    Component.onCompleted: if (visible) before = root.Window.activeFocusItem
+    onVisibleChanged: {
+        const now = root.Window.activeFocusItem
+        if (visible) before = now
+        else if (FocusWithin.within(now, root))
+            (before && before.visible ? before : root.Window.contentItem).forceActiveFocus(Qt.OtherFocusReason)
+    }
+    // Fluent's keyboard outline (strokeFocus2, 2 px), `out` round what has
+    // the focus: only the keyboard gives it to a button or a link here. A
+    // `filled` button's is #1AEBFF in High contrast, where its fill is white.
+    component Ring: Rectangle {
+        property real corner: 4
+        property real out: 0
+        /// What it is drawn on (Theme.focusRing): its item, or the page
+        /// round it.
+        property var over: out > 0 ? null : parent
+        visible: parent.activeFocus
+        anchors.fill: parent; anchors.margins: -out
+        radius: corner + out; color: "transparent"
+        border.width: 2; border.color: root.th.focusRing(over)
+    }
+
     // Header, as the call window's other panes.
     Item {
         id: header
@@ -83,11 +115,18 @@ Rectangle {
             Accessible.name: text
         }
         Rectangle {
+            id: closeButton
             x: parent.width - 52; y: 13.67; width: 32; height: 30; radius: 4
             color: closeHover.hovered ? root.th.menuHover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(parent, root.th.textStrong) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.closed() }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.closed() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.closed() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.closed() }
+            Accessible.onPressAction: root.closed()
+            Ring {}
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Close")
         }
@@ -120,6 +159,8 @@ Rectangle {
     Item {
         id: pad
         visible: root.view === "remote"
+        // (The room gone, or an error, with the keyboard on its remote.)
+        onVisibleChanged: if (!visible && root.visible && FocusWithin.within(root.Window.activeFocusItem, pad)) closeButton.forceActiveFocus(Qt.OtherFocusReason)
         x: 21; y: header.y + header.height + 20.33
         width: parent.width - 41; height: parent.height - y
         // Teams' spacing at its 471.33 tall panel; more height goes evenly
@@ -142,49 +183,68 @@ Rectangle {
             lineHeight: 22; lineHeightMode: Text.FixedHeight
             color: root.ink
         }
-        // Video, Mic, Captions (their columns centred at 40.73, 140.51 and
-        // 240.28).
-        RemoteControl {
-            cx: 40.73; y: pad.at(61.1, 2)
-            enabledControl: root.canCamera
-            icon: root.canCamera && root.videoOn ? "room-remote-video" : "room-remote-video-off"
-            label: root.canCamera && root.videoOn ? qsTr("Video on", "x.roomremote:app_remote_video_on") : qsTr("Video off", "x.roomremote:app_remote_video_off")
-            onClicked: root.command(root.videoOn ? "cameraOff" : "cameraOn")
-        }
-        RemoteControl {
-            cx: 140.51; y: pad.at(61.1, 2)
-            enabledControl: root.canMute
-            icon: root.canMute && root.micOn ? "room-remote-mic" : "room-remote-mic-off"
-            label: root.canMute && root.micOn ? qsTr("Mic on", "x.roomremote:app_remote_mic_on") : qsTr("Mic off", "x.roomremote:app_remote_mic_off")
-            onClicked: root.command(root.micOn ? "mute" : "unmute")
-        }
-        RemoteControl {
-            cx: 240.28; y: pad.at(61.1, 2)
-            enabledControl: root.canCaptions
-            labelColor: root.inkSoft
-            icon: "room-remote-captions"
-            label: root.canCaptions && root.captionsOn ? qsTr("Captions on", "x.roomremote:app_remote_captions_on") : qsTr("Captions off", "x.roomremote:app_remote_captions_off")
-            onClicked: root.command(root.captionsOn ? "captionsOff" : "captionsOn")
+        // Video, Mic, Captions (their 96 wide columns centred at 40.73,
+        // 140.51 and 240.28).
+        RovingRow {
+            x: 40.73 - 48; y: pad.at(61.1, 2); spacing: 3.775
+            items: [videoControl, micControl, captionsControl]
+            // (A control turned off with the focus in it: Tab and Shift+Tab go on from there.)
+            activeFocusOnTab: root.canCamera || root.canMute || root.canCaptions || videoControl.activeFocus || micControl.activeFocus || captionsControl.activeFocus  // focus-stop: hands the focus on at once
+            RemoteControl {
+                id: videoControl
+                enabledControl: root.canCamera
+                icon: root.canCamera && root.videoOn ? "room-remote-video" : "room-remote-video-off"
+                label: root.canCamera && root.videoOn ? qsTr("Video on", "x.roomremote:app_remote_video_on") : qsTr("Video off", "x.roomremote:app_remote_video_off")
+                onClicked: root.command(root.videoOn ? "cameraOff" : "cameraOn")
+            }
+            RemoteControl {
+                id: micControl
+                enabledControl: root.canMute
+                icon: root.canMute && root.micOn ? "room-remote-mic" : "room-remote-mic-off"
+                label: root.canMute && root.micOn ? qsTr("Mic on", "x.roomremote:app_remote_mic_on") : qsTr("Mic off", "x.roomremote:app_remote_mic_off")
+                onClicked: root.command(root.micOn ? "mute" : "unmute")
+            }
+            RemoteControl {
+                id: captionsControl
+                enabledControl: root.canCaptions
+                labelColor: root.inkSoft
+                icon: "room-remote-captions"
+                label: root.canCaptions && root.captionsOn ? qsTr("Captions on", "x.roomremote:app_remote_captions_on") : qsTr("Captions off", "x.roomremote:app_remote_captions_off")
+                onClicked: root.command(root.captionsOn ? "captionsOff" : "captionsOn")
+            }
         }
         RemoteControl {
             id: layoutControl
-            cx: pad.width / 2; y: pad.at(209.33, 3)
+            x: pad.width / 2 - 48; y: pad.at(209.33, 3)
+            alone: true
             enabledControl: root.layouts.length > 0
             hoverBrand: true
             icon: "room-remote-layout"
             label: qsTr("Layout", "x.roomremote:app_remote_layout")
-            onClicked: layoutMenu.open()
+            onClicked: { layoutMenu.byKeys = activeFocus; layoutMenu.open() }
+            // Opened by keyboard it is on the room's layout; Esc closes it,
+            // and the Popup gives the focus back to Layout.
             Popup {
                 id: layoutMenu
+                property bool byKeys: false
+                focus: true
+                onOpened: {
+                    layoutList.current = layoutRepeater.itemAt(Math.max(0, root.layouts.indexOf(root.st.stageLayout)))
+                    if (byKeys) layoutList.forceActiveFocus(Qt.PopupFocusReason)
+                }
                 padding: 0
                 x: (layoutControl.width - width) / 2; y: -height - 7.33
                 background: FluentSurface { depth: 8; radius: 4; color: root.th.surface }
-                contentItem: Column {
+                contentItem: RovingColumn {
+                    id: layoutList
+                    items: [layoutRepeater]
                     Repeater {
+                        id: layoutRepeater
                         model: root.layouts
                         Rectangle {
                             id: li
                             required property string modelData
+                            function pick() { layoutMenu.close(); root.command(li.modelData) }
                             width: liText.implicitWidth + 12; height: 32; radius: 4
                             color: liHover.hovered ? root.th.menuHover : "transparent"
                             Text {
@@ -193,10 +253,12 @@ Rectangle {
                                 textFormat: Text.PlainText
                                 text: root.layoutName(li.modelData)
                                 font.family: root.th.font; font.pixelSize: 14
-                                color: root.inkSoft
+                                color: root.th.onFill(li, root.inkSoft)
                             }
                             HoverHandler { id: liHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { layoutMenu.close(); root.command(li.modelData) } }
+                            TapHandler { onTapped: li.pick() }
+                            Accessible.onPressAction: li.pick()
+                            Ring {}
                             Accessible.role: Accessible.MenuItem
                             Accessible.name: liText.text + (li.modelData === root.st.stageLayout ? " " + qsTr("selected", "x.roomremote:app_remote_layout_option_selected") : "")
                         }
@@ -211,23 +273,29 @@ Rectangle {
             width: pad.width - 31.92; height: 52.67; radius: 2
             color: "transparent"
             border.width: 0.67; border.color: root.inkSoft
-            GlyphButton {
-                x: 53.18 - 16; y: 10.67
-                icon: "room-remote-volume-down"; label: qsTr("volume down", "x.roomremote:app_remote_volume_down"); enabledControl: root.canVolume
-                onClicked: root.command("volumeDown")
+            RovingRow {
+                x: 53.18 - 16; y: 10.67; spacing: volume.width - 2 * 53.18 - 32
+                items: [volumeDown, volumeUp]
+                activeFocusOnTab: root.canVolume || volumeDown.activeFocus || volumeUp.activeFocus  // focus-stop: hands the focus on at once
+                GlyphButton {
+                    id: volumeDown
+                    icon: "room-remote-volume-down"; label: qsTr("volume down", "x.roomremote:app_remote_volume_down"); enabledControl: root.canVolume
+                    onClicked: root.command("volumeDown")
+                }
+                GlyphButton {
+                    id: volumeUp
+                    icon: "room-remote-volume-up"; label: qsTr("volume up", "x.roomremote:app_remote_volume_up"); enabledControl: root.canVolume
+                    onClicked: root.command("volumeUp")
+                }
             }
             FluentIcon {
                 anchors.centerIn: parent
                 name: "room-remote-speaker"; size: 20
                 color: root.canVolume ? root.ink : root.offGlyph
             }
-            GlyphButton {
-                x: volume.width - 53.18 - 16; y: 10.67
-                icon: "room-remote-volume-up"; label: qsTr("volume up", "x.roomremote:app_remote_volume_up"); enabledControl: root.canVolume
-                onClicked: root.command("volumeUp")
-            }
         }
         Rectangle {
+            id: leaveButton
             x: (pad.width - width) / 2; y: pad.at(420.77, 5)
             width: 120; height: 40; radius: 4
             color: leaveHover.hovered && root.canLeave ? root.th.menuHover : root.th.surface
@@ -236,10 +304,16 @@ Rectangle {
                 anchors.centerIn: parent
                 text: qsTr("Disconnect room", "x.roomremote:app_remote_end_call")
                 font.family: root.th.font; font.pixelSize: 12
-                color: root.canLeave ? root.ink : root.offText
+                color: root.th.onFill(leaveButton, root.canLeave ? root.ink : root.offText)
             }
             HoverHandler { id: leaveHover; cursorShape: root.canLeave ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { enabled: root.canLeave; onTapped: root.command("leaveMeeting") }
+            activeFocusOnTab: root.canLeave || leaveButton.activeFocus
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) if (root.canLeave) root.command("leaveMeeting") }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) if (root.canLeave) root.command("leaveMeeting") }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) if (root.canLeave) root.command("leaveMeeting") }
+            Accessible.onPressAction: if (root.canLeave) root.command("leaveMeeting")
+            Ring {}
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Disconnect room", "x.roomremote:app_remote_end_call")
         }
@@ -249,20 +323,34 @@ Rectangle {
     // wide label button, 46.33 below the glyph's top; long labels wrap).
     component RemoteControl: Item {
         id: rc
-        property real cx: 0
+        /// A Tab stop of its own (not in the row of three).
+        property bool alone: false
         property string icon
         property string label
         property bool enabledControl: true
         property bool hoverBrand: false
         property color labelColor: root.ink
         signal clicked()
-        x: cx - 48; width: 96; height: 46.33 + labelText.height + 5.67
+        width: 96; height: 46.33 + labelText.height + 5.67
         readonly property bool hot: rcGlyphHover.hovered || rcLabelHover.hovered
+        /// (What the arrows of the row pass over.)
+        readonly property bool disabled: !enabledControl
+        // A tap on the glyph or on the label, not between them.
+        TapHandler {
+            enabled: rc.enabledControl
+            onTapped: p => { if (rcGlyph.contains(rc.mapToItem(rcGlyph, p.position)) || labelText.contains(rc.mapToItem(labelText, p.position))) rc.clicked() }
+        }
+        activeFocusOnTab: rc.alone && (rc.enabledControl || rc.activeFocus)
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) if (rc.enabledControl) rc.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) if (rc.enabledControl) rc.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) if (rc.enabledControl) rc.clicked() }
+        Accessible.onPressAction: if (rc.enabledControl) rc.clicked()
+        Ring {}
         FluentIcon {
+            id: rcGlyph
             x: 38; y: 5.67; name: rc.icon; size: 20
             color: rc.enabledControl ? root.ink : root.offGlyph
             HoverHandler { id: rcGlyphHover; cursorShape: rc.enabledControl ? Qt.PointingHandCursor : Qt.ArrowCursor }
-            TapHandler { enabled: rc.enabledControl; onTapped: rc.clicked() }
         }
         Text {
             id: labelText
@@ -274,7 +362,6 @@ Rectangle {
             lineHeight: 20; lineHeightMode: Text.FixedHeight
             color: !rc.enabledControl ? root.offText : rc.hoverBrand && rc.hot ? root.th.brand : rc.labelColor
             HoverHandler { id: rcLabelHover; cursorShape: rc.enabledControl ? Qt.PointingHandCursor : Qt.ArrowCursor }
-            TapHandler { enabled: rc.enabledControl; onTapped: rc.clicked() }
         }
         Accessible.role: Accessible.Button
         Accessible.name: rc.label
@@ -291,6 +378,10 @@ Rectangle {
         FluentIcon { anchors.centerIn: parent; name: gb.icon; size: 20; color: gb.enabledControl ? root.ink : root.offGlyph }
         HoverHandler { cursorShape: gb.enabledControl ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: gb.enabledControl; onTapped: gb.clicked() }
+        /// (What the arrows of the row pass over.)
+        readonly property bool disabled: !enabledControl
+        Accessible.onPressAction: if (gb.enabledControl) gb.clicked()
+        Ring {}
         ToolTip.visible: false
         Accessible.role: Accessible.Button
         Accessible.name: gb.label

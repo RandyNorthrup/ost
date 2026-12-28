@@ -29,7 +29,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    Overlay.modal: Rectangle { color: root.th.dialogScrim }
     /// The rooms' settings: {allow_select, room_duration, allow_return,
     /// auto_move, managers}.
     property var settings: ({})
@@ -73,7 +73,7 @@ Popup {
                 width: 14.4; height: 14.4; radius: 7.2
                 anchors.verticalCenter: parent.verticalCenter
                 x: sw.checked ? 22.8 : 2.8
-                color: sw.checked ? root.th.hc("white", "#1AEBFF") : root.th.textSecondary
+                color: sw.checked ? root.th.hc("white", "#000000") : root.th.textSecondary
             }
         }
         HoverHandler { id: swHover; cursorShape: Qt.PointingHandCursor }

@@ -14,7 +14,12 @@ through AT-SPI (screen readers such as Orca).
 - **Names and roles for assistive technology.** Controls carry
   `Accessible.name`, `Accessible.role` and descriptions as Teams' do (a few
   thousand of them in `desktop/qml`), and changes Teams announces (a
-  message that failed to send, the active speaker) are announced.
+  message that failed to send, the active speaker) are announced. A
+  screen reader's press (AT-SPI's "click" action) presses every button,
+  link, menu item, check box, tab, drop-down and list or tree row, the
+  ones OST draws itself too (`desktop/src/a11ypress.cpp`): as a click at
+  its centre would, never under an open dialog, on something covered or
+  on a button that is switched off.
 - **Keyboard.** Everything can be reached and used from the keyboard, with
   Teams' shortcuts and its Slack and Zoom shortcut profiles
   ([keyboard shortcuts](desktop.md#keyboard-shortcuts)); menus and flyouts
@@ -65,4 +70,6 @@ OST is internationalized and shows Teams' own translations:
 **For contributors.** Put every user-visible string in `qsTr()` or `tr()`,
 with Teams' English text when the string exists in Teams, never build
 sentences by concatenation, and use placeholders (`%1`) and plural forms
-(`%n`) instead.
+(`%n`) instead. A new text also goes in one of two lists, or Lint fails
+(`tools/lint/text_ids.py`): in `desktop/i18n/ids.json` with its Teams string
+ID, or, when Teams has no such text, in `desktop/i18n/untranslated.txt`.

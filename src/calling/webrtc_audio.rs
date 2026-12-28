@@ -3410,6 +3410,7 @@ impl WebRtcAudioSession {
                 Some(v.rtp.clone()),
                 Some(v.resend.clone()),
                 v.reports.clone(),
+                HoldGate::new(self.held.clone(), Some(sender.keyframe.clone())),
             ));
             self.camera = Some((sender, fwd));
             Ok(())
@@ -3802,6 +3803,7 @@ impl WebRtcAudioSession {
             Some(v.rtp.clone()),
             Some(v.resend.clone()),
             v.reports.clone(),
+            HoldGate::new(self.held.clone(), Some(sender.keyframe.clone())),
         ));
         self.share = Some((sender, fwd));
         Ok(())
@@ -4040,8 +4042,11 @@ impl WebRtcAudioSession {
         let keyframe_req: KeyframeSlot = Default::default();
         // What a meeting's processor asks our camera for.
         #[cfg(feature = "video")]
-        let send_control =
-            super::webrtc_video::SendControl::for_call(local.meeting, offer.media_processor);
+        let send_control = super::webrtc_video::SendControl::for_call_held(
+            local.meeting,
+            offer.media_processor,
+            held.clone(),
+        );
         // A peer whose level takes less than 720p30 gets less than that,
         // with no processor to ask (and again from each answer that takes
         // our camera, see `take_reoffer_answer`).
@@ -4053,8 +4058,11 @@ impl WebRtcAudioSession {
                 .and_then(|v| super::webrtc_video::negotiated_limits(&v.profile, &v.fmtp)),
         );
         #[cfg(feature = "video")]
-        let share_control =
-            super::webrtc_video::SendControl::for_call(local.meeting, offer.media_processor);
+        let share_control = super::webrtc_video::SendControl::for_call_held(
+            local.meeting,
+            offer.media_processor,
+            held.clone(),
+        );
         #[cfg(feature = "video")]
         let share_keyframe_req: KeyframeSlot = Default::default();
         // Retransmission for the camera and the screen, with the RTX payload
@@ -5767,6 +5775,7 @@ async fn forward_video(
     probe_line: Option<Arc<super::webrtc_video::RtpLine>>,
     resend: Option<Arc<super::rtx::Resender>>,
     reports: super::recv_report::Shared,
+    mut gate: HoldGate,
 ) {
     use super::packet_pacer::PacketPacer;
     let health = super::call_health::current().stream(kind, ssrc);
@@ -5796,18 +5805,24 @@ async fn forward_video(
         tokio::select! {
             p = rx.recv(), if open => match p {
                 Some(p) => {
-                    let now = std::time::Instant::now();
-                    clock.handed(&p, now);
-                    pacer.push(p, now);
+                    if gate.admits(&p) {
+                        let now = std::time::Instant::now();
+                        clock.handed(&p, now);
+                        pacer.push(p, now);
+                    }
                 }
                 None => open = false,
             },
             _ = tokio::time::sleep_until(tokio::time::Instant::from_std(slot)) => {}
             () = resend_asked(resend.as_deref()) => {
                 if let Some(r) = &resend {
-                    let now = std::time::Instant::now();
-                    for p in r.take(now, resend_gap(&health)) {
-                        pacer.push_urgent(p, now);
+                    if gate.is_held() {
+                        r.forget();
+                    } else {
+                        let now = std::time::Instant::now();
+                        for p in r.take(now, resend_gap(&health)) {
+                            pacer.push_urgent(p, now);
+                        }
                     }
                 }
             }
@@ -5815,15 +5830,32 @@ async fn forward_video(
         }
         // A frame's packets come together: queue them all.
         while let Ok(p) = rx.try_recv() {
-            let now = std::time::Instant::now();
-            clock.handed(&p, now);
-            pacer.push(p, now);
+            if gate.admits(&p) {
+                let now = std::time::Instant::now();
+                clock.handed(&p, now);
+                pacer.push(p, now);
+            }
+        }
+        // On hold (TASK-1220): what waits and what is kept for NACKs is
+        // dropped; on the way back the sender is asked for a keyframe.
+        if gate.turned_held() {
+            gate.dropped |= !pacer.is_empty();
+            pacer.clear();
+            if let Some(r) = &resend {
+                r.forget();
+            }
+            tracing::info!(ssrc, "call held: our video stops");
         }
         if !open && pacer.is_empty() {
             break;
         }
         let target = probe_line.as_ref().map_or(0, |l| l.target_bps());
         while let Some(p) = pacer.pop(target, std::time::Instant::now()) {
+            if gate.look_held() {
+                gate.dropped = true;
+                pacer.clear();
+                break;
+            }
             // Our media is kept for NACKs (a retransmission is on the RTX
             // stream's SSRC, and isn't), and clocked for the keyframe log.
             let media = p.get(8..12) == Some(&ssrc.to_be_bytes()[..]);
@@ -5864,8 +5896,9 @@ async fn forward_video(
                 log_resent(ssrc, r, &mut resend_logged);
             }
         }
-        // A probe, between frames: nothing waits behind it.
+        // A probe, between frames: nothing waits behind it (none on hold).
         if let (Some(b), Some(line), Some(pt)) = (&bwe, &probe_line, sent.last_pt)
+            && !gate.is_held()
             && sent.frame_done
             && rx.is_empty()
             && pacer.is_empty()
@@ -5889,7 +5922,7 @@ async fn forward_video(
                 .await;
             }
         }
-        if last_report.elapsed() >= Duration::from_secs(1) && sent.packets > 0 {
+        if last_report.elapsed() >= Duration::from_secs(1) && sent.packets > 0 && !gate.is_held() {
             last_report = std::time::Instant::now();
             let sr = super::recv_report::sender_report(
                 &reports,
@@ -5911,6 +5944,132 @@ async fn forward_video(
                 let _ = socket.send_to(&sealed, peer).await;
             }
         }
+    }
+}
+
+/// The call's hold for one of our video senders (TASK-1220): while we hold
+/// the call nothing of it leaves (media, retransmissions, probes, sender
+/// reports), whichever way the hold came (the Hold button, a consult, a
+/// call waiting, a breakout room's main meeting, a call held from its
+/// start). Read from the session's own `held`, so no way in can miss it.
+/// On the way back the sender is asked for a keyframe, and nothing goes
+/// before it: the pictures in between refer to ones the peer never got.
+#[cfg(feature = "video")]
+pub(crate) struct HoldGate {
+    held: Arc<AtomicBool>,
+    /// The sender's keyframe request.
+    keyframe: Option<Arc<AtomicBool>>,
+    /// Held when last looked at.
+    was: bool,
+    /// Resumed: packets wait for a keyframe's first.
+    want_key: bool,
+    /// Went on hold since `turned_held` last said so.
+    went_held: bool,
+    /// A packet was dropped during this hold.
+    dropped: bool,
+}
+
+#[cfg(feature = "video")]
+impl HoldGate {
+    pub(crate) fn new(held: Arc<AtomicBool>, keyframe: Option<Arc<AtomicBool>>) -> Self {
+        let was = held.load(Ordering::Relaxed);
+        Self {
+            held,
+            keyframe,
+            was,
+            // A sender started while held starts with a keyframe anyway.
+            want_key: false,
+            went_held: false,
+            dropped: false,
+        }
+    }
+
+    fn is_held(&self) -> bool {
+        self.held.load(Ordering::Relaxed)
+    }
+
+    /// Looks at the hold: gone on it, that is kept for `turned_held`;
+    /// come off it after dropping something, the keyframe is asked for
+    /// (the sender drops its pictures itself while held, before they are
+    /// numbered: this gate only catches what was already on its way).
+    fn look(&mut self) {
+        let now = self.is_held();
+        let was = std::mem::replace(&mut self.was, now);
+        if was && !now && std::mem::take(&mut self.dropped) {
+            self.want_key = true;
+            if let Some(k) = &self.keyframe {
+                k.store(true, Ordering::Relaxed);
+            }
+        }
+        self.went_held |= now && !was;
+    }
+
+    /// Looks at the hold ([`Self::look`]) and says whether it's on: a
+    /// hold that ended again before the next look still asks for its
+    /// keyframe.
+    fn look_held(&mut self) -> bool {
+        self.look();
+        self.is_held()
+    }
+
+    /// Whether the call went on hold since the last time this said so.
+    fn turned_held(&mut self) -> bool {
+        self.look();
+        std::mem::take(&mut self.went_held)
+    }
+
+    /// Whether our packet `p` may go: nothing while held, and after a hold
+    /// nothing before the keyframe's first packet.
+    fn admits(&mut self, p: &[u8]) -> bool {
+        self.look();
+        if self.is_held() {
+            self.dropped = true;
+            return false;
+        }
+        if self.want_key {
+            if !starts_keyframe(p) {
+                return false;
+            }
+            self.want_key = false;
+        }
+        true
+    }
+}
+
+/// An RTP packet's payload (after its CSRCs and header extension).
+#[cfg(feature = "video")]
+fn rtp_payload(p: &[u8]) -> Option<&[u8]> {
+    let first = *p.first()?;
+    let mut at = 12 + usize::from(first & 0x0f) * 4;
+    if first & 0x10 != 0 {
+        let words = u16::from_be_bytes([*p.get(at + 2)?, *p.get(at + 3)?]);
+        at += 4 + usize::from(words) * 4;
+    }
+    p.get(at..).filter(|_| p.len() >= 12)
+}
+
+/// Whether an H.264 RTP packet starts a keyframe: an SPS or an IDR slice,
+/// alone, first in a STAP-A, or as a FU-A's first part.
+#[cfg(feature = "video")]
+fn starts_keyframe(p: &[u8]) -> bool {
+    let Some(pl) = rtp_payload(p) else {
+        return false;
+    };
+    let key = |nal: u8| matches!(nal & 0x1f, 5 | 7);
+    match pl.first().map(|b| b & 0x1f) {
+        Some(5 | 7) => true,
+        Some(24) => {
+            let mut i = 1;
+            while let (Some(&hi), Some(&lo)) = (pl.get(i), pl.get(i + 1)) {
+                if pl.get(i + 2).is_some_and(|&n| key(n)) {
+                    return true;
+                }
+                i += 2 + usize::from(u16::from_be_bytes([hi, lo]));
+            }
+            false
+        }
+        Some(28) => pl.get(1).is_some_and(|&f| f & 0x80 != 0 && f & 0x1f == 5),
+        _ => false,
     }
 }
 
@@ -6309,10 +6468,7 @@ fn dtls_handshake(
     ctx.set_tlsext_use_srtp(profiles.as_deref().unwrap_or(SRTP_PROFILES))?;
     let groups = crate::dev_env_string("OST_DTLS_GROUPS");
     ctx.set_groups_list(groups.as_deref().unwrap_or(DTLS_GROUPS))?;
-    // PEER also makes a server request the client's certificate.
-    // WebRTC peers use self-signed certificates; trust comes from the SDP
-    // fingerprint, checked below against the certificate actually presented.
-    ctx.set_verify_callback(SslVerifyMode::PEER, |_, _| true);
+    trust_the_fingerprint_only(&mut ctx);
     let ctx = ctx.build();
     let ssl = openssl::ssl::Ssl::new(&ctx)?;
 
@@ -6396,10 +6552,23 @@ fn dtls_handshake(
             None => format!("{:?}-{}", k.id(), k.bits()),
         }
     };
+    // The size of each certificate the peer sent, to see how far real ones
+    // stay from MAX_CERT_LIST (a client's own isn't in the server's list).
+    let size = |c: &openssl::x509::X509Ref| c.to_der().map_or(0, |d| d.len());
+    let mut peer_certs: Vec<usize> = ssl
+        .peer_cert_chain()
+        .into_iter()
+        .flatten()
+        .map(size)
+        .collect();
+    if !client {
+        peer_certs.extend(ssl.peer_certificate().map(|c| size(&c)));
+    }
     tracing::info!(
         client,
         dtls = %crate::tls::negotiated(ssl),
         peer_key = %key_of(ssl.peer_certificate()),
+        ?peer_certs,
         local_key = %key_of(ssl.certificate().map(|c| c.to_owned())),
         srtp = %profile,
         "DTLS-SRTP negotiated"
@@ -6508,6 +6677,68 @@ fn random_u64() -> u64 {
     let b = uuid::Uuid::new_v4().into_bytes();
     u64::from_be_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])
 }
+
+/// WebRTC peers use self-signed certificates: trust comes from the SDP
+/// fingerprint, which [`dtls_handshake`] compares with the certificate
+/// actually presented. No chain is built or checked, and a peer's
+/// certificates take [`MAX_CERT_LIST`] at most.
+fn trust_the_fingerprint_only(ctx: &mut openssl::ssl::SslContextBuilder) {
+    // PEER also makes a server request the client's certificate.
+    ctx.set_verify(SslVerifyMode::PEER);
+    // SAFETY: `ctx` is the live SSL_CTX this builder owns and nothing else
+    // uses yet. The function given has the type OpenSSL calls it with, lives
+    // as long as the program and doesn't use its argument (null here).
+    unsafe {
+        SSL_CTX_set_cert_verify_callback(
+            ctx.as_ptr(),
+            Some(fingerprint_decides),
+            std::ptr::null_mut(),
+        );
+    }
+    // SAFETY: the same SSL_CTX; SSL_CTRL_SET_MAX_CERT_LIST takes the size as
+    // its number and no pointer.
+    unsafe {
+        openssl_sys::SSL_CTX_ctrl(
+            ctx.as_ptr(),
+            SSL_CTRL_SET_MAX_CERT_LIST,
+            MAX_CERT_LIST,
+            std::ptr::null_mut(),
+        );
+    }
+}
+
+/// In place of OpenSSL's own certificate verification: the handshake goes
+/// on, for the fingerprint to decide.
+extern "C" fn fingerprint_decides(
+    _: *mut openssl_sys::X509_STORE_CTX,
+    _: *mut std::ffi::c_void,
+) -> std::os::raw::c_int {
+    1
+}
+
+unsafe extern "C" {
+    /// openssl/ssl.h's, which the openssl crates don't declare.
+    fn SSL_CTX_set_cert_verify_callback(
+        ctx: *mut openssl_sys::SSL_CTX,
+        verify: Option<
+            extern "C" fn(
+                *mut openssl_sys::X509_STORE_CTX,
+                *mut std::ffi::c_void,
+            ) -> std::os::raw::c_int,
+        >,
+        arg: *mut std::ffi::c_void,
+    );
+}
+
+/// The most a peer's certificates may take in the handshake, in bytes.
+/// Teams desktop and its media servers send one P-384 certificate
+/// (docs/security/cryptography.md) of 367 to 369 bytes; a CA's chain is a
+/// few KB. (OpenSSL's own limit is 100 KB, and it takes any handshake
+/// message up to about 17 KB whatever is set here.)
+const MAX_CERT_LIST: std::os::raw::c_long = 32 * 1024;
+
+/// `SSL_CTRL_SET_MAX_CERT_LIST` (openssl/ssl.h).
+const SSL_CTRL_SET_MAX_CERT_LIST: std::os::raw::c_int = 51;
 
 /// `DTLS_CTRL_HANDLE_TIMEOUT` (openssl/dtls1.h): run pending retransmits.
 const DTLS_CTRL_HANDLE_TIMEOUT: std::os::raw::c_int = 74;
@@ -8203,6 +8434,10 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
 #[cfg(test)]
 #[path = "webrtc_audio_tests.rs"]
 pub(in crate::calling) mod session_tests;
+
+#[cfg(test)]
+#[path = "webrtc_audio_certificate_tests.rs"]
+mod certificate_tests;
 
 #[cfg(all(test, feature = "video"))]
 #[path = "webrtc_audio_share_line_tests.rs"]

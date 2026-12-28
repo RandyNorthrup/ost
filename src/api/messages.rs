@@ -7,6 +7,7 @@
 use anyhow::{Context, Result};
 
 use super::client::TeamsClient;
+use super::receipts_policy::ReceiptsPolicy;
 
 /// One reaction pill on a message: the reactions sharing an emoji whatever
 /// their skin tone (Teams' `diverseEmotions` item).
@@ -458,8 +459,59 @@ pub fn split_forward(
     (Some(fwd), rest)
 }
 
-/// Split a Teams quote card off the start of a message's HTML.
+/// The `<blockquote ...>` and `</blockquote>` tags of `html`, in order, in
+/// one pass: (where the tag starts, whether it opens one, where it ends,
+/// after its `>`). The tags are the HTML tokenizer's that strip_html reads
+/// with ([`crate::html_safe::tag_spans`]): in any letter case, and never
+/// one written inside a comment or a tag's attribute value
+/// (`<p title="<blockquote>">`), or after a quote that never closes. The
+/// one reader of blockquotes for quote_end and the preview text
+/// (TASK-1141).
+pub(crate) fn blockquote_tags(html: &str) -> Vec<(usize, bool, usize)> {
+    crate::html_safe::tag_spans(html, "blockquote")
+}
+
+/// For each tag of [`blockquote_tags`] that opens a blockquote, the index
+/// of the tag that ends it: its own end tag, past the ones inside it, or,
+/// when those don't all close, the first end tag after it; none when no end
+/// tag follows. Linear in the number of tags.
+pub(crate) fn blockquote_ends(tags: &[(usize, bool, usize)]) -> Vec<Option<usize>> {
+    let mut ends = vec![None; tags.len()];
+    let mut open = Vec::new();
+    for (i, &(_, opens, _)) in tags.iter().enumerate() {
+        if opens {
+            open.push(i);
+        } else if let Some(o) = open.pop() {
+            ends[o] = Some(i);
+        }
+    }
+    let mut next_end = None;
+    for i in (0..tags.len()).rev() {
+        if !tags[i].1 {
+            next_end = Some(i);
+        } else if ends[i].is_none() {
+            ends[i] = next_end;
+        }
+    }
+    ends
+}
+
+/// Where the blockquote whose content starts `html` ends: its
+/// `</blockquote>` (any letter case), from where the tag starts to past
+/// its `>`, as [`blockquote_ends`] finds it.
+pub(crate) fn quote_end(html: &str) -> Option<(usize, usize)> {
+    let mut tags = vec![(0, true, 0)];
+    tags.extend(blockquote_tags(html));
+    let end = blockquote_ends(&tags)[0]?;
+    Some((tags[end].0, tags[end].2))
+}
+
+/// Split a Teams quote card off the start of a message's HTML: the sent
+/// form's blockquote, or a draft's card ([`draft_quote`](super::draft_quote)).
 pub fn split_quote(content: &str) -> (Option<Quote>, String) {
+    if let Some((quote, rest)) = super::draft_quote::split(content) {
+        return (Some(quote), rest);
+    }
     let Some(start) = content.find("<blockquote") else {
         return (None, content.to_string());
     };
@@ -470,9 +522,8 @@ pub fn split_quote(content: &str) -> (Option<Quote>, String) {
     if !open.contains("schema.skype.com/Reply") {
         return (None, content.to_string());
     }
-    let Some(close) = content[open_end..]
-        .find("</blockquote>")
-        .map(|i| open_end + i)
+    let Some((close, close_end)) =
+        quote_end(&content[open_end..]).map(|(i, j)| (open_end + i, open_end + j))
     else {
         return (None, content.to_string());
     };
@@ -514,7 +565,7 @@ pub fn split_quote(content: &str) -> (Option<Quote>, String) {
     let rest = format!(
         "{}{}",
         &content[..start],
-        content[close + "</blockquote>".len()..].trim_start_matches('\n')
+        content[close_end..].trim_start_matches('\n')
     );
     (
         Some(Quote {
@@ -2366,6 +2417,35 @@ pub async fn read_message(
     chat_id: &str,
     message_id: &str,
 ) -> Result<MessageView> {
+    shown_message(client, chat_id, message_id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("not a message Teams shows"))
+}
+
+/// [`read_message`], but `None` when the service's answer is that you have
+/// no such message: its sender deleted it (it's there, and Teams doesn't show
+/// it), it's gone (404), or you're no longer in the chat (403; a refused token
+/// is a 401). An error is a message that couldn't be read (TASK-1262).
+pub async fn read_message_if_shown(
+    client: &TeamsClient,
+    chat_id: &str,
+    message_id: &str,
+) -> Result<Option<MessageView>> {
+    let read = shown_message(client, chat_id, message_id).await;
+    let gone = read.as_ref().is_err_and(|e| {
+        e.chain()
+            .filter_map(|c| c.downcast_ref::<super::client::HttpError>())
+            .any(|h| matches!(h.status, 403 | 404))
+    });
+    if gone { Ok(None) } else { read }
+}
+
+/// The message as the service has it, `None` when Teams doesn't show it.
+async fn shown_message(
+    client: &TeamsClient,
+    chat_id: &str,
+    message_id: &str,
+) -> Result<Option<MessageView>> {
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages/{}",
         client.chat_service_url(),
@@ -2375,7 +2455,7 @@ pub async fn read_message(
     let m: serde_json::Value = client.chat_get(&url).await?.json().await?;
     let me = client.self_mri().unwrap_or_default();
     let name = client.display_name().unwrap_or_default();
-    view_of(&m, &me, &name).ok_or_else(|| anyhow::anyhow!("not a message Teams shows"))
+    Ok(view_of(&m, &me, &name))
 }
 
 /// Teams' page size for a conversation's messages (its chat service cap).
@@ -2402,7 +2482,7 @@ pub fn messages_url(
     sync_state: Option<&str>,
 ) -> String {
     let enc = |v: &str| url::form_urlencoded::byte_serialize(v.as_bytes()).collect::<String>();
-    let channel = chat_id.ends_with("@thread.tacv2") || chat_id.ends_with("@thread.skype");
+    let channel = super::chat::is_channel_thread(chat_id);
     let mut url = format!(
         "{base}/v1/users/ME/conversations/{}/messages?view=msnp24Equivalent{}&pageSize={page_size}",
         enc(chat_id),
@@ -2660,9 +2740,7 @@ pub fn undoable(m: &MessageView, deleted_for: Option<std::time::Duration>) -> bo
 /// tombstones: a channel (its thread) and a post's reply chain
 /// (`<channel>;messageid=<post>`), not a chat.
 pub fn keeps_tombstones(chat_id: &str) -> bool {
-    chat_id.contains(";messageid=")
-        || chat_id.ends_with("@thread.tacv2")
-        || chat_id.ends_with("@thread.skype")
+    chat_id.contains(";messageid=") || super::chat::is_channel_thread(chat_id)
 }
 
 /// Someone else's deleted message as its tombstone: the view its sender
@@ -3903,7 +3981,8 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         (sized_lines(&m), p)
     };
     // Pictures stay where they were written (Teams keeps the order).
-    let (head, flow) = split_flow(&unknown_pic_marks_dropped(&marked), &pic_tags, |tag| {
+    let shown = unknown_pic_marks_dropped(&marked);
+    let (head, flow) = split_flow(&shown, &pic_tags, |tag| {
         if is_loop_link(tag) {
             return attr(tag, "href").map(FlowRef::Loop);
         }
@@ -3925,19 +4004,41 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
             })
             .map(FlowRef::Pic)
     });
+    // Text with only pictures after it (the flow has nothing else): Teams
+    // shows nothing for the empty line it sends before a GIF, sticker or
+    // AMS picture (not a pasted one, which has none).
+    let gap_before_pictures = flow.is_empty()
+        && first_marked_pic(&shown[head.len()..], &pic_tags)
+            .is_some_and(|tag| !tag.contains("data-inline-image"));
+    let gap_dropped = |t: String| match blank_line_before(&t) {
+        Some(p) if gap_before_pictures => t[..p].trim_end().to_string(),
+        _ => t,
+    };
     let head = if flow.is_empty() && !images.is_empty() {
         // Text with its pictures after it: Teams draws no line for the
         // break that ends its last paragraph.
-        let t = trailing_breaks_dropped(&without_empty_paragraphs(&head));
-        t.trim_end()
-            .strip_suffix("<p>")
-            .map(|s| s.trim_end().to_string())
-            .unwrap_or(t)
+        let t = trailing_breaks_dropped(&empty_lines_kept(&head));
+        gap_dropped(
+            t.trim_end()
+                .strip_suffix("<p>")
+                .map(|s| s.trim_end().to_string())
+                .unwrap_or(t),
+        )
     } else if flow.is_empty() {
-        without_empty_paragraphs(&head)
+        gap_dropped(empty_lines_kept(&head))
     } else {
         flow_text(&head)
     };
+    // (Shown: empty lines as Qt draws them like Teams.)
+    let head = empty_lines_shown(&head);
+    let flow: Vec<FlowPart> = flow
+        .into_iter()
+        .map(|mut p| {
+            p.html = empty_lines_shown(&p.html);
+            p.quote = p.quote.map(|q| empty_lines_shown(&q));
+            p
+        })
+        .collect();
     let (edit_html, edit_media) = if mine && !deleted {
         edit_form(&marked, &pic_tags, &mention_list(&mentions))
     } else {
@@ -4243,10 +4344,11 @@ fn reactions_counted(
 /// Reduce Teams message HTML to the subset Qt's rich text renders safely:
 /// paragraphs, line breaks, emphasis, lists, code, quotes and links. Emoji
 /// images become their alt text, other tags and all attributes except a
-/// link's href are dropped. A web address that isn't in a link stays text,
-/// as Teams draws it: its message renderer only links `<a>` elements (its
-/// TextDeserializer, 721466, passes text through), and links come from the
-/// compose box's AutoLink when the message is written.
+/// link's href and a numbered list's start are dropped. A web address that
+/// isn't in a link stays text, as Teams draws it: its message renderer only
+/// links `<a>` elements (its TextDeserializer, 721466, passes text through),
+/// and links come from the compose box's AutoLink when the message is
+/// written.
 pub fn sanitize_html(html: &str) -> String {
     sanitize_html_marking(html, &[])
 }
@@ -4349,6 +4451,21 @@ pub fn sanitize_html_marking(html: &str, mine: &[String]) -> String {
 /// message is, with bare http(s) addresses made links.
 pub fn sanitize_note_html(html: &str) -> String {
     sanitize_core(html, &[], false, true).0
+}
+
+/// The most a list's first number may be. Qt draws the number left of the
+/// item's text: four digits reach 6 px past the text's edge, inside the
+/// bubble's padding (12 or 16); six reach 22, out of the bubble.
+const LIST_START_MAX: u32 = 9_999;
+
+/// The number a numbered list starts at, from its opening tag, when that
+/// isn't 1 (TASK-1171). Only the number is read: it is written anew, and
+/// nothing else of the tag is kept. Teams 26334's editor writes 0 too, and
+/// makes no other list attribute (its CKEditor's `list.properties`:
+/// startIndex on, `reversed` and styles off).
+pub(crate) fn list_start(tag: &str) -> Option<u32> {
+    let n: u32 = attr(tag, "start")?.trim().parse().ok()?;
+    (n != 1 && n <= LIST_START_MAX).then_some(n)
 }
 
 /// Where the sanitised HTML had a picture (an AMS image, GIF or sticker):
@@ -4769,6 +4886,11 @@ fn sanitize_core(
         out.push_str(&name);
         if name == "br" {
             out.push_str(" /");
+        } else if name == "ol"
+            && !closing
+            && let Some(n) = list_start(tag)
+        {
+            out.push_str(&format!(" start=\"{n}\""));
         }
         out.push('>');
     }
@@ -4989,10 +5111,20 @@ fn split_flow(
     let mut rest = &marked[first..];
     while let Some(j) = next(rest) {
         let text = flow_text(&rest[..j]);
+        let at_block = |p: &FlowPart| p.quote.is_some() || p.code.is_some();
         if !text.is_empty() {
             flow.push(text_part(text));
         } else if j > 0 && blank_before(&rest[..j], &rest[j..]) {
             flow.push(text_part("<p>&nbsp;</p>".to_string()));
+        } else if flow.last().is_some_and(at_block)
+            && (rest[j..].starts_with("<blockquote>") || rest[j..].starts_with("<pre"))
+            && blank_lines_in(&rest[..j]) > 0
+        {
+            // Empty lines between two quotes or code blocks: Teams draws
+            // each (TASK-1239).
+            flow.push(text_part(
+                "<p>&nbsp;</p>".repeat(blank_lines_in(&rest[..j])),
+            ));
         }
         let at = &rest[j..];
         if at.starts_with("<blockquote>") {
@@ -5004,7 +5136,7 @@ fn split_flow(
             let inner = body.strip_suffix("</blockquote>").unwrap_or(body);
             let inner = without_pic_markers(inner);
             flow.push(FlowPart {
-                quote: Some(without_empty_paragraphs(&inner)),
+                quote: Some(empty_lines_kept(&inner)),
                 ..Default::default()
             });
             rest = &at[end..];
@@ -5063,6 +5195,35 @@ fn split_flow(
         flow.clear();
     }
     (marked[..first].to_string(), flow)
+}
+
+/// How many empty lines (`<p>&nbsp;</p>`) `html` holds.
+fn blank_lines_in(html: &str) -> usize {
+    let mut n = 0;
+    let mut rest = html;
+    while let Some(i) = rest.find("<p>") {
+        rest = &rest[i..];
+        match blank_line_at(rest) {
+            Some(len) => {
+                n += 1;
+                rest = &rest[len..];
+            }
+            None => rest = &rest["<p>".len()..],
+        }
+    }
+    n
+}
+
+/// The picture whose marker (`sanitize_core`'s) `rest` starts with: its
+/// tag in `pics`.
+fn first_marked_pic<'a>(rest: &str, pics: &'a [String]) -> Option<&'a String> {
+    let n = rest
+        .strip_prefix(&format!("<img src=\"{PIC_SRC}"))?
+        .split('"')
+        .next()?
+        .parse::<usize>()
+        .ok()?;
+    pics.get(n)
 }
 
 /// What a picture marker stands for: a picture (its index in `images` +
@@ -5143,6 +5304,9 @@ pub fn edit_form(
         }
     };
     let mut out = String::new();
+    // The GIFs, stickers and AMS pictures, sent each between two empty
+    // lines (their tags' places in `out`).
+    let mut gapped: Vec<(usize, usize)> = Vec::new();
     let mut rest = marked;
     while let Some(i) = rest.find("<img src=\"ost-") {
         out.push_str(&rest[..i]);
@@ -5156,6 +5320,16 @@ pub fn edit_form(
             .and_then(|n| n.parse::<usize>().ok())
         {
             let Some(pic) = pics.get(n) else { continue };
+            // A recorded clip isn't the box's: editClip keeps or removes
+            // it, and the edit's own body puts it back (apply_edit_extras).
+            // Never a stand-in, which would refuse the edit (TASK-1362).
+            if pic
+                .trim_start()
+                .get(..5)
+                .is_some_and(|n| n.eq_ignore_ascii_case("video"))
+            {
+                continue;
+            }
             // A Loop link unfurled in the message: back to its link.
             if is_loop_link(pic) {
                 if let Some(href) = attr(pic, "href") {
@@ -5200,10 +5374,12 @@ pub fn edit_form(
             } else {
                 url.clone()
             };
+            let at = out.len();
             out.push_str(&format!(
                 "<img src=\"{}\" width=\"{w}\" height=\"{h}\">",
                 escape(&shown)
             ));
+            gapped.push((at, out.len()));
             add(ComposeMedia {
                 src: shown,
                 kind: kind.to_string(),
@@ -5248,7 +5424,10 @@ pub fn edit_form(
         }
     }
     out.push_str(rest);
-    (between_tags_trimmed(&without_empty_paragraphs(&out)), media)
+    (
+        between_tags_trimmed(&empty_lines_kept(&picture_gaps_dropped(&out, &gapped))),
+        media,
+    )
 }
 
 /// The message's mentions in order (`itemid`), as (mri, mentionType).
@@ -5569,14 +5748,130 @@ pub fn big_emoticons(html: &str) -> bool {
         .is_empty()
 }
 
-/// The message HTML without the empty paragraphs Teams puts around GIFs,
-/// stickers and pictures (`<p>&nbsp;</p>`), which show as nothing there.
-fn without_empty_paragraphs(html: &str) -> String {
-    let mut out = html.to_string();
-    for empty in ["<p>&nbsp;</p>", "<p>\u{a0}</p>", "<p> </p>", "<p></p>"] {
-        out = out.replace(empty, "");
+/// ASCII white space (not the no-break space an empty line holds).
+fn ascii_ws(c: char) -> bool {
+    c.is_ascii_whitespace()
+}
+
+/// The length of the empty line `html` starts with: a paragraph holding
+/// only a no-break space (`<p>&nbsp;</p>`), as Teams and the box send one.
+fn blank_line_at(html: &str) -> Option<usize> {
+    let t = html.strip_prefix("<p>")?.trim_start_matches(ascii_ws);
+    let t = t
+        .strip_prefix("&nbsp;")
+        .or_else(|| t.strip_prefix('\u{a0}'))?
+        .trim_start_matches(ascii_ws);
+    Some(html.len() - t.strip_prefix("</p>")?.len())
+}
+
+/// The length of the paragraph with nothing in it but white space that
+/// `html` starts with (`<p></p>`, `<p> </p>`): it has no height in Teams.
+fn hollow_paragraph_at(html: &str) -> Option<usize> {
+    let t = html.strip_prefix("<p>")?.trim_start_matches(ascii_ws);
+    Some(html.len() - t.strip_prefix("</p>")?.len())
+}
+
+/// Where the empty line that `html` ends with (white space after it
+/// allowed) starts.
+fn blank_line_before(html: &str) -> Option<usize> {
+    let t = html.trim_end_matches(ascii_ws);
+    let p = t.rfind("<p>")?;
+    (blank_line_at(&t[p..]) == Some(t.len() - p)).then_some(p)
+}
+
+/// A message's empty lines as Teams shows them (TASK-1239): each
+/// `<p>&nbsp;</p>` is a line of its own and stays, as many as there are in
+/// a row, while a paragraph with nothing in it has no height and goes.
+/// HTML of nothing but empty lines shows nothing at all.
+fn empty_lines_kept(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(i) = rest.find("<p>") {
+        out.push_str(&rest[..i]);
+        let at = &rest[i..];
+        if let Some(n) = hollow_paragraph_at(at) {
+            rest = &at[n..];
+        } else if let Some(n) = blank_line_at(at) {
+            out.push_str("<p>&nbsp;</p>");
+            rest = &at[n..];
+        } else {
+            out.push_str("<p>");
+            rest = &at["<p>".len()..];
+        }
+    }
+    out.push_str(rest);
+    if out.replace("<p>&nbsp;</p>", "").trim().is_empty() {
+        return String::new();
     }
     out.trim().to_string()
+}
+
+/// `html` without the one empty line Teams sends on each side of a GIF,
+/// sticker or AMS picture ([`compose_media_html`]: they show as nothing in
+/// Teams, and a message saved again gets them anew), `pictures` being the
+/// byte ranges of those pictures' tags in order. An empty line between two
+/// pictures goes once.
+fn picture_gaps_dropped(html: &str, pictures: &[(usize, usize)]) -> String {
+    let mut cut: Vec<(usize, usize)> = Vec::new();
+    for &(start, end) in pictures {
+        if let Some(p) = blank_line_before(&html[..start])
+            && !cut.iter().any(|&(a, _)| a == p)
+        {
+            cut.push((p, p + blank_line_at(&html[p..]).unwrap_or(0)));
+        }
+        let after = &html[end..];
+        let at = end + (after.len() - after.trim_start_matches(ascii_ws).len());
+        if let Some(n) = blank_line_at(&html[at..]) {
+            cut.push((at, at + n));
+        }
+    }
+    cut.sort_unstable();
+    let mut out = String::with_capacity(html.len());
+    let mut from = 0;
+    for (a, b) in cut {
+        if a >= from {
+            out.push_str(&html[from..a]);
+            from = b;
+        }
+    }
+    out.push_str(&html[from..]);
+    out
+}
+
+/// Qt's own empty paragraph: one line tall, as Teams draws `<p>&nbsp;</p>`,
+/// with no character in it, so an empty line copied from a message stays
+/// empty (the no-break space was copied as a space).
+const EMPTY_LINE: &str = "<p style=\"-qt-paragraph-type:empty\"></p>";
+
+/// Shown HTML with its empty lines as [`EMPTY_LINE`], but for the first
+/// thing shown and an empty line right before a table: there Qt draws its
+/// own empty paragraph as two lines and as none, so they keep their
+/// no-break space.
+fn empty_lines_shown(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(i) = rest.find("<p>") {
+        out.push_str(&rest[..i]);
+        let at = &rest[i..];
+        match blank_line_at(at) {
+            Some(n) => {
+                let first = out.trim_matches(ascii_ws).is_empty();
+                let table = at[n..].trim_start_matches(ascii_ws).starts_with("<table");
+                out.push_str(if first || table {
+                    "<p>&nbsp;</p>"
+                } else {
+                    EMPTY_LINE
+                });
+                rest = &at[n..];
+            }
+            None => {
+                out.push_str("<p>");
+                rest = &at["<p>".len()..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Whether an `<img>` tag is a GIF or sticker from the fun picker, which,
@@ -6645,8 +6940,8 @@ pub async fn mark_read(
 
 /// Why Teams reads no read horizons for the chat whatever its members, as
 /// 26334's membersConsumptionHorizon resolver decides before it asks
-/// (TASK-0916): you've turned read receipts off (`receipts_on`; Teams takes
-/// an unset preference as on); your notes, a chat being made, a preview
+/// (TASK-0916): read receipts are off (`receipts_on`: your messaging policy,
+/// else your own switch, which Teams takes as on when unset); your notes, a chat being made, a preview
 /// thread; a channel (Teams shows no read receipts there). None:
 /// it depends on the members ([`not_read_for_members`]). Decided before any
 /// request, so none is made for it (Codex on #980).
@@ -6663,7 +6958,10 @@ pub fn not_read_whatever_the_members(chat_id: &str, receipts_on: bool) -> Option
     if chat_id.contains("preview-") {
         return Some("a preview thread");
     }
-    if chat_id.ends_with("@thread.tacv2") {
+    // (A legacy channel's id ends as a group chat's: the teams list tells.)
+    if chat_id.ends_with("@thread.tacv2")
+        || (chat_id.ends_with("@thread.skype") && super::teams::listed_channel(chat_id).is_some())
+    {
         return Some("a channel");
     }
     None
@@ -6691,11 +6989,27 @@ pub fn reads_horizons(chat_id: &str, members: &[String], receipts_on: bool) -> b
         && not_read_for_members(members).is_none()
 }
 
-/// Whether your read receipts are on, as last read or saved here (no
-/// request: Teams reads the preference from its store; unknown or unset is
-/// on). Another property written since doesn't make it unknown (Codex on
+/// Whether read receipts are on for you, as Teams' resolver decides (no
+/// request): your messaging policy first, "None" off and "Everyone" on
+/// whatever your own switch says (TASK-1177); else, or while the policy
+/// isn't known, your own switch ([`own_receipts_on`]).
+pub fn receipts_on_as_known(client: &TeamsClient) -> bool {
+    receipts_policy_of(client).on(own_receipts_on(client))
+}
+
+/// Your messaging policy's word on read receipts, as last read.
+fn receipts_policy_of(client: &TeamsClient) -> ReceiptsPolicy {
+    client
+        .self_mri()
+        .map(|me| super::receipts_policy::of(&me))
+        .unwrap_or_default()
+}
+
+/// Whether your own read receipts switch is on, as last read or saved here
+/// (no request: Teams reads the preference from its store; unknown or unset
+/// is on). Another property written since doesn't make it unknown (Codex on
 /// #980: Seen was asked for and shown with receipts off).
-fn receipts_on_as_known(client: &TeamsClient) -> bool {
+pub(super) fn own_receipts_on(client: &TeamsClient) -> bool {
     super::user_props::known(client, "readReceiptsEnabled")
         .is_none_or(|r| !r.trim().eq_ignore_ascii_case("false"))
 }
@@ -6807,6 +7121,11 @@ pub async fn peer_read_horizon_among(
     let Some(text) = horizons else {
         return Ok(not_read(chat_id));
     };
+    // (The messaging policy came while the horizons were on their way, and
+    // it is "None": no Seen of them, TASK-1177.)
+    if receipts_policy_of(client) == ReceiptsPolicy::Nobody {
+        return Ok(not_read(chat_id));
+    }
     let me = client.self_mri().unwrap_or_default();
     let rule = peer_horizon(&text, &me, &members);
     // The Seen was taken back since this read began (a roster read after a
@@ -6921,7 +7240,16 @@ pub fn keep_horizons_for_tests(
 pub fn kept_seen_rule(chat_id: &str) -> Option<Option<SeenRule>> {
     let kept = kept_horizons().lock().unwrap_or_else(|e| e.into_inner());
     let (v, me, members) = kept.get(chat_id)?;
-    Some(peer_horizon(&v.to_string(), me, members))
+    Some(kept_rule(v, me, members))
+}
+
+/// The Seen rule from kept horizons: none once the account's messaging
+/// policy is known to be "None", though they were read before (TASK-1177).
+fn kept_rule(v: &serde_json::Value, me: &str, members: &[String]) -> Option<SeenRule> {
+    if super::receipts_policy::of(me) == ReceiptsPolicy::Nobody {
+        return None;
+    }
+    peer_horizon(&v.to_string(), me, members)
 }
 
 /// The chat's kept horizons dropped, so it shows no Seen: its roster
@@ -6968,7 +7296,7 @@ pub fn seen_after_roster(chat_id: &str, members: Vec<String>) -> Option<Option<S
     let mut kept = kept_horizons().lock().unwrap_or_else(|e| e.into_inner());
     let (v, me, kept_members) = kept.get_mut(chat_id)?;
     *kept_members = members;
-    Some(peer_horizon(&v.to_string(), me, kept_members))
+    Some(kept_rule(v, me, kept_members))
 }
 
 /// The chat's Seen rule after a member's pushed read receipt (`user`'s
@@ -7022,7 +7350,7 @@ pub fn seen_after_receipt(
             None => list.push(entry),
         }
     }
-    Some(peer_horizon(&v.to_string(), me, members))
+    Some(kept_rule(v, me, members))
 }
 
 /// A chat's members' MRIs: a 1:1 chat's two from its id, else the ones read
@@ -7793,7 +8121,7 @@ pub fn teams_html_with_media(qt: &str, media: &[ComposeMedia]) -> (String, Vec<O
                 if name == "ol"
                     && let Some(n) = editor_attr(tag, "start")
                         .and_then(|v| v.trim().parse::<u32>().ok())
-                        .filter(|n| *n > 1)
+                        .filter(|n| *n != 1)
                 {
                     out.push_str(&format!(" start=\"{n}\""));
                 }
@@ -9223,7 +9551,9 @@ mod quote_tests {
         );
         assert_eq!(
             v.flow[1].html,
-            "<p><span style=\"background-color:#fdd472; color:#b6424c\">red text</span></p>\r\n<p style=\"line-height:34px\"><span style=\"font-size:24px\">large text</span></p>\r\n<p>&nbsp;</p>"
+            format!(
+                "<p><span style=\"background-color:#fdd472; color:#b6424c\">red text</span></p>\r\n<p style=\"line-height:34px\"><span style=\"font-size:24px\">large text</span></p>\r\n{EMPTY_LINE}"
+            )
         );
         // As Teams sent "OST TEST 68": text, then a code block.
         let code = "<p>OST TEST 68 code block:</p>\r\n<p></p>\r\n<p itemtype=\"http://schema.skype.com/CodeBlockEditor\" id=\"x_codeBlockEditor-1b8c\">\r\n&nbsp;</p>\r\n<pre class=\"language-plaintext\" itemid=\"codeBlockEditor-1b8c\"><code>let x = 1;\nlet y = x &lt; 2;</code></pre>";
@@ -10605,7 +10935,7 @@ mod tests {
         let v = view_of(&m(c, "8:orgid:me"), "8:orgid:me", "Me").expect("shows");
         // Teams draws the blank paragraphs around the GIF as empty lines.
         assert!(
-            v.html.contains("Look") && v.html.ends_with("<p>&nbsp;</p>"),
+            v.html.contains("Look") && v.html.ends_with(EMPTY_LINE),
             "{}",
             v.html
         );
@@ -10732,7 +11062,10 @@ mod tests {
             parts,
             [
                 (Some(0), ""),
-                (None, "<p>&nbsp;</p><p>wow</p><p>&nbsp;</p>"),
+                (
+                    None,
+                    format!("<p>&nbsp;</p><p>wow</p>{EMPTY_LINE}").as_str()
+                ),
                 (Some(1), "")
             ]
         );
@@ -11869,6 +12202,10 @@ mod net_tests;
 mod event_text_tests;
 
 #[cfg(test)]
+#[path = "messages_event_branch_tests.rs"]
+mod event_branch_tests;
+
+#[cfg(test)]
 #[path = "messages_names_net_tests.rs"]
 mod names_net_tests;
 
@@ -11887,6 +12224,14 @@ mod edit_form_tests;
 #[cfg(test)]
 #[path = "messages_sanitize_tests.rs"]
 mod sanitize_tests;
+
+#[cfg(test)]
+#[path = "messages_sanitize_branch_tests.rs"]
+mod sanitize_branch_tests;
+
+#[cfg(test)]
+#[path = "messages_compose_branch_tests.rs"]
+mod compose_branch_tests;
 
 #[cfg(test)]
 #[path = "messages_reactors_net_tests.rs"]
@@ -12062,3 +12407,7 @@ mod delta_tests {
 #[cfg(test)]
 #[path = "messages_edit_keeps_tests.rs"]
 mod edit_keeps_tests;
+
+#[cfg(test)]
+#[path = "messages_blank_lines_tests.rs"]
+mod blank_lines_tests;

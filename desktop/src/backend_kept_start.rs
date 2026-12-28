@@ -1316,7 +1316,11 @@ mod tests {
             r[renewal..at].contains("return;"),
             "a renewal under way returns before the refusal"
         );
-        let refused = &r[at..];
+        let call = r[at..]
+            .find(".refused(crate::account_restart::Reason::SessionEnded {")
+            .expect("the refusal's way (TASK-1188)");
+        assert!(call < r[at..].find("return;").unwrap());
+        let refused = fn_body(src, "pub(super) fn refused(");
         let close = refused
             .find("a_refused_accounts_windows_go();")
             .expect("the refusal closes its windows");
@@ -1358,9 +1362,15 @@ mod tests {
         // (Within refresh, which holds the refusal's answer: a window that
         // ran on past its function would find another one's steps.)
         let r = fn_body(src, "pub fn refresh(");
-        let refused = &r[r
+        let ended = &r[r
             .find("the account's session ended: signing in again")
             .expect("the refusal, in refresh")..];
+        assert!(
+            ended[..ended.find("return;").unwrap()]
+                .contains(".refused(crate::account_restart::Reason::SessionEnded {"),
+            "the refusal's way (TASK-1188)"
+        );
+        let refused = fn_body(src, "pub(super) fn refused(");
         let refused = &refused[..refused
             .find("begin_sign_in();")
             .expect("the refusal signs in again")];
@@ -1510,6 +1520,37 @@ mod tests {
             let body = &body[..body.find("\n    }\n").unwrap()];
             assert!(body.contains(guard), "{f}");
         }
+    }
+
+    /// TASK-0967: what is kept in a profile is read only once it is known to
+    /// be the signed-in account's.
+    #[test]
+    fn a_start_reads_nothing_kept_before_it_knows_whose_it_is() {
+        let start = fn_body(include_str!("backend_qobject.rs"), "pub fn start(");
+        // Signed out, whose the kept drafts are isn't known: none is read.
+        assert!(
+            start
+                .contains("if stored {\n            CHAT.with(|c| c.publish_drafts());\n        }")
+        );
+        // (This account's refused sign-in renewed silently: its drafts show
+        // meanwhile.)
+        let renewal = &start[start.find("self.as_mut().renew_sign_in();").unwrap()..];
+        let renewal = &renewal[..renewal.find("return;").unwrap()];
+        assert!(
+            renewal.contains("CHAT.with(|c| c.publish_drafts());"),
+            "the renewal's"
+        );
+        // The load begun before the window reads nothing of another
+        // account's either (its answered chat requests).
+        let backend = include_str!("backend.rs");
+        let early = &backend[backend.find("pub fn prefetch_overview() {").unwrap()..];
+        let early = &early[..early.find("\n}\n").unwrap()];
+        assert!(
+            early
+                .find("forget_another_accounts_state();")
+                .expect("the early load's")
+                < early.find("load_overview()").expect("the early load")
+        );
     }
 
     /// Every window of its own in the QML shows nothing of the account

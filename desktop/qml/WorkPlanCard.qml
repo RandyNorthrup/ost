@@ -92,11 +92,11 @@ Item {
                 Row {
                     id: ppRow
                     anchors.verticalCenter: parent.verticalCenter; spacing: 10
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: !planCard.seg ? "" : planCard.seg.type === "Office" ? "building-20" : planCard.seg.type === "Remote" ? "home-20" : "location-off-20"; size: 20; color: card.th.brand }
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: !planCard.seg ? "" : planCard.seg.type === "Office" ? "building-20" : planCard.seg.type === "Remote" ? "home-20" : "location-off-20"; size: 20; color: card.th.onFill(planPick, card.th.brand) }
                     Row {
                         spacing: 4
-                        Text { textFormat: Text.PlainText; text: planCard.place; font.family: card.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: card.th.text }
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: card.th.pick("#707070", "#ADADAD", "#FFFFFF") }
+                        Text { textFormat: Text.PlainText; text: planCard.place; font.family: card.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: card.th.onFill(planPick, card.th.text) }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: card.th.onFill(planPick, card.th.pick("#707070", "#ADADAD", "#FFFFFF")) }
                     }
                 }
                 HoverHandler { id: ppH; cursorShape: Qt.PointingHandCursor }
@@ -124,11 +124,11 @@ Item {
                 Row {
                     id: apRow
                     anchors.verticalCenter: parent.verticalCenter; spacing: 10
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: body.now === "Office" ? "building-20" : body.now === "Remote" ? "home-20" : "location-off-20"; size: 20; color: card.th.brand }
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: body.now === "Office" ? "building-20" : body.now === "Remote" ? "home-20" : "location-off-20"; size: 20; color: card.th.onFill(afterPick, card.th.brand) }
                     Row {
                         spacing: 4
-                        Text { textFormat: Text.PlainText; text: body.now === "Office" ? qsTr("Office") : body.now === "Remote" ? qsTr("Remote") : qsTr("No location"); font.family: card.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: card.th.text }
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: card.th.pick("#707070", "#ADADAD", "#FFFFFF") }
+                        Text { textFormat: Text.PlainText; text: body.now === "Office" ? qsTr("Office") : body.now === "Remote" ? qsTr("Remote") : qsTr("No location"); font.family: card.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: card.th.onFill(afterPick, card.th.text) }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: card.th.onFill(afterPick, card.th.pick("#707070", "#ADADAD", "#FFFFFF")) }
                     }
                 }
                 HoverHandler { id: apH; cursorShape: Qt.PointingHandCursor }
@@ -212,11 +212,11 @@ Item {
                 visible: body.people.length > 0 && body.liveDay
                 x: 6; y: body.ruleY + 3; width: 324; height: 44; radius: 4
                 color: otH.hovered ? card.th.rowHover : "transparent"
-                FluentIcon { x: 10; y: 12; name: card.officeOpen ? "chevron-down-20" : "chevron-right-20"; size: 20; color: card.th.text }
+                FluentIcon { x: 10; y: 12; name: card.officeOpen ? "chevron-down-20" : "chevron-right-20"; size: 20; color: card.th.onFill(officeToggle, card.th.text) }
                 Text {
                     x: 42; y: 12; height: 20; verticalAlignment: Text.AlignVCenter
                     textFormat: Text.PlainText; text: qsTr("People in office")
-                    font.family: card.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: card.th.text
+                    font.family: card.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: card.th.onFill(officeToggle, card.th.text)
                 }
                 // (Folded: their pictures at the right.)
                 Row {

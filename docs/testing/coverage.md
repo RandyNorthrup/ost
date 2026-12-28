@@ -156,6 +156,19 @@ request code against a local HTTPS server instead
 Tests that use it run on one thread (plain `#[tokio::test]`). Nothing they
 do reaches the network, the keyring or the real configuration.
 
+No network in tests: a request goes to a `MockServer`, or, for "no
+network", to one that `server.go_offline()` stopped (a dropped server
+leaves the thread no route). A shared client taken with no server routing
+it resolves no host and fails the test, naming the test, the host and the
+function that asked (TASK-1250; `localhost` only fails the request, and a
+test's own local server answers at `127.0.0.1`): always in the engine's
+tests, and in any test binary cargo builds (the desktop's too), never in a
+harness build that talks to Teams on purpose. It sees only the shared HTTP
+clients asking for a host name: not a request to a bare IP address, nor
+sockets of their own (the trouter websocket when no test routes it,
+STUN/TURN and the media sockets, `tls::probe`, the FFmpeg player), so it
+doesn't show that no unit test reaches the network.
+
 The desktop's tests use the same server (`desktop/src/backend_net_tests.rs`,
 `work_location_net_tests.rs`): ost-desktop's dev-dependency on the engine
 turns on its `test-support` feature, which compiles `test_support` and the
@@ -284,6 +297,12 @@ integration flows in [`tools/coverage/flows`](../../tools/coverage/flows).
   <METHOD> <url> <name>` checks that every such request had the same
   value for that query parameter (Trouter's endpoint id across a
   restart), and a flow's `log <targets>` adds to the app's log for it.
+- **Whose profile.** A flow starts signed in as the synthetic account;
+  with `noseed` nobody is, and the app starts at the sign-in page. Files in
+  a flow's `seed/` folder (`state/ost/…`, `cache/ost/…`) are in the profile
+  before the app starts, as an earlier run or another account left them.
+  `like <flow>` takes another flow's routes and `seed/` too, its own
+  winning.
 - **Time.** Each flow names its own limit (`timeout <secs>`, its first
   step; 120 s when it names none) and fails past it. The workflow gives
   all the flows 10 minutes together (`run.py --budget 600`): a flow that
@@ -291,7 +310,9 @@ integration flows in [`tools/coverage/flows`](../../tools/coverage/flows).
   spent building and running them.
 - **Files.** The app's downloads go to the flow's own folder
   (`XDG_DOWNLOAD_DIR`), and `{work}` in a step names that folder, so a
-  flow can check a downloaded file's bytes or upload one. Graph's JSON
+  flow can check a downloaded file's bytes or upload one; `files <secs>
+  <pattern> == <JSON>` waits until the files matching a pattern there have
+  those rights (`["0600"]`; `[]` once they're gone). Graph's JSON
   batching (`$batch`) is answered request by request from a `batch`
   route.
 - **One build.** The unit tests are built with the same features as the
@@ -314,7 +335,12 @@ integration flows in [`tools/coverage/flows`](../../tools/coverage/flows).
   down); and a chat made for you while OST was closed (TASK-0707): at the
   next start, the push channel's report of lost pushes, the chat sync
   read from the token the last start kept, the new chat's first page read
-  and the chat shown unread, under the same push endpoint.
+  and the chat shown unread, under the same push endpoint;
+  and another account in a profile (TASK-0967): the last account's queued
+  message, draft, answered chat request, timelines and file listings go
+  before anything reads them, at a start, a device-code sign-in and a
+  sign-in on Microsoft's page, and stay when the same account signs in
+  again.
 
 ## Left out of the measurement
 
@@ -342,13 +368,13 @@ summary, and the branch job does the same for branches. Quote both.
 
 | File | Lines (llvm-cov) | Why it can't run in CI |
 |------|-----------------:|------------------------|
-| `desktop/src/backend_qobject.rs` | 5,435 | The core desktop backend QObject's QML-facing invokables (the cxx-qt `impl qobject::Backend` block): the account, its sign-in and renewal, start-up and the push channel, other accounts, your status and work location, the window, tray and banners, links and the security-checked calls, feedback and help. Each runs on the Qt thread of the running app with the signed-in account (or the sign-in's web view); a unit test has neither a Qt event loop nor an account. The helpers they call stay in `backend.rs` and are measured; the link, sanitizer and picture checks they wrap are tested by desktop/tests (qml_*) and the engine's tests. It stays excluded for that reason: TASK-0589 moved every domain's code out of it (23,005 lines before the split). Since then a few pure helpers came back into it (the sign-in page's address, a chat fetch's start and where it landed, a file link gone, a picture's mark; about 6566–6682, unit-tested in the file): they are to move to a measured file (TASK-0657.14's re-check, 2026-12-26). |
-| `desktop/src/backend_app_host.rs` | 2,017 | The App host domain's QObject (`AppHostBackend`): its bridge and invokables, which serve OST's app pages (the TeamsJS and Loop hosts' scripts and requests, the media gate), the Store, apps' details and permissions and tabs on the Qt thread against the account's app services. It moved from backend_qobject.rs as it was, checks included; the host's page-side checks are tested by desktop/tests (app_host, media_gate, loop host) and its URL and permission rules by the engine's tests. Its tabs' answers (`TabAnswers`, pure and unit-tested) are to move to a measured file (TASK-0657.14's re-check, 2026-12-26). |
+| `desktop/src/backend_qobject.rs` | 5,435 | The core desktop backend QObject's QML-facing invokables (the cxx-qt `impl qobject::Backend` block): the account, its sign-in and renewal, start-up and the push channel, other accounts, your status and work location, the window, tray and banners, links and the security-checked calls, feedback and help. Each runs on the Qt thread of the running app with the signed-in account (or the sign-in's web view); a unit test has neither a Qt event loop nor an account. The helpers they call stay in `backend.rs` and are measured; the link, sanitizer and picture checks they wrap are tested by desktop/tests (qml_*) and the engine's tests. It stays excluded for that reason: TASK-0589 moved every domain's code out of it (23,005 lines before the split). Its helpers without Qt (a file link gone, a remembered URL, the sign-in page's address, whether a group chat's fetched picture stands, a picture's mark) are in `backend_qobject_logic.rs`, measured and unit-tested. |
+| `desktop/src/backend_app_host.rs` | 2,017 | The App host domain's QObject (`AppHostBackend`): its bridge and invokables, which serve OST's app pages (the TeamsJS and Loop hosts' scripts and requests, the media gate), the Store, apps' details and permissions and tabs on the Qt thread against the account's app services. It moved from backend_qobject.rs as it was, checks included; the host's page-side checks are tested by desktop/tests (app_host, media_gate, loop host) and its URL and permission rules by the engine's tests. Its tabs' answers (`TabAnswers`) are in `backend_app_host_logic.rs`, measured and unit-tested. |
 | `desktop/src/backend_calendar.rs` | 930 | The Calendar domain's QObject (`CalendarBackend`, docs/desktop-backend.md): its cxx-qt bridge and invokables, which run on the Qt thread and call the account's calendar services. The decisions they make (which calendar asked, the status line, when to reload, the windows' events, the attendance view's state) are in `backend_calendar_logic.rs`, measured and unit-tested. |
 | `desktop/src/backend_calling.rs` | 9,775 | The Calling domain's QObject (`CallBackend`): its bridge and invokables, which place, answer, join and run calls and meetings over the live calling services (Trouter, the conversation and media services) and drive the real cameras, microphones and speakers (PipeWire, V4L2), the audio test, video backgrounds and filters, avatars and voice and face recognition on the Qt thread. The call engine's handlers in backend.rs stay measured, and so do the decisions of call waiting, presenting, content sharing and other-device calls (call_waiting_logic.rs, presenting_logic.rs, content_share_logic.rs and other_device_logic.rs); device and media code that can run without the devices is tested in the engine (src/calling), and spatial audio's placements in `backend_calling_logic.rs`. A few pure helpers are still in this file (a call's Copilot summary and recap, a cancelled call, the media policy and share sources, video widths, the camera order, the raised hand after a roster): they are to move to `backend_calling_logic.rs` (TASK-0657.14's re-check, 2026-12-26). |
 | `desktop/src/backend_chat.rs` | 13,022 | The Chat domain's QObject (`ChatBackend`): its bridge and invokables, which load and show the chat list, the open chat's messages, compose, drafts, scheduled messages, chat, channel and thread windows, channels and teams, activity, reminders, search, people pickers and contacts, and handle Trouter's chat pushes, on the Qt thread against the account's chat, search and directory services. The helpers they call stay in `backend.rs` and are measured (the timelines kept and pushed, read marks, unread chats, drafts' parsing, the chat list kept on disk); the suggestions' and results' arranging is in the engine (src/api/autosuggest.rs, search.rs), and the chat list's mark-all-read in `backend_chat_logic.rs`, measured and unit-tested. Not so for everything: TASK-0657.14's re-check (2026-12-26) found about 2,300 lines of pure, unit-tested decisions in this file (compose and send, the drafts given back and kept, a push's effect on the open chat and the chat list's reads, cards), which the rule says belong in a measured file; they are being moved to `backend_chat_logic.rs`, tests unchanged. |
 | `desktop/src/backend_files.rs` | 1,581 | The Files domain's QObject (`FilesBackend`): its bridge and invokables, which list, change, share, upload and download the account's OneDrive and channel files on the Qt thread and hand files to the desktop. An action's kind, a zip's name and where Save as saves are in `backend_files_logic.rs`, measured and unit-tested. |
-| `desktop/src/backend_settings.rs` | 715 | The Settings domain's QObject (`SettingsBackend`): its bridge and invokables, which read and save this device's settings and the account's through Teams' settings services on the Qt thread. What a change touches and how a change is shown before the service answers are in `backend_settings_logic.rs`, measured and unit-tested; the meeting-chat RSVP flags' reading (`rsvp_flags`) is to move there too (TASK-0657.14's re-check, 2026-12-26). |
+| `desktop/src/backend_settings.rs` | 715 | The Settings domain's QObject (`SettingsBackend`): its bridge and invokables, which read and save this device's settings and the account's through Teams' settings services on the Qt thread. What a change touches and how a change is shown before the service answers are in `backend_settings_logic.rs`, measured and unit-tested, and so are the meeting-chat RSVP flags with a harness's overrides (`rsvp_flags`). |
 | `desktop/src/content_share.rs` | 656 | Presenting content (Whiteboard, PowerPoint Live, Excel Live, Annotate) in a meeting: the Calling domain's QObject (`CallBackend`) invokables and the closures they queue to the Qt thread, and `start_content`, which finds the board or deck and adds the session to the live meeting (it needs a meeting joined over the live calling services, as `backend_calling.rs` does). Excluded with the coordinator's approval (TASK-0657, 2026-12-10): 865 lines, none of them covered, before its decisions moved out. Those decisions (which meeting's content a reply is for, the call window's JSON, how a start, a takeover, a state update or the roster changes the sessions, the boards' and PowerPoint Live's addresses and form) are in `content_share_logic.rs`, measured and unit-tested. |
 | `desktop/src/other_device.rs` | 94 | "You're in this meeting on another device" (TASK-0399): the Calling domain's QObject (`CallBackend`) invokables that read the account's calls on its other devices from Teams' call store on the runtime and publish the banner on the Qt thread. Excluded with the coordinator's approval (TASK-0657, 2026-12-10): 95 lines, none of them covered. Which calls are this device's is in `other_device_logic.rs`, and which store call the banner offers and whether a join is a call elsewhere are in the engine (`api::active_calls`), measured and unit-tested. |
 | `desktop/src/call_waiting.rs` | 1,255 | Call waiting (TASK-0502): the Calling domain's QObject (`CallBackend`) invokables that accept and decline the second call and bring the held call's window back on the Qt thread, and the code that holds, re-offers, hangs up and restores the live calls in the call slot (a call answered or placed over the live calling services, as `backend_calling.rs` needs). Excluded with the coordinator's approval (TASK-0657, 2026-12-10): 788 lines, 700 of them not covered, before its decisions moved out. Those decisions (when a second call can wait, what keeps the window from turning to it, the first call's hold and taking it back, whose a signaling event is, which ends are the second call's, the held call's roster and raised hand when it comes back) are in `call_waiting_logic.rs`, measured and unit-tested. Since then the held calls' stack, a merged leg's end, ringing over a call and the call as it comes back were written here, unit-tested in the file: they are to move to `call_waiting_logic.rs` (TASK-0657.14's re-check, 2026-12-26). |
@@ -387,7 +413,8 @@ driver call is given, JPEG headers, NV12 and other surface layouts). What
 is left is the GPU session itself, which needs a VA-API device: CI's
 runners have none, so these lines count as missed. Their tests (bit-exact
 against OpenH264 and the CPU JPEG decoder) run where a device is and skip
-without one.
+without one; with `OST_GPU_TESTS=1` they fail instead
+([gpu-tests.md](gpu-tests.md) says how to run them on a machine with a GPU).
 
 | File | What needs the GPU |
 |------|--------------------|

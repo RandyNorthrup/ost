@@ -40,7 +40,7 @@ Popup {
     property string path: ""
     signal upload(string path, string folderId)
     parent: Overlay.overlay
-    modal: true; padding: 0
+    modal: true; focus: true; padding: 0
     x: (parent.width - width) / 2; y: (parent.height - height) / 2
     width: 384; height: browsing ? 521.33 : 236.67
     closePolicy: Popup.CloseOnEscape

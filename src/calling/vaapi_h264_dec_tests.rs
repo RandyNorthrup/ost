@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::calling::codec::H264Encoder;
+use crate::calling::vaapi_gpu_tests::or_skip;
 use openh264::OpenH264API;
 use openh264::decoder::{Decoder as Soft, DecoderConfig};
 use openh264::formats::YUVSource;
@@ -18,11 +19,7 @@ struct Frame {
 }
 
 fn gpu() -> Option<Decoder> {
-    let d = Decoder::open();
-    if d.is_none() {
-        eprintln!("no VA-API H.264 decoder here: skipped");
-    }
-    d
+    or_skip(Decoder::open(), "VA-API H.264 decoder")
 }
 
 /// Annex B data split into access units.
@@ -112,9 +109,19 @@ fn assert_same(name: &str, a: &[Frame], b: &[Frame]) {
     }
 }
 
+/// The test streams, built into the test executable: it runs on another
+/// machine (a GPU box), which has no source tree (TASK-0872).
 fn fixture(name: &str) -> Vec<Vec<u8>> {
-    let path = format!("{}/src/calling/testdata/{name}", env!("CARGO_MANIFEST_DIR"));
-    access_units(&std::fs::read(path).unwrap())
+    let stream: &[u8] = match name {
+        "baseline_cavlc.h264" => include_bytes!("testdata/baseline_cavlc.h264"),
+        "high_bframes.h264" => include_bytes!("testdata/high_bframes.h264"),
+        "high_cabac_refs.h264" => include_bytes!("testdata/high_cabac_refs.h264"),
+        "i_pictures.h264" => include_bytes!("testdata/i_pictures.h264"),
+        "main_cabac_slices.h264" => include_bytes!("testdata/main_cabac_slices.h264"),
+        "temporal_layers.h264" => include_bytes!("testdata/temporal_layers.h264"),
+        _ => panic!("no test stream {name}"),
+    };
+    access_units(stream)
 }
 
 fn bit_exact(name: &str) {
@@ -263,13 +270,15 @@ fn encoded(mut enc: H264Encoder, w: usize, h: usize, n: usize) -> Vec<Vec<u8>> {
 #[test]
 fn our_gpu_encoders_stream_is_bit_exact() {
     let Some(mut dec) = gpu() else { return };
-    // 360 rows: cropped from 23 macroblock rows.
-    let enc = H264Encoder::new_realtime(640, 360, 30.0, 1500, 20, u32::MAX).unwrap();
-    if !enc.is_hardware() {
-        eprintln!("no VA-API H.264 encoder here: skipped");
+    // 360 rows: cropped from 23 macroblock rows. (The VA-API encoder
+    // itself: H264Encoder takes it only with OST_VAAPI_ENCODE=1.)
+    let enc = crate::calling::vaapi_h264::Encoder::new(640, 360, 30, 1500, 20, u32::MAX);
+    let Some(mut enc) = or_skip(enc, "VA-API H.264 encoder") else {
         return;
-    }
-    let aus = encoded(enc, 640, 360, 45);
+    };
+    let aus: Vec<Vec<u8>> = (0..45)
+        .map(|t| annexb(&enc.encode(&moving(640, 360, t)).unwrap()))
+        .collect();
     let got = hard(&mut dec, &aus).unwrap();
     assert_same("gpu encoder", &got, &soft(&aus));
 }
@@ -674,7 +683,8 @@ fn decoding_on_the_gpu_is_opt_in() {
 
 /// A peer that jumps far in frame_num (gaps allowed, 16-bit frame_num, one
 /// reference) costs no more than a short gap: only the frames that can
-/// stay references are made, and the counts go on as if all were.
+/// stay references are made, one step each, and the counts go on as if all
+/// were (counted, no clock).
 #[test]
 fn a_far_jump_in_frame_num_makes_only_the_references_kept() {
     let (mut sps, pics) = headers(&fixture("temporal_layers.h264"));
@@ -688,12 +698,14 @@ fn a_far_jump_in_frame_num_makes_only_the_references_kept() {
         .find(|h| h.nal_ref_idc != 0 && !h.idr())
         .unwrap()
         .clone();
-    let t = std::time::Instant::now();
     for step in 1..=20u32 {
         p.frame_num = (step * 60_000) % (1 << 16);
         p.poc_lsb = (step * 2) % (1 << sps.log2_max_poc_lsb);
         // (A lost reference may fail it; it mustn't cost the surfaces.)
+        super::GAP_STEPS.with(|s| s.set(0));
         let _ = dpb.simulate(&p, &sps);
+        let steps = super::GAP_STEPS.with(|s| s.get());
+        assert!(steps <= 1, "step {step}: {steps} frames stepped through");
         assert!(dpb.surfaces_accounted(count), "step {step}");
         assert!(
             dpb.pics.len() <= count + 1,
@@ -705,13 +717,46 @@ fn a_far_jump_in_frame_num_makes_only_the_references_kept() {
         let behind = (p.frame_num + (1 << 16) - dpb.poc.prev_ref_frame_num) % (1 << 16);
         assert!(behind <= 1, "step {step}: {behind} behind");
     }
-    assert!(
-        t.elapsed() < std::time::Duration::from_secs(1),
-        "{:?}",
-        t.elapsed()
-    );
     h.frame_num = 0;
     dpb.simulate(&h, &sps).unwrap();
+}
+
+/// The frame_nums a gap passes over in one step leave the order counts
+/// as stepping through them one by one did (8.2.1's FrameNumOffset wraps).
+#[test]
+fn skipped_frame_nums_count_as_if_each_went_by() {
+    for log2 in [4u32, 8, 16] {
+        let max = 1u32 << log2;
+        let picks = [0, 1, max / 2, max - 2, max - 1];
+        for first in picks {
+            for prev in picks {
+                for skip in [0, 1, 2, max / 2, max - first, max - first + 1, max - 1] {
+                    if skip >= max {
+                        continue;
+                    }
+                    let mut dpb = Dpb::default();
+                    dpb.poc.prev_frame_num = prev;
+                    dpb.poc.prev_ref_frame_num = prev;
+                    dpb.poc.prev_frame_num_offset = 7 * max;
+                    let next = dpb.skip_frame_nums(first, skip, max);
+                    // One by one, as the gap's frames went by before.
+                    let (mut f, mut offset, mut last) = (first, 7 * max, prev);
+                    for _ in 0..skip {
+                        if last > f {
+                            offset = offset.wrapping_add(max);
+                        }
+                        last = f;
+                        f = (f + 1) % max;
+                    }
+                    let case = format!("max {max} first {first} prev {prev} skip {skip}");
+                    assert_eq!(next, f, "{case}");
+                    assert_eq!(dpb.poc.prev_frame_num_offset, offset, "{case}");
+                    assert_eq!(dpb.poc.prev_frame_num, last, "{case}");
+                    assert_eq!(dpb.poc.prev_ref_frame_num, last, "{case}");
+                }
+            }
+        }
+    }
 }
 
 /// A picture that fails after it has its surface (a reference lost with

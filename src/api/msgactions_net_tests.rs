@@ -555,7 +555,7 @@ async fn readers_are_the_members_whose_horizon_passed_the_message() {
         ]}),
     );
 
-    let (readers, total) = readers(&client, conv, 80).await.unwrap();
+    let (readers, total) = readers(&client, conv, 80).await.unwrap().unwrap();
     assert_eq!(readers, ["8:orgid:a"]);
     assert_eq!(total, 3);
     let sent = server.requests_to(&format!("{thread}/consumptionhorizons"));
@@ -579,7 +579,7 @@ async fn a_one_on_ones_readers_come_from_its_id() {
             { "id": format!("8:orgid:{other}"), "consumptionhorizon": "200;1;x", "messageVisibilityTime": 1 },
         ]}),
     );
-    let (readers, total) = readers(&client, &conv, 150).await.unwrap();
+    let (readers, total) = readers(&client, &conv, 150).await.unwrap().unwrap();
     assert_eq!(readers, [format!("8:orgid:{other}")]);
     assert_eq!(total, 1);
     // Only the horizons were read: the members are in the id.
@@ -1014,6 +1014,33 @@ async fn clearing_history_sets_the_clear_time_it_returns() {
 
     server.json("PUT", CHAT, 404, json!({}));
     assert!(clear_chat_history(&client, "19:c@thread.v2").await.is_err());
+}
+
+/// A chat's members as read before go when someone is added or removed
+/// here: its picture shows them (TASK-1087).
+#[tokio::test]
+async fn the_members_kept_of_a_chat_go_with_a_change_of_them() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.json("PUT", CHAT, 200, json!({}));
+    server.json("DELETE", CHAT, 200, json!({}));
+    let chat = "19:changed1087@thread.v2";
+    let ann = "8:orgid:a".to_string();
+    let known = || crate::api::chat::known_member_ids(chat);
+    let read = || crate::api::chat::remember_members(chat, vec![me()]);
+    read();
+    add_chat_members(
+        &client,
+        chat,
+        std::slice::from_ref(&ann),
+        SharedHistory::None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(known(), None, "someone added");
+    read();
+    remove_chat_member(&client, chat, &ann).await.unwrap();
+    assert_eq!(known(), None, "someone removed");
 }
 
 #[tokio::test]

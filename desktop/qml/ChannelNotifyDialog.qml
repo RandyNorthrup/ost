@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
+import "key_press.mjs" as KeyPress
 
 // Manage notifications ▸ Customize (Teams' channel notification dialog,
 // measured on winpc 2026-11-09): 656 wide, padding 32, radius 8.
@@ -28,6 +29,10 @@ import QtQuick.Controls.Basic
 // messages, with Follow all new threads and Everyone mentions under it;
 // Mute), the desktop texts for chats; Save writes the chat's
 // conversationNotificationSettings, followAllRc and alerts.
+// By keyboard (TASK-0857): the cards are one Tab stop, on the chosen one, Up
+// and Down choosing the next, round at the ends (Teams' are a radio group,
+// and nothing is written before Save); then the chosen card's boxes, Cancel
+// and Save, a stop each; Esc closes.
 Popup {
     id: dlg
     /// The window's theme, typed (one context lookup for the whole file).
@@ -55,6 +60,7 @@ Popup {
     function start(c) {
         channel = c; loaded = null; saving = false
         if (chat) { mode = c.muted ? "mute" : "all"; followAll = false; dsk = "" }
+        cards.current = cards.selected
         Backends.chat.channelAction(chat ? "chat-notify-load" : "notify-load", teamId, c.id, "")
         open()
     }
@@ -93,12 +99,23 @@ Popup {
     }
 
     anchors.centerIn: Overlay.overlay
-    modal: true; width: 656
+    modal: true; focus: true; width: 656
+    // (Opened again it starts over: the scope would keep the stop left.)
+    onAboutToShow: contentItem.focus = true
     padding: 32
     // Teams' chat dialog keeps 656 tall (its buttons at the bottom).
     height: Math.min(chat ? Math.max(implicitHeight, 656) : implicitHeight, (Overlay.overlay ? Overlay.overlay.height : 680) - 24)
     background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
 
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: dlg.th.focusRing(over)
+    }
     component Card: Rectangle {
         id: card
         property string key
@@ -116,7 +133,7 @@ Popup {
         Rectangle {
             x: 24.6; y: 22.6 - 7.6; width: 16; height: 16; radius: 8
             color: "transparent"
-            border.color: card.chosen ? dlg.th.brand : dlg.th.textSecondary; border.width: 0.67
+            border.color: dlg.th.onFill(card, card.chosen ? dlg.th.brand : dlg.th.textSecondary); border.width: 0.67
             Rectangle { visible: card.chosen; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: dlg.th.brand }
         }
         FluentIcon { x: 56; y: 12.6; size: 20; name: card.icon; color: dlg.th.onFill(card, card.ink) }
@@ -132,10 +149,13 @@ Popup {
             visible: card.chosen
             x: 50.6; y: 60.7
         }
+        FocusOutline { radius: 8 }
         Accessible.role: Accessible.RadioButton
         Accessible.checked: chosen
         Accessible.name: label
+        Accessible.onPressAction: dlg.mode = key
     }
+    // ink: shows only on the chosen card, which the pointer doesn't light
     component Check: Item {
         id: chk
         property string label
@@ -158,9 +178,21 @@ Popup {
         }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: chk.toggled() }
+        // (Hidden with its card as the settings load, it would keep the
+        // focus unseen: on to the chosen card, once it is chosen.)
+        onVisibleChanged: if (!visible && activeFocus && dlg.opened) Qt.callLater(cards.forceActiveFocus, Qt.OtherFocusReason)
+        activeFocusOnTab: true
+        Keys.onPressed: e => {
+            if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) { e.accepted = true; if (KeyPress.acts(e)) chk.toggled() }
+            // (The arrows are the cards', not a box's in one.)
+            else if (e.key === Qt.Key_Up || e.key === Qt.Key_Down || e.key === Qt.Key_Home || e.key === Qt.Key_End) e.accepted = true
+        }
+        FocusOutline {}
         Accessible.role: Accessible.CheckBox
         Accessible.checked: checked
         Accessible.name: label
+        Accessible.onPressAction: chk.toggled()
+        Accessible.onToggleAction: chk.toggled()
     }
 
     contentItem: Item {
@@ -170,6 +202,7 @@ Popup {
             width: parent.width; height: parent.height - 24 - 31.3
             contentHeight: body.implicitHeight
             clip: true
+            FocusFollow { view: flick }
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
             Column {
@@ -194,21 +227,31 @@ Popup {
                     font.family: dlg.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: dlg.th.textStrong
                 }
                 Item { width: 1; height: 20 }
-                Column {
+                RovingColumn {
+                    id: cards
+                    /// The chosen card: where Tab lands.
+                    property Item selected: dlg.mode === "all" ? allCard : dlg.mode === "mute" ? muteCard : mentionsCard
+                    onSelectedChanged: current = selected
+                    // The arrows choose (not before the settings are in).
+                    onCurrentChanged: if (dlg.loaded && current && current !== selected) dlg.mode = (current as Card).key
+                    wrap: true
+                    items: [allCard, mentionsCard, muteCard]
                     width: parent.width; spacing: 8
                     Card {
+                        id: allCard
                         key: "all"; icon: "alert-on-20"; label: qsTr("All new messages"); hint: qsTr("New messages, all @mentions, and replies to followed threads")
                         Check { visible: dlg.chat; label: qsTr("Follow all new threads"); checked: dlg.followAll; onToggled: dlg.followAll = !dlg.followAll }
                         Check { visible: dlg.chat; label: qsTr("Everyone mentions"); checked: dlg.everyone; onToggled: dlg.everyone = !dlg.everyone }
                     }
                     Card {
+                        id: mentionsCard
                         visible: !dlg.chat
                         key: "mentions"; icon: "alert-20"; label: qsTr("@mentions and replies"); hint: qsTr("All @mentions and replies to followed threads")
                         Check { label: qsTr("Follow all new threads"); checked: dlg.followAll; onToggled: dlg.followAll = !dlg.followAll }
                         Check { label: qsTr("Tag mentions"); checked: dlg.tag; onToggled: dlg.tag = !dlg.tag }
                         Check { label: qsTr("Channel and team mentions"); checked: dlg.channelTeam; onToggled: dlg.channelTeam = !dlg.channelTeam }
                     }
-                    Card { key: "mute"; icon: "alert-off-20"; label: qsTr("Mute"); hint: qsTr("You'll still be notified for personal mentions and replies to followed threads") }
+                    Card { id: muteCard; key: "mute"; icon: "alert-off-20"; label: qsTr("Mute"); hint: qsTr("You'll still be notified for personal mentions and replies to followed threads") }
                 }
                 Item { width: 1; height: 20 }
                 Text { text: qsTr("Set a desktop notification preference"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: dlg.th.text }
@@ -248,7 +291,13 @@ Popup {
                 Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(hcFill2, dlg.th.text) }
                 HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: dlg.close() }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) dlg.close() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) dlg.close() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) dlg.close() }
+                FocusOutline {}
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Cancel")
+                Accessible.onPressAction: dlg.close()
             }
             Rectangle {
                 id: hcFill3
@@ -258,7 +307,15 @@ Popup {
                 Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(hcFill3, parent.on ? "white" : dlg.th.disabled) }
                 HoverHandler { id: saveHover; cursorShape: parent.on ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler { enabled: parent.on; onTapped: dlg.save() }
+                // (Off while saving, it keeps the focus: Qt can't take a
+                // focused item out of the Tab order.)
+                activeFocusOnTab: on || activeFocus
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e, on)) dlg.save() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e, on)) dlg.save() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e, on)) dlg.save() }
+                FocusOutline {}
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Save")
+                Accessible.onPressAction: if (on) dlg.save()
             }
         }
     }

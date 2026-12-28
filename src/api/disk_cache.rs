@@ -639,7 +639,8 @@ mod tests {
     async fn an_http_download_streams_to_its_file() {
         let total = 64 * 1024 * 1024;
         let url = serve(total).await;
-        let mut resp = reqwest::Client::new().get(&url).send().await.unwrap();
+        let client = crate::net::mock::client();
+        let mut resp = client.get(&url).send().await.unwrap();
         let dir = tmp("http");
         let path = dir.join("recording.mp4");
         assert_eq!(stream_to_path(&mut resp, &path).await.unwrap(), total);

@@ -165,6 +165,8 @@ pub fn emoji_text(content: &str) -> String {
 /// The toast's words for a new message whose text is empty: none for a
 /// type Teams gives no toast to (they stay as OST had them). A message of
 /// only emoticons is its emoticons (Teams' text path), not "no preview".
+/// `content` is the message's own, without what it quotes
+/// ([`super::preview_text::own_content`]).
 pub fn toast_words_for(
     messagetype: &str,
     content: &str,
@@ -175,7 +177,7 @@ pub fn toast_words_for(
         return None;
     }
     let kind = kind(messagetype, content, properties, sender);
-    let emoji = emoji_text(content);
+    let emoji = super::preview_text::preview_text(content);
     Some(if kind == Kind::Nothing && !emoji.is_empty() {
         Words {
             text: emoji,

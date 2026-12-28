@@ -128,10 +128,64 @@ pub(crate) fn settings_shown(before: &str, kind: &str, name: &str, value: &Value
     all
 }
 
+/// Your RSVP flags (api::rsvp_settings), each one `overrides` (JSON, for
+/// the harness) names replaced: chatNotifications, rsvpDropdowns, v2,
+/// v2Declined, v2FollowFallback.
+pub(crate) fn rsvp_flags(overrides: &str) -> api::RsvpSettings {
+    let mut s = api::rsvp_settings();
+    let o: serde_json::Value = serde_json::from_str(overrides).unwrap_or_default();
+    for (key, flag) in [
+        ("chatNotifications", &mut s.chat_notifications),
+        ("rsvpDropdowns", &mut s.rsvp_dropdowns),
+        ("v2", &mut s.v2),
+        ("v2Declined", &mut s.v2_declined),
+        ("v2FollowFallback", &mut s.v2_follow_fallback),
+    ] {
+        if let Some(b) = o[key].as_bool() {
+            *flag = b;
+        }
+    }
+    s
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// Every flag the overrides name is theirs, whatever the account's
+    /// configuration says; one that isn't yes or no names nothing.
+    #[test]
+    fn rsvp_flags_take_the_overrides() {
+        let five = |s: api::RsvpSettings| {
+            [
+                s.chat_notifications,
+                s.rsvp_dropdowns,
+                s.v2,
+                s.v2_declined,
+                s.v2_follow_fallback,
+            ]
+        };
+        const KEYS: [&str; 5] = [
+            "chatNotifications",
+            "rsvpDropdowns",
+            "v2",
+            "v2Declined",
+            "v2FollowFallback",
+        ];
+        for on in 0..KEYS.len() {
+            let mut o = json!({});
+            for (i, k) in KEYS.iter().enumerate() {
+                o[k] = json!(i == on);
+            }
+            let mut want = [false; 5];
+            want[on] = true;
+            assert_eq!(five(rsvp_flags(&o.to_string())), want, "{}", KEYS[on]);
+        }
+        let own = api::rsvp_settings();
+        assert_eq!(rsvp_flags(r#"{"v2": "no", "rsvpDropdowns": 0}"#), own);
+        assert_eq!(rsvp_flags("not JSON"), own);
+    }
 
     #[test]
     fn effects_by_setting() {

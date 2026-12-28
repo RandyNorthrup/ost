@@ -419,3 +419,70 @@ async fn a_copy_reports_what_sharepoint_says() {
         .starts_with("Not a SharePoint address")
     );
 }
+
+/// What SharePoint says when it refuses can name the file and people. Whoever
+/// asked reads it; the log gets its status and error code.
+#[tokio::test]
+async fn a_refused_copy_or_shortcut_is_logged_without_sharepoints_words() {
+    const WORDS: &str = "Avery Example has Quarter plan.docx open.";
+    let host = "ostd-copy-words.sharepoint.com";
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    mint(&server);
+    let site = format!("https://{host}/sites/T");
+    let said = |e: anyhow::Error, logged: &str| {
+        assert_eq!(e.to_string(), WORDS);
+        assert_eq!(crate::api::client::log_error(&e, 400), logged);
+        assert_eq!(crate::api::client::error_detail(&e, 400), logged);
+    };
+    let copy = async || {
+        run(&site, &["s".into()], "d", false, &[])
+            .await
+            .unwrap_err()
+    };
+
+    // The copy itself.
+    let create = format!("{site}/_api/site/CreateCopyJobs");
+    server.json(
+        "POST",
+        &create,
+        423,
+        json!({"error": {"code": "-2147018894, Microsoft.SharePoint.SPFileLockException",
+            "message": {"lang": "en-US", "value": WORDS}}}),
+    );
+    said(
+        copy().await,
+        "SharePoint 423 Locked: -2147018894, Microsoft.SharePoint.SPFileLockException",
+    );
+    // Its job, which has no code: that a job failed is all the log gets.
+    server.json(
+        "POST",
+        &create,
+        200,
+        json!({"d": {"CreateCopyJobs": {"results": [job()]}}}),
+    );
+    let failed = json!({"Event": "JobError", "Message": WORDS}).to_string();
+    server.json(
+        "POST",
+        &format!("{site}/_api/site/GetCopyJobProgress"),
+        200,
+        json!({"d": {"GetCopyJobProgress": {"JobState": 0, "Logs": {"results": [failed]}}}}),
+    );
+    said(copy().await, "SharePoint refused: JobError");
+    // A shortcut.
+    for id in ["site", "web"] {
+        let id = format!("{site}/_api/{id}/id");
+        server.json("GET", &id, 200, json!({"d": {"Id": "1"}}));
+    }
+    let me = "https://ostd-copy-words-my.sharepoint.com";
+    server.json(
+        "POST",
+        &format!("{me}/_api/v2.1/"),
+        403,
+        json!({"error": {"code": "accessDenied", "message": WORDS}}),
+    );
+    let e = add_shortcut(&item(host), "Team", true, me, &ShortcutPlace::MyFiles)
+        .await
+        .unwrap_err();
+    said(e, "SharePoint 403 Forbidden: accessDenied");
+}

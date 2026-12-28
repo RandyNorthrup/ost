@@ -4,5 +4,3 @@
 # a file with tools/qml/type_theme.py <file> and take it off.
 desktop/qml/CalendarView.qml
 desktop/qml/MeetingForm.qml
-desktop/qml/PostBody.qml
-desktop/qml/QuickViewsTest.qml

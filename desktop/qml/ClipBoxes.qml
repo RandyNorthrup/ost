@@ -69,12 +69,13 @@ Item {
     function clipWaitingFor(box) { if (box && root.clipWaiting.indexOf(box) < 0) root.clipWaiting = root.clipWaiting.concat([box]) }
     function clipDone(box) { root.clipWaiting = root.clipWaiting.filter(b => b !== box) }
     function clipBoxes() { return [root.clipBox || root.defaultBox].concat(root.clipWaiting).filter(b => !!b && !!b.videoClip) }
-    /// A clip taken out of a box (its recordings deleted).
+    /// A clip taken out of a box (its recordings and picture deleted).
     function dropClip(box) {
         root.clipDone(box)
         if (!box || !box.videoClip) return
         if (box.videoClip.path) Backends.core.removeRecorderFile(box.videoClip.path)
         if (box.videoClip.spec) for (const sg of box.videoClip.spec.segments) Backends.core.removeRecorderFile(sg.path)
+        if (box.videoClip.thumb) Backends.core.removeRecorderFile(box.videoClip.thumb)
         box.videoClip = null
     }
     /// The view is closing: a recording under way and the clips its boxes

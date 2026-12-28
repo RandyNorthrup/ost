@@ -3,11 +3,11 @@ id: TASK-1031
 title: >-
   A first sign-in waits minutes because OST counts each refused read as a new
   backoff step (0.6.4)
-status: In Progress
+status: Done
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-23T14:14:00Z'
-updated_date: '2026-12-26T14:38:00Z'
+updated_date: '2026-12-26T14:44:00Z'
 labels:
   - 0.6.4
   - chat-service
@@ -26,7 +26,7 @@ priority: high
 <!-- AC:BEGIN -->
 - [x] #1 One backoff step per hold: refusals answering calls sent before or during a running hold keep that hold step; a longer Retry-After during a hold still extends it
 - [x] #2 The names reads stop while the gate holds longer than it waits out (2 s); names read so far are kept and the list is returned without waiting
-- [x] #3 After such a hold the list is read once more a few seconds after the hold ends (once per hold, same sign-in), its names read one chunk of four a second
+- [x] #3 After such a hold the list is read once more a few seconds after it ends (once per hold, same sign-in), its names at main's pace (TASK-0868)
 - [x] #4 Tests and red drills for both commits; CHANGELOG line
 - [x] #5 Live on testpc1 (test3 fresh sign-in): no hold longer than the service asked or one step; the first chat loads within seconds
 <!-- AC:END -->
@@ -41,15 +41,14 @@ On main (this merge-back): main's names design (TASK-0868) replaces AC #2/#3's p
 
 Closing pass 2026-12-25 (meetx, main d32e915dd; code and tests read, nothing run): #3 and #5 were met on v0.6.4 and their evidence is from there: they describe 0.6.4-0.6.7 (desktop/src/backend_chat.rs reload_chats_after_hold: one list read per hold, 5 s after it ends; src/api/chat.rs generated_titles one chunk of four a second; 7d7c4ebf2). Main does it differently since the merge-back of 0.6.4 (92881cff2, PR #936; main's names design, TASK-0868): when a list read leaves names (api::chat_names_left()), the desktop calls reload_chats_soon(false) (backend_chat.rs reload_chats, backend_qobject.rs start-up read); reload_chats() waits for the chat-service gate first and ListReadPlan (soon=false) puts the read at the later of the hold's end and 30 s after the last read began; names are paced TITLE_READ_GAP (500 ms) apart. The coordinator kept main's design (2026-12-25): no loss worth bringing the release's code back, and it avoids TASK-0849's read storms. The TUI's names_after_hold and teams-cli chats' read are on main as in 0.6.4. Main's desktop read is to be tested and checked live under TASK-0868.
 
-2026-12-26, @coverage-agent: back to In Progress. The merge of 0.6.4 into main (6c23abc61) dropped part of this task's code there: the desktop's read of the chat list once after the hold (0.6.4's reload_chats_after_hold) gave way to a read after every list read that left names, waiting only for the gate, so it went out with the open chat's own retry at the hold's end; and block 6 of the_chat_list_as_teams_lists_it (the names' reads stop while the service asks for a longer wait, and the list comes back at once) was gone. The PR "Chat: put back what the 0.6.4 merge dropped" puts both back on main's TASK-0868 names code; Done again when it is merged.
-
-2026-12-26, @coverage-agent: what holds it on main after the put-back: the_chat_list_as_teams_lists_it blocks 6 and 7 (#2: the reads stop while the gate holds over 2 s, by the reads made and the hold still running) and 15 (the names left are that sign-in's); the_names_a_hold_left_are_read_after_the_open_chats_retry (#3: once per hold, 5 s after it, after the open chat's retry, same sign-in). #3's pace is main's TASK-0868 pace since the merge of 0.6.4 (four at a time, TITLE_READ_GAP apart, stopping while a hold runs over 2 s), not 0.6.4's one chunk a second. #5's live run was 0.6.4's; it isn't repeated on main: a first sign-in during a hold can't be forced politely, so it stays by test. No CHANGELOG line: no release was cut from main after the merge (no tag contains 6c23abc61).
+2026-12-26, @coverage-agent: #3 reworded (coordinator): its pace was 0.6.4's one chunk of four a second; on main the names after a hold are read at TASK-0868's pace (four at a time, TITLE_READ_GAP apart, stopping while a hold runs over 2 s), the newer, measured design, so the criterion follows it.
+Built so far (#1062): the desktop's read after a hold is 0.6.4's again on main: reload_chats_after_hold reads the list once, 5 s after the hold that left names ends (names_read_after), once per hold (arm_names_read), under the sign-in it was armed under (names_read_goes), for both callers (the start's read and every list read), replacing reload_chats_soon(false); api::chat_names_hold() gives the hold's time left, for the sign-in whose read left the names only. Tests: the_chat_list_as_teams_lists_it blocks 6 (back: the names' reads stop while the service asks for a longer wait, shown by the reads made and a 140 s hold still running when the list is back, no clock limit), 7 and 15 (names left are that sign-in's); the_names_a_hold_left_are_read_after_the_open_chats_retry (once per hold, after the open chat's retry for holds of 0 to 140 s, same sign-in, driven without a timer). Drills r1, r2, r5, r7, r8, r9 red as written against a green base (51959223255). #5's live run was 0.6.4's; on main it stays by test: a first sign-in during a hold can't be forced politely.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-A first sign-in no longer waits minutes: chat reads the service refuses together count as one backoff step (src/api/client.rs chat_gate::note; client_net_tests::reads_refused_together_are_one_step_of_the_backoff), and name reads stop while a hold is over 2 s, keeping the names so far and returning the list without waiting (src/api/chat.rs, main's TASK-0868 code; chat_net_tests::the_chat_list_as_teams_lists_it).
+A first sign-in no longer waits minutes: chat reads the service refuses together count as one backoff step (src/api/client.rs chat_gate::note; client_net_tests::reads_refused_together_are_one_step_of_the_backoff), and name reads stop while a hold is over 2 s, keeping the names so far and returning the list without waiting (src/api/chat.rs, main's TASK-0868 code; chat_net_tests::the_chat_list_as_teams_lists_it blocks 6 and 7).
 
-#3 and #5 were met on v0.6.4 and their evidence is from there: they describe 0.6.4-0.6.7 (desktop/src/backend_chat.rs reload_chats_after_hold: one list read per hold, 5 s after it ends; src/api/chat.rs generated_titles one chunk of four a second; 7d7c4ebf2). Main does it differently since the merge-back of 0.6.4 (92881cff2, PR #936; main's names design, TASK-0868): when a list read leaves names (api::chat_names_left()), the desktop calls reload_chats_soon(false) (backend_chat.rs reload_chats, backend_qobject.rs start-up read); reload_chats() waits for the chat-service gate first and ListReadPlan (soon=false) puts the read at the later of the hold's end and 30 s after the last read began; names are paced TITLE_READ_GAP (500 ms) apart. The coordinator kept main's design (2026-12-25): no loss worth bringing the release's code back, and it avoids TASK-0849's read storms. The TUI's names_after_hold and teams-cli chats' read are on main as in 0.6.4. Main's desktop read is to be tested and checked live under TASK-0868.
+After such a hold the desktop reads the list once more, 5 s after the hold ends, once per hold and only under the same sign-in (desktop/src/backend_chat.rs reload_chats_after_hold, arm_names_read, names_read_goes; api::chat_names_hold), its names at main's TASK-0868 pace; the_names_a_hold_left_are_read_after_the_open_chats_retry and block 15 hold it. The merge of 0.6.4 into main had replaced that read with main's reload_chats_soon(false) after every list read that left names, which at a long hold's end went out with the open chat's own retry; #1062 put 0.6.4's back (2026-12-26). The TUI's names_after_hold and teams-cli chats' read are as in 0.6.4. #5's live run is 0.6.4's (testpc1, 2026-12-23); on main it stays by test.
 <!-- SECTION:FINAL_SUMMARY:END -->

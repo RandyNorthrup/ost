@@ -95,6 +95,26 @@ platform, a Chrome browser component QtWebEngine doesn't build, a malicious
 extension (OST loads none) or DevTools (OST never opens it) is
 `not_affected`; everything else is `affected`.
 
+## The state on 2026-12-27 (for the release after 0.6.9)
+
+Made from 0.6.9's published SBOM (`--version 0.6.9+main`, the Flatpak's
+QtWebEngine 6.11.3 from its release run), for every bundled library but
+OpenSSL (`libssl3t64`), whose records aren't in it yet: 1558 statements, 801
+affected, 671 not affected, 85 fixed, 1 under investigation.
+
+- **Ubuntu packages, without OpenSSL:** 42 records: 3 affected (OpenJPEG's
+  CVE-2019-6988, CVE-2023-39328 and CVE-2023-39329), 38 not affected, 1
+  fixed.
+- **FFmpeg 9.1:** 342 records: 6 affected, 55 fixed in the release, 281 not
+  affected.
+- **Qt 6.12.1:** 42 records for its modules: 3 affected (qtbase 1, qtsvg 2),
+  28 fixed in the release, 11 not affected. ICU 73.2: 1 under
+  investigation.
+- **QtWebEngine 6.140.1:** 202 records: 174 affected, 27 not affected, 1
+  fixed.
+- **The Flatpak's QtWebEngine 6.11.3:** 929 statements of its own (615
+  affected), besides the ones it shares with the AppImage's.
+
 ## The state on 2026-12-11 (TASK-0654: Qt 6.12.1 and QtWebEngine 6.140.0)
 
 Made from release dry run 48829674249's SBOM (`--version 0.5.0+main`), with
@@ -164,13 +184,31 @@ Chromium security levels and the component lists.
 4. Run `node --test desktop/tests/vex.test.mjs`, and commit `triage.json`
    and `ost.openvex.json` together.
 
+**Whoever changes which libraries a bundle links makes the whole document
+again, not a part of it.** A new build of one library can bring others with
+it: the QtWebEngine and QtPdf in 0.6.1 load Ubuntu's OpenJPEG, libxslt and
+libxml2, which the VEX, last made in full on 2026-12-11, knew nothing about.
+On 2026-12-22 only QtWebEngine's statements were made again, so the VEX files
+of 0.6.1 to 0.6.9 say nothing about seven records in those three libraries.
+Three affect OST (CVE-2019-6988, CVE-2023-39328 and CVE-2023-39329 in
+OpenJPEG). The other four don't: CVE-2025-7425 is fixed in the bundled
+libxml2, and OST never runs the code of CVE-2026-137067, CVE-2026-137075 and
+CVE-2026-137082 (settled on 2026-12-26).
+
+When Ubuntu's update fixes a vulnerability, OSV.dev no longer lists the
+bundled version and the document loses its statement: take the decision out
+of `triage.json` too.
+
 Refresh it for each release, and when an `under_investigation` item is
 settled. Each release attaches `ost-<version>.openvex.json`
 (`desktop/packaging/vex-release.mjs`, in release.yml's sbom job): the
 statements on the library versions that release bundles, about that
 release's version. The job warns when some statements name versions the
-release no longer bundles, which means the document needs refreshing, and
-fails when none of them names a library the release bundles.
+release no longer bundles, which means the document needs refreshing. It
+fails when none of them names a library the release bundles, and when
+`triage.json` has an `affected` or `under_investigation` decision on a
+library the release bundles that its VEX has no statement on. It can't see a
+vulnerability nobody has triaged: only a run of the generator finds those.
 
 A USN covers several CVEs that each have their own statement, so a USN's
 statement lists them in its `description`, not as `aliases` (a scanner

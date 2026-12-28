@@ -5,6 +5,10 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
+import "cell_rows.mjs" as CellRows
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
+import "mark_key.mjs" as MarkKey
 
 // The People app, laid out as Teams' (measured on winpc 2026-11-26,
 // TASK-0333 / TASK-0339): a pane with "People" and Add contact, All
@@ -24,6 +28,15 @@ import QtQuick.Controls.Basic
 // values sort last (first when reversed), then by name. A header click
 // sorts by its column (Contact info by email address) and a second click
 // reverses it.
+//
+// By keyboard (TASK-0857): the views are one Tab stop, on the open one, Up
+// and Down along them; the column headers one, Left and Right; the contacts
+// one, Up and Down from contact to contact, Left and Right along what a row
+// has, which shows as on hover; the rest a stop each. The list is made anew
+// after every change: the keyboard stays on its contact, or goes to the views
+// when that is gone (the star is a row's first button: a second Enter would
+// favorite somebody else). In Add to contacts the box keeps the focus, Up and
+// Down going through the people found.
 Item {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
@@ -36,6 +49,22 @@ Item {
     signal change(string op, string json)
     signal chatWith(string mri, string name)
     signal callPerson(string mri, string name)
+
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
+    /// The keyboard was on something that went (Add new contact, as contacts
+    /// came in): on to the views. (Hidden items keep the focus.)
+    onViewChanged: Qt.callLater(leaveHidden)
+    onShownChanged: Qt.callLater(leaveHidden)
+    function leaveHidden() {
+        const f = root.Window.activeFocusItem
+        if (f && !f.visible && root.visible && !FocusWithin.within(f, list) && FocusWithin.within(f, root)) navRows.forceActiveFocus(Qt.OtherFocusReason)
+    }
 
     /// "all", "favorites" or "cat:<name>".
     property string view: "all"
@@ -178,24 +207,37 @@ Item {
             FluentIcon { anchors.centerIn: parent; name: "person-add-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
             HoverHandler { id: ah; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: addDialog.start() }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) addDialog.start() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) addDialog.start() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) addDialog.start() }
+            FocusOutline {}
+            Accessible.onPressAction: addDialog.start()
             ToolTip.visible: ah.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Add contact")
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Add contact")
         }
         Rectangle { y: 59; width: parent.width; height: 1; color: root.th.dividerSoft }
-        Column {
+        RovingColumn {
+            id: navRows
+            /// The open view: where Tab lands.
+            property Item selected: null
+            items: [allRow, favoritesRow, categoriesRow, categoryRep]
             x: 4; y: 72; width: parent.width - 8
             NavRow {
+                id: allRow
                 label: qsTr("All contacts"); icon: root.view === "all" ? "people-20-filled" : "people-20"
                 count: root.all.length; selected: root.view === "all"
                 onClicked: root.view = "all"
             }
             NavRow {
+                id: favoritesRow
                 label: qsTr("Favorites"); icon: root.view === "favorites" ? "star-20-filled" : "star-20"
                 selected: root.view === "favorites"
                 onClicked: root.view = "favorites"
             }
             NavRow {
+                id: categoriesRow
                 label: qsTr("Categories"); icon: "tag-20"; selected: false; height: 34
                 chevron: root.categoriesOpen ? "down" : "right"
                 onClicked: root.categoriesOpen = !root.categoriesOpen
@@ -208,9 +250,14 @@ Item {
                 font.family: root.th.font; font.pixelSize: 12; color: root.th.text
             }
             Repeater {
-                model: root.categoriesOpen ? root.categories : []
+                id: categoryRep
+                // (By number: the contacts read again would make the rows
+                // anew, and lose the focus.)
+                model: root.categories.length
                 NavRow {
-                    required property var modelData
+                    required property int index
+                    readonly property var modelData: root.categories[index] || ({ name: "", color: "" })
+                    visible: root.categoriesOpen
                     label: modelData.name; indent: 28
                     dot: root.catColor(modelData.color)
                     selected: root.view === "cat:" + modelData.name
@@ -246,6 +293,13 @@ Item {
             }
             HoverHandler { id: sbh; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: sortMenu.open() }
+            function openByKeys() { sortMenu.open(); sortMenu.focusRing = true }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) sortButton.openByKeys() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) sortButton.openByKeys() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) sortButton.openByKeys() }
+            FocusOutline {}
+            Accessible.onPressAction: sortButton.openByKeys()
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Sort")
             Accessible.description: root.sortPicked ? qsTr("Currently selected: %1, %2").arg(root.sortPicked.label).arg((root.orderWords.find(w => w.value === root.sortDirection) || {}).label || "")
@@ -276,6 +330,7 @@ Item {
                 x: 37; width: parent.width - 37 - (findClear.visible ? 34 : 10); anchors.verticalCenter: parent.verticalCenter
                 font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true
                 selectByMouse: true
+                activeFocusOnTab: true
                 onTextChanged: findDebounce.restart()
                 Keys.onEscapePressed: text = ""
                 Text { visible: !findInput.text; text: qsTr("Find a contact"); color: root.th.textSecondary; font: findInput.font }
@@ -288,9 +343,19 @@ Item {
                 visible: findInput.text.length > 0
                 x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24; radius: 4
                 color: fch.hovered ? root.th.rowHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.textSecondary }
+                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(findClear, root.th.textSecondary) }
                 HoverHandler { id: fch; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { findInput.text = ""; root.keyword = "" } }
+                function press() {
+                    if (activeFocus) findInput.forceActiveFocus(Qt.OtherFocusReason)
+                    findInput.text = ""; root.keyword = ""
+                }
+                TapHandler { onTapped: findClear.press() }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) findClear.press() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) findClear.press() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) findClear.press() }
+                FocusOutline {}
+                Accessible.onPressAction: findClear.press()
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Clear")
             }
@@ -309,25 +374,36 @@ Item {
                 id: head
                 y: 1; width: parent.width; height: 44.67
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: table.rule }
-                Repeater {
-                    model: root.columns
-                    Rectangle {
-                        id: hc
-                        required property var modelData
-                        x: modelData.x; y: 6; width: modelData.w; height: 32; radius: 4
-                        color: hch.hovered ? root.th.rowHover : "transparent"
-                        Row {
-                            x: 4; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                            Text { textFormat: Text.PlainText; text: hc.modelData.label; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hc, root.th.text) }
-                            FluentIcon {
-                                visible: root.headerSorted(hc.modelData); anchors.verticalCenter: parent.verticalCenter
-                                name: root.sortDirection === "ASCENDING" ? "arrow-up-12" : "arrow-down-12"; size: 12; color: root.th.onFill(hc, root.th.text)
+                // (The columns are 2 apart from 52 on: root.columns.)
+                RovingRow {
+                    items: [headRep]
+                    x: 52; y: 6; spacing: 2
+                    Repeater {
+                        id: headRep
+                        // (By number: another width would make them anew, and
+                        // lose the focus.)
+                        model: root.columns.length
+                        Rectangle {
+                            id: hc
+                            required property int index
+                            readonly property var modelData: root.columns[index] || ({ w: 0, label: "", field: "" })
+                            width: modelData.w; height: 32; radius: 4
+                            color: hch.hovered ? root.th.rowHover : "transparent"
+                            Row {
+                                x: 4; anchors.verticalCenter: parent.verticalCenter; spacing: 4
+                                Text { textFormat: Text.PlainText; text: hc.modelData.label; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hc, root.th.text) }
+                                FluentIcon {
+                                    visible: root.headerSorted(hc.modelData); anchors.verticalCenter: parent.verticalCenter
+                                    name: root.sortDirection === "ASCENDING" ? "arrow-up-12" : "arrow-down-12"; size: 12; color: root.th.onFill(hc, root.th.text)
+                                }
                             }
+                            HoverHandler { id: hch; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: root.toggleColumnSort(hc.modelData) }
+                            FocusOutline {}
+                            Accessible.role: Accessible.ColumnHeader
+                            Accessible.name: hc.modelData.label
+                            Accessible.onPressAction: root.toggleColumnSort(hc.modelData)
                         }
-                        HoverHandler { id: hch; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: root.toggleColumnSort(hc.modelData) }
-                        Accessible.role: Accessible.ColumnHeader
-                        Accessible.name: hc.modelData.label
                     }
                 }
                 // Manage column view: Show columns (Name and Contact info
@@ -336,49 +412,74 @@ Item {
                     id: colButton
                     x: parent.width - 44; y: 6.33; width: 32; height: 31.33; radius: 4
                     color: cbh.hovered || colMenu.opened ? root.th.rowHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: colMenu.opened ? root.th.brand : root.th.onFill(colButton, root.th.textStrong) }
+                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(colButton, colMenu.opened ? root.th.brand : root.th.textStrong) }
                     HoverHandler { id: cbh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: colMenu.open() }
+                    function openByKeys() { colMenu.byKeys = true; colMenu.open() }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) colButton.openByKeys() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) colButton.openByKeys() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) colButton.openByKeys() }
+                    FocusOutline {}
+                    Accessible.onPressAction: colButton.openByKeys()
                     ToolTip.visible: cbh.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Manage column view")
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Manage column view")
                     Popup {
                         id: colMenu
+                        /// Opened by keyboard it takes the focus, on its
+                        /// first box, and closing gives it back.
+                        property bool byKeys: false
+                        focus: byKeys
+                        onOpened: if (byKeys) { colRows.current = null; colRows.lastIndex = -1; colRows.forceActiveFocus(Qt.TabFocusReason) }
+                        onClosed: byKeys = false
                         x: parent.width - width; y: parent.height + 1; width: 272; padding: 4
                         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
                         background: FluentSurface { depth: 16; radius: 4; color: root.th.menu }
-                        contentItem: Column {
+                        contentItem: RovingColumn {
+                            id: colRows
+                            items: [colRep]
+                            wrap: true
+                            Keys.onTabPressed: colMenu.close()
+                            Keys.onBacktabPressed: colMenu.close()
                             Text { height: 32; leftPadding: 5; verticalAlignment: Text.AlignVCenter; text: qsTr("Show columns"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.textSecondary }
                             Repeater {
-                                model: [{ k: "", label: qsTr("Name"), on: true, fixed: true }, { k: "", label: qsTr("Contact info"), on: true, fixed: true },
+                                id: colRep
+                                // (By number: a box ticked would make them
+                                // anew, and lose the focus.)
+                                model: boxes.length
+                                readonly property var boxes: [{ k: "", label: qsTr("Name"), on: true, fixed: true }, { k: "", label: qsTr("Contact info"), on: true, fixed: true },
                                         { k: "categories", label: qsTr("Categories"), on: root.showCategories }, { k: "company", label: qsTr("Company"), on: root.showCompany },
                                         { k: "office", label: qsTr("Office location"), on: root.showOffice }]
                                 Rectangle {
                                     id: cm
-                                    required property var modelData
+                                    required property int index
+                                    readonly property var modelData: colRep.boxes[index]
+                                    /// (Always shown: the arrows pass it.)
+                                    readonly property bool disabled: !!modelData.fixed
                                     width: 264; height: 34; radius: 4
                                     color: cmh.hovered && !cm.modelData.fixed ? root.th.rowHover : "transparent"
                                     Rectangle {
                                         id: box
                                         x: 13; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; radius: 2
                                         color: cm.modelData.on && !cm.modelData.fixed ? root.th.brand : "transparent"
-                                        border.width: cm.modelData.on && !cm.modelData.fixed ? 0 : 0.67
-                                        border.color: cm.modelData.fixed ? root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") : root.th.textSecondary
+                                        border.width: cm.modelData.on && !cm.modelData.fixed && !root.th.highContrast ? 0 : 0.67
+                                        border.color: cm.modelData.fixed ? root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") : root.th.onFill(cm, cm.modelData.on ? root.th.brand : root.th.textSecondary)
                                         FluentIcon { visible: cm.modelData.on; anchors.centerIn: parent; name: "checkmark-12"; size: 12
                                                      color: cm.modelData.fixed ? root.th.disabled : root.th.onFill(box, "white") }
                                     }
                                     Text { x: 37; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: cm.modelData.label; font.family: root.th.font; font.pixelSize: 14
-                                           color: cm.modelData.fixed ? root.th.disabled : root.th.text }
+                                           color: root.th.onFill(cm, cm.modelData.fixed ? root.th.disabled : root.th.text) }
                                     HoverHandler { id: cmh; cursorShape: cm.modelData.fixed ? Qt.ArrowCursor : Qt.PointingHandCursor }
-                                    TapHandler {
-                                        enabled: !cm.modelData.fixed
-                                        onTapped: {
-                                            if (cm.modelData.k === "categories") root.showCategories = !root.showCategories
-                                            else if (cm.modelData.k === "company") root.showCompany = !root.showCompany
-                                            else root.showOffice = !root.showOffice
-                                            root.saveColumns()
-                                        }
+                                    function flip() {
+                                        if (cm.modelData.k === "categories") root.showCategories = !root.showCategories
+                                        else if (cm.modelData.k === "company") root.showCompany = !root.showCompany
+                                        else root.showOffice = !root.showOffice
+                                        root.saveColumns()
                                     }
+                                    TapHandler { enabled: !cm.modelData.fixed; onTapped: cm.flip() }
+                                    FocusOutline {}
+                                    Accessible.onPressAction: if (!cm.modelData.fixed) cm.flip()
                                     Accessible.role: Accessible.CheckBox
                                     Accessible.name: cm.modelData.label
                                     Accessible.checked: cm.modelData.on
@@ -395,10 +496,36 @@ Item {
                 model: root.shown
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                delegate: Rectangle {
+                // One Tab stop (cell_rows.mjs): the keyboard's contact, its
+                // place in the list, and what it is on there.
+                property string at: ""
+                property int atIndex: 0
+                property int col: 0
+                readonly property bool actsAtOnce: true
+                function keyOf(i) { return String(root.shown[i].id) }
+                function rowAt(i) {
+                    forceLayout()
+                    // (The current row stays made while it's scrolled away.)
+                    currentIndex = i
+                    positionViewAtIndex(i, ListView.Contain)
+                    return itemAtIndex(i)
+                }
+                function emptied() { navRows.forceActiveFocus(Qt.OtherFocusReason) }
+                function settle() { CellRows.settled(list, focusedItem) }
+                readonly property Item focusedItem: Window.activeFocusItem
+                onFocusedItemChanged: if (CellRows.unsettled(list, focusedItem)) Qt.callLater(list.settle)
+                /// The keyboard is on the current row, whose buttons show then.
+                readonly property bool keysIn: FocusWithin.within(focusedItem, list)
+                activeFocusOnTab: count > 0 || activeFocus
+                keyNavigationEnabled: false
+                highlightMoveDuration: 0
+                // keyboard-group: the arrows go through the rows' cells, Enter and Space press one
+                Keys.onPressed: e => { e.accepted = CellRows.keyPressed(list, e, focusedItem, Application.layoutDirection === Qt.RightToLeft, it => it.Accessible.pressAction()) }
+                delegate: ContactRow {
                     id: crow
-                    required property var modelData
-                    readonly property bool hot: rh.hovered || rowMenu.opened
+                    // (Nobody to chat with or call: those two are off.)
+                    cells: (modelData.mri ? [starButton, chatTool, callTool, moreTool] : [starButton, moreTool]).concat(lineRep.count > 0 ? [lineRep.itemAt(0)] : [], lineRep.count > 1 ? [lineRep.itemAt(1)] : [])
+                    readonly property bool hot: rh.hovered || rowMenu.opened || (ListView.isCurrentItem && list.keysIn)
                     readonly property var nameCol: root.columns[0]
                     width: ListView.view.width - 20; height: 69
                     color: crow.hot ? root.th.rowHover : "transparent"
@@ -410,9 +537,12 @@ Item {
                         x: 16; y: 18.33; width: 32; height: 31.33; radius: 4
                         color: sth.hovered ? root.th.rowHover : "transparent"
                         FluentIcon { anchors.centerIn: parent; name: crow.modelData.favorite ? "star-16-filled" : "star-16"; size: 16
-                                     color: crow.modelData.favorite ? root.th.brand : root.th.onFill(crow, root.th.textStrong) }
+                                     color: root.th.onFill([starButton, crow], crow.modelData.favorite ? root.th.brand : root.th.textStrong) }
                         HoverHandler { id: sth; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.op("favorite", crow.modelData, { on: !crow.modelData.favorite }) }
+                        FocusOutline {}
+                        Accessible.description: crow.modelData.name || ""
+                        Accessible.onPressAction: root.op("favorite", crow.modelData, { on: !crow.modelData.favorite })
                         Accessible.role: Accessible.Button
                         Accessible.name: crow.modelData.favorite ? qsTr("Remove from favorites") : qsTr("Favorite")
                     }
@@ -428,12 +558,18 @@ Item {
                     Row {
                         visible: crow.hot
                         x: crow.nameCol.x + crow.nameCol.w - 18 - 96; y: 18.33
-                        RowTool { icon: "chat-20"; tip: qsTr("Chat"); usable: !!crow.modelData.mri; onClicked: root.chatWith(crow.modelData.mri, crow.modelData.name) }
-                        RowTool { icon: "call-20"; tip: qsTr("Audio call"); usable: !!crow.modelData.mri; onClicked: root.callPerson(crow.modelData.mri, crow.modelData.name) }
+                        RowTool { id: chatTool; under: crow; about: crow.modelData.name || ""; icon: "chat-20"; tip: qsTr("Chat"); usable: !!crow.modelData.mri; onClicked: root.chatWith(crow.modelData.mri, crow.modelData.name) }
+                        RowTool { id: callTool; under: crow; about: crow.modelData.name || ""; icon: "call-20"; tip: qsTr("Audio call"); usable: !!crow.modelData.mri; onClicked: root.callPerson(crow.modelData.mri, crow.modelData.name) }
                         RowTool {
                             id: moreTool
+                            under: crow
+                            about: crow.modelData.name || ""
                             icon: "more-horizontal-20"; tip: qsTr("More options"); active: rowMenu.opened
-                            onClicked: rowMenu.open()
+                            onClicked: {
+                                const keys = activeFocus
+                                rowMenu.open()
+                                rowMenu.focusRing = keys
+                            }
                             MenuPopup {
                                 id: rowMenu
                                 y: parent.height; minRowWidth: 264
@@ -451,6 +587,7 @@ Item {
                                 onFlyoutRequested: (i, row) => {
                                     if (i < 0 || !row) { catFlyout.close(); return }
                                     catFlyout.contact = c; catFlyout.menu = rowMenu
+                                    catFlyout.byKeys = rowMenu.focusRing
                                     const p = row.mapToItem(rowMenu.contentItem, 0, 0)
                                     catFlyout.parent = rowMenu.contentItem
                                     catFlyout.x = -catFlyout.width + 4; catFlyout.y = p.y - 4
@@ -464,7 +601,7 @@ Item {
                                     else if (k === "chat") root.chatWith(c.mri, c.name)
                                     else if (k === "call") root.callPerson(c.mri, c.name)
                                     else if (k === "mail") Backends.core.openExternal("mailto:" + encodeURIComponent(c.email))
-                                    else if (k === "delete") { deleteDialog.contact = c; deleteDialog.open() }
+                                    else if (k === "delete") deleteDialog.ask(c, rowMenu.focusRing)
                                 }
                                 onClosed: catFlyout.close()
                             }
@@ -473,26 +610,34 @@ Item {
                     // Contact info: the email over the phone (one line is
                     // centred), 12 px links.
                     Column {
+                        id: infoCol
                         readonly property var cc: root.col("CONTACT_INFO")
                         readonly property var lines: [crow.modelData.email, crow.modelData.phone || crow.modelData.mobile].filter(t => !!t)
                         x: cc.x + 4; y: lines.length > 1 ? 14.33 : 24.33; width: cc.w - 8
                         Repeater {
+                            id: lineRep
                             model: parent.lines
                             Text {
                                 id: contactLine
                                 required property string modelData
                                 height: 20; verticalAlignment: Text.AlignVCenter
-                                width: Math.min(implicitWidth, parent.width); elide: Text.ElideRight
+                                width: Math.min(implicitWidth, infoCol.width); elide: Text.ElideRight
                                 textFormat: Text.PlainText
                                 text: modelData; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(crow, table.link)
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: Backends.core.openExternal((contactLine.modelData.indexOf("@") > 0 ? "mailto:" : "tel:") + encodeURIComponent(contactLine.modelData)) }
+                                function press() { Backends.core.openExternal((contactLine.modelData.indexOf("@") > 0 ? "mailto:" : "tel:") + encodeURIComponent(contactLine.modelData)) }
+                                TapHandler { onTapped: contactLine.press() }
+                                FocusOutline {}
+                                Accessible.role: Accessible.Link
+                                Accessible.name: text
+                                Accessible.description: crow.modelData.name || ""
+                                Accessible.onPressAction: contactLine.press()
                             }
                         }
                     }
-                    Cell { readonly property var cc: root.col("CATEGORIES"); visible: !!cc; x: cc ? cc.x + 4 : 0; y: 8.33; width: cc ? cc.w - 4 : 0; text: (crow.modelData.categories || []).join(", ") }
-                    Cell { readonly property var cc: root.col("COMPANY"); visible: !!cc; x: cc ? cc.x + 4 : 0; y: 8.33; width: cc ? cc.w - 4 : 0; text: crow.modelData.company }
-                    Cell { readonly property var cc: root.col("OFFICE_LOCATION"); visible: !!cc; x: cc ? cc.x + 4 : 0; y: 8.33; width: cc ? cc.w - 4 : 0; text: crow.modelData.office_location }
+                    Cell { under: crow; readonly property var cc: root.col("CATEGORIES"); visible: !!cc; x: cc ? cc.x + 4 : 0; y: 8.33; width: cc ? cc.w - 4 : 0; text: (crow.modelData.categories || []).join(", ") }
+                    Cell { under: crow; readonly property var cc: root.col("COMPANY"); visible: !!cc; x: cc ? cc.x + 4 : 0; y: 8.33; width: cc ? cc.w - 4 : 0; text: crow.modelData.company }
+                    Cell { under: crow; readonly property var cc: root.col("OFFICE_LOCATION"); visible: !!cc; x: cc ? cc.x + 4 : 0; y: 8.33; width: cc ? cc.w - 4 : 0; text: crow.modelData.office_location }
                     HoverHandler { id: rh }
                     Accessible.role: Accessible.ListItem
                     Accessible.name: modelData.name + (modelData.email ? ", " + modelData.email : "")
@@ -548,6 +693,12 @@ Item {
                 }
                 HoverHandler { id: anh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: addDialog.start() }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) addDialog.start() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) addDialog.start() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) addDialog.start() }
+                FocusOutline {}
+                Accessible.onPressAction: addDialog.start()
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Add new contact")
             }
@@ -574,28 +725,54 @@ Item {
         property var contact: null
         property var menu: null
         function done() { close(); if (menu) menu.close() }
+        // Opened from the menu by keyboard it is a submenu, as MenuPopup's:
+        // on its first row; Left (not in the box) and Esc close it, the
+        // keyboard back on the menu's row, and Tab from its end closes both.
+        property bool byKeys: false
+        focus: byKeys
+        function toFirst() {
+            catRows.current = null; catRows.lastIndex = -1
+            if (catRep.count > 0) catRows.forceActiveFocus(Qt.TabFocusReason)
+            else catName.forceActiveFocus(Qt.TabFocusReason)
+        }
+        function tabOut(e) { close(); if (menu && menu.opened) menu.keyPressed(e) }
         width: 336; padding: 12
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         background: FluentSurface { depth: 16; radius: 4; color: root.th.menu }
-        onOpened: catName.text = ""
+        onOpened: { catName.text = ""; if (byKeys) toFirst() }
+        onClosed: byKeys = false
         contentItem: Column {
             spacing: 6
-            Repeater {
-                model: root.categories
-                Rectangle {
-                    id: catRow
-                    required property var modelData
-                    readonly property bool on: !!catFlyout.contact && (catFlyout.contact.categories || []).indexOf(modelData.name) >= 0
-                    width: 312; height: 32; radius: 4
-                    color: crh.hovered ? root.th.rowHover : "transparent"
-                    Rectangle { x: 8; anchors.verticalCenter: parent.verticalCenter; width: 12; height: 12; radius: 6; color: root.catColor(catRow.modelData.color) }
-                    Text { x: 30; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: catRow.modelData.name; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
-                    FluentIcon { visible: catRow.on; x: parent.width - 22; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-16"; size: 16; color: root.th.textStrong }
-                    HoverHandler { id: crh; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { root.op("category", catFlyout.contact, { name: catRow.modelData.name, color: catRow.modelData.color, on: !catRow.on }); catFlyout.done() } }
-                    Accessible.role: Accessible.CheckBox
-                    Accessible.name: catRow.modelData.name
-                    Accessible.checked: catRow.on
+            RovingColumn {
+                id: catRows
+                readonly property int backKey: Application.layoutDirection === Qt.RightToLeft ? Qt.Key_Right : Qt.Key_Left
+                visible: catRep.count > 0
+                spacing: 6
+                items: [catRep]
+                Keys.onBacktabPressed: e => catFlyout.tabOut(e)
+                Keys.onLeftPressed: e => { e.accepted = e.key === catRows.backKey; if (e.accepted) catFlyout.close() }
+                Keys.onRightPressed: e => { e.accepted = e.key === catRows.backKey; if (e.accepted) catFlyout.close() }
+                Repeater {
+                    id: catRep
+                    model: root.categories
+                    Rectangle {
+                        id: catRow
+                        required property var modelData
+                        readonly property bool on: !!catFlyout.contact && (catFlyout.contact.categories || []).indexOf(modelData.name) >= 0
+                        width: 312; height: 32; radius: 4
+                        color: crh.hovered ? root.th.rowHover : "transparent"
+                        Rectangle { x: 8; anchors.verticalCenter: parent.verticalCenter; width: 12; height: 12; radius: 6; color: root.catColor(catRow.modelData.color) }
+                        Text { x: 30; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: catRow.modelData.name; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(catRow, root.th.text) }
+                        FluentIcon { visible: catRow.on; x: parent.width - 22; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-16"; size: 16; color: root.th.onFill(catRow, root.th.textStrong) }
+                        HoverHandler { id: crh; cursorShape: Qt.PointingHandCursor }
+                        function press() { root.op("category", catFlyout.contact, { name: catRow.modelData.name, color: catRow.modelData.color, on: !catRow.on }); catFlyout.done() }
+                        TapHandler { onTapped: catRow.press() }
+                        FocusOutline {}
+                        Accessible.onPressAction: catRow.press()
+                        Accessible.role: Accessible.CheckBox
+                        Accessible.name: catRow.modelData.name
+                        Accessible.checked: catRow.on
+                    }
                 }
             }
             Text { text: qsTr("Create new category"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
@@ -608,6 +785,8 @@ Item {
                     x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
                     font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true
                     maximumLength: 255
+                    activeFocusOnTab: true
+                    Keys.onTabPressed: e => { if (catFlyout.byKeys) catFlyout.tabOut(e); else e.accepted = false }
                     Text { visible: !catName.text; text: qsTr("Type a category name"); color: root.th.textSecondary; font: catName.font }
                     Keys.onReturnPressed: create()
                     Keys.onEnterPressed: create()
@@ -643,13 +822,32 @@ Item {
         property bool keepOnMasking: true
         parent: Overlay.overlay
         anchors.centerIn: parent
-        width: 480; padding: 0; modal: true
+        width: 480; padding: 0; modal: true; focus: true
         property var picked: null
         property var results: []
         property var number: null
-        property int highlighted: 0
+        /// The person or number the arrows went to, by its key ("": none,
+        /// Enter takes the first): an answer coming in between changes the
+        /// rows, the mark stays with its person (mark_key.mjs).
+        property string markedKey: ""
+        /// The row it is in now, which Enter and Add take (-1: it is gone).
+        readonly property int highlighted: markedKey ? MarkKey.at(options, markedKey, keyOf) : 0
+        function keyOf(o) { return o.phone ? "tel:" + o.phone : o.mri || o.mail || o.name || "" }
+        function move(step) {
+            if (options.length) markedKey = keyOf(options[Math.max(0, Math.min(options.length - 1, highlighted + step))])
+        }
+        /// Who Enter or Add takes. The marked one gone, nobody: the first is
+        /// marked and announced, and only the next press takes them.
+        function taken() {
+            const e = MarkKey.enter(options, markedKey, keyOf)
+            if (!e) return null
+            if (e.take !== undefined) return options[e.take]
+            markedKey = keyOf(options[0])
+            pickInput.Accessible.announce(nameOf(options[0]))
+            return null
+        }
         readonly property string tag: "peoplepick" + Math.floor(Math.random() * 1e9).toString(36)
-        function start() { picked = null; results = []; number = null; pickInput.text = ""; open(); pickInput.forceActiveFocus() }
+        function start() { picked = null; results = []; number = null; markedKey = ""; pickInput.text = ""; open(); pickInput.forceActiveFocus() }
         readonly property var options: (number ? [{ phone: number }] : []).concat(results)
         Timer { id: pickDebounce; interval: 300; onTriggered: Backends.core.eventsRequest("contactsSearch", addDialog.tag, JSON.stringify({ q: pickInput.text })) }
         Connections {
@@ -661,10 +859,16 @@ Item {
                 if (v.q !== pickInput.text) return
                 addDialog.results = v.people || []
                 addDialog.number = v.number || null
-                addDialog.highlighted = 0
             }
         }
-        function choose(o) { picked = o.phone ? { phone: o.phone } : o; results = []; number = null }
+        /// (Picked by keyboard, the box goes with the focus: on to Add.)
+        function choose(o, keys) {
+            picked = o.phone ? { phone: o.phone } : o; results = []; number = null
+            if (keys) addButton.forceActiveFocus(Qt.TabFocusReason)
+        }
+        onHighlightedChanged: Qt.callLater(showMark)
+        function showMark() { if (highlighted >= 0) sugg.positionViewAtIndex(highlighted, ListView.Contain) }
+        function nameOf(o) { return !o ? "" : o.phone ? o.phone + ", " + qsTr("External") : o.name || "" }
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         contentItem: Item {
             implicitHeight: addCol.implicitHeight + 50
@@ -683,13 +887,21 @@ Item {
                         font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true
                         // (The last search's people and number go at once: only
                         // the current text's answer can be picked.)
-                        onTextChanged: { addDialog.results = []; addDialog.number = null; addDialog.highlighted = 0; if (text.trim()) pickDebounce.restart() }
-                        Keys.onDownPressed: addDialog.highlighted = Math.min(addDialog.options.length - 1, addDialog.highlighted + 1)
-                        Keys.onUpPressed: addDialog.highlighted = Math.max(0, addDialog.highlighted - 1)
-                        Keys.onReturnPressed: if (addDialog.options.length) addDialog.choose(addDialog.options[addDialog.highlighted])
+                        onTextChanged: { addDialog.results = []; addDialog.number = null; addDialog.markedKey = ""; if (text.trim()) pickDebounce.restart() }
+                        Keys.onDownPressed: addDialog.move(1)
+                        Keys.onUpPressed: addDialog.move(-1)
+                        function pick(e) {
+                            const o = KeyPress.acts(e) ? addDialog.taken() : null
+                            if (o) addDialog.choose(o, true)
+                        }
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: e => pick(e)
+                        Keys.onEnterPressed: e => pick(e)
                         Text { visible: !pickInput.text; text: qsTr("Type a name or number"); color: root.th.textSecondary; font: pickInput.font }
                         Accessible.role: Accessible.EditableText
                         Accessible.name: qsTr("Type a name or number")
+                        // (Who Up and Down are on: the box has the focus.)
+                        Accessible.description: addDialog.nameOf(addDialog.options[addDialog.highlighted])
                     }
                     FluentIcon { visible: pickInput.text.length > 0; x: parent.width - 28; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-16"; size: 16; color: root.th.textSecondary }
                 }
@@ -705,7 +917,7 @@ Item {
                     Rectangle {
                         visible: !!addDialog.picked && !!addDialog.picked.phone
                         width: 32; height: 32; radius: 16; color: "#4CCFCF"
-                        FluentIcon { anchors.centerIn: parent; name: "person-20"; size: 20; color: "white" }
+                        FluentIcon { anchors.centerIn: parent; name: "person-20"; size: 20; color: root.th.onFill(parent, "white") }
                     }
                     Column {
                         x: 42; anchors.verticalCenter: parent.verticalCenter
@@ -713,19 +925,25 @@ Item {
                         Text { visible: !!addDialog.picked && !addDialog.picked.phone; textFormat: Text.PlainText; text: addDialog.picked ? addDialog.picked.mail || "" : ""; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     }
                 }
-                Row {
-                    layoutDirection: Qt.RightToLeft; width: 431; spacing: 8; topPadding: 4
-                    DialogButton {
-                        label: qsTr("Add"); primary: true
-                        enabled_: !!addDialog.picked || addDialog.options.length > 0
-                        onClicked: {
-                            const p = addDialog.picked || (addDialog.options.length ? addDialog.options[addDialog.highlighted] : null)
-                            if (!p) return
-                            addDialog.close()
-                            formDialog.start(p.phone ? { phone: p.phone } : p)
+                // (Cancel, then Add: Tab goes as they read.)
+                Item {
+                    width: 431; height: addButtons.height
+                    Row {
+                        id: addButtons
+                        anchors.right: parent.right; spacing: 8; topPadding: 4
+                        DialogButton { label: qsTr("Cancel"); onClicked: addDialog.close() }
+                        DialogButton {
+                            id: addButton
+                            label: qsTr("Add"); primary: true
+                            enabled_: !!addDialog.picked || addDialog.options.length > 0
+                            onClicked: {
+                                const p = addDialog.picked || addDialog.taken()
+                                if (!p) return
+                                addDialog.close()
+                                formDialog.start(p.phone ? { phone: p.phone } : p)
+                            }
                         }
                     }
-                    DialogButton { label: qsTr("Cancel"); onClicked: addDialog.close() }
                 }
             }
             // The suggestions under the box (409 wide rows of 50 / 52, a
@@ -738,6 +956,7 @@ Item {
                 depth: 8; radius: 4; color: root.th.surface
                 ListView {
                     id: sugg
+                    // keyboard-group: the box above keeps the focus, its Up, Down and Enter go through the rows
                     anchors.fill: parent; anchors.margins: 4
                     clip: true; model: addDialog.options
                     boundsBehavior: Flickable.StopAtBounds
@@ -751,7 +970,7 @@ Item {
                         Rectangle {
                             visible: !!so.modelData.phone
                             x: 12; anchors.verticalCenter: parent.verticalCenter; width: 32; height: 32; radius: 16; color: "#4CCFCF"
-                            FluentIcon { anchors.centerIn: parent; name: "person-20"; size: 20; color: "white" }
+                            FluentIcon { anchors.centerIn: parent; name: "person-20"; size: 20; color: root.th.onFill(parent, "white") }
                         }
                         Avatar { visible: !so.modelData.phone; x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: so.modelData.name || ""; photoId: so.modelData.mri || "" }
                         Row {
@@ -760,7 +979,7 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 textFormat: Text.StyledText
                                 text: so.modelData.phone ? root.th.esc(so.modelData.phone) : root.bolded(so.modelData.name || "", pickInput.text)
-                                font.family: root.th.font; font.pixelSize: 14; color: root.th.textStrong
+                                font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(so, root.th.textStrong)
                             }
                             Rectangle {
                                 visible: !!so.modelData.phone || !!so.modelData.guest
@@ -780,12 +999,12 @@ Item {
                             x: 60; y: 28; width: parent.width - 72; elide: Text.ElideRight
                             textFormat: Text.StyledText
                             text: root.boldedPrefix(so.modelData.detail || "", pickInput.text)
-                            font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
+                            font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(so, root.th.textSecondary)
                         }
                         HoverHandler { id: soh; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: addDialog.choose(so.modelData) }
                         Accessible.role: Accessible.ListItem
-                        Accessible.name: so.modelData.phone ? so.modelData.phone + ", " + qsTr("External") : (so.modelData.name || "")
+                        Accessible.name: addDialog.nameOf(so.modelData)
                     }
                 }
             }
@@ -817,7 +1036,7 @@ Item {
         id: formDialog
         parent: Overlay.overlay
         anchors.centerIn: parent
-        width: 320; padding: 0; modal: true
+        width: 320; padding: 0; modal: true; focus: true
         property bool editing: false
         property var person: null
         property var contact: null
@@ -874,9 +1093,11 @@ Item {
     Popup {
         id: deleteDialog
         property var contact: null
+        /// (By keyboard on Cancel: a second Enter deletes nobody.)
+        function ask(c, keys) { contact = c; open(); if (keys) deleteNo.forceActiveFocus(Qt.TabFocusReason) }
         parent: Overlay.overlay
         anchors.centerIn: parent
-        width: 400; padding: 0; modal: true
+        width: 400; padding: 0; modal: true; focus: true
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         contentItem: Column {
             padding: 33; spacing: 20
@@ -886,14 +1107,23 @@ Item {
                 text: qsTr("Do you want to delete the contact %1?").arg("<b>" + root.th.esc(deleteDialog.contact ? deleteDialog.contact.name : "") + "</b>")
                 font.family: root.th.font; font.pixelSize: 14; color: root.th.text
             }
-            Row {
-                spacing: 8; layoutDirection: Qt.RightToLeft; width: 334
-                DialogButton { label: qsTr("Delete"); primary: true; width: 96; onClicked: { root.remove(deleteDialog.contact.id); deleteDialog.close() } }
-                DialogButton { label: qsTr("Cancel"); width: 96; onClicked: deleteDialog.close() }
+            Item {
+                width: 334; height: deleteButtons.height
+                Row {
+                    id: deleteButtons
+                    anchors.right: parent.right; spacing: 8
+                    DialogButton { id: deleteNo; label: qsTr("Cancel"); width: 96; onClicked: deleteDialog.close() }
+                    DialogButton { label: qsTr("Delete"); primary: true; width: 96; onClicked: { root.remove(deleteDialog.contact.id); deleteDialog.close() } }
+                }
             }
         }
     }
 
+    // A contact's row: what the arrows go to in it, in order.
+    component ContactRow: Rectangle {
+        required property var modelData
+        required property list<Item> cells
+    }
     component NavRow: Rectangle {
         id: nr
         property string label
@@ -936,8 +1166,16 @@ Item {
         }
         HoverHandler { id: nh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: nr.clicked() }
+        // (Tab lands on the open view's.)
+        function land() { if (selected) { navRows.selected = nr; navRows.current = nr } }
+        onSelectedChanged: land()
+        Component.onCompleted: land()
+        FocusOutline {}
+        Accessible.onPressAction: nr.clicked()
         Accessible.role: Accessible.Button
         Accessible.name: label
+        Accessible.checkable: chevron === ""
+        Accessible.checked: selected
     }
     component RowTool: Rectangle {
         id: rt
@@ -945,21 +1183,30 @@ Item {
         property string tip
         property bool active: false
         property bool usable: true
+        // The row it lies on, which lights up under the pointer.
+        property Rectangle under
+        /// Whose it is, for a screen reader.
+        property string about: ""
         signal clicked()
         width: 32; height: 31.33; radius: 4
         opacity: rt.usable ? 1 : 0.4
         color: rth.hovered && rt.usable || rt.active ? root.th.hc(root.th.pick("#F5F5F5", "#3D3D3D", "#000000"), root.th.hcHighlight) : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: rt.icon; size: 20; color: rt.active ? root.th.brand : root.th.onFill(rt, root.th.textStrong) }
+        FluentIcon { anchors.centerIn: parent; name: rt.icon; size: 20; color: root.th.onFill([rt, rt.under], rt.active ? root.th.brand : root.th.textStrong) }
         HoverHandler { id: rth; cursorShape: rt.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: rt.usable; onTapped: rt.clicked() }
+        FocusOutline {}
+        Accessible.description: rt.about
+        Accessible.onPressAction: if (rt.usable) rt.clicked()
         ToolTip.visible: rth.hovered; ToolTip.delay: 500; ToolTip.text: rt.tip
         Accessible.role: Accessible.Button
         Accessible.name: rt.tip
     }
     component Cell: Item {
         property alias text: t.text
+        // The row it lies on, which lights up under the pointer.
+        property Rectangle under
         height: 52
-        Text { id: t; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; width: parent.width - 4; elide: Text.ElideRight; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
+        Text { id: t; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; width: parent.width - 4; elide: Text.ElideRight; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(parent.under, root.th.text) }
     }
     component DialogButton: Rectangle {
         id: db
@@ -972,9 +1219,15 @@ Item {
                           : (dbh.hovered ? root.th.rowHover : root.th.surface)
         border.width: db.primary ? 0 : 0.67; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
         Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: db.label; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
-               color: db.primary ? (db.enabled_ ? root.th.onFill(db, "white") : root.th.disabled) : root.th.text }
+               color: db.primary && !db.enabled_ ? root.th.disabled : root.th.onFill(db, db.primary ? "white" : root.th.text) }
         HoverHandler { id: dbh; cursorShape: db.enabled_ ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: db.enabled_; onTapped: db.clicked() }
+        activeFocusOnTab: enabled_ || activeFocus
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e, db.enabled_)) db.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e, db.enabled_)) db.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e, db.enabled_)) db.clicked() }
+        FocusOutline {}
+        Accessible.onPressAction: if (db.enabled_) db.clicked()
         Accessible.role: Accessible.Button
         Accessible.name: db.label
     }
@@ -1004,6 +1257,7 @@ Item {
                 id: fin
                 x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
                 readOnly: ff.fixed
+                activeFocusOnTab: !ff.fixed || activeFocus
                 font.family: root.th.font; font.pixelSize: 14; color: ff.fixed ? root.th.disabled : root.th.text; clip: true
                 selectByMouse: true
                 Accessible.role: Accessible.EditableText

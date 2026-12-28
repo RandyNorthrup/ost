@@ -51,11 +51,11 @@ Popup {
     }
 
     anchors.centerIn: Overlay.overlay
-    modal: true; width: 638; height: 504
+    modal: true; focus: true; width: 638; height: 504
     topPadding: 27; leftPadding: 32; rightPadding: 32; bottomPadding: 32
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
-    Overlay.modal: Rectangle { color: dlg.th.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5)) }
+    Overlay.modal: Rectangle { color: dlg.th.dialogScrim }
 
     Item {
         anchors.fill: parent

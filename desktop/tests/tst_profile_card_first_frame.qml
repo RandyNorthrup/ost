@@ -20,6 +20,10 @@ Item {
     Ost.Theme { id: theme }
     Backend { id: backend }
     ChatBackend { id: chatBackend }
+    Component.onCompleted: {
+        Backends.core = backend
+        Backends.chat = chatBackend
+    }
 
     Ost.ProfileCard { id: card }
 
@@ -110,10 +114,7 @@ Item {
             walk(card.contentItem)
             compare(found.length, 1)
             const line = found[0]
-            // (It shows for a work user seen from a personal account. Its
-            // text is bound whatever it shows: here the Mri singleton the
-            // card's tfl reads isn't registered, so the line stays hidden,
-            // but its markup is what the app would render.)
+            // (It shows for a work user seen from a personal account.)
             verify(line.text.indexOf("&lt;b&gt;x&lt;/b&gt;&lt;img src=x&gt;") >= 0, line.text)
             verify(line.text.indexOf("<img") < 0 && line.text.indexOf("<b>") < 0, line.text)
             // (the line's only markup is OST's own Learn more link: no
@@ -122,7 +123,7 @@ Item {
             verify(line.text.indexOf("<a href=\"https://support.microsoft.com/") >= 0)
             // rendered, the name is the characters it is: as wide as the same
             // sentence drawn as plain text
-            line.visible = true
+            verify(line.visible)
             const plain = createTemporaryQmlObject('import QtQuick; Text { textFormat: Text.PlainText; font.family: "' + line.font.family + '"; font.pixelSize: 12 }', root)
             plain.text = hostile + " is using Teams with an account managed by an organization. Learn more"
             waitForRendering(line)

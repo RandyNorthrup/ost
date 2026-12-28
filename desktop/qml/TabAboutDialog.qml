@@ -21,7 +21,7 @@ Popup {
     }
     function start(t) { tab = t; Backends.appHost.appAboutLoad(t.app_id); open() }
     anchors.centerIn: Overlay.overlay
-    modal: true; width: 600
+    modal: true; focus: true; width: 600
     topPadding: 27; leftPadding: 32; rightPadding: 32; bottomPadding: 42
     height: Math.min(implicitHeight, (Overlay.overlay ? Overlay.overlay.height : 800) - 48)
     background: FluentSurface { depth: 64; radius: 8 }

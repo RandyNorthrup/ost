@@ -4,7 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
-import QtQuick.Pdf
+import com.ost.desktop
 
 // A file's preview as OneDrive's viewer draws it (backend driveAction
 // "preview": {kind: text | image | pdf | none, text?, path?}).
@@ -124,11 +124,13 @@ Item {
         // Decoded at the size shown, not the camera's (TASK-0470).
         sourceSize: Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(height * Screen.devicePixelRatio))
     }
-    // PDF pages (and Office files as PDF), with the status line.
-    PdfDocument { id: pdf; source: root.preview && root.preview.kind === "pdf" ? root.preview.path : "" }
+    // PDF pages (and Office files as PDF), with the status line. They're
+    // drawn by a process of their own (src/pdf_pages.rs, TASK-1284), started
+    // for a PDF only and gone with it.
+    PdfPages { id: pdf; source: root.preview && root.preview.kind === "pdf" ? root.preview.path : "" }
     ListView {
         id: pages
-        visible: !!root.preview && root.preview.kind === "pdf"
+        visible: !!root.preview && root.preview.kind === "pdf" && !pdf.opening && !pdf.failed
         x: 0; y: 10; width: parent.width; height: parent.height - 10 - 22
         clip: true; spacing: 10
         model: visible ? pdf.pageCount : 0
@@ -139,11 +141,10 @@ Item {
             required property int index
             width: pages.width
             height: page.height
-            PdfPageImage {
+            Image {
                 id: page
                 anchors.horizontalCenter: parent.horizontalCenter
-                document: pdf
-                currentFrame: parent.index
+                source: pdf.pages + parent.index
                 width: pages.pageWidth
                 height: implicitWidth > 0 ? width * implicitHeight / implicitWidth : width * 1.294
                 sourceSize.width: width * 2
@@ -151,6 +152,8 @@ Item {
                 asynchronous: true
                 fillMode: Image.PreserveAspectFit
                 Rectangle { anchors.fill: parent; z: -1; color: root.th.hc("white", "#000000") }
+                // This page alone can't be drawn.
+                NoPreview { visible: page.status === Image.Error; ink: root.th.hc("#323130", "#FFFFFF") }
             }
         }
     }
@@ -172,11 +175,19 @@ Item {
         }
     }
     // No preview
-    Column {
-        visible: !root.loading && (!!root.error || (!!root.preview && root.preview.kind === "none"))
+    component NoPreview: Column {
+        id: none
+        property string words: ""
+        property color ink
         anchors.centerIn: parent; spacing: 12
         FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; size: 32; name: root.iconName }
-        Text { anchors.horizontalCenter: parent.horizontalCenter; textFormat: Text.PlainText; text: root.error || qsTr("No preview available"); font.family: root.th.font; font.pixelSize: 16; color: root.embedded ? root.th.hc("#323130", "#FFFFFF") : root.ink }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; textFormat: Text.PlainText; text: none.words || qsTr("No preview available"); font.family: root.th.font; font.pixelSize: 16; color: none.ink }
     }
-    BusyIndicator { anchors.centerIn: parent; running: root.loading; visible: root.loading }
+    NoPreview {
+        objectName: "noPreview"
+        visible: !root.loading && (!!root.error || (!!root.preview && root.preview.kind === "none") || pdf.failed)
+        words: root.error
+        ink: root.embedded ? root.th.hc("#323130", "#FFFFFF") : root.ink
+    }
+    BusyIndicator { anchors.centerIn: parent; running: root.loading || pdf.opening; visible: running }
 }

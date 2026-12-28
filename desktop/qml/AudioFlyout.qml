@@ -64,18 +64,22 @@ Popup {
     readonly property bool showEffects: mode === ""
     property bool spatialOn: false
     onOpened: {
-        spatialCapable = Backends.call.spatialAudioCapable()
         spatialOn = Backends.settings.setting("spatialAudio") === "true"
         musicMode = Backends.settings.setting("musicMode") === "on"
         musicInFlyout = Backends.settings.setting("musicModeInFlyout") === "on"
         noiseSuppression = Backends.settings.setting("noiseSuppression") !== "off"
-        devices = JSON.parse(Backends.call.audioDevices())
-        // A saved device that isn't connected: the default is in use.
-        mic = (devices.inputs || []).indexOf(Backends.settings.setting("micDevice")) >= 0 ? Backends.settings.setting("micDevice") : ""
-        speaker = (devices.outputs || []).indexOf(Backends.settings.setting("speakerDevice")) >= 0 ? Backends.settings.setting("speakerDevice") : ""
+        readDevices()
         volume = Backends.call.speakerVolume()
         flick.contentY = 0
     }
+    function readDevices() {
+        devices = JSON.parse(Backends.call.audioDevices())
+        spatialCapable = Backends.call.spatialAudioCapable()
+        // A saved device that isn't connected: the default is in use.
+        mic = (devices.inputs || []).indexOf(Backends.settings.setting("micDevice")) >= 0 ? Backends.settings.setting("micDevice") : ""
+        speaker = (devices.outputs || []).indexOf(Backends.settings.setting("speakerDevice")) >= 0 ? Backends.settings.setting("speakerDevice") : ""
+    }
+    Connections { target: Backends.call; enabled: root.opened; function onAudioDevicesRevChanged() { root.readDevices() } }
     function spatialRowForTest() {
         const p = spatialItem.mapToItem(col, 0, 0)
         const d = micDivider.mapToItem(col, 0, 0)

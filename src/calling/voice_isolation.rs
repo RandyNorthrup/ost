@@ -35,6 +35,7 @@ pub const MODEL_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/down
 /// used.
 pub const MODEL_SHA256: &str = "98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5";
 /// The largest download taken (the model is 29.6 MB).
+#[cfg(any(feature = "video", test))]
 const MODEL_MAX_BYTES: usize = 64 << 20;
 
 #[cfg(feature = "video")]
@@ -44,6 +45,7 @@ static ISOLATOR: Mutex<Option<Isolator>> = Mutex::new(None);
 /// made it (kept for the next call).
 struct Profile {
     wav: Vec<u8>,
+    #[cfg(feature = "video")]
     embedding: Option<Vec<f32>>,
 }
 
@@ -62,6 +64,7 @@ pub fn set_profile_recording(wav: Option<Vec<u8>>) {
         if p.as_ref().map(|p| &p.wav) != wav.as_ref() {
             *p = wav.map(|wav| Profile {
                 wav,
+                #[cfg(feature = "video")]
                 embedding: None,
             });
         }
@@ -128,6 +131,7 @@ pub fn model_path(cache_dir: &Path) -> PathBuf {
     cache_dir.join("models").join(MODEL_FILE)
 }
 
+#[cfg(any(feature = "video", test))]
 fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     Sha256::digest(bytes)
@@ -138,6 +142,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
 
 /// The cached model, when it's there and its hash checks out (a file that
 /// doesn't is removed, to be downloaded again).
+#[cfg(any(feature = "video", test))]
 fn read_cached(path: &Path) -> Option<Vec<u8>> {
     let bytes = std::fs::read(path).ok()?;
     let got = sha256_hex(&bytes);
@@ -153,30 +158,14 @@ fn read_cached(path: &Path) -> Option<Vec<u8>> {
 
 /// Writes `bytes` to `path` through a temporary file in the same folder,
 /// synced and renamed into place, so a reader never sees part of it.
+#[cfg(any(feature = "video", test))]
 fn write_atomic(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
-    use std::io::Write;
-    let dir = path.parent().unwrap_or(Path::new("."));
-    std::fs::create_dir_all(dir)?;
-    let name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("download");
-    let tmp = dir.join(format!(".{name}.{}.part", std::process::id()));
-    let result = (|| {
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, path)?;
-        anyhow::Ok(())
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    result
+    Ok(crate::private_fs::write_private(path, bytes)?)
 }
 
 /// Downloads the model from [`MODEL_URL`], checks its SHA-256 and writes it
 /// to `path`.
+#[cfg(any(feature = "video", test))]
 async fn download(path: &Path) -> anyhow::Result<Vec<u8>> {
     use anyhow::Context;
     tracing::info!(url = MODEL_URL, "voice isolation model: downloading");

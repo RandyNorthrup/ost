@@ -422,3 +422,52 @@ async fn me_is_the_signed_in_account() {
     assert_eq!(m.id, ME_OID);
     assert_eq!(m.upn, "test.user@example.test");
 }
+
+/// A list that goes on without one of its answers says so in the log, by
+/// SharePoint's status and error code: its words can name files and people.
+#[tokio::test]
+async fn a_list_without_an_answer_is_logged_without_sharepoints_words() {
+    let server = MockServer::start();
+    let (client, personal) = sign_in(&server, "shared-log");
+    for method in ["GET", "POST"] {
+        server.json(
+            method,
+            &format!("{personal}/_api/"),
+            403,
+            json!({ "error": { "code": "accessDenied",
+                "message": "Avery Example may not open Quarter plan.docx" } }),
+        );
+    }
+    // (What each list can't do without.)
+    server.json(
+        "GET",
+        &format!("{personal}/_api/sp.RecentFileCollection.DeltaSync"),
+        200,
+        json!({ "value": json!({ "files": [] }).to_string() }),
+    );
+    server.json(
+        "GET",
+        &format!("{personal}/_api/sp.QuickAccessItemCollection.GetQuickAccessItems"),
+        200,
+        json!({ "d": { "GetQuickAccessItems": json!({ "RecentDocumentLibraries": "[]" }).to_string() } }),
+    );
+    let (log, _guard) = crate::test_support::log_lines();
+    recent_files::fetch_home_reply(&client).await.unwrap();
+    fetch_entries(&client).await.unwrap();
+    assert!(collaborator_ids(&personal).await.is_empty());
+    let libraries = crate::api::quick_access::items(&client).await.unwrap();
+    assert!(libraries.is_empty(), "{libraries:?}");
+    let log = log.text();
+    for list in [
+        "Recent files (top)",
+        "Shared with you",
+        "Collaborators",
+        "Quick access pins",
+    ] {
+        let line = format!("{list}: SharePoint 403 Forbidden: accessDenied");
+        assert!(log.contains(&line), "{line} isn't in {log}");
+    }
+    for word in ["Avery", "Quarter"] {
+        assert!(!log.contains(word), "{log}");
+    }
+}

@@ -630,6 +630,12 @@ Rectangle {
                             font.family: card.th.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight
                             color: card.th.textSecondary
                         }
+                        DeleteFailedNotice {
+                            visible: cardHost.deleteFailed(postItem.m)
+                            y: 2
+                            th: card.th
+                            lineHeight: 17.14; lineHeightMode: Text.FixedHeight
+                        }
                         Text {
                             visible: !!postItem.m && postItem.m.edited === true
                             y: 2
@@ -729,8 +735,11 @@ Rectangle {
                                 // second picture and name).
                                 // A tombstone has neither either (Teams).
                                 readonly property bool cont: modelData.deleted === true || (index > 0 && card.shownReplies[index - 1].sender_mri === modelData.sender_mri)
+                                // (Without a name, "Failed to delete." has the line alone.)
+                                readonly property bool deleteFailed: cardHost.deleteFailed(modelData)
+                                readonly property real headH: cont && !deleteFailed ? 0 : 20
                                 width: card.width
-                                height: (cont ? 0 : 20) + repBody.height + ((modelData.reactions || []).length > 0 ? 8 + 26 : 0) + (cont ? 8 : 12)
+                                height: headH + repBody.height + ((modelData.reactions || []).length > 0 ? 8 + 26 : 0) + (cont ? 8 : 12)
                                 Avatar {
                                     visible: !rep.cont
                                     x: 18; y: 0; size: 20
@@ -738,18 +747,19 @@ Rectangle {
                                     opensProfile: true
                                 }
                                 Row {
-                                    visible: !rep.cont
+                                    visible: rep.headH > 0
                                     x: 50; y: 1.4
                                     spacing: 8
-                                    Text { textFormat: Text.PlainText; text: rep.modelData.sender || ""; font.family: card.th.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; color: card.th.text }
-                                    Text { textFormat: Text.PlainText; text: cardHost.conversationStamp(rep.modelData.time); font.family: card.th.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; color: card.th.textSecondary }
+                                    Text { visible: !rep.cont; textFormat: Text.PlainText; text: rep.modelData.sender || ""; font.family: card.th.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; color: card.th.text }
+                                    Text { visible: !rep.cont; textFormat: Text.PlainText; text: cardHost.conversationStamp(rep.modelData.time); font.family: card.th.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; color: card.th.textSecondary }
+                                    DeleteFailedNotice { visible: rep.deleteFailed; th: card.th; lineHeight: 17.14; lineHeightMode: Text.FixedHeight }
                                     Text { visible: rep.modelData.edited === true; text: qsTr("Edited"); font.family: card.th.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; color: card.th.textSecondary }
                                 }
                                 PostBody {
                                     id: repBody
                                     actions: botCards; postId: card.item.post_id
                                     onOpenImage: (list, i) => root.openImage(list, i, rep.modelData)
-                                    x: 50; y: rep.cont ? 0 : 20; width: card.width - 70
+                                    x: 50; y: rep.headH; width: card.width - 70
                                     message: rep.modelData
                                 }
                                 // Your reply deleted here: Undo 4 after the tombstone
@@ -929,7 +939,7 @@ Rectangle {
         // post from" 20/28 semibold with Close at its end; the text 15
         // under it, 14/20.)
         anchors.centerIn: Overlay.overlay
-        modal: true; width: 600; padding: 32
+        modal: true; focus: true; width: 600; padding: 32
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         readonly property var channels: list.filter(e => e.kind === "CHANNEL")
         readonly property var people: list.filter(e => e.kind === "AUTHOR")

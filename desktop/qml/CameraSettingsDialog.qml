@@ -29,7 +29,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    Overlay.modal: Rectangle { color: dlg.th.dialogScrim }
     property string path: ""
     property string cameraName: ""
     property var controls: []
@@ -132,7 +132,7 @@ Popup {
                     x: slider.leftPadding; y: (slider.height - 4) / 2
                     width: slider.availableWidth; height: 4
                     Rectangle { anchors.fill: parent; radius: 2; color: slider.enabled ? dlg.th.pick("#616161", "#ADADAD", "#FFFFFF") : dlg.th.pick("#E0E0E0", "#424242", "#3FF23F") }
-                    Rectangle { width: slider.visualPosition * parent.width; height: 4; radius: 2; color: slider.enabled ? dlg.th.brandFill : dlg.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
+                    Rectangle { width: slider.visualPosition * parent.width; height: 4; radius: 2; color: slider.enabled ? dlg.th.hc(dlg.th.brandFill, dlg.th.hcHighlight) : dlg.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
                 }
                 handle: Rectangle {
                     x: slider.leftPadding + slider.visualPosition * slider.availableWidth - 10
@@ -140,7 +140,7 @@ Popup {
                     width: 20; height: 20; radius: 10
                     color: dlg.th.surface
                     border.color: dlg.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
-                    Rectangle { anchors.centerIn: parent; width: 12; height: 12; radius: 6; color: slider.enabled ? dlg.th.brandFill : dlg.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
+                    Rectangle { anchors.centerIn: parent; width: 12; height: 12; radius: 6; color: slider.enabled ? dlg.th.hc(dlg.th.brandFill, dlg.th.hcHighlight) : dlg.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
                 }
                 Accessible.name: row.modelData.name
             }

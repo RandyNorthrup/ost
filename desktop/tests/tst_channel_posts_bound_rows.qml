@@ -42,6 +42,7 @@ Item {
         property var quickReactions: ["like", "heart"]
         function replyAttached(list, i) { return false }
         function dayLabel(t) { return "" }
+        function deleteFailed(m) { return false }
         function conversationStamp(t) { return "" }
         function highlight(m) { return m && m.id === "200" ? { color: "#E97548", icon: "badge-mention-16", tip: "OST Test 1 mentioned you." } : null }
         function menuOpenFor(id) { return false }

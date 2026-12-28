@@ -43,6 +43,7 @@ pub mod directory;
 pub mod discover;
 pub mod disk_cache;
 pub mod downloads;
+pub mod draft_quote;
 pub mod drafts;
 pub mod drive;
 pub mod drive_speed;
@@ -50,6 +51,7 @@ pub mod ecs;
 pub mod editor;
 pub mod emoticons;
 pub mod engagement;
+pub mod event_access;
 pub mod event_form;
 pub mod event_highlights;
 pub mod events;
@@ -88,6 +90,7 @@ pub mod podcast;
 pub mod preferences;
 pub mod premium;
 pub mod presence;
+pub mod preview_text;
 pub mod profile;
 pub mod project_agent;
 pub mod quick_access;
@@ -95,6 +98,7 @@ pub mod quick_views;
 pub mod quiet_chats;
 pub mod reader_text;
 pub mod recaps;
+pub mod receipts_policy;
 pub mod recent_files;
 pub mod recommended;
 pub mod regional;
@@ -103,6 +107,7 @@ pub mod room_remote;
 pub mod rooms;
 pub mod scheduled;
 pub mod search;
+pub mod share_members;
 pub mod shared_files;
 pub mod sharing;
 pub mod smart_replies;
@@ -128,11 +133,13 @@ pub mod zip_download;
 use anyhow::Result;
 
 // Re-export data types for TUI integration
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) use chat::note_skype_group;
 pub use chat::{
     ChatInfo, ChatRefused, MeetingChatCard, MessageInfo, RsvpMode, RsvpSettings, bot_chat,
-    cfet_threads, is_chat_refused, known_bot_chat, known_one_on_one_thread, meeting_chat_card,
-    meeting_chat_card_json, meeting_chat_muted_in, note_chat_opened, rsvp_mode, rsvp_settings,
-    rsvp_settings_changed_since_list, rsvp_settings_json, set_messaging_disabled,
+    cfet_threads, is_channel_thread, is_chat_refused, known_bot_chat, known_one_on_one_thread,
+    meeting_chat_card, meeting_chat_card_json, meeting_chat_muted_in, note_chat_opened, rsvp_mode,
+    rsvp_settings, rsvp_settings_changed_since_list, rsvp_settings_json, set_messaging_disabled,
 };
 pub use chat_sync::{
     Community, chat_recovered, community_link, community_link_text, community_unfollow_or_leave,

@@ -6,6 +6,7 @@
 use anyhow::{Context, Result};
 
 use super::client::TeamsClient;
+use crate::auth::token_hosts::{self, Audience};
 
 /// A person from the directory.
 #[derive(Debug, Clone, serde::Serialize)]
@@ -471,7 +472,6 @@ pub async fn photo_versioned(
     let base = client
         .middle_tier_url()
         .context("No Teams middle-tier endpoint")?;
-    let name: String = url::form_urlencoded::byte_serialize(display_name.as_bytes()).collect();
     // By mail: the person's directory id, then their picture.
     let resolved;
     let (owner, id) = if owner == PhotoOwner::Mail {
@@ -486,7 +486,15 @@ pub async fn photo_versioned(
         Some(thread) if owner == PhotoOwner::Chat => (thread, true),
         _ => (id, false),
     };
-    let url = if owner == PhotoOwner::Chat {
+    let name = display_name.to_string();
+    // 196 px is sharp for every avatar size (up to the 144 px call stage at
+    // 1.5x scaling); teams come at one fixed size.
+    let size = || ("size", "HR196x196".to_string());
+    let me = || client.object_id().context("No signed-in user");
+    let picture = || "profilepicturev2".to_string();
+    // The address below the middle tier's `beta/users`: the parts of its
+    // path, and its query (`service_url` encodes each value).
+    let (path, query): (Vec<String>, Vec<(&str, String)>) = if owner == PhotoOwner::Chat {
         // A group chat: its members (the chat service) and their names
         // (one short-profile request), then the merged picture (64 px, as
         // Teams asks for it).
@@ -495,35 +503,33 @@ pub async fn photo_versioned(
             "Not a chat id"
         );
         let me = client.self_mri().context("No signed-in user")?;
-        let ids = super::chat::thread_member_ids(client, id).await?;
+        let ids = super::chat::picture_member_ids(client, id).await?;
         let names: Vec<(String, String)> = short_profiles(client, &ids).await.unwrap_or_default();
         let members = group_picture_members(names, &me);
         anyhow::ensure!(!members.is_empty(), "No members to draw");
-        let users: String =
-            url::form_urlencoded::byte_serialize(merged_picture_users(&members).as_bytes())
-                .collect();
+        let mut path = vec![crate::identity::mri_id(&me).to_string()];
+        let mut query = vec![("usersInfo", merged_picture_users(&members))];
         match super::chat::thread_picture(id).filter(|_| !merged_only) {
             // Its own picture (Teams' pictureV2, the stored image's
             // address as documentUrl, Teams web 2026-12-09).
             Some(doc) => {
-                let doc: String = url::form_urlencoded::byte_serialize(doc.as_bytes()).collect();
-                format!(
-                    "{base}/beta/users/{}/threads/{id}/properties/pictureV2?usersInfo={users}&documentUrl={doc}&size=HR64x64",
-                    crate::identity::mri_id(&me)
-                )
+                path.extend(["threads", id, "properties", "pictureV2"].map(str::to_string));
+                query.push(("documentUrl", doc));
             }
-            None => format!(
-                "{base}/beta/users/{}/mergedProfilePicturev2?usersInfo={users}&size=HR64x64",
-                crate::identity::mri_id(&me)
-            ),
+            None => path.push("mergedProfilePicturev2".to_string()),
         }
+        query.push(("size", "HR64x64".to_string()));
+        (path, query)
     } else if owner == PhotoOwner::Named {
         if display_name.trim().is_empty() {
             anyhow::bail!("No name to draw");
         }
         // Teams asks for a guest's picture by name (HR64 for its 32 px
         // avatars); 196 px keeps it sharp at every size OST draws.
-        format!("{base}/beta/users/defaultProfilePictureV2?displayname={name}&size=HR196x196")
+        (
+            vec!["defaultProfilePictureV2".to_string()],
+            vec![("displayname", name), size()],
+        )
     } else if client.is_personal() && matches!(owner, PhotoOwner::Consumer | PhotoOwner::User) {
         // Teams free's client: `users/{mri}/profilepicturev2` on its own
         // middle tier, for Teams free people and work users alike.
@@ -545,41 +551,44 @@ pub async fn photo_versioned(
         // (A Teams free person's own picture comes only with its Microsoft
         // account image address, as Teams free asks; without it the
         // service draws the initials even after Change profile picture.)
-        let image = consumer_image_uri(&mri)
-            .map(|u| {
-                format!(
-                    "&imageUri={}",
-                    url::form_urlencoded::byte_serialize(u.as_bytes()).collect::<String>()
-                )
-            })
-            .unwrap_or_default();
-        format!("{base}/beta/users/{mri}/profilepicturev2?displayname={name}{image}&size=HR196x196")
+        let mut query = vec![("displayname", name)];
+        query.extend(consumer_image_uri(&mri).map(|u| ("imageUri", u)));
+        query.push(size());
+        (vec![mri, picture()], query)
     } else if owner == PhotoOwner::Consumer {
         let mri = crate::identity::user_mri(id);
         anyhow::ensure!(
             crate::identity::is_consumer_mri(&mri) && consumer_id_ok(id),
             "Not a Teams free id"
         );
-        let me = client.object_id().context("No signed-in user")?;
-        format!("{base}/beta/users/{me}/profilepicturev2/{mri}?displayname={name}&size=HR196x196")
+        (
+            vec![me()?, picture(), mri],
+            vec![("displayname", name), size()],
+        )
     } else {
         if id.len() != 36 || !id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
             anyhow::bail!("Not an object id");
         }
-        let me = client.object_id().context("No signed-in user")?;
-        // 196 px is sharp for every avatar size (up to the 144 px call stage
-        // at 1.5x scaling); teams come at one fixed size.
-        let path = match owner {
-            PhotoOwner::Team => format!("teams/{id}?displayName={name}"),
-            _ => format!(
-                "{}?displayname={name}&size=HR196x196",
-                crate::identity::work_user_mri(id)
-            ),
-        };
-        format!("{base}/beta/users/{me}/profilepicturev2/{path}")
+        if owner == PhotoOwner::Team {
+            (
+                vec![me()?, picture(), "teams".to_string(), id.to_string()],
+                vec![("displayName", name)],
+            )
+        } else {
+            (
+                vec![me()?, picture(), crate::identity::work_user_mri(id)],
+                vec![("displayname", name), size()],
+            )
+        }
     };
+    let segments: Vec<&str> = ["beta", "users"]
+        .into_iter()
+        .chain(path.iter().map(String::as_str))
+        .collect();
+    let query: Vec<(&str, &str)> = query.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let url = token_hosts::service_url(&base, Audience::Teams, &segments, &query)?;
     let token = middle_tier_token().await?;
-    let req = client.http().get(&url);
+    let req = client.http().get(url);
     let req = match if_none_match.filter(|e| !e.is_empty()) {
         Some(e) => req.header(reqwest::header::IF_NONE_MATCH, e),
         None => req,
@@ -1379,3 +1388,7 @@ mod net_tests;
 #[cfg(test)]
 #[path = "directory_phone_tests.rs"]
 mod phone_tests;
+
+#[cfg(test)]
+#[path = "directory_known_members_tests.rs"]
+mod known_members_tests;

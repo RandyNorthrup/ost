@@ -763,7 +763,7 @@ Rectangle {
                         id: moreBtn
                         x: parent.width - 8 - 32; y: 11; width: 32; height: 32; radius: 4
                         color: mh.hovered ? pane.th.hover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: pane.th.onFill(moreBtn, pane.th.textStrong) }
+                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: pane.th.onFill([moreBtn, hcFill4], pane.th.textStrong) }
                         HoverHandler { id: mh; cursorShape: Qt.PointingHandCursor }
                         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: fileMenu.open() }
                         Accessible.role: Accessible.Button

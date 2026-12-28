@@ -456,6 +456,9 @@ Item {
         root.pendingMarks[id] = true
         if (!markTimer.running) markTimer.start()
     }
+    // (On its own, not a closure in markTimer's loop: before Qt 6.12 compiled
+    // JavaScript can crash there, QTBUG-151325; TASK-1372.)
+    function postOf(id) { return root.posts.find(p => p.id === id) }
     // A card that left the screen (not one made again by a messages
     // change, which is still on it) comes into view anew when it's back.
     function postOnScreen(id) {
@@ -481,7 +484,7 @@ Item {
             // meantime is looked at when it comes back.)
             for (const id of ids) {
                 if (!root.postOnScreen(id)) { delete root.postsInView[id]; continue }
-                root.markShownReplies(root.posts.find(p => p.id === id), true)
+                root.markShownReplies(root.postOf(id), true)
             }
         }
     }
@@ -908,6 +911,7 @@ Item {
                                 font.family: root.th.font; font.pixelSize: root.th.small
                                 color: root.th.textSecondary
                             }
+                            DeleteFailedNotice { visible: !!root.host && root.host.deleteFailed(card.post); th: root.th }
                             Text {
                                 visible: !!card.post && card.post.edited === true
                                 text: qsTr("Edited")
@@ -1319,8 +1323,9 @@ Item {
                                 // "bottom" reply): "Edited" on a line of its
                                 // own where the name would be.
                                 readonly property bool groupedEdited: grouped && modelData.edited === true && !modelData.deleted
-                                // (And its Saved and reminder icons.)
-                                readonly property bool groupedStatus: grouped && !modelData.deleted && (modelData.edited === true || modelData.saved === true || (modelData.reminder_due || 0) > 0)
+                                readonly property bool deleteFailed: !!root.host && root.host.deleteFailed(modelData)
+                                // (And its Saved and reminder icons, and "Failed to delete.")
+                                readonly property bool groupedStatus: grouped && !modelData.deleted && (deleteFailed || modelData.edited === true || modelData.saved === true || (modelData.reminder_due || 0) > 0)
                                 readonly property real headH: tomb ? 1 : grouped ? (groupedStatus ? 20 : 0) : root.compact ? 34.2 : 20
                                 // An Important reply (Teams on winpc 2026-12-01,
                                 // TASK-0420): "IMPORTANT" (12 bold, #DA3B01, 16
@@ -1383,6 +1388,7 @@ Item {
                                 Row {
                                     visible: rep.groupedStatus && !rep.editing
                                     x: 50; y: 1.4; spacing: 8
+                                    DeleteFailedNotice { visible: rep.deleteFailed; th: root.th }
                                     Text { visible: rep.groupedEdited; text: qsTr("Edited"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.textSecondary }
                                     MessageStatusIcons { y: -1; message: rep.modelData }
                                 }
@@ -1398,6 +1404,7 @@ Item {
                                         spacing: 8
                                         // (A scheduled one: when it goes.)
                                         Text { textFormat: Text.PlainText; text: rep.modelData.scheduled_at ? root.th.scheduleLine(rep.modelData) : root.conversationStamp(rep.modelData.time); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.textSecondary }
+                                        DeleteFailedNotice { visible: rep.deleteFailed; th: root.th }
                                         Text { visible: rep.modelData.edited === true; text: qsTr("Edited"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.textSecondary }
                                         MessageStatusIcons { y: -1; message: rep.modelData }
                                     }

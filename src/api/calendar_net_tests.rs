@@ -2438,11 +2438,18 @@ async fn a_meetings_update_goes_to_its_rest_id() {
         200,
         json!({"value": [{"targetId": "AAMk/rest+id="}]}),
     );
+    server.json(
+        "GET",
+        &format!("{GRAPH}/me/events/IMMUTABLE-1?"),
+        200,
+        json!({"attendees": []}),
+    );
     server.on("PUT", &format!("{MT}/v2.0/me/calendars/events/"), |_| {
         Reply::status(204)
     });
     let mut f = form("2026-12-01T10:00:00-08:00", "2026-12-01T10:30:00-08:00");
     f.online = true;
+    f.details_known = true;
     update_meeting(
         &client,
         "IMMUTABLE-1",
@@ -2855,12 +2862,14 @@ async fn a_channel_meetings_update_carries_the_loaded_meeting() {
             ..Default::default()
         },
     ];
+    f.attendees_known = true;
     f.rooms = Some(vec!["ROOM1@x.test".into()]);
     let team_event = TeamEventRef {
         team_id: "0a1b-2c".into(),
         ical_uid: "ABCDEF01".into(),
         start_utc: "2026-12-01T18:00:00.0000000Z".into(),
         event_type: "occurrence".into(),
+        ..Default::default()
     };
     update_team_meeting(&client, &team_event, &f, &me())
         .await
@@ -3468,7 +3477,8 @@ async fn this_and_following_with_its_start_moved_sends_the_masters_own_rule() {
         "RelativeMonthlyRecurrence"
     );
     assert_eq!(rec["RecurrencePattern"]["DayOfWeekIndex"], "First");
-    assert_eq!(rec["RecurrenceRange"]["NumberOfOccurrences"], 12);
+    // (The 11 left of 12 from the occurrence's day: TASK-1039.)
+    assert_eq!(rec["RecurrenceRange"]["NumberOfOccurrences"], 11);
     assert_eq!(rec["RecurrenceRange"]["StartDate"], "2027-02-08");
 }
 

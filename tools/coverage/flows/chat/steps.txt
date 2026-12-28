@@ -28,9 +28,21 @@ rc js chatBackend.setMessagePinned("1797210000000", true)
 rc js chatBackend.renameChat("Flow check renamed group")
 rc js chatBackend.setChatMuted("19:flowgroup@thread.v2", true)
 rc js chatBackend.deleteMessage("1797200000000")
+# A message with files takes what its box set, its quote and delivery option,
+# and leaves neither for the message right after it (TASK-0966): the plain
+# box's (sendFiles), with a delivery option alone too, and the formatted one's.
+rc js (() => { chatBackend.setReplyQuoteFromBox(JSON.stringify({ message_id: "1797210000000", sender_mri: "8:orgid:55555555-0000-4000-8000-000000000002", sender_name: "Flow Colleague", preview: "Flow check: a reply" })); chatBackend.setNextImportance("urgent"); chatBackend.sendFiles("cloud:" + JSON.stringify({ name: "Flow plan 1.docx", kind: "docx", object_url: "https://flowtest-my.sharepoint.com/personal/a/Documents/Flow%20plan%201.docx", site_url: "https://flowtest-my.sharepoint.com/personal/a", item_id: "01PLAN1", drive_id: "b!flow", unique_id: "11111111-1111-4000-8000-000000000001", list_id: "22222222-2222-4000-8000-000000000001", site_id: "33333333-3333-4000-8000-000000000001", web_id: "44444444-4444-4000-8000-000000000001", link_description: "Anyone with the link can view", scope: "Anyone", role: "read", share_url: "https://flowtest-my.sharepoint.com/:w:/r/plan1", share_id: "s1" }), "Flow check: plain files"); chatBackend.sendMessage("Flow check: after files 1") })()
+expect 15 JSON.parse(backend.toastJson || "{}").text == "You've shared Flow plan 1.docx"
+rc js (() => { chatBackend.setNextImportance("urgent"); chatBackend.sendFiles("cloud:" + JSON.stringify({ name: "Flow plan 2.docx", kind: "docx", object_url: "https://flowtest-my.sharepoint.com/personal/a/Documents/Flow%20plan%202.docx", site_url: "https://flowtest-my.sharepoint.com/personal/a", item_id: "01PLAN2", drive_id: "b!flow", unique_id: "11111111-1111-4000-8000-000000000002", list_id: "22222222-2222-4000-8000-000000000001", site_id: "33333333-3333-4000-8000-000000000001", web_id: "44444444-4444-4000-8000-000000000001", link_description: "Anyone with the link can view", scope: "Anyone", role: "read", share_url: "https://flowtest-my.sharepoint.com/:w:/r/plan2", share_id: "s2" }), "Flow check: marked files"); chatBackend.sendMessage("Flow check: after files 2") })()
+expect 15 JSON.parse(backend.toastJson || "{}").text == "You've shared Flow plan 2.docx"
+rc js (() => { chatBackend.setReplyQuoteFromBox(JSON.stringify({ message_id: "1797210000000", sender_mri: "8:orgid:55555555-0000-4000-8000-000000000002", sender_name: "Flow Colleague", preview: "Flow check: a reply" })); chatBackend.setNextImportance("high"); chatBackend.sendFilesHtml("cloud:" + JSON.stringify({ name: "Flow plan 3.docx", kind: "docx", object_url: "https://flowtest-my.sharepoint.com/personal/a/Documents/Flow%20plan%203.docx", site_url: "https://flowtest-my.sharepoint.com/personal/a", item_id: "01PLAN3", drive_id: "b!flow", unique_id: "11111111-1111-4000-8000-000000000003", list_id: "22222222-2222-4000-8000-000000000001", site_id: "33333333-3333-4000-8000-000000000001", web_id: "44444444-4444-4000-8000-000000000001", link_description: "Anyone with the link can view", scope: "Anyone", role: "read", share_url: "https://flowtest-my.sharepoint.com/:w:/r/plan3", share_id: "s3" }), "<p>Flow check: <b>rich</b> files</p>", "[]"); chatBackend.sendMessage("Flow check: after files 3") })()
+expect 15 JSON.parse(backend.toastJson || "{}").text == "You've shared Flow plan 3.docx"
 sleep 3
 expect 10 backend.statusText == ""
-nolog delete failed|pin failed
+# (Each ordinary message was taken by the service: one that waits holds back
+# those after it.)
+expect 15 (() => { const x = new XMLHttpRequest(); x.open("GET", "file://{work}/state/ost/outbox-flow.json", false); x.send(); return JSON.parse(x.responseText || "[]").map(o => o.state) })() == ["Delivered","Delivered","Delivered","Delivered"]
+nolog delete failed|pin failed|message with files not sent
 request PUT https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/messages/1797210000000/properties?name=emotions "emotions"
 request PUT https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowgroup%40thread.v2/properties?name=pinnedItems 1797210000000
 request PUT https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowgroup%40thread.v2/properties?name=topic "topic":"Flow check renamed group"
@@ -39,3 +51,9 @@ request DELETE https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations
 request GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/messages?
 request PUT https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/properties?name=consumptionhorizon
 request POST https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/messages Flow check: sent from the flow
+request POST https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/messages itemid=\"1797210000000\" ... </blockquote><p>Flow check: plain files</p> ... Flow plan 1.docx ... "importance":"urgent"
+request POST https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/messages "content":"<p>Flow check: marked files</p>" ... Flow plan 2.docx ... "importance":"urgent"
+request POST https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/messages itemid=\"1797210000000\" ... </blockquote><p>Flow check: <b>rich</b> files</p> ... Flow plan 3.docx ... "importance":"high"
+request POST https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/messages "content":"<p>Flow check: after files 1</p>" ... "importance":""
+request POST https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/messages "content":"<p>Flow check: after files 2</p>" ... "importance":""
+request POST https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/messages "content":"<p>Flow check: after files 3</p>" ... "importance":""

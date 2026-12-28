@@ -618,10 +618,10 @@ Window {
     // Teams names the devices in use (the system's default by its own
     // name), as their pickers do.
     property int devicesRev: 0
-    readonly property var audioDevices: { devicesRev; try { return JSON.parse(callBackend.audioDevices()) } catch (e) { return {} } }
+    readonly property var audioDevices: { devicesRev; win.calls.audioDevicesRev; try { return JSON.parse(callBackend.audioDevices()) } catch (e) { return {} } }
     // (A saved device that isn't connected: the one in use, the default.)
-    readonly property string mic: { devicesRev; const v = settingsBackend.setting("micDevice"); return v && v !== "default" && (audioDevices.inputs || []).indexOf(v) >= 0 ? v : audioDevices.defaultInput || qsTr("Default microphone") }
-    readonly property string speaker: { devicesRev; const v = settingsBackend.setting("speakerDevice"); return v && v !== "default" && (audioDevices.outputs || []).indexOf(v) >= 0 ? v : audioDevices.defaultOutput || qsTr("Default speaker") }
+    readonly property string mic: { devicesRev; const v = settingsBackend.setting("micDevice"); return v && v !== "default" && (audioDevices.known === false || (audioDevices.inputs || []).indexOf(v) >= 0) ? v : audioDevices.defaultInput || qsTr("Default microphone") }
+    readonly property string speaker: { devicesRev; const v = settingsBackend.setting("speakerDevice"); return v && v !== "default" && (audioDevices.known === false || (audioDevices.outputs || []).indexOf(v) >= 0) ? v : audioDevices.defaultOutput || qsTr("Default speaker") }
     /// More audio settings (the device flyouts): Settings ▸ Devices.
     signal moreAudioSettings()
     /// The camera flyout's "More video settings": Settings ▸ Devices.
@@ -986,7 +986,7 @@ Window {
     QC.Popup {
         id: accountsDialog
         parent: QC.Overlay.overlay
-        modal: true; dim: true
+        modal: true; focus: true; dim: true
         x: (win.contentItem.width - width) / 2; y: (win.contentItem.height - height) / 2
         width: 440; height: 540; padding: 0
         QC.Overlay.modal: Rectangle { color: theme.pick("#66000000", "#99000000", "#CC000000") }
@@ -1075,7 +1075,7 @@ Window {
                 x: 58; anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Add another account")
                 font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                color: win.brand
+                color: theme.onFill(addAccountRow, win.brand)
             }
             HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { accountsDialog.close(); backend.addAccount() } }
@@ -1424,8 +1424,8 @@ Window {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 44; height: 32; radius: 4
                     color: camHover.hovered ? theme.rowHover : "transparent"
-                    FluentIcon { x: 2; anchors.verticalCenter: parent.verticalCenter; name: win.cameraOn ? "video-20-filled" : "video-off"; size: 20; color: theme.textStrong }
-                    FluentIcon { x: 28; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.textStrong }
+                    FluentIcon { x: 2; anchors.verticalCenter: parent.verticalCenter; name: win.cameraOn ? "video-20-filled" : "video-off"; size: 20; color: theme.onFill(camTrigger, theme.textStrong) }
+                    FluentIcon { x: 28; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.onFill(camTrigger, theme.textStrong) }
                     HoverHandler { id: camHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { cameraFlyout.parent = camTrigger; cameraFlyout.open() } }
                     Accessible.role: Accessible.Button
@@ -1505,7 +1505,8 @@ Window {
             }
             // Teams' quick picker (video-effects-quick-picker): "Backgrounds"
             // (12 px) over a row of 74 x 42 tiles in 82 x 50 cells from 10
-            // in (None, the blur tile, Teams' first four backgrounds),
+            // in (None, the blur tile, Decorate, then Teams' backgrounds: 6
+            // columns from a 500 px picker, else 4, TASK-1048),
             // "Filters" and its row (None, Teams' quick-picker filters) and
             // "More video effects" (12 px, brand) at the end; with the
             // camera off, "To enable video effects, turn on camera".
@@ -1637,8 +1638,7 @@ Window {
                             }
                         }
                         // Teams' Style my room entry, after Blur (TASK-0778);
-                        // the row keeps its six places until Teams' own
-                        // quick picker with the tile is measured.
+                        // it takes one of the row's columns (TASK-1048).
                         Cell {
                             visible: win.fx.showStyleMyRoom
                             EffectTile {
@@ -1649,7 +1649,9 @@ Window {
                             }
                         }
                         Repeater {
-                            model: win.fx.quickImages(win.fx.showStyleMyRoom ? 3 : 4)
+                            // (As many as the picker's width leaves after
+                            // None, blur and Decorate: Teams' rule, TASK-1048.)
+                            model: win.fx.prejoinImages(picker.width, !win.narrow)
                             Cell {
                                 required property var modelData
                                 EffectTile {
@@ -1682,7 +1684,8 @@ Window {
                             }
                         }
                         Repeater {
-                            model: win.fx.quickFilters
+                            // (None and as many as the row's columns leave.)
+                            model: win.fx.quickFilters.slice(0, Math.max(0, win.fx.prejoinColumns(picker.width, !win.narrow) - 1))
                             Cell {
                                 required property var modelData
                                 EffectTile {
@@ -1763,7 +1766,9 @@ Window {
                 Rectangle { x: 1; y: win.audioHeaderH; width: parent.width - 2; height: parent.height - win.audioHeaderH - 1; color: theme.pick("#FAFAFA", "#1A1A1A", "#000000") }
                 Row {
                     x: 18; y: win.compactLayout ? 76 : 74; spacing: 12
+                    // ink: the device rows lie on their own area, black in High contrast
                     FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: win.micOn ? "mic-24" : "mic-off-24"; size: 20; color: win.connecting ? theme.disabled : theme.textStrong }
+                    // ink: the device rows lie on their own area, black in High contrast
                     DeviceTrigger { id: micTrigger; anchors.verticalCenter: parent.verticalCenter; maxWidth: Math.min(300, computerCard.width - 50 - 12 - micToggle.width - 18); label: win.mic; mic: true; onClicked: win.openDeviceFlyout(micTrigger, "mic") }
                 }
                 Toggle {
@@ -1792,6 +1797,7 @@ Window {
                     id: speakerButton
                     x: 17; y: win.compactLayout ? 113 : 115; width: 33; height: 36; radius: 4
                     color: spkBtnHover.hovered ? theme.rowHover : "transparent"
+                    // ink: the device rows lie on their own area, black in High contrast
                     FluentIcon { anchors.centerIn: parent; name: win.speakerOn ? "speaker" : "speaker-mute-20"; size: 20; color: theme.onFill(speakerButton, win.connecting ? theme.disabled : theme.textStrong) }
                     HoverHandler { id: spkBtnHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: win.speakerOn = !win.speakerOn }
@@ -1802,9 +1808,11 @@ Window {
                     Accessible.name: win.speakerTip
                     Accessible.onPressAction: win.speakerOn = !win.speakerOn
                 }
+                // ink: the device rows lie on their own area, black in High contrast
                 DeviceTrigger { id: speakerTrigger; x: 49; y: win.compactLayout ? 114 : 116; maxWidth: Math.min(300, computerCard.width - 49 - 18); label: win.speaker; onClicked: win.openDeviceFlyout(speakerTrigger, "speaker") }
                 // Teams' "Test mic and speaker" (its audio test wizard; the
                 // link at the card's end, 17 in, 14 px brand).
+                // ink: the device rows lie on their own area, black in High contrast
                 Text {
                     id: testLink
                     anchors.right: parent.right; anchors.rightMargin: 17; y: win.compactLayout ? 150 : 156
@@ -1917,9 +1925,10 @@ Window {
                                 visible: win.roomSuggested
                                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                 text: "(suggested)"
-                                font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text
+                                font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(roomCard, theme.text)
                             }
                         }
+                        // ink: shown only on the chosen card, black in High contrast
                         Text {
                             visible: roomCard.selected && win.roomSuggested
                             text: qsTr("We've detected a room device.")
@@ -2066,7 +2075,7 @@ Window {
                 color: !win.canJoin ? theme.pick("#F0F0F0", "#141414", "#000000") : jmh.hovered || joinMenu.visible ? win.brandHover : win.brandFill
                 Rectangle { anchors.left: parent.left; width: theme.radius; height: parent.height; color: parent.color }
                 Rectangle { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; width: 1; height: parent.height; color: Qt.rgba(1, 1, 1, 0.5) }
-                FluentIcon { anchors.centerIn: parent; name: "chevron-down-16"; size: 16; color: win.brandOnFill }
+                FluentIcon { anchors.centerIn: parent; name: "chevron-down-16"; size: 16; color: theme.onFill([hcFill3, joinMore], win.brandOnFill) }
                 HoverHandler { id: jmh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { enabled: win.canJoin; onTapped: joinMenu.visible = !joinMenu.visible }
                 Accessible.role: Accessible.Button
@@ -2090,12 +2099,14 @@ Window {
                         Repeater {
                             model: win.eventJoin ? [win.eventJoin.joinAs === "Organizer" ? qsTr("Join as Organizer") : qsTr("Join as Presenter"), qsTr("Preview as Attendee")] : []
                             Rectangle {
+                                id: joinChoice
                                 required property string modelData
                                 required property int index
                                 width: Math.max(140.9, jmText.implicitWidth + 12); height: 32; radius: 4
                                 color: jmiHover.hovered ? theme.rowHover : "transparent"
+                                // ink: the menu lies on a surface of its own, not on the button
                                 Text { id: jmText; x: 6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData
-                                       font.family: theme.font; font.pixelSize: 14; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
+                                       font.family: theme.font; font.pixelSize: 14; color: theme.onFill(joinChoice, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                                 HoverHandler { id: jmiHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: { joinMenu.visible = false; if (parent.index === 0) win.joinNow(); else win.previewAsAttendee() } }
                                 Accessible.role: Accessible.MenuItem

@@ -35,7 +35,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    Overlay.modal: Rectangle { color: root.th.dialogScrim }
 
     /// The request's state, and the view of it (web_auth.mjs's `view`).
     property string stateName: ""
@@ -323,8 +323,8 @@ Popup {
                         x: 8; anchors.verticalCenter: parent.verticalCenter
                         width: 16; height: 16; radius: 8
                         color: "transparent"
-                        border.color: root.chosen === accountRow.index ? root.th.brandFill : root.th.textSecondary; border.width: 1
-                        Rectangle { visible: root.chosen === accountRow.index; anchors.centerIn: parent; width: 8; height: 8; radius: 4; color: root.th.brandFill }
+                        border.color: root.th.onFill(accountRow, root.chosen === accountRow.index ? root.th.brandFill : root.th.textSecondary); border.width: 1
+                        Rectangle { visible: root.chosen === accountRow.index; anchors.centerIn: parent; width: 8; height: 8; radius: 4; color: root.th.onFill(accountRow, root.th.brandFill) }
                     }
                     Text {
                         x: 36; width: parent.width - 44; anchors.verticalCenter: parent.verticalCenter
@@ -332,7 +332,7 @@ Popup {
                         textFormat: Text.PlainText
                         text: accountRow.modelData
                         font.family: root.th.font; font.pixelSize: 14
-                        color: root.th.text
+                        color: root.th.onFill(accountRow, root.th.text)
                     }
                     HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: accountRow.choose() }
@@ -429,7 +429,7 @@ Popup {
                 // the Tab order, shown as unavailable to screen readers, and
                 // its keys and press action do nothing.)
                 enabled: root.primaryOn
-                activeFocusOnTab: root.primaryOn
+                activeFocusOnTab: root.primaryOn || primaryButton.activeFocus
                 Keys.onReturnPressed: if (root.primaryOn) root.primary()
                 Keys.onSpacePressed: if (root.primaryOn) root.primary()
                 Text {

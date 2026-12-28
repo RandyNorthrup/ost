@@ -29,7 +29,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    Overlay.modal: Rectangle { color: root.th.dialogScrim }
     /// [{name, thread, invitees}]
     property var rooms: []
     /// [{id, name}] — everyone who can be placed.
@@ -104,21 +104,23 @@ Popup {
         property string icon: ""
         property bool bordered: true
         property bool strong: false
+        // The row it lies on, where that lights up under the pointer.
+        property Rectangle under
         signal clicked()
         height: 31.33; radius: 4
         width: (icon ? 28 : 0) + dbText.implicitWidth + 24 + (bordered ? 24 : 0)
         color: dbHover.hovered && dbn.enabled ? root.th.menuHover : bordered ? root.th.surface : "transparent"
         border.color: bordered ? root.th.stroke : "transparent"; border.width: 0.67
-        FluentIcon { visible: dbn.icon.length > 0; x: dbn.bordered ? 12 : 0; anchors.verticalCenter: parent.verticalCenter; name: dbn.icon; size: 20; color: root.th.onFill(dbn, dbn.enabled ? root.th.textStrong : root.th.disabled) }
+        FluentIcon { visible: dbn.icon.length > 0; x: dbn.bordered ? 12 : 0; anchors.verticalCenter: parent.verticalCenter; name: dbn.icon; size: 20; color: root.th.onFill([dbn, dbn.under], dbn.enabled ? root.th.textStrong : root.th.disabled) }
         Text {
             id: dbText
             x: (dbn.icon ? 28 : 0) + (dbn.bordered ? 12 : 0); anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: dbn.label
             font.family: root.th.font; font.pixelSize: 14; font.weight: dbn.strong ? Font.DemiBold : Font.Normal
-            color: root.th.onFill(dbn, dbn.enabled ? root.th.text : root.th.disabled)
+            color: root.th.onFill([dbn, dbn.under], dbn.enabled ? root.th.text : root.th.disabled)
         }
-        FluentIcon { x: dbText.x + dbText.implicitWidth + 6; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-16"; size: 16; color: root.th.onFill(dbn, dbn.enabled ? root.th.textStrong : root.th.disabled) }
+        FluentIcon { x: dbText.x + dbText.implicitWidth + 6; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-16"; size: 16; color: root.th.onFill([dbn, dbn.under], dbn.enabled ? root.th.textStrong : root.th.disabled) }
         HoverHandler { id: dbHover; cursorShape: dbn.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: dbn.enabled; onTapped: dbn.clicked() }
         Accessible.role: Accessible.Button
@@ -235,7 +237,7 @@ Popup {
                     font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill1, root.th.text)
                 }
                 DropButton {
-                    x: 351.33; anchors.verticalCenter: parent.verticalCenter; bordered: false
+                    x: 351.33; anchors.verticalCenter: parent.verticalCenter; bordered: false; under: hcFill1
                     label: root.roomName(root.assignment[parent.modelData.id] || "")
                     onClicked: personMenu.open()
                     MenuPopup {

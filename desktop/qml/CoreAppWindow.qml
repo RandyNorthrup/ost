@@ -50,7 +50,7 @@ Window {
     property bool newChatInWindow: false
     /// The list's pills, sections and quick views as shown (harness wlist).
     function listForTest() {
-        const l = side.item
+        const l = side.item as ChatList
         if (!l || !l.pillRows) return null
         return { chat: win.chatId, pills: l.pillRows.first.map(p => p.label), more: l.pillRows.second.map(p => p.label),
                  sections: l.sections.map(s => [s.folder ? s.folder.kind : s.kind, (s.rows || []).filter(r => r.type === "slice").map(r => r.label)]) }
@@ -96,7 +96,7 @@ Window {
     /// An answer to one of this window's calendar actions (Main routes
     /// calendarBackend.calendarActionDone here when calendar_place.mjs says so).
     function calendarActionDone(op, result, error) {
-        const v = calendarLoader.item
+        const v = calendarLoader.item as CalendarView
         if (v) v.actionDone(op, result, error)
     }
     function showChat(id, name) {

@@ -35,8 +35,7 @@ Item {
         Component.onCompleted: Backends.appHost = appHostBackend
     }
     // Conversation.qml reads these through the registry too (lint round
-    // 3c, TASK-0782); `window` and Mri's functions still warn (Main's
-    // window, and a singleton this folder import doesn't load as one).
+    // 3c, TASK-0782); `window` still warns (it is Main's).
     CallBackend { id: callBackend }
     SettingsBackend { id: settingsBackend }
     FilesBackend { id: filesBackend }

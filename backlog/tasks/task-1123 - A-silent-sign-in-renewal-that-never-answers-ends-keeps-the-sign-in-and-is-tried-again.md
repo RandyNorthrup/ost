@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-24T22:19:00Z'
-updated_date: '2026-12-25T22:31:00Z'
+updated_date: '2026-12-26T23:57:00Z'
 labels:
   - desktop
   - auth
@@ -45,4 +45,8 @@ For later, not in this change: OST already watches NetworkManager (desktop/src/n
 - #4 checked, 2026-12-25 (PR #959 comments): red drill on GitHub run 51699130771, with Renewal::unanswered ignoring the page's failed load (as before this change): a_page_that_doesnt_load_ends_the_renewal_and_the_next_check_starts_again FAILED at renewal_log_tests.rs:154 (the failed load must end the renewal). Without the mutation it passes in main's unfiltered run 51692322786 and in the release line's unfiltered run on winpc. A second drill (run 51695925054, forget_account clearing auth_flow) turns a_refused_sign_in_still_renews_at_the_next_check red: that backs #3's refused case.
 
 Built so far (#959): a renewal whose page doesn't load ends at once and an unanswered one after 60 s, keeping the sign-in with one WARN outcome line (#1, #2), and the next ten-minute check starts it again, measured live in s0040 and covered by a unit test with its red drill (#4). Left: #3's refused case, the window's text that the sign-in couldn't be renewed and is tried again, seen live.
+
+State check 2026-12-26 (main 169e81628): #3's first half is met (renewal_log_tests.rs a_page_that_doesnt_load_ends_the_renewal_and_the_next_check_starts_again, sign_out_tests a_refused_sign_in_still_renews_at_the_next_check, and s0040 live). Its second half is not built: no text in desktop/qml or desktop/src says that the sign-in couldn't be renewed and is tried again. In the refused case OST opens Microsoft's sign-in page without a word. Needs the sentence, or a decision that the sign-in page is enough; then a look on Linux with a throwaway profile, no Teams.
+
+State check 2026-12-26 (main f7136c081): for #3's second half it is enough that the sign-in page says it. Main doesn't say it yet: after a refused renewal the page still opens without a word. PR #1074 (open) puts Teams' sentence there ("We need you to sign in again. ..."). #3 stays open until that is merged; then a look at the page on Linux with a throwaway profile, no Teams.
 <!-- SECTION:NOTES:END -->

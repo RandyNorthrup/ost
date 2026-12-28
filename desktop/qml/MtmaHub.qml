@@ -31,6 +31,10 @@ Item {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
+    /// The window's content item and height, typed: what both flyouts
+    /// are placed in.
+    readonly property Item winContent: Window.contentItem
+    readonly property real winHeight: Window.height
     width: 68; height: 48 * (1 + pinned.length)
     /// [{profile, upn, name, org, objectId, running, missed, items, pinned}]
     property var accounts: []
@@ -247,10 +251,10 @@ Item {
     Popup {
         id: simpleFlyout
         onAboutToShow: simpleInside.active = true
-        parent: root.Window.contentItem
+        parent: root.winContent
         width: 340; padding: 0
         // At most ~0.7 of the window, as the work flyout; more scrolls.
-        readonly property real maxHeight: Math.max(200, root.Window.height * 0.702)
+        readonly property real maxHeight: Math.max(200, root.winHeight * 0.702)
         height: Math.min(simpleHeight, maxHeight)
         // Its column's height, once what it shows is made.
         property real simpleHeight: 0
@@ -258,12 +262,12 @@ Item {
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         function openBeside() {
             root.refresh()
-            const p = root.mapToItem(root.Window.contentItem, 0, 0)
+            const p = root.mapToItem(root.winContent, 0, 0)
             x = p.x + root.width + 2
             open()
             y = Math.max(0, p.y + root.height - height)
         }
-        onHeightChanged: if (opened) { const p = root.mapToItem(root.Window.contentItem, 0, 0); y = Math.max(0, p.y + root.height - height) }
+        onHeightChanged: if (opened) { const p = root.mapToItem(root.winContent, 0, 0); y = Math.max(0, p.y + root.height - height) }
         background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
         // What it shows, made when it first opens (TASK-0492).
         contentItem: Loader {
@@ -366,10 +370,10 @@ Item {
         // NeutralStroke1 rule); the pills 16 under it, the list 40 under those.
         readonly property real top: tenant ? 72.67 : 56.67
         readonly property real listTop: top + 56.67
-        parent: root.Window.contentItem
+        parent: root.winContent
         width: 380; padding: 0
         // At most ~0.7 of the window; taller content scrolls over a footer.
-        readonly property real maxHeight: Math.max(200, root.Window.height * 0.702)
+        readonly property real maxHeight: Math.max(200, root.winHeight * 0.702)
         // The list's height (or the empty state's), once what it shows is
         // made, and its parts (parts.list, …).
         property real contentH: 0
@@ -385,12 +389,12 @@ Item {
         function openBeside() {
             flyoutInside.active = true
             if (!built) { built = true; parts.list.forceLayout() }
-            const p = root.mapToItem(root.Window.contentItem, 0, 0)
+            const p = root.mapToItem(root.winContent, 0, 0)
             x = p.x + root.width + 2
             open()
             y = Math.max(0, p.y + root.height - height)
         }
-        onHeightChanged: if (opened) { const p = root.mapToItem(root.Window.contentItem, 0, 0); y = Math.max(0, p.y + root.height - height) }
+        onHeightChanged: if (opened) { const p = root.mapToItem(root.winContent, 0, 0); y = Math.max(0, p.y + root.height - height) }
         background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
         // What it shows, made when it first opens (TASK-0492).
         contentItem: Loader {
@@ -675,8 +679,8 @@ Item {
                                     initialsText: name.charAt(0).toUpperCase()
                                     colorful: true; square: true; squareRadius: 2
                                 }
-                                Text { x: 40.67; width: 157.33; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: orgMenu.account.org || orgMenu.account.upn || ""; font.family: root.th.font; font.pixelSize: 14; color: orgHover.hovered ? root.th.brand : root.th.textStrong }
-                                FluentIcon { x: 210; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "chevron-right-20"; color: orgHover.hovered ? root.th.brand : root.th.textStrong }
+                                Text { x: 40.67; width: 157.33; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: orgMenu.account.org || orgMenu.account.upn || ""; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(orgRow, orgHover.hovered ? root.th.brand : root.th.textStrong) }
+                                FluentIcon { x: 210; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "chevron-right-20"; color: root.th.onFill(orgRow, orgHover.hovered ? root.th.brand : root.th.textStrong) }
                                 HoverHandler { id: orgHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: switchMenu.opened ? switchMenu.close() : switchMenu.open() }
                                 Accessible.role: Accessible.Button
@@ -816,7 +820,7 @@ Item {
                 wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                 font.family: root.th.font; font.pixelSize: 14; font.weight: en.entry.unread ? Font.Bold : Font.Normal
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                color: root.th.text
+                color: root.th.onFill(en, root.th.text)
             }
             Text {
                 visible: !en.call && !!en.entry.subtitle
@@ -826,7 +830,7 @@ Item {
                 wrapMode: Text.Wrap; maximumLineCount: en.entry.kind === "chat" ? 2 : 1; elide: Text.ElideRight
                 font.family: root.th.font; font.pixelSize: 12
                 lineHeight: 16; lineHeightMode: Text.FixedHeight
-                color: en.entry.kind === "chat" ? root.th.textStrong : root.th.textSecondary
+                color: root.th.onFill(en, en.entry.kind === "chat" ? root.th.textStrong : root.th.textSecondary)
             }
             // A missed call's Call and Chat.
             Row {
@@ -856,7 +860,7 @@ Item {
             textFormat: Text.PlainText
             text: root.when(en.entry.time)
             font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-            color: root.th.textSecondary
+            color: root.th.onFill(en, root.th.textSecondary)
         }
         HoverHandler { id: enHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: en.picked() }

@@ -8,9 +8,10 @@
 #   qml  the harness's modes in files of their own (tools/harness/harness_modes.py
 #        check), the typed theme (tools/qml/type_theme.py --check), then qmllint
 #        over desktop/qml, against tools/lint/qmllint-baseline.json, then the
-#        keyboard and sub-pixel line baselines (qml_keyboard.py, qml_hairlines.py)
-#        and three checks without one (asi_paren.py, qml_format_date.py,
-#        qml_checkable.py)
+#        keyboard, nested-tap, sub-pixel line and High contrast ink baselines
+#        (qml_keyboard.py, qml_nested_taps.py, qml_hairlines.py, qml_ink.py)
+#        and four checks without one (asi_paren.py, qml_format_date.py,
+#        qml_checkable.py, qml_accumulator.py)
 #   cpp  clang-format (Qt style, .clang-format) and clang-tidy
 #        (desktop/src/.clang-tidy) over desktop/src/*.cpp and *.h;
 #        TIDY_FILES narrows clang-tidy to some of the .cpp files, or "none"
@@ -36,6 +37,7 @@
 #
 # Every part fails on any finding. Tools are found on PATH, or set
 # QMLLINT, CLANG_FORMAT, CLANG_TIDY, SHELLCHECK or RUFF.
+# QMLLINT_JOBS: how many qmllints at once (default: tools/lint/qmllint.py's).
 # shellcheck disable=SC2329  # the lint_* functions are called as "lint_$part"
 set -eu
 cd "$(dirname "$0")/../.."
@@ -70,10 +72,13 @@ lint_qml() {
   python3 -m unittest tools/lint/test_qmllint.py || return 1
   # In CI (GitHub sets CI=true) a qmllint other than the baseline's fails
   # instead of warning; locally another Qt only warns.
+  # How many qmllints at once: qmllint.py's own choice, one per CPU in CI
+  # and elsewhere no more than free memory has room for (TASK-1196; one
+  # takes 1.8 GB and more), unless QMLLINT_JOBS says.
   if [ "${CI:-}" = true ]; then
-    python3 tools/lint/qmllint.py --strict --jobs "$jobs" || return 1
+    python3 tools/lint/qmllint.py --strict ${QMLLINT_JOBS:+--jobs "$QMLLINT_JOBS"} || return 1
   else
-    python3 tools/lint/qmllint.py --jobs "$jobs" || return 1
+    python3 tools/lint/qmllint.py ${QMLLINT_JOBS:+--jobs "$QMLLINT_JOBS"} || return 1
   fi
   # Pointer-only buttons (a TapHandler or MouseArea instead of a Control)
   # must work by keyboard too; the count per file may only shrink (TASK-0857).
@@ -86,6 +91,12 @@ lint_qml() {
   echo "== sub-pixel lines"
   python3 -m unittest tools/lint/test_qml_hairlines.py || return 1
   python3 tools/lint/qml_hairlines.py || return 1
+  # In High contrast what is under the pointer, picked or checked is light: an
+  # icon or a text on it asks Theme.onFill for its colour, or it stays white
+  # there; the count per file may only shrink (TASK-1305).
+  echo "== icons and texts on High contrast's light fills"
+  python3 -m unittest tools/lint/test_qml_ink.py || return 1
+  python3 tools/lint/qml_ink.py || return 1
   # A line starting with "(", "[" or a backtick joins the line before it:
   # `copilotSent = true` then `(host.item as WebApp).send(...)` calls
   # true(...), with no qmllint finding (Codex on #929; TASK-1106; tools/lint/asi_paren.py,
@@ -108,6 +119,20 @@ lint_qml() {
   echo "== an on/off item says it can be on"
   python3 -m unittest tools/lint/test_qml_checkable.py || return 1
   python3 tools/lint/qml_checkable.py desktop/qml || return 1
+  # An inner TapHandler keeping the default DragThreshold policy inside an
+  # ancestor TapHandler for the same buttons runs both on one click; the count
+  # per file may only shrink (TASK-1217; tools/lint/qml_nested_taps.py, its
+  # tests first).
+  echo "== nested TapHandlers that act twice"
+  python3 -m unittest tools/lint/test_qml_nested_taps.py || return 1
+  python3 tools/lint/qml_nested_taps.py || return 1
+  # Compiled JavaScript in Qt before 6.12 can crash where a block with a
+  # variable a closure uses follows a property set (QTBUG-151325; TASK-1372;
+  # tools/lint/qml_accumulator.py, its tests first, reads qmlcachegen's
+  # bytecode of every file: about half a minute). Goes with Qt 6.12.
+  echo "== no block Qt before 6.12 can crash in"
+  python3 -m unittest tools/lint/test_qml_accumulator.py || return 1
+  python3 tools/lint/qml_accumulator.py || return 1
 }
 
 # The .cpp files clang-tidy checks: all of desktop/src/*.cpp, or those
@@ -207,11 +232,19 @@ lint_py() {
   python3 desktop/third_party_notices.py --check-icons || return 1
   # l10n.py's reading of OST's strings (Rust's \u{…} escapes, the tree's own strings).
   python3 -m unittest desktop/i18n/test_l10n.py || return 1
+  # Every text OST shows is in ids.json (a Teams string id) or untranslated.txt; one in neither
+  # stays English in every app language. The texts missing in TASK-1346 are named in a baseline
+  # that may only shrink (tools/lint/text_ids.py, its tests first).
+  python3 -m unittest tools/lint/test_text_ids.py || return 1
+  python3 tools/lint/text_ids.py || return 1
   # The hourly Prune workflow runs' selection: which finished runs it deletes (TASK-1209).
   python3 -m unittest tools/ci/test_prune_runs.py || return 1
   # A merge-back's check that the release's tests and fixes are on main (TASK-1218); the
   # check itself runs in the merge-back steps, its tests here.
-  python3 -m unittest tools/ci/test_release_on_main.py
+  python3 -m unittest tools/ci/test_release_on_main.py || return 1
+  # Which of CI's jobs a pull request's paths run (TASK-1273): the last 80 merged pull
+  # requests, each heavy job's files, and every file a test reads outside its folder.
+  python3 -m unittest tools/ci/test_ci_paths.py
 }
 
 lint_cov() {
@@ -239,11 +272,6 @@ lint_changelog() {
   # The assembler's own tests first (tools/ci/test_changelog.py).
   python3 -m unittest tools/ci/test_changelog.py || return 1
   python3 tools/ci/changelog.py check
-}
-
-lint_apt() {
-  echo "== apt installs"
-  sh tools/lint/apt_installs.sh
 }
 
 lint_curl() {

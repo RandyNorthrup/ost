@@ -5,7 +5,10 @@
 //! (GitHub #614: a legacy team's `@thread.skype` thread).
 
 use super::channel_action_reaches;
+use crate::backend::{channel_keeps_tombstones, has_chat_row, typing_goes_to};
 use serde_json::json;
+use std::collections::HashSet;
+use teams_cli::event_hub::ListChange;
 
 /// The synthetic legacy team from GitHub #614.
 const LEGACY: &str = "19:0123456789abcdef0123456789abcdef@thread.skype";
@@ -73,4 +76,47 @@ fn new_teams_and_all_teams_ops_are_unchanged() {
     assert!(channel_action_reaches("create-team", "", &t));
     assert!(channel_action_reaches("chat-notify-mute", CHAT, &t));
     assert!(!channel_action_reaches("hide-all", "", &t));
+}
+
+/// Joining a team is about no thread of yours: each of its steps is sent,
+/// looking a private team's up too (TASK-0797).
+#[test]
+fn joining_a_team_needs_no_thread() {
+    for op in ["team-join-code", "team-join-info", "team-join"] {
+        assert!(channel_action_reaches(op, "", &json!([])), "{op}");
+    }
+}
+
+/// A group chat made in Skype has the same suffix (TASK-1317). Once the chat
+/// list has named it, it has a row there, gets your typing, keeps no
+/// tombstones, and a push of it that is shown at once reads no list; a team's
+/// old channel stays a channel in all four.
+#[test]
+fn a_skype_group_the_list_names_is_treated_as_a_chat() {
+    const GROUP: &str = "19:1317desktopgroup@thread.skype";
+    const CHANNEL: &str = "19:1317desktopchannel@thread.skype";
+    teams_cli::test_support::chat_list_names_skype_group(GROUP);
+    let set = |id: &str| HashSet::from([id.to_string()]);
+    let list_read = |id: &str| {
+        let push = [(id.to_string(), ListChange::Message)];
+        super::push_list_read(&push, &set(id), &set(id), &HashSet::new())
+    };
+    for (id, chat) in [
+        (GROUP, true),
+        (CHANNEL, false),
+        ("19:a@thread.v2", true),
+        ("19:a@thread.tacv2", false),
+        ("48:calllogs", false),
+    ] {
+        assert_eq!(has_chat_row(id), chat, "{id}: a row");
+    }
+    for (id, chat) in [(GROUP, true), (CHANNEL, false)] {
+        assert_eq!(typing_goes_to(id, 3), chat, "{id}: your typing");
+        assert_eq!(
+            channel_keeps_tombstones(id, false),
+            !chat,
+            "{id}: tombstones"
+        );
+        assert_eq!(list_read(id) == super::ListRead::None, chat, "{id}: a push");
+    }
 }

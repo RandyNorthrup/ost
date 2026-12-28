@@ -5,6 +5,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
 
 // Teams' "Use phone for audio" dialog (pstn-dialog-manager, measured in
 // Teams on the web as ost-test1, 2026-11-16): it opens by itself after
@@ -49,14 +51,54 @@ Item {
     /// Teams' openPstnDialog: Calling / connected first, then Call me when
     /// the meeting allows dial-out, else Dial in, else "not available".
     function open() {
+        if (!keysIn()) before = root.Window.activeFocusItem
         if (calling || connected) view = ""
         else if (phone.available && phone.dialIn) view = phone.dialOut ? "callMe" : "dialIn"
         else view = "none"
         numberBox.text = ""
         showing = true
         if (view === "callMe") numberBox.forceActiveFocus()
+        else card.forceActiveFocus(Qt.OtherFocusReason)
     }
-    function close() { showing = false }
+    function close() {
+        const keys = keysIn()
+        showing = false
+        if (!keys) return
+        const to = before && before.visible ? before : root.Window.contentItem
+        to.forceActiveFocus(Qt.OtherFocusReason)
+    }
+    // The keyboard (TASK-0857; Teams' order isn't measured: reading order).
+    // The open dialog has the focus, on the number box or on its card
+    // (nothing outlined), Tab and Shift+Tab go round in it, Esc closes it
+    // and the focus is back on what had it. A button that goes with its view
+    // leaves the focus on the card.
+    property Item before: null
+    function keysIn() { return FocusWithin.within(root.Window.activeFocusItem, root) }
+    function hold(gone: Item) { if (showing && FocusWithin.within(root.Window.activeFocusItem, gone)) card.forceActiveFocus(Qt.OtherFocusReason) }
+    function toFirst() { startGuard.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason) }
+    function toLast() { endGuard.nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason) }
+    Keys.onEscapePressed: root.close()
+    function dialInManually(byKeys: bool) {
+        root.view = "dialIn"
+        // (The dialog itself, not its first number: another Enter would
+        // dial that.)
+        if (byKeys) card.forceActiveFocus(Qt.OtherFocusReason)
+    }
+    function disconnect() { Backends.call.disconnectPhoneAudio(); root.close() }
+    // Fluent's keyboard outline (strokeFocus2, 2 px), `out` round what has
+    // the focus: only the keyboard gives it to a button or a link here. A
+    // `filled` button's is #1AEBFF in High contrast, where its fill is white.
+    component Ring: Rectangle {
+        property real corner: 4
+        property real out: 0
+        /// What it is drawn on (Theme.focusRing): its item, or the page
+        /// round it.
+        property var over: out > 0 ? null : parent
+        visible: parent.activeFocus
+        anchors.fill: parent; anchors.margins: -out
+        radius: corner + out; color: "transparent"
+        border.width: 2; border.color: root.th.focusRing(over)
+    }
     // Teams re-chooses the view when the meeting's PSTN state arrives
     // while the dialog shows (its componentDidUpdate).
     onPhoneChanged: if (showing && view === "none" && phone.available && phone.dialIn) {
@@ -98,10 +140,16 @@ Item {
     Rectangle {
         anchors.fill: parent
         color: root.th.pick(Qt.rgba(37 / 255, 36 / 255, 36 / 255, 0.75), Qt.rgba(0, 0, 0, 0.5), Qt.rgba(0, 0, 0, 0.75))
+        // keyboard: Esc closes the dialog, as this click outside it does.
         TapHandler { onTapped: root.close() }
     }
+    Item { id: startGuard; activeFocusOnTab: true; onActiveFocusChanged: if (activeFocus) root.toLast() }
     FluentSurface {
         id: card
+        Keys.onTabPressed: root.toFirst()
+        Keys.onBacktabPressed: root.toLast()
+        Accessible.role: Accessible.Dialog
+        Accessible.name: root.header
         width: 400
         height: content.implicitHeight + 27 + 32
         anchors.centerIn: parent
@@ -130,7 +178,13 @@ Item {
                     FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 14; color: root.th.onFill(hcFill1, root.th.text) }
                     HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.close() }
-                    ToolTip.visible: closeHover.hovered
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.close() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.close() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.close() }
+                    Accessible.onPressAction: root.close()
+                    Ring {}
+                    ToolTip.visible: closeHover.hovered || hcFill1.activeFocus
                     ToolTip.delay: 500
                     ToolTip.text: qsTr("Close")
                     Accessible.role: Accessible.Button
@@ -153,7 +207,9 @@ Item {
 
             // Call me.
             Column {
+                id: callMeView
                 visible: root.view === "callMe" && !root.calling && !root.connected
+                onVisibleChanged: if (!visible) root.hold(callMeView)
                 width: parent.width
                 spacing: 0
                 Item { width: 1; height: 20 }
@@ -163,6 +219,7 @@ Item {
                     border.width: root.th.highContrast ? 1 : 0; border.color: root.th.stroke
                     TextInput {
                         id: numberBox
+                        activeFocusOnTab: true
                         x: 12; width: parent.width - 24 - (root.failed ? 24 : 0)
                         anchors.verticalCenter: parent.verticalCenter
                         font.family: root.th.font; font.pixelSize: 14
@@ -172,7 +229,6 @@ Item {
                         // Teams formats the number once the box loses focus.
                         onActiveFocusChanged: if (!activeFocus && text.length > 0) text = JSON.parse(Backends.call.phoneNumberCheck(text)).display
                         onAccepted: root.callMe()
-                        Keys.onEscapePressed: root.close()
                         Text {
                             visible: !parent.text && !parent.preeditText
                             text: qsTr("Enter phone number")
@@ -210,6 +266,12 @@ Item {
                     }
                     HoverHandler { id: cmHover; cursorShape: callMeButton.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     TapHandler { enabled: callMeButton.usable; onTapped: root.callMe() }
+                    activeFocusOnTab: usable || activeFocus
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) if (callMeButton.usable) root.callMe() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) if (callMeButton.usable) root.callMe() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) if (callMeButton.usable) root.callMe() }
+                    Accessible.onPressAction: if (callMeButton.usable) root.callMe()
+                    Ring {}
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Call me")
                 }
@@ -225,38 +287,50 @@ Item {
                         color: root.th.text
                     }
                     Item { width: 1; height: 8 }
-                    Repeater {
-                        model: root.favorites
-                        Rectangle {
-                            id: numberRow
-                            required property string modelData
-                            width: parent.width; height: 48; radius: 4
-                            color: favHover.hovered ? root.th.menuHover : "transparent"
-                            Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: numberRow.modelData }
-                            Column {
-                                x: 52; anchors.verticalCenter: parent.verticalCenter
-                                Text { textFormat: Text.PlainText; text: numberRow.modelData; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
-                                Text { text: qsTr("Other"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+                    // (One Tab stop, Up / Down through the numbers.)
+                    RovingColumn {
+                        width: parent.width
+                        items: [favoriteRows]
+                        Repeater {
+                            id: favoriteRows
+                            model: root.favorites
+                            Rectangle {
+                                id: numberRow
+                                required property string modelData
+                                function call() { numberBox.text = numberRow.modelData; root.callMe() }
+                                width: parent.width; height: 48; radius: 4
+                                color: favHover.hovered ? root.th.menuHover : "transparent"
+                                Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: numberRow.modelData }
+                                Column {
+                                    x: 52; anchors.verticalCenter: parent.verticalCenter
+                                    Text { textFormat: Text.PlainText; text: numberRow.modelData; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(numberRow, root.th.text) }
+                                    Text { text: qsTr("Other"); font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(numberRow, root.th.textSecondary) }
+                                }
+                                HoverHandler { id: favHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: numberRow.call() }
+                                Accessible.role: Accessible.Button
+                                Accessible.name: modelData
+                                Accessible.onPressAction: numberRow.call()
+                                Ring {}
                             }
-                            HoverHandler { id: favHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { numberBox.text = numberRow.modelData; root.callMe() } }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: modelData
                         }
                     }
                 }
                 Item { width: 1; height: 15 }
-                LinkButton { label: qsTr("Dial in manually"); onClicked: root.view = "dialIn" }
+                LinkButton { id: manual; label: qsTr("Dial in manually"); onClicked: root.dialInManually(manual.activeFocus) }
             }
 
             // Dial in.
             Column {
+                id: dialInView
                 visible: root.view === "dialIn" && !root.calling && !root.connected
+                onVisibleChanged: if (!visible) root.hold(dialInView)
                 width: parent.width
                 Item { width: 1; height: 1 }
                 Row {
                     visible: !!root.dial
                     Text {
+                        id: tollLink
                         textFormat: Text.PlainText
                         text: root.dial ? root.dial.toll : ""
                         font.family: root.th.font; font.pixelSize: 14
@@ -265,6 +339,12 @@ Item {
                         color: root.th.brandLink
                         HoverHandler { id: tollHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: Backends.core.openExternal("tel:" + root.dial.toll) }
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) Backends.core.openExternal("tel:" + root.dial.toll) }
+                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) Backends.core.openExternal("tel:" + root.dial.toll) }
+                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) Backends.core.openExternal("tel:" + root.dial.toll) }
+                        Accessible.onPressAction: Backends.core.openExternal("tel:" + root.dial.toll)
+                        Ring { corner: 0; out: 2 }
                         Accessible.role: Accessible.Link
                         Accessible.name: root.dial ? root.dial.tollAria : ""
                     }
@@ -286,6 +366,12 @@ Item {
                         color: root.th.brandLink
                         HoverHandler { id: tollFreeHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: Backends.core.openExternal("tel:" + root.dial.tollFree) }
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) Backends.core.openExternal("tel:" + root.dial.tollFree) }
+                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) Backends.core.openExternal("tel:" + root.dial.tollFree) }
+                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) Backends.core.openExternal("tel:" + root.dial.tollFree) }
+                        Accessible.onPressAction: Backends.core.openExternal("tel:" + root.dial.tollFree)
+                        Ring { corner: 0; out: 2 }
                         Accessible.role: Accessible.Link
                         Accessible.name: root.dial ? root.dial.tollFreeAria : ""
                     }
@@ -305,6 +391,12 @@ Item {
                     color: root.th.brandLink
                     HoverHandler { id: localHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: Backends.core.openExternal(root.dial.localNumbersUrl) }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) Backends.core.openExternal(root.dial.localNumbersUrl) }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) Backends.core.openExternal(root.dial.localNumbersUrl) }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) Backends.core.openExternal(root.dial.localNumbersUrl) }
+                    Accessible.onPressAction: Backends.core.openExternal(root.dial.localNumbersUrl)
+                    Ring { corner: 0; out: 2 }
                     Accessible.role: Accessible.Link
                     Accessible.name: text
                 }
@@ -320,6 +412,7 @@ Item {
                 // (hasDialInMinHeight) with the button 75 in.
                 Item { width: 1; height: 15 }
                 LinkButton {
+                    id: callBack
                     visible: !!root.phone.dialOut
                     label: qsTr("Call me back")
                     onClicked: { root.view = "callMe"; numberBox.forceActiveFocus() }
@@ -330,7 +423,9 @@ Item {
             // Calling or connected: your phone, with "Calling..." or
             // Disconnect (Teams' highlighted list item).
             Column {
+                id: phoneView
                 visible: root.calling || root.connected
+                onVisibleChanged: if (!visible) root.hold(phoneView)
                 width: parent.width
                 Item { width: 1; height: 20 }
                 Rectangle {
@@ -362,7 +457,14 @@ Item {
                         border.color: root.th.stroke; border.width: 1
                         Text { id: discText; anchors.centerIn: parent; text: qsTr("Disconnect"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, root.th.text) }
                         HoverHandler { id: discHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { Backends.call.disconnectPhoneAudio(); root.close() } }
+                        TapHandler { onTapped: root.disconnect() }
+                        onVisibleChanged: if (!visible) root.hold(hcFill2)
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.disconnect() }
+                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.disconnect() }
+                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.disconnect() }
+                        Accessible.onPressAction: root.disconnect()
+                        Ring {}
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Disconnect")
                     }
@@ -370,6 +472,8 @@ Item {
             }
         }
     }
+
+    Item { id: endGuard; activeFocusOnTab: true; onActiveFocusChanged: if (activeFocus) root.toFirst() }
 
     // Teams' inline transparent button: 14/20 semibold #424242,
     // underlined, 32 tall.
@@ -389,6 +493,12 @@ Item {
         }
         HoverHandler { id: lbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: lb.clicked() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) lb.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) lb.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) lb.clicked() }
+        Accessible.onPressAction: lb.clicked()
+        Ring { corner: 2; out: 2 }
         Accessible.role: Accessible.Button
         Accessible.name: label
     }

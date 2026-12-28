@@ -158,13 +158,15 @@ where
         &format!("{CHAT_SVC}/v1/users/ME/conversations/"),
         move |_| conversation(),
     );
+    let busy = request(throttled.sign_in()).await;
+    // (No network: a server that stopped answering, still this thread's
+    // route; a dropped one would leave the request no route, and it went
+    // out to the real service, TASK-1250.)
     let offline = MockServer::start();
-    let offline_client = offline.sign_in();
+    offline.go_offline();
+    let gone = request(offline.sign_in()).await;
     drop(offline);
-    for (how, r) in [
-        ("429", request(throttled.sign_in()).await),
-        ("no network", request(offline_client).await),
-    ] {
+    for (how, r) in [("429", busy), ("no network", gone)] {
         assert!(r.is_err(), "{how}: {r:?}");
         let line = after_shown(what, &r, &cause).unwrap_or_else(|| panic!("{how}"));
         assert!(line.starts_with(&format!("{told}: ")), "{how}: {line}");

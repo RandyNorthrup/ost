@@ -1134,3 +1134,7 @@ async fn v4c_reconnect_asks_and_disconnects_keep_or_drop_the_saved_parameters() 
         [(0, false), (1, true), (2, false), (3, true), (4, false)]
     );
 }
+
+#[cfg(test)]
+#[path = "mod_failures_tests.rs"]
+mod failures_tests;

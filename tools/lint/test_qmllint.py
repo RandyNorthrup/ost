@@ -63,6 +63,42 @@ class WithCanary(unittest.TestCase):
         self.assertEqual(qmllint.with_canary("import QtQuick\n"), (None, 0))
 
 
+class DefaultJobs(unittest.TestCase):
+    """How many qmllints at once without --jobs (TASK-1196): a full lint on
+    a laptop with 7.7 GB ran it out of memory with one per CPU."""
+
+    MEMINFO = "MemTotal:        7700000 kB\nMemFree:          900000 kB\nMemAvailable:    5600000 kB\n"
+
+    def meminfo(self, text):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        path = os.path.join(d, "meminfo")
+        with open(path, "w", encoding="ascii") as f:
+            f.write(text)
+        return path
+
+    def test_mem_available_from_meminfo(self):
+        self.assertEqual(qmllint.mem_available(self.meminfo(self.MEMINFO)), 5_600_000 * 1024)
+        self.assertIsNone(qmllint.mem_available(self.meminfo("MemTotal: 7700000 kB\n")))
+        self.assertIsNone(qmllint.mem_available(os.path.join(tempfile.gettempdir(), "no-such-meminfo")))
+
+    def test_free_memory_holds_the_workers_down(self):
+        available = qmllint.mem_available(self.meminfo(self.MEMINFO))
+        jobs, why = qmllint.default_jobs(8, available, ci=False)
+        self.assertEqual(jobs, 2)
+        self.assertEqual(why, "8 CPUs, but 5.7 GB available, 2.5 GB each")
+
+    def test_at_least_one_and_no_more_than_the_cpus(self):
+        self.assertEqual(qmllint.default_jobs(8, 1_000_000_000, ci=False)[0], 1)
+        self.assertEqual(
+            qmllint.default_jobs(4, 64_000_000_000, ci=False), (4, "4 CPUs, 64.0 GB available, 2.5 GB each")
+        )
+
+    def test_ci_and_unknown_memory_keep_one_per_cpu(self):
+        self.assertEqual(qmllint.default_jobs(4, 1_000_000_000, ci=True), (4, "4 CPUs, CI"))
+        self.assertEqual(qmllint.default_jobs(4, None, ci=False), (4, "4 CPUs, free memory unknown"))
+
+
 class CutShortProblems(unittest.TestCase):
     @staticmethod
     def result(rel, cut):
@@ -216,7 +252,8 @@ class BackendTypes(unittest.TestCase):
             backend_qmltypes.write_mocks(d)
             folder = os.path.join(d, "com", "ost", "desktop")
             with open(os.path.join(folder, "qmldir"), encoding="utf-8") as f:
-                listed = [line.split()[-3] for line in f.read().splitlines()[1:]]
+                lines = f.read().splitlines()
+            listed = [line.split()[-3] for line in lines[1:]]
             names = [o["name"] for o in backend_qmltypes.all_objects()]
             self.assertEqual(listed, names)
             self.assertEqual(sorted(n[:-4] for n in os.listdir(folder) if n.endswith(".qml")), sorted(names))
@@ -361,7 +398,37 @@ class Singletons(unittest.TestCase):
             ):
                 with open(os.path.join(d, name), "w", encoding="utf-8") as f:
                     f.write(text)
-            self.assertEqual(qmllint.qmldir_for(d), "Plain 1.0 Plain.qml\nsingleton Single 1.0 Single.qml\n")
+            types = "Plain 1.0 Plain.qml\nsingleton Single 1.0 Single.qml\n"
+            self.assertEqual(qmllint.qmldir_for(d), types)
+
+            # For the QML tests the same one goes into the folder itself, and
+            # is left alone while it is right (TASK-1275).
+            path = os.path.join(d, "qmldir")
+
+            def read(p):
+                with open(p, encoding="utf-8") as f:
+                    return f.read()
+
+            qmllint.write_qmldir(d)
+            self.assertEqual(read(path), qmllint.QMLDIR_MADE + types)
+            before = os.stat(path)
+            qmllint.write_qmldir(d)
+            after = os.stat(path)
+            self.assertEqual((after.st_ino, after.st_mtime_ns), (before.st_ino, before.st_mtime_ns))
+
+            # The lint never reads that one: it may be an older checkout's.
+            os.remove(os.path.join(d, "Plain.qml"))
+            with tempfile.TemporaryDirectory() as scratch:
+                mirror = qmllint.mirror_of(d, scratch)
+                self.assertEqual(read(os.path.join(mirror, "qmldir")), "singleton Single 1.0 Single.qml\n")
+            self.assertEqual(read(path), qmllint.QMLDIR_MADE + types, "and doesn't write to it")
+
+            # A folder's own is taken as it is.
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("Single 2.0 Single.qml\n")
+            with tempfile.TemporaryDirectory() as scratch:
+                mirror = qmllint.mirror_of(d, scratch)
+                self.assertEqual(read(os.path.join(mirror, "qmldir")), "Single 2.0 Single.qml\n")
 
     # (qmllint_pr_check's tree has desktop/qml, desktop/src and tools/lint only.)
     @unittest.skipUnless(

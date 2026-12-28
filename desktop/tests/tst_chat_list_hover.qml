@@ -14,7 +14,8 @@ import "../qml" as Ost
 // (#616161 to #424242 in Light; black on High contrast's fill). A ChatList
 // with no chats (its own Quick views, Favorites, Chats, Teams and channels),
 // the backends' com.ost.desktop stand-ins and Main.qml's ids here; real
-// mouse moves and presses, offscreen (tools/ci/qml-tests.sh).
+// mouse moves and presses, offscreen (tools/ci/qml-tests.sh). A section's
+// More button stays while its menu is open (TASK-1249).
 Item {
     id: root
     width: 420
@@ -27,6 +28,8 @@ Item {
         function rtlFlipIconsJson() { return "[]" }
         property int emoticonsVersion: 0
         function picture(p) { return "" }
+        signal photoReady(string id, string url)
+        signal personNameReady(string id, string name)
         property bool personalAccount: false
         property bool signedIn: true
     }
@@ -54,6 +57,7 @@ Item {
             mouseMove(root, 410, 795)
             theme.dark = false
             theme.highContrast = false
+            chatBackend.foldersJson = ""
         }
         function setMode(mode) {
             theme.dark = mode !== "light"
@@ -95,6 +99,31 @@ Item {
             same(label.color, data.rest, "its text left")
             compare(fill.radius, theme.radius)
             compare([fill.x, fill.width, fill.height], [16, sh.width - 32, 28])
+        }
+
+        // The menu's own window under the pointer is no longer the header:
+        // the button stays with its menu, as a chat row's, and goes with it.
+        function test_a_sections_more_button_stays_while_its_menu_is_open() {
+            chatBackend.foldersJson = JSON.stringify({ folders: [
+                { id: "f1", kind: "Favorites", title: "Favorites", expanded: true, items: [] },
+                { id: "f2", kind: "RecentChats", title: "Chats", expanded: true, items: [] }] })
+            waitForRendering(chatList)
+            const sh = row("sec:f1"), other = row("sec:f2"), more = sh.moreForTest
+            mouseMove(root, 410, 795)
+            verify(!more.visible, "at rest")
+            mouseMove(sh, 120, 14)
+            tryVerify(() => more.visible, 1000, "hovered")
+            same(sh.moreIconForTest.color, theme.textStrong, "its icon")
+            mouseClick(more)
+            tryVerify(() => sh.moreOpen, 2000, "its menu open")
+            mouseMove(root, 410, 795)
+            tryVerify(() => !sh.rowHovered, 1000, "the pointer off the header")
+            verify(more.visible, "the button stays")
+            same(sh.moreIconForTest.color, theme.brand, "in the open menu's color, as a row's")
+            verify(!other.moreOpen && !other.moreForTest.visible, "no other section's")
+            keyClick(Qt.Key_Escape)
+            tryVerify(() => !sh.moreOpen, 2000, "closed")
+            verify(!more.visible, "and the button gone")
         }
 
         function test_a_quick_views_text_darkens_hovered_data() {

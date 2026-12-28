@@ -107,13 +107,15 @@ pub const OFFICE_EXTENSIONS: &[&str] = &[
 ];
 
 /// What else a downloaded file may be opened with locally for a Preview:
-/// viewers' kinds (PDF, pictures, plain text, sound and video), never
-/// anything the desktop could run or render as a page (programs, scripts,
-/// `.desktop` entries, HTML, SVG).
+/// viewers' kinds (PDF, pictures, sound and video) and other documents
+/// ([`EDITOR_EXTENSIONS`]), never anything the desktop could run or render
+/// as a page (programs, scripts, `.desktop` entries, HTML, SVG).
 const VIEWER_EXTENSIONS: &[&str] = &[
-    "pdf", "png", "jpg", "jpeg", "gif", "bmp", "webp", "txt", "csv", "rtf", "odt", "ods", "odp",
-    "mp4", "m4a", "mp3", "wav", "webm", "mov",
+    "pdf", "png", "jpg", "jpeg", "gif", "bmp", "webp", "mp4", "m4a", "mp3", "wav", "webm", "mov",
 ];
+
+/// Documents besides Office's that open in an app which edits them.
+const EDITOR_EXTENSIONS: &[&str] = &["txt", "csv", "rtf", "odt", "ods", "odp"];
 
 /// Whether a file named `name` that someone else put in Teams and OST
 /// fetched (a meeting's attachment on Preview, a OneDrive or SharePoint
@@ -122,12 +124,20 @@ const VIEWER_EXTENSIONS: &[&str] = &[
 /// else is only downloaded, so a shared `.desktop` entry, script or page
 /// never reaches `xdg-open` from a click in OST.
 pub fn previewable_locally(name: &str) -> bool {
-    let Some((stem, ext)) = name.rsplit_once('.') else {
-        return false;
-    };
-    let ext = ext.to_ascii_lowercase();
-    !stem.is_empty()
-        && (OFFICE_EXTENSIONS.contains(&ext.as_str()) || VIEWER_EXTENSIONS.contains(&ext.as_str()))
+    edited_locally(name) || is_one_of(name, VIEWER_EXTENSIONS)
+}
+
+/// Whether the desktop's app for a [`previewable_locally`] file edits it, so
+/// that a change saved there stays in OST's copy (TASK-0998): a document,
+/// not a picture or a PDF.
+pub fn edited_locally(name: &str) -> bool {
+    is_one_of(name, OFFICE_EXTENSIONS) || is_one_of(name, EDITOR_EXTENSIONS)
+}
+
+fn is_one_of(name: &str, extensions: &[&str]) -> bool {
+    name.rsplit_once('.').is_some_and(|(stem, ext)| {
+        !stem.is_empty() && extensions.contains(&ext.to_ascii_lowercase().as_str())
+    })
 }
 
 /// A local path from QML: a `file://` URL (a FileDialog's choice, a
@@ -385,6 +395,25 @@ mod tests {
             "",
         ] {
             assert!(!previewable_locally(bad), "{bad}");
+        }
+    }
+
+    /// TASK-0998: a document is edited in its app, a viewer's kind isn't,
+    /// and what isn't opened is neither.
+    #[test]
+    fn documents_are_edited_and_viewers_kinds_are_not() {
+        for name in ["Agenda.docx", "budget.XLSX", "a.b.txt", "plan.odt"] {
+            assert!(edited_locally(name), "{name}");
+        }
+        for name in [
+            "notes.pdf",
+            "map.png",
+            "talk.mp4",
+            "run.sh",
+            ".docx",
+            "docx",
+        ] {
+            assert!(!edited_locally(name), "{name}");
         }
     }
 

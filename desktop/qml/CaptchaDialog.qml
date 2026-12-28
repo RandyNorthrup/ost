@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtMultimedia
@@ -27,7 +28,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    Overlay.modal: Rectangle { color: root.th.dialogScrim }
     /// {loading, error, dataUrl, kind} from callBackend.prejoinCaptchaJson.
     readonly property var captcha: root.calls.prejoinCaptchaJson ? JSON.parse(root.calls.prejoinCaptchaJson) : ({})
     readonly property bool audio: captcha.kind === "Audio"

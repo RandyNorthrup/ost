@@ -19,16 +19,31 @@ that may use the camera.
   already associated with an application ID"). The ID must be OST's
   (APP_ID); another fails the call.
 - The GlobalShortcuts portal (org.freedesktop.portal.GlobalShortcuts,
-  version 1), as a desktop answers it once the person has said yes:
+  version 1, or what SetVersion says), as a desktop answers it once the person has said yes:
   CreateSession makes a session at the path the caller computes from its
   bus name and session_handle_token; BindShortcuts binds every shortcut
   asked for, each with its preferred trigger as the trigger description
   (or the one the control interface set for it, as when the person picked
-  another key); ListShortcuts gives the session's bound shortcuts.
+  another key; "" is a key nobody assigned); ListShortcuts gives the
+  session's bound shortcuts; ConfigureShortcuts, from version 2 on, is the
+  desktop's own page for them (SetConfigureAnswer says what happens there).
+- The Secret portal (org.freedesktop.portal.Secret, version 1):
+  RetrieveSecret writes the app's secret (here 64 bytes, 0 to 63) to the
+  file descriptor it's given and answers 0. It asks for no registration: a
+  sandboxed app, which it is for, has none.
 - The control interface (CONTROL), for tests: SetBindAnswer(response,
   triggers) sets the answer to the next binds (0 bound, 1 cancelled by the
-  person, 2 refused, as a Request's Response) and the triggers the person
-  picked ({id: trigger}); Activate(id) sends Activated, then Deactivated,
+  person, 2 refused, as a Request's Response; NEVER, no answer at all: the
+  person leaves the desktop's dialog open) and the triggers the person
+  picked ({id: trigger}); SetVersion(n) sets the version property;
+  SetOmitEmpty(on) leaves trigger_description out for a key nobody
+  assigned, as GNOME's does, instead of giving an empty one, as KDE's;
+  ChangeTriggers({id: trigger}) is the person changing keys in the
+  desktop's settings: ShortcutsChanged, with every key, to each session
+  that bound one of them, and returns how many it went to;
+  SetConfigureAnswer(answer, triggers) sets what ConfigureShortcuts does (0
+  answers, and the person assigns those triggers there; 2 fails; NEVER
+  doesn't answer); Configured() counts the ConfigureShortcuts calls; Activate(id) sends Activated, then Deactivated,
   for that shortcut to every session that bound it and returns how many it
   went to; SetActivateOnBind(id) makes the next bind that binds <id> send
   Activated for it to that session while answering, before the bind's
@@ -57,7 +72,10 @@ REQUEST = "org.freedesktop.portal.Request"
 REGISTRY = "org.freedesktop.host.portal.Registry"
 SHORTCUTS = "org.freedesktop.portal.GlobalShortcuts"
 SESSION = "org.freedesktop.portal.Session"
+SECRET = "org.freedesktop.portal.Secret"
 CONTROL = "io.github.RandyNorthrup.ost.MockPortal"
+# SetBindAnswer's and SetConfigureAnswer's "no answer".
+NEVER = 99
 # OST's app ID (src/calling/global_shortcuts.rs APP_ID, its .desktop file).
 APP_ID = "io.github.RandyNorthrup.ost"
 REQUIRE_REGISTRATION = os.environ.get("OST_MOCK_PORTAL_REQUIRE_REGISTRATION") == "1"
@@ -112,10 +130,16 @@ class Portal(dbus.service.Object):
         self.bind_response = 0
         self.picked = {}
         self.activate_on_bind = ""
+        self.version = 1
+        self.omit_empty = False
+        self.configure_answer = 0
+        self.configure_picked = {}
+        self.configured = 0
 
     def respond(self, sender, options, response, results):
         """A Request at the caller's path for options' handle_token,
-        answered with (response, results) shortly after the reply."""
+        answered with (response, results) shortly after the reply (never,
+        for the response NEVER)."""
         path = bus_path(sender, "request", str(options.get("handle_token", "ost")))
         request = Request(self.bus, path)
         self.requests.append(request)
@@ -124,7 +148,8 @@ class Portal(dbus.service.Object):
             request.Response(dbus.UInt32(response), dbus.Dictionary(results, signature="sv"))
             return False
 
-        GLib.timeout_add(50, answer)
+        if response != NEVER:
+            GLib.timeout_add(50, answer)
         return dbus.ObjectPath(path)
 
     def session_of(self, sender, handle):
@@ -133,22 +158,29 @@ class Portal(dbus.service.Object):
             raise refused("org.freedesktop.portal.Error.NotFound", f"no session {handle} of {sender}")
         return session
 
-    @staticmethod
-    def shortcut_list(bound):
+    def shortcut_list(self, bound):
+        def info(description, trigger):
+            props = {"description": dbus.String(description)}
+            if trigger or not self.omit_empty:
+                props["trigger_description"] = dbus.String(trigger)
+            return dbus.Dictionary(props, signature="sv")
+
         return dbus.Array(
-            [
-                dbus.Struct(
-                    (
-                        dbus.String(i),
-                        dbus.Dictionary(
-                            {"description": dbus.String(d), "trigger_description": dbus.String(t)}, signature="sv"
-                        ),
-                    )
-                )
-                for i, (d, t) in bound.items()
-            ],
+            [dbus.Struct((dbus.String(i), info(d, t))) for i, (d, t) in bound.items()],
             signature="(sa{sv})",
         )
+
+    def change(self, triggers):
+        """The person changed keys in the desktop's settings."""
+        sent = 0
+        for path, session in list(self.sessions.items()):
+            mine = {str(i): str(t) for i, t in triggers.items() if str(i) in session.bound}
+            if mine:
+                for i, t in mine.items():
+                    session.bound[i] = (session.bound[i][0], t)
+                self.ShortcutsChanged(dbus.ObjectPath(path), self.shortcut_list(session.bound))
+                sent += 1
+        return sent
 
     def portal_call(self, sender):
         app = self.apps.setdefault(sender, "")
@@ -165,6 +197,12 @@ class Portal(dbus.service.Object):
         if str(app_id) != APP_ID:
             raise refused("org.freedesktop.portal.Error.InvalidArgument", f"app ID {app_id!r}, not {APP_ID!r}")
         self.apps[sender] = APP_ID
+
+    @dbus.service.method(SECRET, in_signature="ha{sv}", out_signature="o", sender_keyword="sender")
+    def RetrieveSecret(self, fd, options, sender=None):  # noqa: N802
+        with os.fdopen(fd.take(), "wb") as secret:
+            secret.write(bytes(range(64)))
+        return self.respond(sender, options, 0, {})
 
     @dbus.service.method(CAMERA, in_signature="a{sv}", out_signature="o", sender_keyword="sender")
     def AccessCamera(self, options, sender=None):  # noqa: N802
@@ -221,6 +259,33 @@ class Portal(dbus.service.Object):
         session = self.session_of(sender, session_handle)
         return self.respond(sender, options, 0, {"shortcuts": self.shortcut_list(session.bound)})
 
+    @dbus.service.method(
+        SHORTCUTS,
+        in_signature="osa{sv}",
+        out_signature="",
+        sender_keyword="sender",
+        async_callbacks=("done", "failed"),
+    )
+    def ConfigureShortcuts(self, session_handle, parent_window, options, sender=None, done=None, failed=None):  # noqa: N802
+        try:
+            self.portal_call(sender)
+            self.session_of(sender, session_handle)
+            if self.version < 2:
+                raise refused("org.freedesktop.DBus.Error.UnknownMethod", "ConfigureShortcuts came with version 2")
+            self.configured += 1
+            if self.configure_answer == 2:
+                raise refused("org.freedesktop.portal.Error.Failed", "the desktop's settings didn't open")
+        except dbus.exceptions.DBusException as e:
+            failed(e)
+            return
+        if self.configure_answer != NEVER:
+            done()
+            self.change(self.configure_picked)
+
+    @dbus.service.signal(SHORTCUTS, signature="oa(sa{sv})")
+    def ShortcutsChanged(self, session_handle, shortcuts):  # noqa: N802
+        pass
+
     @dbus.service.signal(SHORTCUTS, signature="osta{sv}")
     def Activated(self, session_handle, shortcut_id, timestamp, options):  # noqa: N802
         pass
@@ -234,6 +299,27 @@ class Portal(dbus.service.Object):
         self.bind_response = int(response)
         self.picked = {str(k): str(v) for k, v in triggers.items()}
 
+    @dbus.service.method(CONTROL, in_signature="u", out_signature="")
+    def SetVersion(self, version):  # noqa: N802
+        self.version = int(version)
+
+    @dbus.service.method(CONTROL, in_signature="b", out_signature="")
+    def SetOmitEmpty(self, on):  # noqa: N802
+        self.omit_empty = bool(on)
+
+    @dbus.service.method(CONTROL, in_signature="a{ss}", out_signature="u")
+    def ChangeTriggers(self, triggers):  # noqa: N802
+        return dbus.UInt32(self.change(triggers))
+
+    @dbus.service.method(CONTROL, in_signature="ua{ss}", out_signature="")
+    def SetConfigureAnswer(self, answer, triggers):  # noqa: N802
+        self.configure_answer = int(answer)
+        self.configure_picked = dict(triggers)
+
+    @dbus.service.method(CONTROL, in_signature="", out_signature="u")
+    def Configured(self):  # noqa: N802
+        return dbus.UInt32(self.configured)
+
     @dbus.service.method(CONTROL, in_signature="s", out_signature="")
     def SetActivateOnBind(self, shortcut_id):  # noqa: N802
         self.activate_on_bind = str(shortcut_id)
@@ -243,7 +329,8 @@ class Portal(dbus.service.Object):
         sent = 0
         now = dbus.UInt64(int(GLib.get_monotonic_time() / 1000))
         for path, session in list(self.sessions.items()):
-            if str(shortcut_id) in session.bound:
+            # (A key nobody assigned can't be pressed.)
+            if session.bound.get(str(shortcut_id), ("", ""))[1]:
                 none = dbus.Dictionary({}, signature="sv")
                 self.Activated(dbus.ObjectPath(path), shortcut_id, now, none)
                 self.Deactivated(dbus.ObjectPath(path), shortcut_id, now, none)
@@ -265,10 +352,10 @@ class Portal(dbus.service.Object):
     def GetAll(self, interface):  # noqa: N802
         if interface == CAMERA:
             return {"IsCameraPresent": dbus.Boolean(True), "version": dbus.UInt32(1)}
-        if interface == REGISTRY:
+        if interface in (REGISTRY, SECRET):
             return {"version": dbus.UInt32(1)}
         if interface == SHORTCUTS:
-            return {"version": dbus.UInt32(1)}
+            return {"version": dbus.UInt32(self.version)}
         raise refused("org.freedesktop.DBus.Error.UnknownInterface", f"no interface {interface}")
 
 

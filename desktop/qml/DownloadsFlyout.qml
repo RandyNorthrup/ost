@@ -59,10 +59,12 @@ Popup {
         property string icon
         property string label
         property real glyph: 20
+        /// The row it lies on, lit while the pointer is on it.
+        property Rectangle under: null
         signal clicked()
         width: 32; height: 32; radius: 7.2
         color: hbh.hovered ? root.th.rowHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: hb.icon; size: hb.glyph; color: root.th.onFill(hb, root.ink) }
+        FluentIcon { anchors.centerIn: parent; name: hb.icon; size: hb.glyph; color: root.th.onFill([hb, hb.under], root.ink) }
         HoverHandler { id: hbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: hb.clicked() }
         ToolTip.visible: hbh.hovered; ToolTip.delay: 500; ToolTip.text: hb.label
@@ -188,8 +190,8 @@ Popup {
                                     visible: card.actions
                                     x: 272; anchors.verticalCenter: parent.verticalCenter
                                     spacing: 12
-                                    HubButton { width: 24; height: 24; radius: 4; icon: "folder-20"; label: qsTr("Open containing folder"); onClicked: Backends.files.downloadsAction("folder", row.modelData.path) }
-                                    HubButton { width: 24; height: 24; radius: 4; icon: "delete-20"; label: qsTr("Delete file"); onClicked: Backends.files.downloadsAction("delete", row.modelData.path) }
+                                    HubButton { under: card; width: 24; height: 24; radius: 4; icon: "folder-20"; label: qsTr("Open containing folder"); onClicked: Backends.files.downloadsAction("folder", row.modelData.path) }
+                                    HubButton { under: card; width: 24; height: 24; radius: 4; icon: "delete-20"; label: qsTr("Delete file"); onClicked: Backends.files.downloadsAction("delete", row.modelData.path) }
                                 }
                                 HoverHandler { id: rowHover }
                                 Accessible.role: Accessible.ListItem
@@ -210,7 +212,7 @@ Popup {
     Popup {
         id: clearConfirm
         x: 1; y: 40; width: 358; height: 200; padding: 0
-        modal: true
+        modal: true; focus: true
         background: FluentSurface { depth: 28; radius: 8; color: root.th.surface }
         HubButton { x: 318; y: 6; icon: "dismiss-20"; label: qsTr("Close"); onClicked: clearConfirm.close() }
         Text {

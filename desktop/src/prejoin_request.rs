@@ -17,6 +17,11 @@ impl PrejoinRequest {
         Self(PREJOIN_REQUEST.fetch_add(1, Ordering::SeqCst) + 1)
     }
 
+    /// Its number: a newer page's is larger.
+    pub(super) fn id(self) -> u64 {
+        self.0
+    }
+
     pub(super) fn is_current(self) -> bool {
         PREJOIN_REQUEST.load(Ordering::SeqCst) == self.0
     }
@@ -29,7 +34,7 @@ impl PrejoinRequest {
         }
         if let Some(old) = std::mem::replace(&mut slot.preheat, next) {
             old.stop.notify_one();
-            dispose_preheat(old);
+            dispose_preheat(slot, old);
         }
         true
     }

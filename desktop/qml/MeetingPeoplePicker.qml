@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import "mark_key.mjs" as MarkKey
 
 // Teams' people picker in Meeting options (co-organizers, specific
 // presenters and producers: a Fluent TagPicker), measured on winpc
@@ -49,8 +50,25 @@ Item {
     readonly property var matches: full ? [] : candidates.filter(p => picked.every(x => x.mri !== p.mri)
         && nameOf(p).toLowerCase().indexOf(query.toLowerCase()) >= 0)
     property bool open: false
-    property int current: -1
-    onQueryChanged: { current = -1; if (field.activeFocus) open = true }
+    /// The match Up and Down went to, by its MRI ("": none, and Enter
+    /// adds nobody): the options reload the invitees, and Enter adds the
+    /// one marked, not whoever took its row (TASK-1272).
+    property string marked: ""
+    readonly property int current: marked ? MarkKey.at(matches, marked, p => p.mri) : -1
+    onQueryChanged: { marked = ""; if (field.activeFocus) open = true }
+    function move(step) {
+        if (!matches.length) return
+        marked = matches[((current < 0 ? (step > 0 ? -1 : 0) : current) + step + matches.length) % matches.length].mri
+    }
+    /// Gone from the list, Enter only marks the first (announced); a
+    /// second Enter adds them.
+    function enter() {
+        const e = MarkKey.enter(matches, marked, p => p.mri, false)
+        if (!e) return
+        if (e.take !== undefined) { pick(matches[e.take]); return }
+        marked = matches[0].mri
+        field.Accessible.announce(nameOf(matches[0]))
+    }
 
     function pick(p) {
         if (!p) return
@@ -114,7 +132,7 @@ Item {
                         color: root.th.onFill(tag, root.disabled ? root.th.disabled : root.th.textStrong)
                     }
                     HoverHandler { id: tagH; enabled: !root.disabled; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { enabled: !root.disabled; onTapped: root.unpick(tag.index) }
+                    TapHandler { enabled: !root.disabled; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.unpick(tag.index) }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Remove %1").arg(root.nameOf(modelData))
                 }
@@ -138,10 +156,10 @@ Item {
                 onActiveFocusChanged: if (!activeFocus) root.open = false
                 // The dialog's Escape: close the list first.
                 function closeDropForEscape() { if (!root.open) return false; root.open = false; return true }
-                Keys.onDownPressed: { root.open = true; if (root.matches.length) root.current = (root.current + 1) % root.matches.length }
-                Keys.onUpPressed: if (root.matches.length) root.current = (root.current - 1 + root.matches.length) % root.matches.length
-                Keys.onReturnPressed: if (root.current >= 0 && root.current < root.matches.length) root.pick(root.matches[root.current])
-                Keys.onEnterPressed: if (root.current >= 0 && root.current < root.matches.length) root.pick(root.matches[root.current])
+                Keys.onDownPressed: { root.open = true; root.move(1) }
+                Keys.onUpPressed: root.move(-1)
+                Keys.onReturnPressed: root.enter()
+                Keys.onEnterPressed: root.enter()
                 Keys.onPressed: event => {
                     if (event.key === Qt.Key_Backspace && !field.text && root.picked.length) { root.unpick(root.picked.length - 1); event.accepted = true }
                 }

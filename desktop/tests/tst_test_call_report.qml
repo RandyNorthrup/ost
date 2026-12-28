@@ -20,6 +20,7 @@ Item {
     SettingsBackend { id: settingsBackend }
     CallBackend { id: callBackend }
     Ost.VideoEffectsState { id: videoEffects }
+    Ost.AvatarHost { id: avatarHost }
     Component.onCompleted: {
         Backends.core = backend
         Backends.settings = settingsBackend

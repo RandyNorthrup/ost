@@ -60,7 +60,7 @@ Popup {
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     parent: Overlay.overlay
-    modal: true
+    modal: true; focus: true
     width: Math.round(Overlay.overlay.width * 0.76 * 10) / 10
     height: Math.round(Overlay.overlay.height * 0.82 * 10) / 10
     x: (Overlay.overlay.width - width) / 2
@@ -873,11 +873,12 @@ Popup {
                             }
                         }
                         Rectangle {
+                            id: tickBox
                             visible: mt.sel
                             anchors { right: parent.right; top: parent.top; margins: 12 }
                             width: 20; height: 20; radius: 10
                             color: dlg.th.brand; border.color: "white"; border.width: 1.33
-                            FluentIcon { anchors.centerIn: parent; size: 12; name: "checkmark-12"; color: "white" }
+                            FluentIcon { anchors.centerIn: parent; size: 12; name: "checkmark-12"; color: dlg.th.onFill(tickBox, "white") }
                         }
                     }
                     Text {
@@ -1194,7 +1195,7 @@ Popup {
     Popup {
         id: newFolderDialog
         parent: Overlay.overlay
-        modal: true
+        modal: true; focus: true
         anchors.centerIn: Overlay.overlay
         width: 390.7 + 2 * 24; padding: 24
         background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
@@ -1324,14 +1325,14 @@ Popup {
         property bool chevron: false
         signal clicked()
         width: w; height: 44
-        Rectangle { anchors.fill: parent; color: ciHover.hovered ? dlg.th.pick("#F3F2F1", "#2E2E2E", "#1AEBFF") : "transparent" }
-        FluentIcon { x: 8; y: 14; size: 16; name: ci.icon; color: dlg.th.pick("#5B5FC7", "#7F85F5", "#FFFFFF") }
+        Rectangle { id: commandFill; anchors.fill: parent; color: ciHover.hovered ? dlg.th.pick("#F3F2F1", "#2E2E2E", "#1AEBFF") : "transparent" }
+        FluentIcon { x: 8; y: 14; size: 16; name: ci.icon; color: dlg.th.onFill(commandFill, dlg.th.pick("#5B5FC7", "#7F85F5", "#FFFFFF")) }
         Text {
             visible: !!ci.label
             x: 32; y: 15; textFormat: Text.PlainText; text: ci.label
-            font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.pick("#424242", "#D6D6D6", "#FFFFFF")
+            font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.onFill(commandFill, dlg.th.pick("#424242", "#D6D6D6", "#FFFFFF"))
         }
-        FluentIcon { visible: ci.chevron; x: ci.label ? ci.width - 16 : 32; y: 18; size: 8; name: "chevron-down-12"; color: dlg.th.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
+        FluentIcon { visible: ci.chevron; x: ci.label ? ci.width - 16 : 32; y: 18; size: 8; name: "chevron-down-12"; color: dlg.th.onFill(commandFill, dlg.th.pick("#8A8A8A", "#ADADAD", "#FFFFFF")) }
         HoverHandler { id: ciHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ci.clicked() }
         ToolTip.visible: !ci.label && ciHover.hovered; ToolTip.delay: 500; ToolTip.text: ci.tip

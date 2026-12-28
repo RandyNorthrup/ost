@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use openssl::asn1::Asn1Time;
 use openssl::bn::{BigNum, MsbOption};
@@ -34,6 +34,18 @@ use openssl::x509::{X509, X509NameBuilder};
 use crate::api::client::TeamsClient;
 use crate::config::Config;
 use crate::identity::AccountIdentity;
+
+/// The settings of a client for a plain-HTTP server a test runs on this
+/// device: no proxy, since one in the environment would get the requests.
+/// (A [`MockServer`]'s clients use none either.)
+pub fn loopback_client() -> reqwest::ClientBuilder {
+    reqwest::Client::builder().no_proxy()
+}
+
+/// The chat list names `id` as a group chat made in Skype.
+pub fn chat_list_names_skype_group(id: &str) {
+    crate::api::note_skype_group(id);
+}
 
 /// One request the server received.
 #[derive(Debug, Clone)]
@@ -162,13 +174,18 @@ type SocketHandler = Arc<dyn Fn(WsPeer) + Send + Sync>;
 #[derive(Default)]
 struct State {
     routes: Mutex<Vec<Route>>,
-    requests: Mutex<Vec<Request>>,
+    requests: Mutex<Vec<(std::time::Instant, Request)>>,
     sockets: Mutex<Vec<(String, SocketHandler)>>,
 }
 
 impl State {
+    fn got(&self, req: Request) {
+        let mut requests = self.requests.lock().unwrap();
+        requests.push((std::time::Instant::now(), req));
+    }
+
     fn answer(&self, req: &Request) -> Reply {
-        self.requests.lock().unwrap().push(req.clone());
+        self.got(req.clone());
         let handler = self
             .routes
             .lock()
@@ -360,6 +377,16 @@ impl MockServer {
         }
     }
 
+    /// Stops answering, as a network that's gone: connections to it are
+    /// refused from now on, while this thread's clients still go to it
+    /// and nowhere else (TASK-1250: a dropped server leaves them no route).
+    pub fn go_offline(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
+        for addr in self.listeners.lock().unwrap().drain(..) {
+            let _ = TcpStream::connect(addr);
+        }
+    }
+
     /// Where the server listens (HTTPS, every host).
     pub fn address(&self) -> SocketAddr {
         self.addr
@@ -422,6 +449,12 @@ impl MockServer {
 
     /// Every request received so far, oldest first.
     pub fn requests(&self) -> Vec<Request> {
+        let requests = self.state.requests.lock().unwrap();
+        requests.iter().map(|(_, r)| r.clone()).collect()
+    }
+
+    /// [`Self::requests`], each with when it came.
+    pub fn timed_requests(&self) -> Vec<(std::time::Instant, Request)> {
         self.state.requests.lock().unwrap().clone()
     }
 
@@ -444,6 +477,19 @@ impl MockServer {
     pub fn sign_in_with(&self, config: Config) -> TeamsClient {
         crate::config::test_config::set(Some(config.clone()));
         TeamsClient::for_tests(config)
+    }
+
+    /// Ends this thread's sign-in session, as a sign-out does
+    /// ([`crate::auth::session`] moves on), for this thread's work only.
+    pub fn sign_out(&self) {
+        crate::auth::oauth::sign_out_on_this_thread();
+    }
+
+    /// Renews this thread's sign-in, as a browser sign-in renews itself
+    /// about once a day: [`crate::auth::session`] moves on and
+    /// [`crate::auth::sign_in`] doesn't.
+    pub fn renew_sign_in(&self) {
+        crate::auth::oauth::renew_on_this_thread();
     }
 
     /// Answers Azure AD's token endpoint (`login.microsoftonline.com`, any
@@ -565,6 +611,14 @@ pub fn ws_route(
     req.headers_mut()
         .insert(WS_URL_HEADER, asked.parse().unwrap());
     req
+}
+
+/// From here on, in this process, a request that no test server answers
+/// fails the test that made it, naming the host and the function that
+/// asked, instead of going out to the real service (TASK-1250). This
+/// crate's own tests always have it; the desktop's turn it on.
+pub fn refuse_unrouted_network() {
+    crate::auth::token_hosts::test_route::refuse_unrouted();
 }
 
 /// The addresses this thread's WebSockets asked for while routed to a
@@ -788,7 +842,7 @@ fn serve(acceptor: &SslAcceptor, stream: TcpStream, state: &State) {
                 .find(|(prefix, _)| url.starts_with(prefix.as_str()))
                 .map(|(_, h)| h.clone());
             if let (Some(handler), Some(key)) = (handler, find("sec-websocket-key")) {
-                state.requests.lock().unwrap().push(Request {
+                state.got(Request {
                     method,
                     url: url.clone(),
                     headers: headers.clone(),
@@ -902,6 +956,20 @@ fn reason(status: u16) -> &'static str {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// A log line that another test's thread, which has no subscriber, comes
+    /// to first is still read by the test that listens (TASK-1343).
+    #[test]
+    fn a_line_another_thread_came_to_first_is_read() {
+        fn both() {
+            tracing::debug!("a line two tests come to");
+        }
+        let (log, _guard) = log_lines();
+        std::thread::spawn(both).join().unwrap();
+        assert_eq!(log.text(), "", "the other thread's isn't ours");
+        both();
+        assert!(log.text().contains("a line two tests come to"));
+    }
 
     /// The mock's certificates hold for a clock that steps back (TASK-0900):
     /// a leaf it issued verifies against its authority at a time ten
@@ -1059,4 +1127,49 @@ mod tests {
             None | Some(Ok(Message::Close(_))) | Some(Err(_))
         ));
     }
+}
+
+/// What a thread wrote into OST's log ([`log_lines`]).
+#[derive(Clone, Default)]
+pub struct LogLines(Arc<Mutex<Vec<u8>>>);
+
+impl LogLines {
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+    }
+}
+
+impl Write for LogLines {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// For a test that reads its thread's log: a second subscriber, which takes
+/// nothing, lives from here on. With only one, tracing asks the thread that
+/// comes to a log line first for its own subscriber; another test's thread
+/// has none, and the line is then never offered to anybody (TASK-1343).
+pub fn keep_log_lines() {
+    static SECOND: OnceLock<tracing::Dispatch> = OnceLock::new();
+    SECOND.get_or_init(|| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::new()));
+}
+
+/// Keeps what this thread logs from OST's own code, at every level, until
+/// the guard is dropped.
+pub fn log_lines() -> (LogLines, tracing::subscriber::DefaultGuard) {
+    keep_log_lines();
+    let lines = LogLines::default();
+    let writer = lines.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::new(
+            "teams_cli=trace,ost_desktop=trace",
+        ))
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    (lines, tracing::subscriber::set_default(subscriber))
 }

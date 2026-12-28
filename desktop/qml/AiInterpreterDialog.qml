@@ -26,7 +26,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    Overlay.modal: Rectangle { color: root.th.dialogScrim }
     /// The interpreter state (backend call_interpreter_json).
     property var state_: ({})
     /// Turning Interpreter on (setup) rather than changing its settings.
@@ -108,7 +108,7 @@ Popup {
             id: setupClose
             x: 431.33; y: 25.5; width: 24; height: 23.33; radius: 4
             color: setupCloseHover.hovered ? root.th.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.textStrong }
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(setupClose, root.th.textStrong) }
             HoverHandler { id: setupCloseHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.close() }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
@@ -153,9 +153,10 @@ Popup {
         Row {
             x: 231.57; y: 196; spacing: 8
             Rectangle {
+                id: cancelButton
                 width: 96; height: 31.33; radius: 4
                 color: setupCancelHover.hovered ? root.th.menuHover : root.th.surface; border.color: root.th.stroke; border.width: 0.67
-                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(cancelButton, root.th.text) }
                 HoverHandler { id: setupCancelHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.close() }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Cancel")
@@ -198,7 +199,7 @@ Popup {
             id: settingsClose
             x: 431.33; y: 25.5; width: 24; height: 23.33; radius: 4
             color: settingsCloseHover.hovered ? root.th.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.textStrong }
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(settingsClose, root.th.textStrong) }
             HoverHandler { id: settingsCloseHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.close() }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")

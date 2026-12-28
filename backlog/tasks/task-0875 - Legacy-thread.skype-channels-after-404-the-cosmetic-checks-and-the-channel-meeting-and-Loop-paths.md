@@ -3,10 +3,11 @@ id: TASK-0875
 title: >-
   Legacy @thread.skype channels after #404: the cosmetic checks, and the channel
   meeting and Loop paths
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-17T15:54:00Z'
-updated_date: '2026-12-21T08:54:00Z'
+updated_date: '2026-12-27T18:27:00Z'
 labels:
   - desktop
   - channels
@@ -43,7 +44,23 @@ Functional, held back until a legacy-channel fixture can be checked live against
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The cosmetic checks listed treat a listed legacy channel as a channel (counts, labels, filters, link format, typing, roster), with tests where the logic can be tested
+- [x] #1 The cosmetic checks listed treat a listed legacy channel as a channel (counts, labels, filters, link format, typing, roster), with tests where the logic can be tested
 - [ ] #2 With a legacy-channel fixture: Meet now, joining from a meeting post, meeting options and the calendar page work for a legacy channel's meeting, checked live against Teams desktop, and Meet now is no longer held back
 - [ ] #3 With the fixture: a compose Loop component in a legacy channel goes to the channel's folder, as Teams does, checked live
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far: #1, in this pull request. Every place asks the one teams list the app has (chatBackend.teamsJson; the engine its own copy of the same answer). Until that list is there an old channel is taken for a chat, as before; the QML places change over by themselves when it comes. A listed channel only: an @thread.skype id no team lists stays a chat in each of these places.
+
+Two of the listed places stay as they were, on purpose:
+- is_chat_id: the backend doesn't load a channel in a chat's window. With the teams list in it, the sends of such a window that is already open would be refused.
+- A meeting's tabs (tabs_load_into for the call window): the call window asks with the channel's plain id for an old channel's meeting, whose post it doesn't know (#2), and would get no apps at all.
+
+Two more had the same fault and are in: a card's answer went out as a new post, not into its post's thread; and a small old channel's read positions were asked for, as in a chat.
+
+The opposite case, a group chat with an old id that no team lists, isn't listed at all; that has a task of its own.
+
+#2 and #3 need a team with an old channel, live.
+<!-- SECTION:NOTES:END -->

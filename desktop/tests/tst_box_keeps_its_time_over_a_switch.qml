@@ -280,16 +280,18 @@ Item {
             compare(conv.quoting.message_id, top.quote.message_id, "Send rebuilds it by its id")
         }
 
-        // Nothing kept (no files, card or cloud file): no time comes back
-        // into an empty box, and the next chat's box starts with none.
+        // A time alone (no files, card, cloud file or text) isn't carried to
+        // the next chat either, and is its own chat's when you return
+        // (TASK-0968; it was dropped there without a word).
         function test_a_time_alone_isnt_carried_anywhere() {
             const conv = opened()
             const box = conv.composeForTest()
-            box.scheduleAt = Date.now() + 3600 * 1000
+            const at = Date.now() + 3600 * 1000
+            box.scheduleAt = at
             conv.chatId = top.b
             compare(box.scheduleAt, 0)
             conv.chatId = top.a
-            compare(box.scheduleAt, 0)
+            compare(box.scheduleAt, at)
         }
 
         // A box that opens anew (OST started again): nothing of the last

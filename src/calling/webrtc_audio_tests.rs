@@ -13,6 +13,11 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::sync::mpsc as std_mpsc;
 
+/// The negotiation and set-up paths (TASK-0657.03).
+#[cfg(feature = "video")]
+#[path = "webrtc_audio_setup_tests.rs"]
+mod setup_tests;
+
 #[cfg(feature = "audio")]
 type Mic = std_mpsc::Receiver<Vec<i16>>;
 #[cfg(feature = "audio")]
@@ -690,38 +695,35 @@ async fn an_offer_with_a_two_byte_twcc_id_is_answered_without_it() {
 }
 
 /// Each call's video senders go by that call's own send-side estimate
-/// (`RtpOut::bwe`, as `set_camera` and `start_share` pass it), never the
-/// process-wide one another call (a held one, still sending its silence)
-/// last wrote: two 1:1 calls at once, one with transport-wide congestion
-/// control (its camera and share line share its estimate) and one without
-/// (none, so no cap).
+/// (`VideoOut::bwe`, as `set_camera` and `start_share` pass it), never one
+/// another call moves (a held one, still sending its silence): of three
+/// 1:1 calls at once, two have transport-wide congestion control, each with
+/// an estimate of its own that its camera and share line share, and one
+/// doesn't (none, so no cap). Whose estimate it is counts here, not its
+/// value: that moves as soon as the call's first feedback comes.
 #[cfg(feature = "video")]
 #[tokio::test]
 async fn each_calls_senders_go_by_that_calls_own_estimate() {
-    // What a sender goes by: its own call's send side (RtpOut::bwe).
-    let sender_estimate = |bwe: Option<&super::super::send_bwe::Shared>| {
-        bwe.map_or(0, |b| b.lock().unwrap_or_else(|e| e.into_inner()).bps())
-    };
-    let (la1, lb1) = (local(71, true).await, local(72, true).await);
-    let offer1 = la1.offer_sdp_with_video();
-    let answer1 = lb1.answer_sdp_with(&WebRtcOffer::parse(&offer1).unwrap(), true);
-    let (a1, _b1) = call(la1, lb1, &offer1, &answer1).await;
-    let (mut la2, mut lb2) = (local(73, true).await, local(74, true).await);
-    let offer2 = la2.offer_sdp_with_video();
-    lb2.twcc = false;
-    let answer2 = lb2.answer_sdp_with(&WebRtcOffer::parse(&offer2).unwrap(), true);
-    la2.take_answered_twcc(&WebRtcOffer::parse(&answer2).unwrap());
-    let (a2, _b2) = call(la2, lb2, &offer2, &answer2).await;
-    let camera1 = a1.video_out.as_ref().unwrap().bwe.as_ref();
-    let camera2 = a2.video_out.as_ref().unwrap().bwe.as_ref();
-    // Call 1's senders have its own (its start), call 2's none, whatever
-    // the process-wide value says (call 1 set it; other tests move it).
-    assert_eq!(sender_estimate(camera1), 600_000);
-    assert_eq!(sender_estimate(camera2), 0);
+    let mut calls = Vec::new();
+    for (n, twcc) in [(71, true), (73, true), (75, false)] {
+        let (mut la, mut lb) = (local(n, true).await, local(n + 1, true).await);
+        let offer = la.offer_sdp_with_video();
+        lb.twcc = twcc;
+        let answer = lb.answer_sdp_with(&WebRtcOffer::parse(&offer).unwrap(), true);
+        la.take_answered_twcc(&WebRtcOffer::parse(&answer).unwrap());
+        calls.push(call(la, lb, &offer, &answer).await);
+    }
+    let camera = |n: usize| calls[n].0.video_out.as_ref().unwrap().bwe.as_ref();
+    let (first, second) = (camera(0).unwrap(), camera(1).unwrap());
+    assert!(!Arc::ptr_eq(first, second), "two calls, one estimate");
+    assert!(camera(2).is_none(), "an estimate nothing feeds");
     #[cfg(feature = "screencast")]
-    {
-        let share1 = a1.share_out.as_ref().unwrap().0.bwe.as_ref();
-        assert_eq!(sender_estimate(share1), 600_000);
+    for (n, own) in [first, second].into_iter().enumerate() {
+        let share = calls[n].0.share_out.as_ref().unwrap().0.bwe.as_ref();
+        assert!(
+            Arc::ptr_eq(share.unwrap(), own),
+            "call {n}: the share's own"
+        );
     }
 }
 
@@ -785,6 +787,42 @@ async fn a_one_to_one_calls_senders_keep_their_rate_while_the_estimate_is_at_its
     }
     let mut meeting = EstimateCap::for_sender(Some(&SendControl::for_call(true, false)));
     assert_eq!(meeting.apply(600, 608_000), 462);
+}
+
+/// A peer that opens too many streams loses the data channel, and only
+/// that: the call goes on, and the channel isn't opened again.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_call_goes_on_without_the_data_channel_a_peer_lost() {
+    use super::super::datachannel::{RECV_WAIT, tests};
+    let (da, db) = (give_devices(), give_devices());
+    let (la, lb) = (local(51, false).await, local(52, false).await);
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    let (a, b) = call(la, lb, &offer_sdp, &answer_sdp).await;
+    // A's end of the DTLS session is the test's.
+    let mut dtls = a.p2p_dtls.lock().unwrap().take().unwrap();
+    dtls.get_mut().wait = RECV_WAIT;
+    std::thread::spawn(move || tests::peer_opening_streams(dtls, tests::TOO_MANY_STREAMS));
+    let offer = with_data_offer(&offer_sdp, true, 4000);
+    let first = b.answer_reoffer(&offer).unwrap();
+    assert!(first.contains("a=x-data-protocol:sctp"), "{first}");
+    let ended = |s: &WebRtcAudioSession| s.with_data(|v| v.ended());
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while ended(&b) != Some(true) {
+        assert!(std::time::Instant::now() < deadline, "the channel stays");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+
+    // Both ways, after the channel ended.
+    while db.speaker.try_recv().is_ok() {}
+    while da.speaker.try_recv().is_ok() {}
+    hear_tone(&da.mic, &db.speaker).await;
+    hear_tone(&db.mic, &da.speaker).await;
+    // Offered again: answered with the same line, and no second channel.
+    let again = b.answer_reoffer(&offer).unwrap();
+    assert!(again.contains("a=x-data-protocol:sctp"), "{again}");
+    assert_eq!(ended(&b), Some(true));
 }
 
 #[cfg(feature = "video")]
@@ -1226,6 +1264,21 @@ async fn start_rx_bwe(
     recv_bwe: Option<(Arc<std::sync::Mutex<super::super::recv_bwe::RecvBwe>>, u8)>,
     bwe: super::super::send_bwe::Shared,
 ) -> Rx {
+    start_rx_ctx(twcc_id, recv_bwe, bwe, |_| {}).await
+}
+
+/// [`start_rx`] with the loop's context changed by `set` before it starts.
+async fn start_rx_set(set: impl FnOnce(&mut RecvCtx)) -> Rx {
+    let id = super::super::twcc::EXTENSION_ID;
+    start_rx_ctx(id, None, super::super::send_bwe::shared(id), set).await
+}
+
+async fn start_rx_ctx(
+    twcc_id: u8,
+    recv_bwe: Option<(Arc<std::sync::Mutex<super::super::recv_bwe::RecvBwe>>, u8)>,
+    bwe: super::super::send_bwe::Shared,
+    set: impl FnOnce(&mut RecvCtx),
+) -> Rx {
     let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let peer = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let to = socket.local_addr().unwrap();
@@ -1264,7 +1317,7 @@ async fn start_rx_bwe(
     let resend = super::super::rtx::Resender::new(OUR_VIDEO);
     #[cfg(feature = "video")]
     resend.set_payload_type(PT_H264_OFFER, Some(PT_RTX_OFFER));
-    let task = tokio::spawn(recv_loop(RecvCtx {
+    let mut ctx = RecvCtx {
         health: Default::default(),
         reports: super::super::recv_report::shared(),
         socket: Arc::new(MediaSocket::from(socket)),
@@ -1297,7 +1350,9 @@ async fn start_rx_bwe(
         keyframe_req: vec![(OUR_VIDEO, slot)],
         #[cfg(feature = "video")]
         resend: vec![(OUR_VIDEO, resend.clone())],
-    }));
+    };
+    set(&mut ctx);
+    let task = tokio::spawn(recv_loop(ctx));
     Rx {
         peer,
         to,
@@ -1679,6 +1734,15 @@ struct Tx {
 }
 
 async fn start_tx(bwe: bool) -> Tx {
+    start_tx_set(|c| {
+        c.bwe = bwe.then(|| super::super::send_bwe::shared(super::super::twcc::EXTENSION_ID));
+    })
+    .await
+}
+
+/// The send loop of a call without an estimate, its context changed by
+/// `set` before it starts.
+async fn start_tx_set(set: impl FnOnce(&mut SendCtx)) -> Tx {
     let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let peer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let (ours, theirs) = (material(3), material(4));
@@ -1688,7 +1752,7 @@ async fn start_tx(bwe: bool) -> Tx {
     let held = Arc::new(AtomicBool::new(false));
     let no_audio = Arc::new(AtomicBool::new(false));
     let stats = Arc::new(Mutex::new(WebRtcStats::default()));
-    let task = tokio::spawn(send_loop(SendCtx {
+    let mut ctx = SendCtx {
         socket: Arc::new(MediaSocket::from(socket)),
         reports: super::super::recv_report::shared(),
         remote: Arc::new(Mutex::new(Some(peer.local_addr().unwrap().into()))),
@@ -1703,8 +1767,10 @@ async fn start_tx(bwe: bool) -> Tx {
         no_audio: no_audio.clone(),
         dtmf: Some((101, dtmf_rx)),
         encoder: super::super::audio_codec::Encoder::new(super::super::audio_codec::Codec::Pcmu),
-        bwe: bwe.then(|| super::super::send_bwe::shared(super::super::twcc::EXTENSION_ID)),
-    }));
+        bwe: None,
+    };
+    set(&mut ctx);
+    let task = tokio::spawn(send_loop(ctx));
     Tx {
         peer,
         peer_srtp: srtp::SrtpStreams::new(&theirs, &ours).unwrap(),
@@ -1943,6 +2009,7 @@ async fn forwarded_video_is_sealed_sent_and_reported_each_second() {
         None,
         None,
         super::super::recv_report::shared(),
+        HoldGate::new(Arc::new(AtomicBool::new(false)), None),
     ));
     let mut buf = [0u8; 1500];
     let mut got_rtp = 0;
@@ -2042,6 +2109,7 @@ async fn the_camera_line_sends_a_padding_probe_after_the_first_frame() {
         Some(line.clone()),
         None,
         super::super::recv_report::shared(),
+        HoldGate::new(Arc::new(AtomicBool::new(false)), None),
     ));
     // A frame's first packet (no marker): no probe after it.
     let first = line.take_seq();
@@ -2113,6 +2181,7 @@ async fn a_resending_lines_probe_pads_on_the_rtx_stream() {
         Some(line.clone()),
         Some(resend.clone()),
         super::super::recv_report::shared(),
+        HoldGate::new(Arc::new(AtomicBool::new(false)), None),
     ));
     // A one-packet frame: the probe follows it.
     let first = line.take_seq();
@@ -2188,6 +2257,7 @@ async fn a_keyframe_leaves_the_forwarder_spread_not_as_one_burst() {
         Some(line.clone()),
         None,
         super::super::recv_report::shared(),
+        HoldGate::new(Arc::new(AtomicBool::new(false)), None),
     ));
     // A 33 kB keyframe: 30 packets of 1100 bytes, handed over at once.
     for i in 0..30 {
@@ -2301,6 +2371,7 @@ async fn a_nacked_packet_goes_again_on_the_rtx_stream() {
         Some(line.clone()),
         Some(resend.clone()),
         super::super::recv_report::shared(),
+        HoldGate::new(Arc::new(AtomicBool::new(false)), None),
     ));
     let mut buf = [0u8; 1500];
     // Ten packets of a frame; the peer takes them all in.
@@ -2776,4 +2847,362 @@ fn a_tone_on_the_audio_line_counts_as_received() {
         audio_line_clock(Some(8_000), 0, None, &section),
         Some(8_000)
     );
+}
+
+/// The media loops, packet by packet (TASK-0657.04).
+#[cfg(feature = "video")]
+#[path = "webrtc_audio_loop_tests.rs"]
+mod loop_tests;
+
+// TASK-1220: while we hold a call, nothing of our video leaves.
+
+/// Every datagram arriving at `peer` until `quiet` passes without one:
+/// RTP (its first payload byte) or RTCP (None).
+#[cfg(feature = "video")]
+async fn arrivals(
+    peer: &UdpSocket,
+    srtp: &mut srtp::SrtpStreams,
+    quiet: Duration,
+) -> Vec<Option<u8>> {
+    let mut buf = [0u8; 1500];
+    let mut got = Vec::new();
+    while let Ok(Ok((n, _))) = tokio::time::timeout(quiet, peer.recv_from(&mut buf)).await {
+        let data = &buf[..n];
+        if (200..=206).contains(&data[1]) {
+            got.push(None);
+            continue;
+        }
+        let p = rtp::decode(&srtp.unprotect(data).unwrap()).unwrap();
+        got.push(p.payload.first().copied());
+    }
+    got
+}
+
+/// A forwarder for our camera line with a hold gate on `held`, its
+/// keyframe request `key`, and a resend store (RTX negotiated).
+#[cfg(feature = "video")]
+async fn held_forwarder(
+    held: &Arc<AtomicBool>,
+    key: &Arc<AtomicBool>,
+) -> (
+    tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
+    UdpSocket,
+    srtp::SrtpStreams,
+    Arc<super::super::rtx::Resender>,
+    tokio::task::JoinHandle<()>,
+) {
+    let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    let peer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let (ours, theirs) = (material(31), material(32));
+    let srtp = Arc::new(Mutex::new(Some(
+        srtp::SrtpStreams::new(&ours, &theirs).unwrap(),
+    )));
+    let peer_srtp = srtp::SrtpStreams::new(&theirs, &ours).unwrap();
+    let resend = super::super::rtx::Resender::new(OUR_VIDEO);
+    resend.set_payload_type(PT_H264_OFFER, Some(PT_RTX_OFFER));
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let fwd = tokio::spawn(forward_video(
+        rx,
+        Arc::new(MediaSocket::from(socket)),
+        peer.local_addr().unwrap().into(),
+        srtp,
+        super::super::call_health::Kind::VideoSend,
+        OUR_VIDEO,
+        None,
+        None,
+        Some(resend.clone()),
+        super::super::recv_report::shared(),
+        HoldGate::new(held.clone(), Some(key.clone())),
+    ));
+    (tx, peer, peer_srtp, resend, fwd)
+}
+
+/// Our packet `seq` with NAL header `nal` (0x65 an IDR slice, 0x41 a P
+/// slice).
+#[cfg(feature = "video")]
+fn video_packet(seq: u16, nal: u8) -> Vec<u8> {
+    rtp::encode(
+        PT_H264_OFFER,
+        seq,
+        90_000 + u32::from(seq) * 3000,
+        OUR_VIDEO,
+        &[nal; 40],
+    )
+}
+
+/// Held: not one packet of any kind (media, resends of what was sent
+/// before, sender reports) for longer than a report's second; resumed:
+/// the sender is asked for a keyframe, and nothing goes before it.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn a_held_call_sends_nothing_of_its_video_and_a_keyframe_first_after() {
+    let (held, key) = (
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (tx, peer, mut srtp, resend, fwd) = held_forwarder(&held, &key).await;
+    tx.send(video_packet(1, 0x65)).unwrap();
+    tx.send(video_packet(2, 0x41)).unwrap();
+    let before = arrivals(&peer, &mut srtp, Duration::from_millis(300)).await;
+    assert!(
+        before.contains(&Some(0x65)) && before.contains(&Some(0x41)),
+        "{before:?}"
+    );
+    // On hold (the session's `held`, as every way in sets it).
+    held.store(true, Ordering::Relaxed);
+    for seq in 3..15 {
+        tx.send(video_packet(seq, if seq == 8 { 0x65 } else { 0x41 }))
+            .unwrap();
+        // The peer asks again for what it got before the hold.
+        resend.ask(&[1, 2]);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let during = arrivals(&peer, &mut srtp, Duration::from_millis(600)).await;
+    assert!(during.is_empty(), "sent while held: {during:?}");
+    assert!(!key.load(Ordering::Relaxed));
+    // Resumed: a keyframe is asked for; P slices from before it wait.
+    held.store(false, Ordering::Relaxed);
+    tx.send(video_packet(15, 0x41)).unwrap();
+    // (A sender report may go: it is no picture, and the hold is over.)
+    let waiting = arrivals(&peer, &mut srtp, Duration::from_millis(300)).await;
+    assert!(
+        waiting.iter().all(Option::is_none),
+        "before the keyframe: {waiting:?}"
+    );
+    assert!(key.load(Ordering::Relaxed), "a keyframe asked for");
+    tx.send(video_packet(16, 0x65)).unwrap();
+    tx.send(video_packet(17, 0x41)).unwrap();
+    let after: Vec<_> = arrivals(&peer, &mut srtp, Duration::from_millis(300))
+        .await
+        .into_iter()
+        .flatten()
+        .collect();
+    assert_eq!(after.first(), Some(&0x65), "{after:?}");
+    assert!(after.contains(&0x41));
+    // What was kept from before the hold isn't resent.
+    resend.ask(&[1, 2]);
+    let resent = arrivals(&peer, &mut srtp, Duration::from_millis(300)).await;
+    assert!(
+        resent.iter().all(|p| p.is_none()),
+        "resent from before the hold: {resent:?}"
+    );
+    drop(tx);
+    tokio::time::timeout(Duration::from_secs(5), fwd)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+/// A call held from its start (a call waiting's media moved, a preheated
+/// join): nothing goes until it is resumed, then a keyframe first.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn a_call_held_from_its_start_sends_no_video_until_resumed() {
+    let (held, key) = (
+        Arc::new(AtomicBool::new(true)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (tx, peer, mut srtp, _resend, fwd) = held_forwarder(&held, &key).await;
+    for seq in 1..13 {
+        tx.send(video_packet(seq, if seq == 1 { 0x65 } else { 0x41 }))
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let during = arrivals(&peer, &mut srtp, Duration::from_millis(400)).await;
+    assert!(during.is_empty(), "sent while held: {during:?}");
+    held.store(false, Ordering::Relaxed);
+    tx.send(video_packet(13, 0x41)).unwrap();
+    tx.send(video_packet(14, 0x65)).unwrap();
+    let after: Vec<_> = arrivals(&peer, &mut srtp, Duration::from_millis(300))
+        .await
+        .into_iter()
+        .flatten()
+        .collect();
+    assert_eq!(after, vec![0x65]);
+    assert!(key.load(Ordering::Relaxed));
+    drop(tx);
+    tokio::time::timeout(Duration::from_secs(5), fwd)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+/// A picture split by the Hold press: its first parts (FU-A) are out, the
+/// next ones reach the forwarder while the call is held, the last one after
+/// the resume. None of those leaves, and as the peer is left with half a
+/// picture, a keyframe is asked for and goes first.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn a_picture_split_by_the_hold_press_stops_there_and_a_keyframe_follows() {
+    let (held, key) = (
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (tx, peer, mut srtp, _resend, fwd) = held_forwarder(&held, &key).await;
+    // One IDR slice in five parts: `fu` 0x85 its start, 0x05 a middle one,
+    // 0x45 its end.
+    let part = |seq: u16, fu: u8| {
+        let mut payload = [0u8; 40];
+        payload[..2].copy_from_slice(&[0x7c, fu]);
+        rtp::encode(PT_H264_OFFER, seq, 90_000, OUR_VIDEO, &payload)
+    };
+    tx.send(part(1, 0x85)).unwrap();
+    tx.send(part(2, 0x05)).unwrap();
+    let before: Vec<_> = arrivals(&peer, &mut srtp, Duration::from_millis(300))
+        .await
+        .into_iter()
+        .flatten()
+        .collect();
+    assert_eq!(before, vec![0x7c, 0x7c], "the parts before the press");
+    held.store(true, Ordering::Relaxed);
+    tx.send(part(3, 0x05)).unwrap();
+    tx.send(part(4, 0x05)).unwrap();
+    let during = arrivals(&peer, &mut srtp, Duration::from_millis(300)).await;
+    assert!(during.is_empty(), "sent while held: {during:?}");
+    assert!(!key.load(Ordering::Relaxed), "asked for while held");
+    held.store(false, Ordering::Relaxed);
+    tx.send(part(5, 0x45)).unwrap();
+    let rest = arrivals(&peer, &mut srtp, Duration::from_millis(300)).await;
+    assert!(
+        rest.iter().all(Option::is_none),
+        "the split picture's end: {rest:?}"
+    );
+    assert!(key.load(Ordering::Relaxed), "a keyframe asked for");
+    tx.send(video_packet(6, 0x65)).unwrap();
+    let after: Vec<_> = arrivals(&peer, &mut srtp, Duration::from_millis(300))
+        .await
+        .into_iter()
+        .flatten()
+        .collect();
+    assert_eq!(after, vec![0x65]);
+    drop(tx);
+    tokio::time::timeout(Duration::from_secs(5), fwd)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+/// A keyframe's start, as the gate reads it: an SPS or IDR alone, first in
+/// a STAP-A, or a FU-A's first part of an IDR; past CSRCs and a header
+/// extension.
+#[cfg(feature = "video")]
+#[test]
+fn a_keyframe_starts_with_an_sps_or_an_idr_however_packed() {
+    let p = |payload: &[u8]| rtp::encode(PT_H264_OFFER, 1, 0, OUR_VIDEO, payload);
+    assert!(starts_keyframe(&p(&[0x65, 0])));
+    assert!(starts_keyframe(&p(&[0x67, 0])));
+    assert!(!starts_keyframe(&p(&[0x41, 0])));
+    assert!(!starts_keyframe(&p(&[0x68, 0])));
+    // STAP-A: a PPS then the SPS.
+    assert!(starts_keyframe(&p(&[0x78, 0, 2, 0x68, 0, 0, 2, 0x67, 0])));
+    assert!(!starts_keyframe(&p(&[0x78, 0, 2, 0x68, 0, 0, 2, 0x41, 0])));
+    // FU-A: an IDR's first part, not its next one, not a P slice's.
+    assert!(starts_keyframe(&p(&[0x7c, 0x85, 0])));
+    assert!(!starts_keyframe(&p(&[0x7c, 0x05, 0])));
+    assert!(!starts_keyframe(&p(&[0x7c, 0x81, 0])));
+    // A header extension (one word) and a CSRC before the payload.
+    let mut x = p(&[0x65, 0]);
+    x[0] |= 0x10;
+    x.splice(12..12, [0xbe, 0xde, 0, 1, 0x10, 0xaa, 0, 0]);
+    assert!(starts_keyframe(&x));
+    let mut c = p(&[0x41, 0]);
+    c[0] |= 0x01;
+    c.splice(12..12, [0x65, 0x65, 0x65, 0x65]);
+    assert!(!starts_keyframe(&c));
+    assert!(!starts_keyframe(&[0x80]));
+}
+
+/// Both of our video senders, camera (avatar too) and share, go out
+/// through a gate on the session's own `held`, so every way into a hold
+/// stops them.
+#[cfg(feature = "video")]
+#[test]
+fn both_video_senders_go_through_the_sessions_hold_gate() {
+    let src = include_str!("webrtc_audio.rs");
+    assert_eq!(
+        src.matches("HoldGate::new(self.held.clone(), Some(sender.keyframe.clone()))")
+            .count(),
+        2
+    );
+    assert_eq!(src.matches("tokio::spawn(forward_video(").count(), 2);
+    // The senders themselves (camera, avatar, share) follow the session's
+    // hold before encoding: their controls carry it.
+    assert_eq!(
+        src.matches("SendControl::for_call_held(\n            local.meeting,\n            offer.media_processor,\n            held.clone(),")
+            .count(),
+        2
+    );
+    assert_eq!(src.matches("SendControl::for_call(").count(), 0);
+}
+
+/// The sender drops a held call's pictures itself: a hold the forwarder
+/// had nothing of on its way asks for no keyframe and holds back nothing
+/// after it.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn a_hold_with_nothing_on_its_way_asks_for_no_keyframe() {
+    let (held, key) = (
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (tx, peer, mut srtp, _resend, fwd) = held_forwarder(&held, &key).await;
+    tx.send(video_packet(1, 0x65)).unwrap();
+    let first: Vec<_> = arrivals(&peer, &mut srtp, Duration::from_millis(300))
+        .await
+        .into_iter()
+        .flatten()
+        .collect();
+    assert_eq!(first, vec![0x65]);
+    held.store(true, Ordering::Relaxed);
+    // Long enough for the forwarder's own rounds (reports, probes) to see it.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    held.store(false, Ordering::Relaxed);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    tx.send(video_packet(2, 0x41)).unwrap();
+    let after: Vec<_> = arrivals(&peer, &mut srtp, Duration::from_millis(300))
+        .await
+        .into_iter()
+        .flatten()
+        .collect();
+    assert_eq!(after, vec![0x41]);
+    assert!(!key.load(Ordering::Relaxed), "no keyframe asked for");
+    drop(tx);
+    tokio::time::timeout(Duration::from_secs(5), fwd)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+/// The forwarder's pop loop looks at the hold as every other place does:
+/// a hold it dropped packets in that ends again before the next look still
+/// asks for a keyframe, and nothing goes before it.
+#[cfg(feature = "video")]
+#[test]
+fn a_hold_seen_only_by_the_pop_loop_still_asks_for_its_keyframe() {
+    let (held, key) = (
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let mut gate = HoldGate::new(held.clone(), Some(key.clone()));
+    held.store(true, Ordering::Relaxed);
+    assert!(gate.look_held());
+    gate.dropped = true;
+    held.store(false, Ordering::Relaxed);
+    assert!(
+        !gate.admits(&video_packet(2, 0x41)),
+        "a P slice before the keyframe"
+    );
+    assert!(key.load(Ordering::Relaxed), "a keyframe asked for");
+    assert!(gate.admits(&video_packet(3, 0x65)));
+    // forward_video notes a drop only where it has just looked.
+    let src = include_str!("webrtc_audio.rs");
+    let drops: Vec<_> = src.match_indices("gate.dropped").map(|(i, _)| i).collect();
+    assert_eq!(drops.len(), 2);
+    for i in drops {
+        let before = &src[i.saturating_sub(120)..i];
+        assert!(
+            before.contains("gate.look_held()") || before.contains("gate.turned_held()"),
+            "{before}"
+        );
+    }
 }

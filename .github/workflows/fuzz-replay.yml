@@ -53,6 +53,7 @@ on:
       - src/api/directory.rs
       - src/api/disk_cache.rs
       - src/api/downloads.rs
+      - src/api/draft_quote.rs
       - src/api/drive.rs
       - src/api/drive_speed.rs
       - src/api/ecs.rs
@@ -80,6 +81,7 @@ on:
       - src/api/podcast.rs
       - src/api/preferences.rs
       - src/api/presence.rs
+      - src/api/preview_text.rs
       - src/api/quick_access.rs
       - src/api/quick_views.rs
       - src/api/quiet_chats.rs
@@ -88,6 +90,7 @@ on:
       - src/api/recap_saved_template_prompt.txt
       - src/api/recap_speaker_summary_prompt.txt
       - src/api/recaps.rs
+      - src/api/receipts_policy.rs
       - src/api/recent_files.rs
       - src/api/regional.rs
       - src/api/regional_cultures.json
@@ -127,6 +130,7 @@ on:
       - src/calling/breakout.rs
       - src/calling/call_account.rs
       - src/calling/call_health.rs
+      - src/calling/call_links.rs
       - src/calling/call_request.rs
       - src/calling/call_test.rs
       - src/calling/call_toast.rs
@@ -180,6 +184,7 @@ on:
       - src/calling/relays.rs
       - src/calling/remb.rs
       - src/calling/reoffer_pace.rs
+      - src/calling/room_devices.rs
       - src/calling/room_mode.rs
       - src/calling/roster.rs
       - src/calling/rtcp.rs
@@ -205,6 +210,7 @@ on:
       - src/calling/transcript.rs
       - src/calling/turn.rs
       - src/calling/twcc.rs
+      - src/calling/update_order.rs
       - src/calling/vaapi.rs
       - src/calling/vaapi_h264.rs
       - src/calling/vaapi_h264_dec.rs
@@ -282,6 +288,7 @@ on:
       - src/api/directory.rs
       - src/api/disk_cache.rs
       - src/api/downloads.rs
+      - src/api/draft_quote.rs
       - src/api/drive.rs
       - src/api/drive_speed.rs
       - src/api/ecs.rs
@@ -309,6 +316,7 @@ on:
       - src/api/podcast.rs
       - src/api/preferences.rs
       - src/api/presence.rs
+      - src/api/preview_text.rs
       - src/api/quick_access.rs
       - src/api/quick_views.rs
       - src/api/quiet_chats.rs
@@ -317,6 +325,7 @@ on:
       - src/api/recap_saved_template_prompt.txt
       - src/api/recap_speaker_summary_prompt.txt
       - src/api/recaps.rs
+      - src/api/receipts_policy.rs
       - src/api/recent_files.rs
       - src/api/regional.rs
       - src/api/regional_cultures.json
@@ -356,6 +365,7 @@ on:
       - src/calling/breakout.rs
       - src/calling/call_account.rs
       - src/calling/call_health.rs
+      - src/calling/call_links.rs
       - src/calling/call_request.rs
       - src/calling/call_test.rs
       - src/calling/call_toast.rs
@@ -409,6 +419,7 @@ on:
       - src/calling/relays.rs
       - src/calling/remb.rs
       - src/calling/reoffer_pace.rs
+      - src/calling/room_devices.rs
       - src/calling/room_mode.rs
       - src/calling/roster.rs
       - src/calling/rtcp.rs
@@ -434,6 +445,7 @@ on:
       - src/calling/transcript.rs
       - src/calling/turn.rs
       - src/calling/twcc.rs
+      - src/calling/update_order.rs
       - src/calling/vaapi.rs
       - src/calling/vaapi_h264.rs
       - src/calling/vaapi_h264_dec.rs
@@ -507,9 +519,13 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          sh tools/ci/apt-install.sh install -y -q --no-install-recommends python3
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends python3 rustfmt rust-clippy
       - name: This workflow's paths cover every file the fuzz targets reach
         run: python3 tools/ci/fuzz_replay_paths.py --check
+      # fuzz/ is a workspace of its own, so CI's Format and Clippy jobs don't
+      # see it (TASK-1252).
+      - name: The fuzz crate is formatted
+        run: cargo fmt --manifest-path fuzz/Cargo.toml --check
       # Saved from main only: a pull request's cache can't be restored by any
       # other pull request, and one per pull request (533 MB each) pushed the
       # repository's caches over their 10 GB limit (TASK-0668).
@@ -520,3 +536,6 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Replay the seeds and regression inputs
         run: cargo test --locked --manifest-path fuzz/Cargo.toml --features video --test replay
+      - name: Clippy of the fuzz crate
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --manifest-path fuzz/Cargo.toml --features video --all-targets -- -D warnings

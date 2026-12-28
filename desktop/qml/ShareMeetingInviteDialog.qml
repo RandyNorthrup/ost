@@ -31,7 +31,7 @@ Popup {
     width: 600; height: 400
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    Overlay.modal: Rectangle { color: root.th.dialogScrim }
 
     readonly property string firstName: String(organizer || "").split(" ")[0]
     // (An all-day event's dates are floating: its own day, not the UTC

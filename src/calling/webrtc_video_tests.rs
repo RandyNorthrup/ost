@@ -444,6 +444,97 @@ fn an_i420_frame_scales_each_plane_on_its_own() {
     assert!(v.iter().all(|&p| p == 200));
 }
 
+/// The mean of the area each output pixel covers, in floating point.
+fn area_means(src: &[u8], (w, h): (usize, usize), (nw, nh): (usize, usize)) -> Vec<u8> {
+    // A side's source pixels under output pixel `i`, each with its share.
+    let shares = |i: usize, len: usize, n: usize| {
+        let (from, to) = (
+            i as f64 * len as f64 / n as f64,
+            (i + 1) as f64 * len as f64 / n as f64,
+        );
+        (from as usize..(to.ceil() as usize).min(len))
+            .map(|k| {
+                (
+                    k,
+                    (to.min(k as f64 + 1.0) - from.max(k as f64)) / (to - from),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let cols: Vec<_> = (0..nw).map(|x| shares(x, w, nw)).collect();
+    let mut out = Vec::with_capacity(nw * nh);
+    for y in 0..nh {
+        let rows = shares(y, h, nh);
+        for col in &cols {
+            let mut sum = 0.0;
+            for &(r, wy) in &rows {
+                for &(c, wx) in col {
+                    sum += src[r * w + c] as f64 * wy * wx;
+                }
+            }
+            out.push(sum.round() as u8);
+        }
+    }
+    out
+}
+
+/// A shrink of 2 to 4 times doesn't alias (TASK-0895): on the finest detail
+/// there is, no pixel is more than a level off its area's mean. At 1920x1080
+/// to 640x360, halving first and then bilinear sampling were up to 15
+/// (checkerboard), 43 (lines) and 36 (noise) off, bilinear sampling alone 113,
+/// 170 and 114.
+#[test]
+fn a_shrink_of_two_to_four_times_is_the_mean_of_each_area() {
+    type Pixel = fn(usize, usize) -> u8;
+    for (w, h, nw, nh) in [
+        (1920, 1080, 640, 360),
+        (1280, 720, 400, 226),
+        (2560, 1440, 960, 540),
+        // Both ends of the range, and odd sizes.
+        (200, 201, 100, 100),
+        (400, 400, 100, 100),
+        (301, 171, 101, 57),
+        (7, 5, 3, 2),
+        (3, 3, 1, 1),
+    ] {
+        let pictures: [(&str, Pixel); 4] = [
+            (
+                "checkerboard",
+                |x, y| if (x + y) % 2 == 0 { 0 } else { 255 },
+            ),
+            ("columns", |x, _| if x % 2 == 0 { 0 } else { 255 }),
+            ("rows", |_, y| if y % 2 == 0 { 0 } else { 255 }),
+            ("noise", |x, y| {
+                ((y * 2560 + x).wrapping_mul(2654435761) >> 13) as u8
+            }),
+        ];
+        for (name, pixel) in pictures {
+            let src: Vec<u8> = (0..w * h).map(|i| pixel(i % w, i / w)).collect();
+            let mut out = Vec::new();
+            scale_plane(&src, w, h, nw, nh, &mut out);
+            let want = area_means(&src, (w, h), (nw, nh));
+            assert_eq!(out.len(), want.len());
+            let worst = out.iter().zip(&want).map(|(a, b)| a.abs_diff(*b)).max();
+            assert!(worst <= Some(1), "{w}x{h} -> {nw}x{nh} {name}: {worst:?}");
+        }
+    }
+}
+
+/// Its weights always sum to one, up to the last column and row: white stays
+/// white at every width and height in the range.
+#[test]
+fn a_shrink_of_two_to_four_times_keeps_white_white() {
+    for n in 1..=64usize {
+        for len in 2 * n..=4 * n {
+            for (w, h, nw, nh) in [(len, 3, n, 1), (3, len, 1, n)] {
+                let mut out = Vec::new();
+                scale_plane(&vec![255u8; w * h], w, h, nw, nh, &mut out);
+                assert_eq!(out, vec![255u8; nw * nh], "{w}x{h} -> {nw}x{nh}");
+            }
+        }
+    }
+}
+
 #[test]
 fn one_to_one_camera_keeps_the_fixed_rate_while_the_estimate_is_at_its_start() {
     let mut cap = EstimateCap::new(true);
@@ -1091,4 +1182,170 @@ fn a_filling_sender_ends_when_its_camera_goes() {
     sent_so_far(&mut tx);
     assert!(tx.out.try_recv().is_err());
     assert!(!tx.stop.load(Ordering::Relaxed));
+}
+
+/// The RTP sequence number of `p`.
+fn seq_of(p: &[u8]) -> u16 {
+    u16::from_be_bytes([p[2], p[3]])
+}
+
+/// TASK-1220: while the call is held its pictures are dropped before they
+/// are encoded or numbered, however many come: the first packet after the
+/// hold is numbered right after the last one before it (a long hold would
+/// otherwise skip more numbers than SRTP's rollover guess bridges, and our
+/// video wouldn't come back), and it starts a keyframe. Through SRTP, a
+/// receiver that saw the packets before the hold opens it.
+#[test]
+fn a_held_calls_pictures_use_up_no_sequence_numbers() {
+    let held = Arc::new(AtomicBool::new(false));
+    let mut tx = start_sender_with(
+        TEST_CFG,
+        0x5EED,
+        SendControl::for_call_held(false, false, held.clone()),
+    );
+    let mut before = tx.frame(frame(0, W, H));
+    before.extend(tx.frame(frame(1, W, H)));
+    let last = seq_of(before.last().unwrap());
+
+    held.store(true, Ordering::Relaxed);
+    // Several thousand pictures, a millisecond apart: over three seconds,
+    // past many of the pacer's slots (each would have been encoded).
+    for n in 0..3000u32 {
+        tx.frames
+            .as_ref()
+            .unwrap()
+            .send(frame(n as u8, W, H))
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // Its repeat of a still picture is dropped too.
+    std::thread::sleep(Duration::from_millis(400));
+    let mut during = Vec::new();
+    while let Ok(p) = tx.out.try_recv() {
+        during.push(seq_of(&p));
+    }
+    assert!(
+        during.is_empty(),
+        "sent while held: {} packets",
+        during.len()
+    );
+
+    held.store(false, Ordering::Relaxed);
+    let after = tx.frame(frame(9, W, H));
+    assert_eq!(
+        seq_of(&after[0]).wrapping_sub(last),
+        1,
+        "numbers used up while held"
+    );
+    let mut depack = Depacketizer::default();
+    let mut dec = super::super::codec::H264Decoder::new().unwrap();
+    assert_eq!(
+        decode(&mut depack, &mut dec, &after).map(|d| d.2),
+        Some(true),
+        "a keyframe first"
+    );
+
+    let (ours, theirs) = (srtp_material(41), srtp_material(42));
+    let mut send = super::super::srtp::SrtpStreams::new(&ours, &theirs).unwrap();
+    let mut recv = super::super::srtp::SrtpStreams::new(&theirs, &ours).unwrap();
+    for p in before.iter().chain(&after) {
+        let sealed = send.protect(p).unwrap();
+        assert_eq!(&recv.unprotect(&sealed).unwrap(), p, "packet {}", seq_of(p));
+    }
+    tx.finish();
+}
+
+/// TASK-1220: a held 1:1 camera's gaps aren't filled. The camera keeps
+/// giving pictures at 15 fps while the call is held; none of them, and
+/// none of the fill's repeats of the last one, goes out: the hold's gate
+/// comes before the fill's own send as before the camera's.
+#[test]
+fn a_held_one_to_one_camera_sends_no_fill() {
+    let held = Arc::new(AtomicBool::new(false));
+    let cfg = SendConfig {
+        preview: None,
+        effects: false,
+        ..CAMERA
+    };
+    let mut tx = start_sender_with(
+        cfg,
+        0xF112,
+        SendControl::for_call_held(false, false, held.clone()),
+    );
+    feed_at(&mut tx, 15.0, 0.5);
+    std::thread::sleep(Duration::from_millis(100));
+    sent_so_far(&mut tx);
+    // Held just after a camera picture went (it goes first: on a busy
+    // machine its encoding takes a while), then a camera gap of three
+    // frames, where its fill is due after one and a half.
+    tx.frame(frame(1, W, H));
+    let until = Instant::now() + Duration::from_secs(2);
+    let mut went = 0;
+    while went == 0 && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(2));
+        went = sent_so_far(&mut tx);
+    }
+    assert!(went > 0, "the picture before the hold");
+    held.store(true, Ordering::Relaxed);
+    std::thread::sleep(Duration::from_millis(100));
+    let (given, sent, _) = feed_at(&mut tx, 15.0, 1.0);
+    assert_eq!(sent, 0, "{sent} pictures sent while held ({given} given)");
+    tx.finish();
+}
+
+/// TASK-1220: nothing from before a hold goes out after it. A camera held
+/// in a gap and resumed: no picture leaves until the camera gives a new one
+/// (that one a keyframe), neither the repeat of a still picture nor a 1:1
+/// camera's fill sending the last one from before the hold. The repeat
+/// keeps its picture through any hold, so that part holds whatever the
+/// timing; the fill's shows only in a hold shorter than its gap.
+#[test]
+fn nothing_from_before_a_hold_goes_out_after_it() {
+    let one_to_one = SendConfig {
+        preview: None,
+        effects: false,
+        ..CAMERA
+    };
+    // Each hold long enough for the loop to take the picture given in it,
+    // and short enough to end before the repeat (300 ms after the last
+    // picture) or the fill (half a frame past the next one) is due.
+    for (what, hold, cfg) in [("repeat", 100, TEST_CFG), ("fill", 25, one_to_one)] {
+        let held = Arc::new(AtomicBool::new(false));
+        let mut tx = start_sender_with(
+            cfg,
+            0x0DD5,
+            SendControl::for_call_held(false, false, held.clone()),
+        );
+        tx.frame(frame(1, W, H));
+        // Held, a picture dropped there, and resumed, inside the gap.
+        held.store(true, Ordering::Relaxed);
+        tx.frames.as_ref().unwrap().send(frame(2, W, H)).unwrap();
+        std::thread::sleep(Duration::from_millis(hold));
+        held.store(false, Ordering::Relaxed);
+        // Past the repeat's 300 ms and the fill's gaps.
+        std::thread::sleep(Duration::from_millis(700));
+        assert_eq!(
+            sent_so_far(&mut tx),
+            0,
+            "{what}: a picture from before the hold went out after it"
+        );
+        let after = tx.frame(frame(3, W, H));
+        let mut depack = Depacketizer::default();
+        let mut dec = super::super::codec::H264Decoder::new().unwrap();
+        assert_eq!(
+            decode(&mut depack, &mut dec, &after).map(|d| d.2),
+            Some(true),
+            "{what}: the new picture is a keyframe"
+        );
+        tx.finish();
+    }
+}
+
+/// SRTP keys from `seed`.
+fn srtp_material(seed: u8) -> super::super::srtp::SrtpKeyingMaterial {
+    super::super::srtp::SrtpKeyingMaterial {
+        master_key: std::array::from_fn(|i| seed.wrapping_add(i as u8)),
+        master_salt: std::array::from_fn(|i| seed.wrapping_mul(7).wrapping_add(i as u8)),
+        tag: 1,
+    }
 }

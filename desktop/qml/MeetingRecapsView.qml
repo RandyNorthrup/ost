@@ -388,7 +388,7 @@ Rectangle {
                                         x: 4; anchors.verticalCenter: parent.verticalCenter; width: 32; height: 32
                                         opacity: hr.picked || hr.hot || pbh.hovered || activeFocus ? (hr.block ? 0.45 : 1) : 0
                                         Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.InOutQuad } }
-                                        activeFocusOnTab: root.copilot
+                                        activeFocusOnTab: root.copilot || pickBox.activeFocus
                                         Rectangle {
                                             x: 8; y: 8; width: 16; height: 16; radius: 2
                                             color: hr.picked ? (pbh.hovered ? root.th.brandHover : root.th.brand) : "transparent"
@@ -1433,11 +1433,11 @@ Rectangle {
     Popup {
         id: recapLearn
         parent: Overlay.overlay
-        modal: true; padding: 24.67
+        modal: true; focus: true; padding: 24.67
         anchors.centerIn: Overlay.overlay
         width: 676
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
         contentItem: Column {
             spacing: 8
             Item { width: parent.width; height: 28
@@ -1512,11 +1512,11 @@ Rectangle {
         id: qrDialog
         property string rows: ""
         parent: Overlay.overlay
-        modal: true; padding: 24
+        modal: true; focus: true; padding: 24
         anchors.centerIn: Overlay.overlay
         width: Math.min(600, (parent ? parent.width : 600) - 48)
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
         contentItem: Column {
             spacing: 8
             Item { width: parent.width; height: 31.3
@@ -1601,7 +1601,7 @@ Rectangle {
         // meeting's masking tightens. TASK-0642.)
         property bool keepOnMasking: true
         parent: Overlay.overlay
-        modal: true; padding: 37
+        modal: true; focus: true; padding: 37
         x: 32; y: 17
         width: parent.width - 64; height: parent.height - 34
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }

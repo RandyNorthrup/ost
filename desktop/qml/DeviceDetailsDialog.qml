@@ -50,7 +50,7 @@ Popup {
     width: 720; height: 640; padding: 0
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-    Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
+    Overlay.modal: Rectangle { color: root.th.dialogScrim }
 
     function show(d) {
         device = d; info = null; error = ""; quantity = 1
@@ -121,7 +121,7 @@ Popup {
                         id: shareBtn
                         width: 40; height: 32; radius: 4
                         color: shareHover.hovered ? root.th.menuHover : "transparent"
-                        Row { anchors.centerIn: parent; spacing: 2; FluentIcon { name: "share-20"; size: 20; color: root.th.textStrong } FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-16"; size: 16; color: root.th.textStrong } }
+                        Row { anchors.centerIn: parent; spacing: 2; FluentIcon { name: "share-20"; size: 20; color: root.th.onFill(shareBtn, root.th.textStrong) } FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-16"; size: 16; color: root.th.onFill(shareBtn, root.th.textStrong) } }
                         HoverHandler { id: shareHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: { shareMenu.parent = shareBtn; shareMenu.y = shareBtn.height + 4; shareMenu.open() } }
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Share")
@@ -281,7 +281,7 @@ Popup {
         id: closeBtn
         x: 667.3; y: 20.7; width: 32; height: 31.3; radius: 4
         color: closeHover.hovered ? root.th.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.textStrong }
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(closeBtn, root.th.textStrong) }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.close() }
         Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")

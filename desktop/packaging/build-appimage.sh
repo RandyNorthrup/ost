@@ -200,6 +200,14 @@ fi
 # bundled one (desktop/src/qt_env.rs; checked after --check-web below).
 (cd "$SRC" && CARGO_TARGET_DIR="$TARGET" PKG_CONFIG_PATH="$FF/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" \
   OST_BUNDLED_QT=1 cargo build --release --locked -p ost-desktop)
+# APPIMAGE_COMPILE_ONLY=1 stops here: reproducible.yml compiles ost-desktop
+# this way beside the .deb (TASK-1036), then runs this script again with
+# QT_PREFIX and FFMPEG_PREFIX set to this work dir's qt/ and ffmpeg/, which
+# finds the build done and only deploys.
+if [ "${APPIMAGE_COMPILE_ONLY:-}" = 1 ]; then
+  echo "build-appimage.sh: ost-desktop compiled in $TARGET (APPIMAGE_COMPILE_ONLY=1, nothing deployed)"
+  exit 0
+fi
 OST_DESKTOP=$TARGET/release/ost-desktop
 TEAMS_CLI=${TEAMS_CLI:-${CARGO_TARGET_DIR:-$SRC/target}/release/teams-cli}
 [ -x "$TEAMS_CLI" ] || { echo "error: no teams-cli at $TEAMS_CLI (cargo build --release --bin teams-cli --features audio)" >&2; exit 1; }

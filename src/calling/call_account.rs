@@ -23,8 +23,8 @@
 //! the call's account and ends after another account signed in isn't
 //! saved (`oauth`'s session: a sign-in starts a new one) and isn't handed
 //! to the call (the store is read again, with its account, after it). A
-//! renewal runs as a task of its own: a request dropped meanwhile leaves it
-//! running to its save ([`renew_to_the_end`]).
+//! renewal runs to its save even when the request that asked for it is
+//! dropped meanwhile (`oauth`'s `to_its_save`).
 
 use crate::auth::{StoredToken, TokenStore};
 use crate::config::Config;
@@ -148,8 +148,8 @@ impl CallKey {
             }
         });
         let renewed = match lapsed {
-            Some(true) => Some(renew_to_the_end(crate::auth::oauth::refresh()).await),
-            Some(false) => Some(renew_to_the_end(crate::auth::oauth::refresh_expired()).await),
+            Some(true) => Some(crate::auth::oauth::refresh().await),
+            Some(false) => Some(crate::auth::oauth::refresh_expired().await),
             None => None,
         };
         if let Some(Err(e)) = renewed {
@@ -158,6 +158,18 @@ impl CallKey {
         // (Read again with its account: another may have signed in
         // meanwhile.)
         self.skype_token_now_with_end()
+    }
+
+    /// The service refused the call's token (401): the stored sign-in is
+    /// renewed for the next request, to its save even when the call ends
+    /// meanwhile. Only while it's the call's account: another's isn't the
+    /// call's to renew.
+    pub(super) async fn renew_refused(&self) {
+        if self.is_the_store()
+            && let Err(e) = crate::auth::oauth::refresh().await
+        {
+            tracing::warn!("token renewal after a call request's 401: {e:#}");
+        }
     }
 
     /// [`Self::skype_token`], or why there is none: the request isn't
@@ -205,7 +217,7 @@ impl CallKey {
         if !super::consumer::calling_token_stale(&c) {
             return calling_token_of(&c, usable);
         }
-        if let Err(e) = renew_to_the_end(crate::auth::oauth::refresh()).await {
+        if let Err(e) = crate::auth::oauth::refresh().await {
             tracing::debug!("calling token renewal for a call request: {e:#}");
         }
         // (Read again with its account: another may have signed in
@@ -296,21 +308,6 @@ fn usable(t: Option<StoredToken>) -> Option<String> {
 /// [`usable`] with its expiry.
 fn may_go(t: Option<StoredToken>) -> Option<StoredToken> {
     t.filter(|t| !t.is_expired() && !t.token.is_empty())
-}
-
-/// A renewal of the stored sign-in run as a task of its own, and awaited: a
-/// call's request dropped meanwhile (gather's timeout, a hang-up) leaves it
-/// running to its save, so a personal account's rotated refresh token (the
-/// one used is spent) isn't lost between Azure AD's answer and the save.
-async fn renew_to_the_end<F>(renewal: F) -> Result<bool>
-where
-    F: std::future::Future<Output = Result<bool>> + Send + 'static,
-{
-    match tokio::spawn(renewal).await {
-        Ok(renewed) => renewed,
-        Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
-        Err(e) => Err(anyhow::anyhow!("the token renewal was stopped: {e}")),
-    }
 }
 
 /// A token that may still go as a last resort: present, not empty, its

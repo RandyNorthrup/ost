@@ -48,13 +48,16 @@ Column {
         for (const k in (params || {})) t = t.split("{{" + k + "}}").join(params[k]).split("{" + k + "}").join(params[k])
         return t
     }
+    /// The agent's own strings name their placeholders; OST's have %1.
+    function stepTitle(step) { return text("reasoning_iteration_title", qsTr("Step %1:", "messaging:k77q4cs63").arg(step), { iterationString: step }) }
     readonly property bool hasDuration: reasoning.duration !== null && reasoning.duration !== undefined
+    readonly property string seconds: String(Math.floor((reasoning.duration || 0) / 1000))
     readonly property string header: active ? text("reasoning_active_state", qsTr("Reasoning", "messaging:k356onxo3"))
-        : hasDuration ? text("reasoning_header", qsTr("Reasoned for {{duration}} seconds", "messaging:kbsi59914"), { duration: String(Math.floor(reasoning.duration / 1000)) })
+        : hasDuration ? text("reasoning_header", qsTr("Reasoned for %1 seconds", "messaging:kbsi59914").arg(seconds), { duration: seconds })
         : text("reasoning_header_no_duration", qsTr("Reasoning Results", "messaging:kch0t590v"))
     readonly property var steps: natural
         ? (reasoning.steps || [])
-        : (reasoning.iterations || []).map(i => ({ title: "<b>" + root.th.esc(text("reasoning_iteration_title", qsTr("Step {{iterationString}}:", "messaging:k77q4cs63"), { iterationString: (i.number + 1) + " (" + i.seconds + "s)" })) + "</b>&nbsp;" + root.th.esc(i.intents), active: i.active, substeps: [], rich: true }))
+        : (reasoning.iterations || []).map(i => ({ title: "<b>" + root.th.esc(stepTitle((i.number + 1) + " (" + i.seconds + "s)")) + "</b>&nbsp;" + root.th.esc(i.intents), active: i.active, substeps: [], rich: true }))
     /// The step being worked on (Teams shows it under the header while
     /// reasoning).
     readonly property string currentStep: { const a = (reasoning.steps || []).filter(s => s.active); return a.length ? a[a.length - 1].title : "" }
@@ -196,6 +199,7 @@ Column {
                                     }
                                     // A workflow's trigger step: its setup message.
                                     Rectangle {
+                                        id: hcFill1
                                         visible: !!stepItem.modelData.link
                                         width: Math.min(parent.width, setupRow.implicitWidth + 24); height: 32
                                         radius: 4
@@ -211,7 +215,7 @@ Column {
                                                 text: root.text("reasoning_message_link", qsTr("View workflow setup message", "messaging:k4jkg2njx"))
                                                 elide: Text.ElideRight
                                                 font.family: root.th.font; font.pixelSize: 14
-                                                color: root.th.text
+                                                color: root.th.onFill(hcFill1, root.th.text)
                                             }
                                         }
                                         HoverHandler { id: setupHover; cursorShape: Qt.PointingHandCursor }
@@ -232,6 +236,8 @@ Column {
     component Spinner20: Item {
         id: spin
         property real size: 16
+        /// Whether it turns, for the tests (an Animator's value can't be read).
+        readonly property bool turning: turn.running
         width: size; height: size
         Shape {
             anchors.fill: parent
@@ -244,7 +250,7 @@ Column {
             preferredRendererType: Shape.CurveRenderer
             ShapePath { strokeWidth: 2; strokeColor: root.th.brand; fillColor: "transparent"; capStyle: ShapePath.RoundCap
                 PathAngleArc { centerX: spin.size / 2; centerY: spin.size / 2; radiusX: spin.size / 2 - 1; radiusY: spin.size / 2 - 1; startAngle: -90; sweepAngle: 100 } }
-            RotationAnimator on rotation { from: 0; to: 360; duration: 1500; loops: Animation.Infinite; running: parent.visible }
+            RotationAnimator on rotation { id: turn; from: 0; to: 360; duration: 1500; loops: Animation.Infinite; running: spin.visible }
         }
     }
 

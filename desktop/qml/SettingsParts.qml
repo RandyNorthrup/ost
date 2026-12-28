@@ -73,7 +73,7 @@ Item {
         /// underlined: style them with text-decoration:none).
         property int subtitleFormat: Text.StyledText
         readonly property real textHeight: titleText.height + (subtitle ? subText.height : 0)
-        readonly property real controlHeight: trailingLoader.item ? (trailingLoader.item.height <= 20 ? 36 : trailingLoader.item.height) : 0
+        readonly property real controlHeight: trailingLoader.item ? ((trailingLoader.item as Item).height <= 20 ? 36 : (trailingLoader.item as Item).height) : 0
         readonly property real headerHeight: Math.max(minHeader, textHeight, isNaN(trailingTop) ? controlHeight : 0)
         /// The gap from the header to the body: 16, Teams' usual; 28 over a
         /// row of picture choices, 10.6 over a lone dropdown.
@@ -137,7 +137,7 @@ Item {
             // reading the Loader's height here re-entered this binding as
             // setting y resized the Loader, "Binding loop detected for
             // property y", TASK-0443.)
-            y: isNaN(card.trailingTop) ? card.pad + (card.headerHeight - (item ? item.height : 0)) / 2 : card.trailingTop
+            y: isNaN(card.trailingTop) ? card.pad + (card.headerHeight - (item ? (item as Item).height : 0)) / 2 : card.trailingTop
             sourceComponent: card.trailing
         }
         // Stacked, the control stretches to the card's end (its own width
@@ -207,7 +207,7 @@ Item {
         property bool stateLabel: true
         signal toggled(bool on)
         width: 40 + (stateLabel ? 12 + stateText.implicitWidth : 0); height: 20
-        activeFocusOnTab: usable
+        activeFocusOnTab: usable || tg.activeFocus
         Keys.onSpacePressed: if (usable) toggled(!on)
         // Teams' focus outline (a 2 px strokeFocus2 edge 9 px around the
         // state text and the switch, radius 4), as Customize app bar shows
@@ -332,8 +332,6 @@ Item {
         /// Where the label wraps (Teams' 332.3 beside a dropdown), else the
         /// row's width.
         property real labelWidth: NaN
-        /// The label's theme colour (Fluent's Checkbox, see below).
-        readonly property string labelTone: !usable ? "disabled" : checked || ctap.pressed ? "text" : ch.hovered ? "textStrong" : "textSecondary"
         /// The gap under the 32 px checkbox; a card's last row drops it.
         readonly property real trailingGap: Math.max(0, rowHeight - 32)
         signal toggled(bool on)
@@ -344,13 +342,13 @@ Item {
         // TASK-0676): NeutralForeground3 unchecked, Foreground2 under the
         // pointer, Foreground1 pressed or checked.
         Text { id: labelText; x: 28; y: 6; width: isNaN(cr.labelWidth) ? parent.width - 28 : cr.labelWidth; textFormat: Text.PlainText; text: cr.label; wrapMode: Text.Wrap; font.family: cr.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme[cr.labelTone] }
+            color: !cr.usable ? cr.th.disabled : cr.checked || ctap.pressed ? cr.th.text : ch.hovered ? cr.th.textStrong : cr.th.textSecondary }
         Text { id: subText; visible: !!cr.sublabel; x: 28; y: labelText.y + labelText.height; width: parent.width - 28; textFormat: Text.PlainText; text: cr.sublabel; wrapMode: Text.Wrap; font.family: cr.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: cr.th.textSecondary }
         HoverHandler { id: ch; cursorShape: cr.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { id: ctap; enabled: cr.usable; onTapped: cr.toggled(!cr.checked) }
         // Keyboard: Tab reaches it, Space toggles; Fluent's 2 px focus
         // outline around the box and its label.
-        activeFocusOnTab: usable
+        activeFocusOnTab: usable || cr.activeFocus
         Keys.onSpacePressed: if (usable) toggled(!checked)
         Rectangle {
             visible: cr.activeFocus
@@ -392,7 +390,7 @@ Item {
         Dot { y: 8; checked: rr.checked; hovered: rh.hovered; opacity: rr.usable ? 1 : 0.4 }
         Column {
             x: 28; y: 6; width: parent.width - 28
-            Text { id: rrLabel; width: parent.width; textFormat: Text.PlainText; text: rr.label; font.family: rr.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme[!rr.usable ? "disabled" : rr.checked || rtap.pressed ? "text" : rh.hovered ? "textStrong" : "textSecondary"] }
+            Text { id: rrLabel; width: parent.width; textFormat: Text.PlainText; text: rr.label; font.family: rr.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: !rr.usable ? rr.th.disabled : rr.checked || rtap.pressed ? rr.th.text : rh.hovered ? rr.th.textStrong : rr.th.textSecondary }
             Text { visible: !!rr.sublabel; width: parent.width; textFormat: Text.PlainText; text: rr.sublabel; wrapMode: Text.Wrap; font.family: rr.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: rr.usable ? rr.th.textSecondary : rr.th.disabled }
         }
         HoverHandler { id: rh; enabled: rr.usable; cursorShape: Qt.PointingHandCursor }
@@ -401,7 +399,7 @@ Item {
         TapHandler { id: rtap; enabled: rr.usable; onTapped: rr.picked() }
         // Keyboard: Tab reaches it, Space picks; Fluent's 2 px focus outline
         // around the radio and its label.
-        activeFocusOnTab: usable
+        activeFocusOnTab: usable || rr.activeFocus
         Keys.onSpacePressed: if (usable) picked()
         Rectangle {
             visible: rr.activeFocus

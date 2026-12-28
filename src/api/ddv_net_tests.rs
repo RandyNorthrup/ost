@@ -290,6 +290,52 @@ async fn connect_stream_events_and_disconnect_as_teams_does() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The viewer is asked straight at the address the user entered, whatever
+/// proxy the environment names: that one gets no connection. (A process of
+/// its own, since the environment is the process's.)
+#[test]
+fn the_viewer_is_reached_without_the_environments_proxy() {
+    let viewer = Viewer::start();
+    // (It answers 200 too, so a request sent through it would look fine.)
+    let proxy = Viewer::start();
+    let through = format!("http://{}", proxy.addr);
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "api::ddv::net_tests::behind_a_proxy_child",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env("HTTP_PROXY", &through)
+        .env("http_proxy", &through)
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
+        .env("OST_TEST_VIEWER", viewer.connection_string())
+        .output()
+        .unwrap();
+    let asked = |v: &Viewer| -> Vec<String> {
+        let seen = v.seen().into_iter();
+        seen.map(|s| format!("{} {}", s.method, s.path)).collect()
+    };
+    assert_eq!(asked(&proxy), Vec::<String>::new(), "the proxy was asked");
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{said}");
+    // The connection's GET and empty POST, then the event.
+    assert_eq!(asked(&viewer), ["GET /", "POST /", "POST /"]);
+    assert_eq!(viewer.events().len(), 1);
+}
+
+#[tokio::test]
+#[ignore = "run by the_viewer_is_reached_without_the_environments_proxy, in a child process"]
+async fn behind_a_proxy_child() {
+    let viewer = std::env::var("OST_TEST_VIEWER").unwrap();
+    let base = parse_connection_string(&viewer).unwrap();
+    wire::handshake(&base).await.unwrap();
+    wire::send(&viewer, 1, "Ost.Proxy", &serde_json::json!({}))
+        .await
+        .unwrap();
+}
+
 #[test]
 fn records_carry_every_field_as_text() {
     let r = wire::record(

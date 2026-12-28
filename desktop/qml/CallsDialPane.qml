@@ -475,6 +475,7 @@ Flickable {
     property var audio: ({ inputs: [], outputs: [], groups: [] })
     property int deviceTick: 0
     function refreshDevices() { audio = JSON.parse(Backends.call.audioDevices()) }
+    Connections { target: Backends.call; enabled: root.visible; function onAudioDevicesRevChanged() { root.refreshDevices() } }
     readonly property string micNow: { deviceTick; audio; const m = Backends.settings.setting("micDevice"); return m && m !== "default" ? m : (audio.defaultInput || "") }
     readonly property string speakerNow: { deviceTick; audio; const s = Backends.settings.setting("speakerDevice"); return s && s !== "default" ? s : (audio.defaultOutput || "") }
     readonly property var groupNow: (audio.groups || []).find(g => g.mic === micNow && g.speaker === speakerNow) || null

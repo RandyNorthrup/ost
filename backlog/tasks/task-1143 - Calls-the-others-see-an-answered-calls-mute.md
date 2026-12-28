@@ -1,11 +1,11 @@
 ---
 id: TASK-1143
 title: 'Calls: the others see an answered call''s mute'
-status: In Progress
+status: Done
 assignee:
   - '@calls-agent'
 created_date: '2026-12-25T12:06:00Z'
-updated_date: '2026-12-25T23:54:00Z'
+updated_date: '2026-12-26T14:05:00Z'
 labels:
   - calls
   - parity
@@ -23,9 +23,9 @@ Steps: find, from Teams' code and from OST's own answered calls, where the answe
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Where an answered call's mute is told is named with evidence (Teams' code and an answered call's acknowledgement)
-- [ ] #2 An answered call tells its mute and unmute as a placed call does, and a mute clicked while the call connected is told once it is up; net tests show each request
-- [ ] #3 Live with Teams on the other side: mute, unmute, and a mute clicked before the answer went out each show on the other side's tile as in a Teams-to-Teams call
+- [x] #1 Where an answered call's mute is told is named with evidence (Teams' code and an answered call's acknowledgement)
+- [x] #2 An answered call tells its mute and unmute as a placed call does, and a mute clicked while the call connected is told once it is up; net tests show each request
+- [x] #3 Live with Teams on the other side: mute, unmute, and a mute clicked before the answer went out each show on the other side's tile as in a Teams-to-Teams call
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -44,4 +44,16 @@ Steps: find, from Teams' code and from OST's own answered calls, where the answe
 A runner's order for leg C (#3): accept_call sets the state to "connecting" about 15 lines before the call's mute begins (begin_mute, set_call_muted), in one synchronous turn, so a callStateChanged handler at "connecting" still reads the previous call's mute and a toggleMute there changes nothing; click from the next turn (Qt.callLater), and count a try only when callMuted before the click is the new call's start value. live1143c (2026-12-25) clicked inside that turn, on a build without c7a224e88, and counts for nothing.
 
 #3, why a mute can't be clicked before the answer goes out: OST offers no mute while a call rings. The ringing toast has only Accept with video, Accept with audio and Decline (NotificationBanners.qml, the CallButton row). The call window shows only while the call is calling, connecting, connected or parked (Main.qml, `shown:`), and Ctrl+Shift+M is the shortcut of that window's Mic button (CallWindow.qml). A HID headset's mute is off while it is hooked, and a ringing call counts as hooked, as in Teams' appState (backend_calling.rs, `headset_state`). So the earliest mute there is the one clicked while an answered call connects; that is the moment #3 checks live.
+
+#3 ticked. live1143e, 2026-12-26 10:40-10:48 UTC: OST on linuxlt as OST Test 3 (harness build of #1034's head 14ad26e85, which holds c7a224e88, ef735b094 and 9be56a0ec; the rebased head fb1d22578 changes only a test fixture), called by Teams desktop 26334.1708.5530.6563 on testpc1 as OST Test 1. Each try clicks Mute in the turn after the call's own change to "connecting"; a moment counts when OST's shown mute and the caller's roster tile agree, 8-10 s after each step. Three tries: C1 after OST started, C2 after a call that ended muted, C3 after one that ended unmuted. Evidence: ~/.cache/ost-agents/calls/t1143/live/out/r-20261226T104005Z (observed1143e.txt, the tile screenshots) and slote/steps.log. On test1's tile: a mute clicked while the answer connected showed muted (3 of 3), each unmute showed unmuted (4 of 4) and each mute showed muted again (3 of 3); 10 of 10 moments valid and agreeing. #1 and #2 are ticked below, with #1034's code on main (17c03434c).
+
+Built so far (#1034): an answered call tells the conversation its endpoint state, through the attach's conversation link updateEndpointState, when it accepts and on each mute and unmute. One teller per call sends the latest state, one request at a time (src/calling/endpoint_state.rs, incoming.rs). A call answered without the link sends nothing and logs it.
+- #1: Teams' callee does the same in its calling code: on accepting (evaluateEndpointStatesForAccept) and on each mute and unmute (updateEndpointStateForMute). OST's answered call gets it acknowledged: live1143e's log (r-20261226T104005Z/ost-C1.log) lists updateEndpointState among the attach's conversation links, and 'Endpoint state: HTTP 200 OK' after each click.
+- #2: calling::incoming::net_tests::answered_mute_told_in_teams_body, answered_mute_told_last_after_quick_clicks, answered_mute_told_for_hold_and_no_audio_as_a_placed_calls, answered_mute_told_nowhere_without_the_link and answered_mute_told_after_a_request_that_never_answers; backend::join_audio_tests::answered_mute_told_for_a_click_while_answering, answered_mute_told_on_each_click and answered_mute_told_unmuted_when_stored. Drills t1-t7 red at their own tests. Evidence: #1034's runs at ed53b21de, on the branch merged with main 422bc6446: tests 51948254417, clippy 51948254346; the drill set of 2026-12-26 (47 drills in 12 groups, each red at its own test, listed in #1034's description).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+In a call OST answered, the others now see its mute: the answered call tells the conversation its endpoint state on accepting and on each mute and unmute, as Teams' callee does, including a mute clicked while it connected. Net tests for each request, and live on Teams' tile (2026-12-26). #1034.
+<!-- SECTION:FINAL_SUMMARY:END -->

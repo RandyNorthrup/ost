@@ -6,6 +6,8 @@ import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
 
 // The clip recorder's effect drawers, as Microsoft Stream's camera shows
 // them inside Teams (measured on winpc 2026-11-20; Stream's chunks for the
@@ -80,11 +82,102 @@ Item {
     Connections {
         target: panels.fx
         function onDrawerChanged() {
+            // (Before the search box takes them: the keyboard was in the
+            // drawer that goes, so it goes back to what had it.)
+            if (panels.keysIn() && panels.outside && panels.outside.visible) panels.outside.forceActiveFocus(Qt.OtherFocusReason)
             // The search box takes the keys at once, as Stream's does.
             if (panels.fx.drawer === "backdrop") { panels.loadBackdrops(); bdSearch.focusField() }
             else if (panels.fx.drawer === "stickers") { panels.loadStickers(); stSearch.focusField() }
         }
     }
+
+    // ---- The keyboard (TASK-0857) ----
+    // Stream's order isn't measured: reading order. A row of tabs, a
+    // carousel and a grid are one Tab stop each, with the arrows inside.
+    // Esc goes back from See more, then closes the drawer; the focus is
+    // back on what had it before the drawer.
+    property Item outside: null
+    function keysIn() { return FocusWithin.within(panels.Window.activeFocusItem, panels) }
+    Connections {
+        target: panels.Window.window
+        function onActiveFocusItemChanged() {
+            // (Not the window's own item, which has the focus for a moment
+            // while pictures are made anew.)
+            const it = panels.Window.activeFocusItem
+            if (it && it !== panels.Window.contentItem && !panels.keysIn()) panels.outside = it
+        }
+    }
+    Keys.onEscapePressed: e => {
+        if (fx.drawer === "") e.accepted = false
+        else if (fx.drawer === "backdrop" && bdMore !== "") { bdSearch.focusField(); bdMore = "" }
+        else if (fx.drawer === "stickers" && stickerMore !== "") { stSearch.focusField(); stickerMore = "" }
+        else fx.drawer = ""
+    }
+    /// The stops of a grid in order: its visible items with a `gridStop`.
+    function stopsIn(it) {
+        let out = []
+        for (const c of it.children) if (c.visible) out = c.gridStop === true ? out.concat([c]) : out.concat(stopsIn(c))
+        return out
+    }
+    function onStop(group, it) { group.last = it; it.forceActiveFocus(Qt.TabFocusReason) }
+    /// Tab into a grid: on the stop left, or the first.
+    function enter(group) {
+        const s = stopsIn(group)
+        if (s.length) onStop(group, s.includes(group.last) ? group.last : s[0])
+    }
+    /// A key in a grid of any shape: Left / Right in order, Up / Down to the
+    /// nearest stop of the next row, Home / End. Whether it was taken.
+    function moveIn(group, e) {
+        if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return false
+        const s = stopsIn(group), at = s.findIndex(x => x.activeFocus)
+        if (at < 0) return false
+        if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) {
+            if (KeyPress.acts(e)) s[at].Accessible.pressAction()
+            return true
+        }
+        if (e.key === Qt.Key_Left || e.key === Qt.Key_Right) { onStop(group, s[Math.max(0, Math.min(s.length - 1, at + (e.key === Qt.Key_Right ? 1 : -1)))]); return true }
+        if (e.key === Qt.Key_Home || e.key === Qt.Key_End) { onStop(group, s[e.key === Qt.Key_Home ? 0 : s.length - 1]); return true }
+        if (e.key !== Qt.Key_Up && e.key !== Qt.Key_Down) return false
+        const down = e.key === Qt.Key_Down ? 1 : -1
+        const from = s[at].mapToItem(group, s[at].width / 2, s[at].height / 2)
+        let best = null, dy = 0, dx = 0
+        for (const x of s) {
+            const p = x.mapToItem(group, x.width / 2, x.height / 2)
+            const y = (p.y - from.y) * down, w = Math.abs(p.x - from.x)
+            if (y < x.height / 2 || best && (y > dy + 1 || y > dy - 1 && w >= dx)) continue
+            best = x; dy = y; dx = w
+        }
+        if (best) onStop(group, best)
+        return true
+    }
+    /// Scrolls what has the focus into view in the Flickables it is in, at
+    /// once (`glide` off: their buttons' slide isn't for the arrows).
+    function reveal(it) {
+        for (let p = it.parent; p && p !== panels; p = p.parent) {
+            if (p.glide === undefined) continue
+            const a = it.mapToItem(p.contentItem, 0, 0)
+            p.glide = false
+            if (a.x < p.contentX || a.x + it.width > p.contentX + p.width) p.contentX = Math.max(0, Math.min(p.contentWidth - p.width, a.x < p.contentX ? a.x - 4 : a.x + it.width + 4 - p.width))
+            if (a.y < p.contentY || a.y + it.height > p.contentY + p.height) p.contentY = Math.max(0, Math.min(p.contentHeight - p.height, a.y < p.contentY ? a.y - 4 : a.y + it.height + 4 - p.height))
+            p.glide = true
+        }
+    }
+    // Fluent's keyboard outline: strokeFocus2 with strokeFocus1 inside it, as
+    // the tiles are pictures of any colour and a selected one has a dark edge.
+    component Ring: Rectangle {
+        property real corner: 4
+        property real out: 0
+        /// What it is drawn on (Theme.focusRing): its item, or the page
+        /// round it.
+        property var over: out > 0 ? null : parent
+        visible: parent.activeFocus
+        onVisibleChanged: if (visible) panels.reveal(parent)
+        anchors.fill: parent; anchors.margins: -out
+        radius: corner; color: "transparent"
+        border.width: 2; border.color: panels.th.focusRing(over)
+        Rectangle { anchors.fill: parent; anchors.margins: 2; radius: Math.max(0, parent.corner - 2); color: "transparent"; border.width: 1; border.color: panels.th.pick("#FFFFFF", "#000000", "#000000") }
+    }
+    function revealFocus() { if (keysIn()) reveal(panels.Window.activeFocusItem) }
 
     // ---- Shared pieces ----
     component SearchBox: Rectangle {
@@ -123,7 +216,10 @@ Item {
         Rectangle { anchors.fill: parent; radius: 8; color: "transparent"; border.width: tile.selected ? 2.67 : 0; border.color: panels.th.hc("#242424", "#1AEBFF") }
         HoverHandler { id: tHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: tile.clicked() }
-        ToolTip.visible: tHover.hovered; ToolTip.delay: 300; ToolTip.text: tile.label
+        Accessible.onPressAction: tile.clicked()
+        Accessible.selected: tile.selected
+        Ring { corner: 8 }
+        ToolTip.visible: tHover.hovered || tile.activeFocus; ToolTip.delay: 300; ToolTip.text: tile.label
         Accessible.role: Accessible.MenuItem
         Accessible.name: tile.label
     }
@@ -137,6 +233,12 @@ Item {
         FluentIcon { anchors.centerIn: parent; name: nb.next ? "chevron-right-20" : "chevron-left-20"; size: 20; color: panels.th.text }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: nb.clicked() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) nb.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) nb.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) nb.clicked() }
+        Accessible.onPressAction: nb.clicked()
+        Ring {}
         Accessible.role: Accessible.Button
         Accessible.name: nb.next ? qsTr("Next options") : qsTr("Previous options")
     }
@@ -153,6 +255,15 @@ Item {
     /// A carousel of tiles with Previous / Next and page dots.
     component Carousel: Item {
         id: car
+        // keyboard-group: its tiles are in the RovingRow below.
+        // Opened: Tab lands on the tile chosen.
+        onVisibleChanged: {
+            row.current = null; row.lastIndex = -1
+            for (let i = 0; visible && i < rep.count; i++) {
+                const t = rep.itemAt(i) as Tile
+                if (t && t.selected) row.current = t
+            }
+        }
         property alias model: rep.model
         property Component delegate
         width: parent ? parent.width : 0
@@ -163,9 +274,11 @@ Item {
             x: 24.4; width: parent.width - 48.8; height: 55.2
             contentWidth: row.width; clip: true
             boundsBehavior: Flickable.StopAtBounds
-            Behavior on contentX { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
-            Row {
+            property bool glide: true
+            Behavior on contentX { enabled: flick.glide; NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
+            RovingRow {
                 id: row
+                items: [rep]
                 y: 3.6; padding: 2
                 Repeater { id: rep; delegate: car.delegate }
             }
@@ -182,7 +295,7 @@ Item {
             x: fs.leftPadding; y: (fs.height - 4) / 2
             width: fs.availableWidth; height: 4
             Rectangle { anchors.fill: parent; radius: 2; color: panels.th.pick("#616161", "#ADADAD", "#FFFFFF") }
-            Rectangle { width: fs.visualPosition * parent.width; height: 4; radius: 2; color: panels.th.brandFill }
+            Rectangle { width: fs.visualPosition * parent.width; height: 4; radius: 2; color: panels.th.hc(panels.th.brandFill, panels.th.hcHighlight) }
         }
         handle: Rectangle {
             x: fs.leftPadding + fs.visualPosition * fs.availableWidth - 10
@@ -190,23 +303,42 @@ Item {
             width: 20; height: 20; radius: 10
             color: panels.th.surface
             border.color: panels.th.stroke; border.width: 1
-            Rectangle { anchors.centerIn: parent; width: fs.pressed ? 10 : 12; height: width; radius: width / 2; color: panels.th.brandFill }
+            Rectangle { visible: fs.visualFocus; anchors.fill: parent; anchors.margins: -3; radius: 13; color: "transparent"; border.width: 2; border.color: panels.th.focusRing(null) }
+            Rectangle { anchors.centerIn: parent; width: fs.pressed ? 10 : 12; height: width; radius: width / 2; color: panels.th.hc(panels.th.brandFill, panels.th.hcHighlight) }
         }
     }
     component SectionHead: Item {
         id: sh
         property string title
         property bool more: true
+        /// The grid under it: See more by keyboard goes on into it (the
+        /// button itself goes).
+        property Item grid: null
         signal seeMore()
+        function byKeys() { sh.seeMore(); if (sh.grid) sh.grid.forceActiveFocus(Qt.TabFocusReason) }
         width: parent ? parent.width : 0; height: 24
         Text { y: 2; textFormat: Text.PlainText; text: sh.title; font.family: panels.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: panels.th.text; Accessible.role: Accessible.Heading }
-        Row {
+        // (Not the Row itself: its outline is no part of the words' row,
+        // which would lay it out with them.)
+        Item {
+            objectName: "seeMore"
             visible: sh.more
-            anchors.right: parent.right; y: 2; spacing: 4
-            Text { text: qsTr("See more"); font.family: panels.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: panels.th.text }
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-16"; size: 16; color: panels.th.text }
+            anchors.right: parent.right; y: 2
+            width: words.width; height: words.height
+            Row {
+                id: words
+                spacing: 4
+                Text { text: qsTr("See more"); font.family: panels.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: panels.th.text }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-16"; size: 16; color: panels.th.text }
+            }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: sh.seeMore() }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) sh.byKeys() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) sh.byKeys() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) sh.byKeys() }
+            Accessible.onPressAction: sh.byKeys()
+            Ring { out: 2 }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("See more %1").arg(sh.title)
         }
@@ -235,6 +367,12 @@ Item {
         id: pg
         property var items: []
         signal picked(var it)
+        // keyboard-group: panels.moveIn: the arrows go through its stops as they lie, Home / End, Enter and Space press.
+        activeFocusOnTab: items.length > 0 || activeFocus
+        property Item last: null
+        onVisibleChanged: if (!visible) last = null
+        onActiveFocusChanged: if (activeFocus) panels.enter(pg)
+        Keys.onPressed: e => { e.accepted = panels.moveIn(pg, e) }
         width: parent ? parent.width : 0
         topPadding: 8
         Repeater {
@@ -245,6 +383,7 @@ Item {
                     model: parent.modelData
                     delegate: Item {
                         required property var modelData
+                        readonly property bool gridStop: true
                         width: modelData.w + 8.67; height: 79.9
                         Image {
                             x: 4.33; y: 3.3; width: parent.width - 8.67; height: 70
@@ -255,7 +394,9 @@ Item {
                         RoundedCorners { x: 4.33; y: 3.3; width: parent.width - 8.67; height: 70; radius: 6; background: panels.th.pick(Qt.rgba(1, 1, 1, 0.95), Qt.rgba(0.16, 0.16, 0.16, 0.95), "#000000") }
                         HoverHandler { id: gh; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: pg.picked(parent.modelData.it) }
-                        ToolTip.visible: gh.hovered; ToolTip.delay: 500; ToolTip.text: modelData.it.name
+                        Accessible.onPressAction: pg.picked(modelData.it)
+                        Ring {}
+                        ToolTip.visible: gh.hovered || activeFocus; ToolTip.delay: 500; ToolTip.text: modelData.it.name
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Add %1 backdrop.").arg(modelData.it.name)
                     }
@@ -268,6 +409,12 @@ Item {
         property var items: []
         property string category
         signal picked(var it)
+        // keyboard-group: panels.moveIn: the arrows go through its stops as they lie, Home / End, Enter and Space press.
+        activeFocusOnTab: items.length > 0 || activeFocus
+        property Item last: null
+        onVisibleChanged: if (!visible) last = null
+        onActiveFocusChanged: if (activeFocus) panels.enter(sg)
+        Keys.onPressed: e => { e.accepted = panels.moveIn(sg, e) }
         width: parent ? parent.width : 0
         topPadding: 8
         Repeater {
@@ -275,6 +422,7 @@ Item {
             delegate: Item {
                 required property var modelData
                 required property int index
+                readonly property bool gridStop: true
                 width: 61.7; height: 59.9
                 Image {
                     id: stImg
@@ -286,7 +434,9 @@ Item {
                 }
                 HoverHandler { id: sth; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: sg.picked(parent.modelData) }
-                ToolTip.visible: sth.hovered; ToolTip.delay: 500; ToolTip.text: modelData.name
+                Accessible.onPressAction: sg.picked(modelData)
+                Ring {}
+                ToolTip.visible: sth.hovered || activeFocus; ToolTip.delay: 500; ToolTip.text: modelData.name
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Add %1 sticker. Sticker %2 of %3 in the category %4").arg(modelData.name).arg(index + 1).arg(sg.items.length).arg(sg.category)
             }
@@ -311,9 +461,11 @@ Item {
             SearchBox { id: bdSearch; onTextChanged: { panels.bdFound = null; panels.bdMore = ""; bdDebounce.restart() } }
             Item {
                 width: parent.width; height: 68
-                Row {
+                RovingRow {
                     x: 4.4; y: 14
+                    items: [bdTabs]
                     Repeater {
+                        id: bdTabs
                         model: [qsTr("Images"), qsTr("Videos")]
                         delegate: Rectangle {
                             required property string modelData
@@ -325,6 +477,8 @@ Item {
                             TapHandler { onTapped: panels.bdMore = parent.index === 0 ? "images" : "videos" }
                             Accessible.role: Accessible.PageTab
                             Accessible.name: qsTr("%1 tab").arg(modelData)
+                            Accessible.onPressAction: panels.bdMore = index === 0 ? "images" : "videos"
+                            Ring { corner: 8 }
                         }
                     }
                 }
@@ -334,15 +488,20 @@ Item {
                 contentHeight: bdCol.height
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
+                property bool glide: true
+                // (Rows just made are laid out after they have the focus.)
+                onContentHeightChanged: panels.revealFocus()
                 ScrollBar.vertical: ScrollBar {}
                 Column {
                     id: bdCol
                     width: parent.width - 8
                     // None, Upload, Blur.
-                    Row {
+                    RovingRow {
                         visible: panels.bdMore === "" && !bdSearch.text.length
                         topPadding: 8
+                        items: [bdActions]
                         Repeater {
+                            id: bdActions
                             model: [
                                 { label: qsTr("None"), icon: "prohibited-20", act: "none" },
                                 { label: qsTr("Upload"), icon: "image-add-20", act: "upload" },
@@ -355,24 +514,26 @@ Item {
                                 border.width: 1.33
                                 border.color: "transparent"
                                 Rectangle {
+                                    id: tileFill
                                     anchors.fill: parent; anchors.margins: 1.33; radius: 4
                                     color: abHover.hovered ? panels.th.menuHover : "transparent"
                                 }
                                 Column {
                                     anchors.centerIn: parent; spacing: 2
-                                    FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; name: backdropTile.modelData.icon; size: 20; color: panels.th.text }
-                                    Text { anchors.horizontalCenter: parent.horizontalCenter; textFormat: Text.PlainText; text: backdropTile.modelData.label; font.family: panels.th.font; font.pixelSize: 16; color: panels.th.text }
+                                    FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; name: backdropTile.modelData.icon; size: 20; color: panels.th.onFill(tileFill, panels.th.text) }
+                                    Text { anchors.horizontalCenter: parent.horizontalCenter; textFormat: Text.PlainText; text: backdropTile.modelData.label; font.family: panels.th.font; font.pixelSize: 16; color: panels.th.onFill(tileFill, panels.th.text) }
                                 }
                                 HoverHandler { id: abHover; cursorShape: Qt.PointingHandCursor }
-                                TapHandler {
-                                    onTapped: {
-                                        if (backdropTile.modelData.act === "none") panels.fx.backdrop = { kind: "none" }
-                                        else if (backdropTile.modelData.act === "blur") panels.fx.backdrop = { kind: "blur" }
-                                        else panels.uploadBackdrop()
-                                    }
+                                function press() {
+                                    if (backdropTile.modelData.act === "none") panels.fx.backdrop = { kind: "none" }
+                                    else if (backdropTile.modelData.act === "blur") panels.fx.backdrop = { kind: "blur" }
+                                    else panels.uploadBackdrop()
                                 }
+                                TapHandler { onTapped: backdropTile.press() }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: modelData.label
+                                Accessible.onPressAction: backdropTile.press()
+                                Ring {}
                             }
                         }
                     }
@@ -388,8 +549,9 @@ Item {
                             topPadding: 12
                             visible: panels.bdMore === "" || panels.bdMore === modelData.key
                             readonly property var all: panels.bdFound ? panels.bdFound[modelData.key] : modelData.key === "images" ? panels.bdImages : panels.bdVideos
-                            SectionHead { title: bdSection.modelData.title; more: panels.bdMore === "" && parent.all.length > 24; onSeeMore: panels.bdMore = parent.modelData.key }
+                            SectionHead { grid: bdGrid; title: bdSection.modelData.title; more: panels.bdMore === "" && parent.all.length > 24; onSeeMore: panels.bdMore = parent.modelData.key }
                             PictureGrid {
+                                id: bdGrid
                                 items: panels.bdMore === "" ? parent.all.slice(0, 24) : parent.all
                                 onPicked: it => panels.applyBackdrop(it)
                             }
@@ -431,11 +593,14 @@ Item {
                     x: 24.4; y: 5.4; width: parent.width - 48.8; height: 47.2
                     contentWidth: catRow.width; clip: true
                     boundsBehavior: Flickable.StopAtBounds
-                    Behavior on contentX { NumberAnimation { duration: 250 } }
-                    Row {
+                    property bool glide: true
+                    Behavior on contentX { enabled: catFlick.glide; NumberAnimation { duration: 250 } }
+                    RovingRow {
                         id: catRow
                         padding: 2
+                        items: [catTabs]
                         Repeater {
+                            id: catTabs
                             model: panels.stickerCats
                             delegate: Rectangle {
                                 required property var modelData
@@ -451,9 +616,12 @@ Item {
                                     color: parent.index === panels.stickerCat ? panels.th.text : panels.th.textSecondary
                                 }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: { panels.stickerCat = parent.index; panels.stickerMore = parent.modelData.key } }
+                                function press() { panels.stickerCat = index; panels.stickerMore = modelData.key }
+                                TapHandler { onTapped: parent.press() }
                                 Accessible.role: Accessible.PageTab
                                 Accessible.name: qsTr("%1 tab").arg(modelData.name)
+                                Accessible.onPressAction: press()
+                                Ring { corner: 8 }
                             }
                         }
                     }
@@ -466,6 +634,9 @@ Item {
                 contentHeight: stCol.height
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
+                property bool glide: true
+                // (Rows just made are laid out after they have the focus.)
+                onContentHeightChanged: panels.revealFocus()
                 ScrollBar.vertical: ScrollBar {}
                 Column {
                     id: stCol
@@ -478,8 +649,9 @@ Item {
                             width: stCol.width
                             readonly property var all: (panels.stickersFound || panels.stickers)[modelData.key] || []
                             visible: all.length > 0 && (panels.stickerMore === "" || panels.stickerMore === modelData.key)
-                            SectionHead { title: stickerSection.modelData.name; more: panels.stickerMore === "" && parent.all.length > 33; onSeeMore: panels.stickerMore = parent.modelData.key }
+                            SectionHead { grid: stGrid; title: stickerSection.modelData.name; more: panels.stickerMore === "" && parent.all.length > 33; onSeeMore: panels.stickerMore = parent.modelData.key }
                             StickerGrid {
+                                id: stGrid
                                 category: stickerSection.modelData.name
                                 items: panels.stickerMore === "" ? parent.all.slice(0, 33) : parent.all
                                 onPicked: it => panels.addSticker(it)
@@ -603,12 +775,29 @@ Item {
                     width: 27; height: 27; radius: 13.5
                     color: panels.fx.inkColor(panels.fx.inkValue)
                     border.color: "#FFFFFF"; border.width: 3
+                    Rectangle { visible: hue.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 15.5; color: "transparent"; border.width: 2; border.color: panels.th.pick("#000000", "#FFFFFF", "#1AEBFF") }
                 }
                 MouseArea {
                     anchors.fill: parent
                     function pick(x) { panels.fx.inkValue = Math.max(0, Math.min(1, x / hue.width)) }
                     onPressed: m => pick(m.x)
                     onPositionChanged: m => pick(m.x)
+                    // (The slider for the pointer: a screen reader and the
+                    // keyboard have the one around it.)
+                    Accessible.ignored: true
+                    Accessible.role: Accessible.Slider
+                    Accessible.name: qsTr("Color picker")
+                }
+                // Left / Down and Right / Up a hundredth, Page Up / Page Down
+                // a tenth, Home and End the ends. (The bar isn't mirrored in
+                // a right-to-left language, so neither are the arrows.)
+                activeFocusOnTab: true
+                Keys.onPressed: e => {
+                    const step = e.key === Qt.Key_Right || e.key === Qt.Key_Up ? 0.01 : e.key === Qt.Key_Left || e.key === Qt.Key_Down ? -0.01
+                        : e.key === Qt.Key_PageUp ? 0.1 : e.key === Qt.Key_PageDown ? -0.1 : e.key === Qt.Key_Home ? -1 : e.key === Qt.Key_End ? 1 : 0
+                    if (!step || e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
+                    e.accepted = true
+                    panels.fx.inkValue = Math.max(0, Math.min(1, panels.fx.inkValue + step))
                 }
                 Accessible.role: Accessible.Slider
                 Accessible.name: qsTr("Color picker")
@@ -657,6 +846,12 @@ Item {
             }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: photoDialog.open() }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) photoDialog.open() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) photoDialog.open() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) photoDialog.open() }
+            Accessible.onPressAction: photoDialog.open()
+            Ring {}
             DropArea {
                 anchors.fill: parent
                 onDropped: d => { for (const u of d.urls) panels.addPhoto(u.toString()) }
@@ -691,6 +886,7 @@ Item {
         property bool remove: false
         property bool custom: false
         signal clicked()
+        readonly property bool gridStop: true
         width: custom ? 60.8 : 72; height: 48; radius: 8
         color: remove || custom ? panels.th.pick("#FFFFFF", "#292929", "#000000") : value
         border.color: panels.th.stroke; border.width: remove || custom ? 0.67 : 0
@@ -698,7 +894,9 @@ Item {
         Text { visible: sw.custom; anchors.centerIn: parent; text: qsTr("Custom"); font.family: panels.th.font; font.pixelSize: 12; color: panels.th.text }
         HoverHandler { id: swh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: sw.clicked() }
-        ToolTip.visible: swh.hovered; ToolTip.delay: 300; ToolTip.text: sw.label
+        Accessible.onPressAction: sw.clicked()
+        Ring { corner: 8 }
+        ToolTip.visible: swh.hovered || sw.activeFocus; ToolTip.delay: 300; ToolTip.text: sw.label
         Accessible.role: Accessible.MenuItem
         Accessible.name: sw.label
     }
@@ -708,28 +906,37 @@ Item {
         drawerWidth: 528
         onClosed: panels.fx.drawer = ""
         Flow {
+            id: fontTiles
+            // keyboard-group: panels.moveIn: the arrows go through its stops as they lie, Home / End, Enter and Space press.
+            activeFocusOnTab: true
+            property Item last: null
+            onVisibleChanged: if (!visible) last = null
+            onActiveFocusChanged: if (activeFocus) panels.enter(fontTiles)
+            Keys.onPressed: e => { e.accepted = panels.moveIn(fontTiles, e) }
             width: parent.width; spacing: 8
             Repeater {
                 model: panels.fx.textStyles
                 delegate: Rectangle {
                     required property var modelData
+                    readonly property bool gridStop: true
                     width: aa.implicitWidth + 32; height: 40; radius: 8
                     color: "#333333"
                     border.width: panels.selText && panels.selText.style === modelData.id ? 2 : 0
                     border.color: panels.th.hc("#242424", "#1AEBFF")
                     Text { id: aa; anchors.centerIn: parent; text: "Aa"; font.family: parent.modelData.family; font.pixelSize: 16; color: "#FFFFFF" }
                     HoverHandler { id: fh; cursorShape: Qt.PointingHandCursor }
-                    TapHandler {
-                        onTapped: {
-                            const st = parent.modelData, t = panels.selText
-                            if (!t) return
-                            // The font changes the face and moves the colour
-                            // between stroke and shadow as the style draws it.
-                            const c = t.stroke || t.shadow
-                            panels.setText({ style: st.id, stroke: st.shadow ? "" : (c || st.stroke), shadow: st.shadow ? (c || st.shadowColor) : "" })
-                        }
+                    function press() {
+                        const st = modelData, t = panels.selText
+                        if (!t) return
+                        // The font changes the face and moves the colour
+                        // between stroke and shadow as the style draws it.
+                        const c = t.stroke || t.shadow
+                        panels.setText({ style: st.id, stroke: st.shadow ? "" : (c || st.stroke), shadow: st.shadow ? (c || st.shadowColor) : "" })
                     }
-                    ToolTip.visible: fh.hovered; ToolTip.delay: 300; ToolTip.text: modelData.name
+                    TapHandler { onTapped: parent.press() }
+                    Accessible.onPressAction: press()
+                    Ring { corner: 8 }
+                    ToolTip.visible: fh.hovered || activeFocus; ToolTip.delay: 300; ToolTip.text: modelData.name
                     Accessible.role: Accessible.MenuItem
                     Accessible.name: modelData.name
                 }
@@ -744,6 +951,13 @@ Item {
         drawerWidth: 528
         onClosed: panels.fx.drawer = ""
         Flow {
+            id: colorTiles
+            // keyboard-group: panels.moveIn: the arrows go through its stops as they lie, Home / End, Enter and Space press.
+            activeFocusOnTab: true
+            property Item last: null
+            onVisibleChanged: if (!visible) last = null
+            onActiveFocusChanged: if (activeFocus) panels.enter(colorTiles)
+            Keys.onPressed: e => { e.accepted = panels.moveIn(colorTiles, e) }
             width: parent.width; spacing: 4.8
             Swatch {
                 visible: colorDrawer.which !== "color"

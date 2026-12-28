@@ -13,8 +13,17 @@
 // It prints how many statements no longer match: the VEX was triaged against
 // other library versions, and docs/security/vex/README.md says how to
 // refresh it. The output is reproducible (SOURCE_DATE_EPOCH's timestamp).
+//
+// It fails when triage.json (beside the VEX) says a vulnerability in a
+// library this release bundles affects OST, or is under investigation, and
+// the release's VEX has no statement on it: the VEX files of 0.6.1 to
+// 0.6.9 left out seven records, three of them affecting OST, because the VEX
+// was made before their QtWebEngine linked Ubuntu's OpenJPEG, libxslt and
+// libxml2.
 import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { sourcePackages, upstreamComponents } from "../../tools/vex/build-vex.mjs";
 
 const PRODUCT = "pkg:github/RandyNorthrup/ost";
 
@@ -61,6 +70,30 @@ export function releaseVex(vex, sbom, version, { epochSeconds } = {}) {
   return { doc, dropped, matched };
 }
 
+// The decisions of triage.json that say OST is affected, or that it isn't
+// settled, on a library the SBOM lists, for which the release's VEX has no
+// statement on that library: "<library> <vulnerability> (<status>)". An
+// upstream library's decision counts for the versions it was made for.
+export function missingStatements(triage, sbom, doc) {
+  const stated = new Set();
+  for (const s of doc.statements) {
+    for (const p of s.products) for (const c of p.subcomponents || []) stated.add(`${s.vulnerability.name} ${c["@id"]}`);
+  }
+  const missing = [];
+  const look = (library, ids, purls, version) => {
+    for (const [name, decision] of Object.entries(ids || {})) {
+      const { reason, versions } = typeof decision === "string" ? { reason: decision } : decision;
+      if (versions && !versions.includes(version)) continue;
+      const status = triage.reasons[reason]?.status;
+      if (status !== "affected" && status !== "under_investigation") continue;
+      if (!purls.some((purl) => stated.has(`${name} ${purl}`))) missing.push(`${library} ${name} (${status})`);
+    }
+  };
+  for (const src of sourcePackages(sbom).values()) look(src.name, triage.packages[src.name]?.ids, src.binaries.map((b) => b.purl));
+  for (const u of upstreamComponents(sbom)) look(`${u.name}@${u.version}`, triage.upstream?.[u.name]?.ids, [u.purl], u.version);
+  return missing.sort();
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
   const [vexPath, sbomPath, version, out] = process.argv.slice(2);
   if (!out) {
@@ -68,9 +101,16 @@ if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
     process.exit(2);
   }
   const epoch = process.env.SOURCE_DATE_EPOCH ? Number(process.env.SOURCE_DATE_EPOCH) : undefined;
-  const { doc, dropped, matched } = releaseVex(JSON.parse(readFileSync(vexPath, "utf8")), JSON.parse(readFileSync(sbomPath, "utf8")), version, { epochSeconds: epoch });
+  const sbom = JSON.parse(readFileSync(sbomPath, "utf8"));
+  const { doc, dropped, matched } = releaseVex(JSON.parse(readFileSync(vexPath, "utf8")), sbom, version, { epochSeconds: epoch });
   if (!matched) {
     console.error("error: no VEX statement names a library this release bundles (at its version): refresh docs/security/vex/ost.openvex.json");
+    process.exit(1);
+  }
+  const missing = missingStatements(JSON.parse(readFileSync(join(dirname(vexPath), "triage.json"), "utf8")), sbom, doc);
+  if (missing.length) {
+    console.error(`error: this release bundles libraries with ${missing.length} vulnerabilities triage.json calls affected or under investigation, and its VEX has no statement on them: make docs/security/vex/ost.openvex.json again in full, and take a decision out of triage.json when Ubuntu's update has fixed it (docs/security/vex/README.md)`);
+    for (const m of missing) console.error(`  ${m}`);
     process.exit(1);
   }
   writeFileSync(out, `${JSON.stringify(doc)}\n`);

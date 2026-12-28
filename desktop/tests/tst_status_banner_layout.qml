@@ -161,6 +161,44 @@ Item {
             root.forceActiveFocus()
         }
 
+        // TASK-1214: Teams' title for the error (its dialog's: "Limited
+        // storage"), semibold, before the text; none, the text from 12.
+        function test_a_title_goes_before_the_text() {
+            const title = findChild(statusBar, "statusTitle")
+            const text = findChild(statusBar, "statusText")
+            verify(title && text)
+            verify(!title.visible, "no title by default")
+            compare(text.x, 12)
+            statusBar.title = "Limited storage"
+            verify(title.visible)
+            compare(title.text, "Limited storage")
+            compare(title.font.weight, Font.DemiBold)
+            compare(title.x, 12)
+            compare(text.x, title.x + title.implicitWidth + 6)
+            verify(text.x + text.width <= findChild(statusBar, "dismissButton").x, "the text stops before the dismiss button")
+            statusBar.title = ""
+            compare(text.x, 12)
+        }
+
+        // Read out as Teams' message bar is: the line itself is an alert
+        // named "title. text" (not only its Dismiss), said once per change,
+        // and again when the same words come back after the line was cleared.
+        function test_the_line_is_read_out_as_an_alert() {
+            compare(statusBar.Accessible.role, Accessible.AlertMessage)
+            compare(statusBar.Accessible.name, "Couldn't save your settings.")
+            statusBar.title = "Limited storage"
+            statusBar.text = "Your mailbox is full."
+            tryCompare(statusBar, "lastAnnounce", "Limited storage. Your mailbox is full.")
+            compare(statusBar.Accessible.name, "Limited storage. Your mailbox is full.")
+            statusBar.text = ""
+            tryCompare(statusBar, "lastAnnounce", "")
+            statusBar.text = "Your mailbox is full."
+            tryCompare(statusBar, "lastAnnounce", "Limited storage. Your mailbox is full.")
+            statusBar.title = ""
+            statusBar.text = "Couldn't save your settings."
+            tryCompare(statusBar, "lastAnnounce", "Couldn't save your settings.")
+        }
+
         function test_no_text_no_line() {
             statusBar.text = ""
             compare(statusBar.height, 0)

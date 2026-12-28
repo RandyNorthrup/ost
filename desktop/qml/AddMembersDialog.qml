@@ -157,11 +157,11 @@ Popup {
     }
 
     anchors.centerIn: Overlay.overlay
-    modal: true; width: 600; height: channelMode ? 449.3 : 483; padding: 24
+    modal: true; focus: true; width: 600; height: channelMode ? 449.3 : 483; padding: 24
     onClosed: if (channelMode) finished()
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
-    Overlay.modal: Rectangle { color: dlg.th.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5)) }
+    Overlay.modal: Rectangle { color: dlg.th.dialogScrim }
 
     Item {
         anchors.fill: parent
@@ -473,14 +473,16 @@ Popup {
                     color: dlg.th.onFill(row, dlg.th.textTertiary)
                 }
             }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: dlg.th.brand }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: dlg.th.onFill(row, dlg.th.brand) }
         }
         IconButton {
+            under: row
             visible: row.editing
             x: 469.6; icon: "dismiss-20"; label: qsTr("Cancel")
             onClicked: row.editing = false
         }
         IconButton {
+            under: row
             visible: row.editing
             x: 501.6; icon: "checkmark-20"; label: qsTr("Save")
             onClicked: { dlg.update(row.item.key, { name: nameEdit.text.trim() }); row.editing = false }
@@ -502,9 +504,9 @@ Popup {
                 anchors.right: roleChevron.left; anchors.rightMargin: 9; anchors.verticalCenter: parent.verticalCenter
                 text: row.item.group ? (row.item.owner ? qsTr("Owners") : qsTr("Members")) : (row.item.owner ? qsTr("Owner") : qsTr("Member"))
                 font.family: dlg.th.font; font.pixelSize: 14
-                color: dlg.th.onFill(roleButton, dlg.th.text)
+                color: dlg.th.onFill([roleButton, row], dlg.th.text)
             }
-            FluentIcon { id: roleChevron; x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: dlg.th.onFill(roleButton, dlg.th.textSecondary) }
+            FluentIcon { id: roleChevron; x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: dlg.th.onFill([roleButton, row], dlg.th.textSecondary) }
             HoverHandler { id: roleHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: roleMenu.opened ? roleMenu.close() : roleMenu.open() }
             Accessible.role: Accessible.ComboBox
@@ -541,6 +543,7 @@ Popup {
             }
         }
         IconButton {
+            under: row
             visible: !row.editing
             x: 501.6; icon: "dismiss-20"; label: qsTr("Remove %1").arg(row.item.name || row.item.email || "")
             onClicked: dlg.staged = dlg.staged.filter(s => s.key !== row.item.key)
@@ -551,10 +554,12 @@ Popup {
         id: ib
         property string icon
         property string label
+        // The row it lies on, which lights up under the pointer.
+        property Rectangle under
         signal clicked()
         y: 6.3; width: 32; height: 31.3; radius: 4
         color: "transparent"
-        FluentIcon { anchors.centerIn: parent; name: ib.icon; size: 20; color: ibHover.hovered ? dlg.th.brand : dlg.th.textStrong }
+        FluentIcon { anchors.centerIn: parent; name: ib.icon; size: 20; color: dlg.th.onFill(ib.under, ibHover.hovered ? dlg.th.brand : dlg.th.textStrong) }
         HoverHandler { id: ibHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ib.clicked() }
         Accessible.role: Accessible.Button

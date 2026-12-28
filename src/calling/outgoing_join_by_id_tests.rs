@@ -169,3 +169,45 @@ async fn the_main_meetings_conversation_is_kept_without_a_call() {
         "callbacks under the kept call's own tag: {body}"
     );
 }
+
+/// The kept conversation is told of a new push address too, once, and says
+/// so until it was (TASK-1041).
+#[tokio::test]
+async fn a_kept_conversation_takes_its_callbacks_at_a_new_address() {
+    let _clear = NoEndpoint;
+    let server = MockServer::start();
+    connected(&server);
+    let there = format!("{CONV}/notificationLinks");
+    let links =
+        json!({ "links": { "leave": format!("{CONV}/leave"), "notificationLinks": there } });
+    server.json("POST", CONV, 200, links);
+    let link = MeetingLink::by_code("987", "x");
+    let mut kept = keep_conversation("https://teams.microsoft.com/meet/987", &link, CONV)
+        .await
+        .unwrap();
+    assert!(!kept.links_behind_live_session());
+    let session = "https://pub-ent-usea-09-t.trouter.teams.microsoft.com/v4/f/new/";
+    crate::trouter::test_endpoint::set(Some((session.into(), "epid-9".into())));
+    assert!(kept.links_behind_live_session());
+    let update = kept.links_update_for(session, "epid-9").expect("an update");
+    assert!(!kept.links_behind_live_session());
+    assert!(kept.links_update_for(session, "epid-9").is_none());
+    update.send().await.unwrap();
+    let sent = server.requests_to(&there);
+    assert_eq!(sent.len(), 1);
+    let body = sent[0].json();
+    assert_eq!(body["participants"]["from"], kept.me);
+    let to = format!("{session}x{}/", kept.call_tag());
+    let cb = |p: &str| signaling::trouter_callback(&to, "epid-9", p);
+    assert_eq!(
+        body["roster"]["rosterUpdate"],
+        cb("conversation/rosterUpdate/")
+    );
+    assert_eq!(
+        body["links"]["conversationEnd"],
+        cb("conversation/conversationEnd/")
+    );
+    // Left: nothing goes any more.
+    kept.leave().await.unwrap();
+    assert!(update.send().await.is_err());
+}

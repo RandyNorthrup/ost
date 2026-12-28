@@ -31,7 +31,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     closePolicy: phase === "learning" ? Popup.NoAutoClose : Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    Overlay.modal: Rectangle { color: root.th.dialogScrim }
 
     property bool faceEnrolled: false
     signal startFace()
@@ -44,18 +44,15 @@ Popup {
     /// For the harness: enroll this 16 kHz mono WAV instead of recording.
     property string testWav: ""
 
-    readonly property var mics: {
-        let d = { inputs: [] }
-        try { d = JSON.parse(Backends.call.audioDevices()) } catch (e) {}
-        return (d.inputs || []).filter(m => m !== "default" && m !== "communications")
-    }
-    property int micIndex: 0
+    readonly property var found: { Backends.call.audioDevicesRev; try { return JSON.parse(Backends.call.audioDevices()) } catch (e) { return ({}) } }
+    // (Until the microphones are known, the one picked; TASK-1211.)
+    readonly property var mics: (found.known === false ? (picked ? [picked] : []) : found.inputs || []).filter(m => m !== "default" && m !== "communications")
+    property string picked: ""
+    readonly property int micIndex: Math.max(0, mics.indexOf(picked))
 
     function show() {
         phase = "idle"; errorCode = ""; finished = false; level = 0
-        const chosen = Backends.settings.setting("micDevice")
-        const i = mics.indexOf(chosen)
-        micIndex = i >= 0 ? i : 0
+        picked = Backends.settings.setting("micDevice")
         open()
     }
     onClosed: {
@@ -121,10 +118,10 @@ Popup {
             x: 32.7; y: 43.2; width: 278.7; height: 30
             enabled: root.phase !== "listening" && root.phase !== "learning"
             accessibleName: qsTr("Choose microphone")
-            placeholder: root.mics.length ? qsTr("Choose microphone") : qsTr("Connect a microphone")
+            placeholder: root.mics.length || root.found.known === false ? qsTr("Choose microphone") : qsTr("Connect a microphone")
             options: root.mics.map(m => ({ label: m }))
             current: root.micIndex
-            onPicked: i => root.micIndex = i
+            onPicked: i => root.picked = root.mics[i]
         }
         Text {
             x: 32; y: 105.4; height: 20

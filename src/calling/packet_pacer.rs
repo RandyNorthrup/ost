@@ -103,6 +103,13 @@ impl PacketPacer {
         self.queue.is_empty() && self.urgent.is_empty()
     }
 
+    /// Drop everything waiting (the call went on hold: none of it goes).
+    pub fn clear(&mut self) {
+        self.queue.clear();
+        self.urgent.clear();
+        self.bytes = 0;
+    }
+
     /// The rate the queue goes out at, in bytes a second: the target's
     /// pacing rate, or faster when the oldest packet would otherwise wait
     /// longer than [`MAX_QUEUE_DELAY`].

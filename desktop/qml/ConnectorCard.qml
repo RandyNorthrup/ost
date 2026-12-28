@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import "card_markdown.mjs" as CardMd
@@ -126,6 +127,7 @@ Item {
         Repeater {
             model: card.blocks(md.source, md.markdown)
             Item {
+                id: blockItem
                 required property var modelData
                 width: md.width
                 // Rich text counts a wrapped paragraph as one line: its
@@ -134,10 +136,10 @@ Item {
                 height: modelData.list ? 14 + listCol.height + 14 : Math.max(1, Math.round(para.implicitHeight / 20)) * 20
                 Text {
                     id: para
-                    visible: !parent.modelData.list
+                    visible: !blockItem.modelData.list
                     width: parent.width; wrapMode: Text.Wrap
                     textFormat: Text.RichText
-                    text: parent.modelData.para ? card.th.linkCss(linkColor) + parent.modelData.para : ""
+                    text: blockItem.modelData.para ? card.th.linkCss(linkColor) + blockItem.modelData.para : ""
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
                     font.family: card.th.font; font.pixelSize: 14; font.weight: md.strong ? Font.DemiBold : Font.Normal
                     color: card.th.textStrong; linkColor: card.th.brandLink
@@ -147,11 +149,12 @@ Item {
                 // Rich text lines measure under 20; Teams' are 20 each.
                 Column {
                     id: listCol
-                    visible: !!parent.modelData.list
+                    visible: !!blockItem.modelData.list
                     y: 14; x: 40; width: parent.width - 40
                     Repeater {
-                        model: parent.parent.modelData.list || []
+                        model: blockItem.modelData.list || []
                         Item {
+                            id: liRow
                             required property string modelData
                             width: parent.width; height: Math.max(1, Math.round(li.implicitHeight / 20)) * 20
                             Rectangle { x: -14; y: 8; width: 5; height: 5; radius: 2.5; color: card.th.textStrong }
@@ -159,7 +162,7 @@ Item {
                                 id: li
                                 width: parent.width; wrapMode: Text.Wrap
                                 textFormat: Text.RichText
-                                text: card.th.linkCss(linkColor) + parent.modelData
+                                text: card.th.linkCss(linkColor) + liRow.modelData
                                 lineHeight: 20; lineHeightMode: Text.FixedHeight
                                 font.family: card.th.font; font.pixelSize: 14; color: card.th.textStrong; linkColor: card.th.brandLink
                                 onLinkActivated: link => card.open(link)
@@ -250,6 +253,7 @@ Item {
                     }
                     // Facts, 30 apart, 10 more under the last.
                     Column {
+                        id: factsCol
                         visible: sec.facts.length > 0
                         width: parent.width
                         spacing: 10
@@ -258,18 +262,19 @@ Item {
                         Repeater {
                             model: sec.facts
                             Item {
+                                id: factRow
                                 required property var modelData
                                 width: parent.width; height: Math.max(20, val.height)
                                 Text {
                                     textFormat: Text.PlainText
-                                    text: String(parent.modelData.name || "")
+                                    text: String(factRow.modelData.name || "")
                                     lineHeight: 20; lineHeightMode: Text.FixedHeight
                                     font.family: card.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: card.th.textStrong
                                 }
                                 Md {
                                     id: val
-                                    x: parent.parent.names + 10; width: parent.width - x
-                                    source: String(parent.modelData.value || ""); markdown: sec.md
+                                    x: factsCol.names + 10; width: parent.width - x
+                                    source: String(factRow.modelData.value || ""); markdown: sec.md
                                 }
                             }
                         }

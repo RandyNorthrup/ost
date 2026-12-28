@@ -22,6 +22,9 @@ pub mod qobject {
         /// audio_test_monitor): {tone: "" | "loading" | "playing" |
         /// "error", monitor: "" | "starting" | "ready" | "error"}.
         #[qproperty(QString, audio_test_json)]
+        /// Counts the sound server's answers that made audio_devices give
+        /// another list: a view that is open reads it again then.
+        #[qproperty(i32, audio_devices_rev)]
         /// Settings ▸ Recognition: {loaded, voice, voiceRecording, face,
         /// faceCapture, passiveVoice, error, busy}.
         #[qproperty(QString, recognition_json)]
@@ -35,9 +38,15 @@ pub mod qobject {
         /// The current call can carry our video, and whether the camera is on.
         #[qproperty(bool, call_can_video)]
         #[qproperty(bool, call_camera_on)]
-        /// The global call keys the desktop bound: a JSON list of ids ("[]"
-        /// once the portal went away or refused them; "" before binding).
+        /// The global call keys that work now: a JSON list of the ids somebody
+        /// assigned a key to ("[]" while the portal hasn't answered, went away
+        /// or refused them; "" before binding).
         #[qproperty(QString, global_shortcuts_bound)]
+        /// Where they stand with the desktop, for the shortcuts list
+        /// (TASK-1100, global_shortcuts::CallKeysStatus): {state: "asking",
+        /// "bound", "refused" or "none", version, keys: {id: key},
+        /// assign_failed, kde}; "" before binding.
+        #[qproperty(QString, global_shortcuts_json)]
         /// The camera is being turned on (Teams' "Turning on camera…").
         #[qproperty(bool, call_camera_pending)]
         /// Another app has the camera (Teams' "in use by another app" reason,
@@ -243,8 +252,11 @@ pub mod qobject {
         /// standard noise suppression)}.
         #[qproperty(QString, voice_isolation_json)]
         /// Teams' Transcript pane: [{id, kind (speech, started,
-        /// stopped), userId, name, text, atMs}], oldest first.
+        /// stopped), userId, name, text, atMs}], oldest first; "[]" while
+        /// the pane is closed (transcript_pane_shown).
         #[qproperty(QString, call_transcript_json)]
+        /// The Transcript pane has rows to show.
+        #[qproperty(bool, call_transcript_any)]
         /// Live captions: [{id, userId, name, text, rawText?, isFinal,
         /// atMs}], newest last (partials replaced as they're refined).
         #[qproperty(QString, call_captions_json)]
@@ -599,7 +611,10 @@ pub mod qobject {
         fn set_camera_control(self: &CallBackend, path: &QString, id: i64, value: i64) -> bool;
         #[qinvokable]
         fn reset_camera_controls(self: &CallBackend, path: &QString);
-        /// Microphones and speakers: {"inputs": [...], "outputs": [...]}.
+        /// Microphones and speakers: {"inputs": [...], "outputs": [...]},
+        /// as last known ("known": false before the first answer, which is
+        /// not "none"). Never waits: it has a fresh list asked for, and
+        /// audio_devices_rev changes when that one differs.
         #[qinvokable]
         fn audio_devices(self: Pin<&mut CallBackend>) -> QString;
         /// The machine has a network to reach the meeting over (Teams'
@@ -633,6 +648,12 @@ pub mod qobject {
         /// and comes back gets them bound again (none bound meanwhile).
         #[qinvokable]
         fn start_global_shortcuts(self: Pin<&mut CallBackend>);
+        /// Assign in the shortcuts list: the desktop's own page for the
+        /// global call keys (its portal's version 2 on; after a refusal it's
+        /// asked again first). What comes of it goes to
+        /// global_shortcuts_json.
+        #[qinvokable]
+        fn assign_global_shortcuts(self: Pin<&mut CallBackend>);
         /// Settings ▸ Recognition: your profiles and consent, into
         /// recognition_json.
         #[qinvokable]
@@ -934,6 +955,10 @@ pub mod qobject {
         /// (Teams does on opening the Transcript pane).
         #[qinvokable]
         fn load_transcript(self: Pin<&mut CallBackend>);
+        /// The Transcript pane opened or closed: its rows are kept up to
+        /// date in call_transcript_json while it's open only.
+        #[qinvokable]
+        fn transcript_pane_shown(self: Pin<&mut CallBackend>, shown: bool);
         /// Fill call_meeting_info_json for Teams' Meeting info pane.
         #[qinvokable]
         fn load_meeting_info(self: Pin<&mut CallBackend>);
@@ -1735,6 +1760,10 @@ pub(crate) fn set_call_roster_json(v: QString) {
     remask_call_views();
 }
 
+/// Assign, to the run of the global call keys (once it's started).
+static ASSIGN_CALL_KEYS: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<()>> =
+    std::sync::OnceLock::new();
+
 /// The call's views that name people, as the backend made them (before
 /// the meeting's masking): what they're masked from again when the
 /// masking changes.
@@ -1768,6 +1797,19 @@ pub(crate) fn raw_transcript() -> std::sync::MutexGuard<'static, String> {
     raw(&RAW_TRANSCRIPT)
 }
 
+/// `people`'s names noted for the joined call's masking before anything
+/// drops or filters them (identity_mask::note_call_names): true when one
+/// was new.
+pub(crate) fn note_call_names_of(people: &[teams_cli::calling::roster::Participant]) -> bool {
+    identity_mask::note_call_names(
+        call_thread_id().to_string().as_str(),
+        people.iter().flat_map(|p| {
+            identity_mask::names_given(p.unmasked_name.as_deref(), &p.name, p.identity_masked)
+                .map(move |n| (p.id.as_str(), n))
+        }),
+    )
+}
+
 /// The meeting's masking (identity_mask) from the roster as the backend
 /// made it and whether the meeting masks identities, and every view of
 /// the call that names people published again through it: the roster
@@ -1779,19 +1821,425 @@ pub(crate) fn remask_call_views() {
     let roster = raw(&RAW_ROSTER).clone();
     let list = serde_json::from_str::<Vec<serde_json::Value>>(&roster).unwrap_or_default();
     // (Only a meeting hides names: never a 1:1 or group call's view.)
-    let mask = identity_mask::mask_of(
+    let thread = call_thread_id().to_string();
+    let mut mask = identity_mask::mask_of(
         call_identities_masked() && call_meeting(),
         &list,
         &crate::backend::core_user_mri(),
-        &call_thread_id().to_string(),
+        &thread,
         &tr("Attendee"),
         &tr("Attendee (%1)"),
     );
+    // (Kept under the meeting's post when it has one: a channel's meetings
+    // share its thread. Not known: kept for the whole thread.)
+    if mask.active {
+        mask.post = identity_mask::call_post(&thread).unwrap_or_default();
+    }
     if identity_mask::set(mask) {
         // (Every view that names people, this one's too: the one list.)
         crate::backend::republish_people_views();
     } else {
         publish_call_people(&roster);
+    }
+}
+
+/// A meeting the pre-join preheated, whose capability hides names
+/// (TASK-0901): its chat's masking (chat `thread`, the meeting's `post`
+/// there: a channel's meetings share its thread) from the preheat's people (`roster`,
+/// as the backend makes a roster) and your role there, kept as a joined
+/// call's is (identity_mask::keep_prejoin), so its chat opened before
+/// joining is masked; every view that names people goes out again when it
+/// changes. Only when the preheat names you, as an attendee, explicitly: an
+/// organizer or presenter sees names, and a role not yet known (you not in
+/// it, or no role) masks nothing (Codex).
+pub(crate) fn keep_prejoin_mask(
+    thread: &str,
+    post: &str,
+    roster: serde_json::Value,
+    shown: std::collections::HashMap<String, Vec<String>>,
+    request: u64,
+) {
+    // (A Keep from an older request than the newest that asked about the
+    // meeting only adds hiding: identity_mask::keep_prejoin_stale; Codex.)
+    let current = identity_mask::prejoin_step_counts(thread, post, request, false);
+    let list = roster.as_array().cloned().unwrap_or_default();
+    let me = crate::backend::core_user_mri();
+    let attendee = list.iter().any(|p| {
+        p["id"]
+            .as_str()
+            .is_some_and(|id| id.eq_ignore_ascii_case(&me))
+            && p["role"]
+                .as_str()
+                .is_some_and(|r| r.eq_ignore_ascii_case("attendee"))
+    });
+    if !attendee {
+        return;
+    }
+    let mut mask = identity_mask::mask_of(
+        true,
+        &list,
+        &me,
+        thread,
+        &tr("Attendee"),
+        &tr("Attendee (%1)"),
+    );
+    mask.post = post.to_string();
+    // (The real names given you while you were a presenter, now hidden:
+    // out of the text, as the joined call's masking learns them; Codex.)
+    let mask = identity_mask::learn_names_shown(mask, &shown);
+    let kept = if current {
+        identity_mask::keep_prejoin(mask)
+    } else {
+        identity_mask::keep_prejoin_stale(mask)
+    };
+    if kept {
+        tracing::info!("pre-join: the meeting hides names; its chat is masked before joining");
+        crate::backend::republish_people_views();
+    }
+}
+
+/// A preheated meeting's masking as the pre-join learns it (TASK-0901):
+/// its chat thread and post, whether it hides names (the join answer's
+/// word, then each update that names it), and its people (the join's
+/// roster with each update applied: your role may come only later; Codex).
+pub(crate) struct PrejoinMasking {
+    thread: String,
+    post: String,
+    named: Option<bool>,
+    roster: Vec<teams_cli::calling::roster::Participant>,
+    /// The step [`Self::apply`] queued last: the same again isn't queued
+    /// (a big lobby's every coming and going changes nothing kept).
+    last: Option<PrejoinMaskStep>,
+    /// While the meeting's whole participant list is asked for (as a
+    /// joined call's seed_roster asks): who the updates named since, whom
+    /// the older answer mustn't undo.
+    since: Option<std::collections::HashSet<String>>,
+    /// The real names given you for people whose identity the meeting
+    /// hides (id, name; every form a name had), noted before a demotion
+    /// or a list for an attendee takes them out of the roster, so a Keep
+    /// takes them out of the text (Mask::revealed's rule; Codex). By
+    /// person, at most identity_mask's NAMES_KEPT each as it keeps names
+    /// (identity_mask::note_name; Codex security review). In memory only:
+    /// never logged.
+    shown: std::collections::HashMap<String, Vec<String>>,
+}
+
+/// What [`PrejoinMasking`] asks for now.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum PrejoinMaskStep {
+    /// Mask the chat (`thread`, `post`) by these people, the real names
+    /// given you before for those it hides taken out of the text too
+    /// ([`keep_prejoin_mask`]).
+    Keep(
+        String,
+        String,
+        serde_json::Value,
+        std::collections::HashMap<String, Vec<String>>,
+    ),
+    /// The meeting says it doesn't hide names ([`forget_prejoin_mask`]).
+    Forget(String, String),
+    /// It hides names but names you organizer, co-organizer or presenter:
+    /// what's kept stops masking the chat, held for a demotion
+    /// ([`lift_prejoin_mask`]; Codex).
+    Lift(String, String),
+}
+
+impl PrejoinMasking {
+    /// From the preheated call as it was answered. (The chat thread as the
+    /// preheat resolved it: a short /meet/ link names none; Codex.)
+    pub(crate) fn of(call: &teams_cli::calling::outgoing::OutgoingCall) -> Self {
+        Self::new(
+            call.thread(),
+            call.message_id(),
+            call.masking_named(),
+            call.joined_roster(),
+        )
+    }
+
+    pub(crate) fn new(
+        thread: &str,
+        post: &str,
+        named: Option<bool>,
+        roster: Vec<teams_cli::calling::roster::Participant>,
+    ) -> Self {
+        Self {
+            thread: thread.to_string(),
+            post: post.to_string(),
+            named,
+            roster: Vec::new(),
+            last: None,
+            since: None,
+            shown: std::collections::HashMap::new(),
+        }
+        .with_roster(roster)
+    }
+
+    /// `roster` as the starting roster, its real names noted.
+    fn with_roster(mut self, roster: Vec<teams_cli::calling::roster::Participant>) -> Self {
+        self.note_shown(&roster);
+        self.roster = roster;
+        self
+    }
+
+    /// The names `people` give for others (their real names, and the
+    /// names beside identities not hidden: a participant list's name is
+    /// one), noted ([`Self::shown`]) before anything takes them out or
+    /// filters them (identity_mask::names_given; Codex). True when one
+    /// was new.
+    fn note_shown(&mut self, people: &[teams_cli::calling::roster::Participant]) -> bool {
+        let mut new = false;
+        for p in people {
+            let id = p.id.to_ascii_lowercase();
+            for n in
+                identity_mask::names_given(p.unmasked_name.as_deref(), &p.name, p.identity_masked)
+            {
+                if !self
+                    .shown
+                    .get(&id)
+                    .is_some_and(|l| l.iter().any(|x| x == n))
+                {
+                    identity_mask::note_name(&mut self.shown, &id, n);
+                    new = true;
+                }
+            }
+        }
+        new
+    }
+
+    /// A call event of the preheated meeting (`v`, its text `json`) for
+    /// you (`me`): true when it named the masking anew or changed the
+    /// roster. Demoted from organizer or presenter to attendee, the real
+    /// names given you while you were go, through the joined call's own
+    /// rule (roster::drop_unmasked_if_demoted; Codex).
+    pub(crate) fn note(&mut self, v: &serde_json::Value, json: &str, me: &str) -> bool {
+        let mut changed = false;
+        if let Some(named) = teams_cli::calling::meeting_options::masking_named(v)
+            && self.named != Some(named)
+        {
+            self.named = Some(named);
+            changed = true;
+        }
+        if let Some(delta) = teams_cli::calling::roster::roster_delta(json) {
+            if let Some(since) = self.since.as_mut() {
+                since.extend(delta.iter().map(|p| p.id.to_ascii_lowercase()));
+            }
+            self.apply_roster(delta, me);
+            changed = true;
+        }
+        changed
+    }
+
+    /// `delta` applied to the roster as a joined call's roster handler
+    /// applies it: then, demoted, the real names shown before go.
+    fn apply_roster(&mut self, delta: Vec<teams_cli::calling::roster::Participant>, me: &str) {
+        use teams_cli::calling::roster;
+        let before = roster::role_of(&self.roster, me);
+        self.note_shown(&delta);
+        roster::apply(&mut self.roster, delta);
+        if roster::drop_unmasked_if_demoted(&before, &mut self.roster, me) {
+            tracing::info!("pre-join: no longer a presenter; the real names shown go");
+        }
+    }
+
+    /// The meeting's whole participant list is being asked for (from
+    /// now on the updates' people are noted, so its answer can't undo
+    /// them).
+    pub(crate) fn asked(&mut self) {
+        self.since = Some(std::collections::HashSet::new());
+    }
+
+    /// The participant list asked for ([`Self::asked`]), for you (`me`):
+    /// everyone in it whom no update named since, applied as an update
+    /// would be (a joined call's seed_roster does the same). Not a
+    /// presenter now (made an attendee while it was asked for; by the
+    /// roster's word, else the list's, else not known), its real names go
+    /// first, as the joined call's do (roster::list_names_for_role; Codex).
+    /// Its names are noted first, everyone's: the filter keeps an older
+    /// answer from undoing newer state, but names only add to what is
+    /// masked (Codex). True when it changed the roster or noted a name.
+    pub(crate) fn answered(
+        &mut self,
+        mut list: Vec<teams_cli::calling::roster::Participant>,
+        me: &str,
+    ) -> bool {
+        let noted = self.note_shown(&list);
+        if teams_cli::calling::roster::list_names_for_role(&self.roster, me, &mut list) {
+            tracing::info!("pre-join: no presenter now; the participant list's real names go");
+        }
+        let since = self.since.take().unwrap_or_default();
+        let fresh: Vec<_> = list
+            .into_iter()
+            .filter(|p| !since.contains(&p.id.to_ascii_lowercase()))
+            .collect();
+        if fresh.is_empty() {
+            return noted;
+        }
+        self.apply_roster(fresh, me);
+        true
+    }
+
+    /// Updates may have been lost (the event hub lagged, pushes were lost,
+    /// or more came while it was placed than are kept): a word on the
+    /// masking not had yet is taken as the strict one, that it hides names
+    /// (Codex security review). True when that changed it.
+    pub(crate) fn lost(&mut self) -> bool {
+        if self.named.is_some() {
+            return false;
+        }
+        tracing::info!("pre-join: updates were lost before the meeting named its masking; masked");
+        self.named = Some(true);
+        true
+    }
+
+    /// What to do now for you (`me`). (Only a word on the masking either way
+    /// changes what was kept: silence keeps it; Codex. No thread: nothing.)
+    /// A meeting that hides names but names you as its organizer,
+    /// co-organizer or presenter lifts what was kept for it a moment ago:
+    /// you see the names there, as a word that it doesn't hide them would
+    /// let you (Codex), but what was kept is held, so a demotion before
+    /// joining starts from it (people who left meanwhile stay hidden;
+    /// Codex). A role not known yet keeps what was kept.
+    pub(crate) fn step(&self, me: &str) -> Option<PrejoinMaskStep> {
+        if self.thread.is_empty() {
+            return None;
+        }
+        let (t, p) = (self.thread.clone(), self.post.clone());
+        match self.named? {
+            true if teams_cli::calling::roster::privileged(
+                &teams_cli::calling::roster::role_of(&self.roster, me),
+            ) =>
+            {
+                Some(PrejoinMaskStep::Lift(t, p))
+            }
+            true => Some(PrejoinMaskStep::Keep(
+                t,
+                p,
+                serde_json::to_value(&self.roster).unwrap_or_default(),
+                self.shown.clone(),
+            )),
+            false => Some(PrejoinMaskStep::Forget(t, p)),
+        }
+    }
+
+    /// [`Self::step`] for `me`, unless it is the one given last (then
+    /// None).
+    pub(crate) fn next(&mut self, me: &str) -> Option<PrejoinMaskStep> {
+        let step = self.step(me);
+        if step.is_none() || step == self.last {
+            return None;
+        }
+        self.last.clone_from(&step);
+        step
+    }
+
+    /// [`Self::next`] for this account, done on the Qt thread.
+    pub(crate) fn apply(&mut self, qt: &cxx_qt::CxxQtThread<qobject::CallBackend>, request: u64) {
+        match self.next(&crate::backend::user_mri_any_thread()) {
+            Some(PrejoinMaskStep::Keep(t, p, roster, shown)) => {
+                let _ = qt.queue(move |_| keep_prejoin_mask(&t, &p, roster, shown, request));
+            }
+            Some(PrejoinMaskStep::Forget(t, p)) => {
+                let _ = qt.queue(move |_| forget_prejoin_mask(&t, &p, request));
+            }
+            Some(PrejoinMaskStep::Lift(t, p)) => {
+                let _ = qt.queue(move |_| lift_prejoin_mask(&t, &p, request));
+            }
+            None => {}
+        }
+    }
+}
+
+/// How many of a preheated call's updates are kept while it is placed
+/// ([`PrejoinMaskFeed`]); beyond that the oldest go, and the masking takes
+/// it that updates were lost ([`PrejoinMasking::lost`]).
+const PREJOIN_EARLY_UPDATES: usize = 256;
+
+/// A preheated meeting's updates as they reach its masking (TASK-0901,
+/// Codex security review): every update tagged for the call, kept in the
+/// order it came while the call is still being placed (there is no
+/// masking to note it on yet), then, once placed, each of them noted
+/// through the same [`Self::event`] as a live one, before the masking is
+/// first applied.
+#[derive(Default)]
+pub(crate) struct PrejoinMaskFeed {
+    masking: Option<PrejoinMasking>,
+    early: Vec<(serde_json::Value, String)>,
+    /// Updates were lost while it was placed.
+    lost: bool,
+}
+
+impl PrejoinMaskFeed {
+    /// An update tagged for the preheated call (`v`, its text `json`), for
+    /// you (`me`): noted on the masking (true when it changed), or kept
+    /// until the call is placed.
+    pub(crate) fn event(&mut self, v: serde_json::Value, json: &str, me: &str) -> bool {
+        match self.masking.as_mut() {
+            Some(m) => m.note(&v, json, me),
+            None => {
+                if self.early.len() >= PREJOIN_EARLY_UPDATES {
+                    self.early.remove(0);
+                    self.lost = true;
+                }
+                self.early.push((v, json.to_string()));
+                false
+            }
+        }
+    }
+
+    /// The call placed, its masking as answered (`m`): the updates kept
+    /// meanwhile noted on it in their order, as live ones are.
+    pub(crate) fn placed(&mut self, m: PrejoinMasking, me: &str) {
+        self.masking = Some(m);
+        for (v, json) in std::mem::take(&mut self.early) {
+            self.event(v, &json, me);
+        }
+        if std::mem::take(&mut self.lost) {
+            self.lost();
+        }
+    }
+
+    /// Updates may have been lost: before the call is placed, noted for
+    /// then; after, the masking takes the strict side
+    /// ([`PrejoinMasking::lost`]). True when the masking changed.
+    pub(crate) fn lost(&mut self) -> bool {
+        match self.masking.as_mut() {
+            Some(m) => m.lost(),
+            None => {
+                self.lost = true;
+                false
+            }
+        }
+    }
+
+    /// The masking, once the call is placed.
+    pub(crate) fn masking(&mut self) -> Option<&mut PrejoinMasking> {
+        self.masking.as_mut()
+    }
+}
+
+/// A meeting the pre-join preheated whose capability says it doesn't hide
+/// names (TASK-0901, Codex): the masking kept for that meeting goes (one
+/// that stopped hiding them; only that meeting's, by its `post` in chat
+/// `thread`: identity_mask::unkeep), unless its call's own masking is up
+/// or a newer pre-join asked about it (identity_mask::forget_prejoin), and
+/// every view that names people goes out again without it.
+pub(crate) fn forget_prejoin_mask(thread: &str, post: &str, request: u64) {
+    if identity_mask::forget_prejoin(thread, post, request) {
+        tracing::info!("pre-join: the meeting no longer hides names; its chat's masking goes");
+        crate::backend::republish_people_views();
+    }
+}
+
+/// A meeting the pre-join preheated, whose capability hides names but
+/// which names you organizer, co-organizer or presenter (TASK-0901): the
+/// masking kept for it stops masking its chat and is held for a demotion
+/// (identity_mask::lift_prejoin; Codex), unless its call's own masking is
+/// up or a newer pre-join asked about it; every view that names people
+/// goes out again without it.
+pub(crate) fn lift_prejoin_mask(thread: &str, post: &str, request: u64) {
+    if identity_mask::lift_prejoin(thread, post, request) {
+        tracing::info!("pre-join: you present in the meeting; its chat's masking is lifted");
+        crate::backend::republish_people_views();
     }
 }
 
@@ -2228,6 +2676,12 @@ pub(crate) fn set_call_transcript_json(v: QString) {
     let shown = QString::from(identity_mask::scrub_call_json(&v.to_string(), false).as_str());
     CALL.with(|o| o.set_call_transcript_json(shown)); // identity_mask: masked above
 }
+pub(crate) fn call_transcript_any() -> bool {
+    CALL.with(|o| *o.call_transcript_any()).unwrap_or_default()
+}
+pub(crate) fn set_call_transcript_any(v: bool) {
+    CALL.with(|o| o.set_call_transcript_any(v));
+}
 pub(crate) fn call_captions_json() -> QString {
     CALL.with(|o| o.call_captions_json().clone())
         .unwrap_or_default()
@@ -2544,6 +2998,9 @@ pub(crate) fn set_call_held_meeting_json(v: QString) {
 #[derive(Default)]
 pub struct CallRust {
     audio_test_json: QString,
+    audio_devices_rev: i32,
+    /// The list as audio_devices_rev last counted it.
+    audio_devices_told: (String, bool),
     recognition_json: QString,
     ringer_on: bool,
     call_state: QString,
@@ -2556,6 +3013,7 @@ pub struct CallRust {
     call_camera_busy: bool,
     call_camera_on: bool,
     global_shortcuts_bound: QString,
+    global_shortcuts_json: QString,
     call_roster_json: QString,
     call_video_json: QString,
     call_speaker_mri: QString,
@@ -2622,6 +3080,7 @@ pub struct CallRust {
     ddv_json: QString,
     voice_isolation_json: QString,
     call_transcript_json: QString,
+    call_transcript_any: bool,
     call_captions_json: QString,
     call_captions_on: bool,
     call_timer_json: QString,
@@ -2726,10 +3185,15 @@ pub struct CallRust {
     pub(super) rtt_box: teams_cli::calling::rtt::Input,
     /// Live captions' recent results.
     pub(super) captions: Vec<teams_cli::calling::transcript::Entry>,
+    /// When the captions window's list is next brought up to date.
+    pub(super) captions_pace: teams_cli::calling::transcript::Pace,
     /// Captions started for us and our endpoint says we want them.
     pub(super) captions_published: bool,
     /// The Transcript pane's rows.
     pub(super) transcript: Vec<teams_cli::calling::transcript::Entry>,
+    /// When the pane is next brought up to date, and whether it's open.
+    pub(super) transcript_pace: teams_cli::calling::transcript::Pace,
+    pub(super) transcript_open: bool,
     /// What Copy join info copies (HTML, text).
     pub(super) meeting_join_info: (String, String),
     /// The meeting last joined (link, title), for Rejoin.
@@ -3194,17 +3658,10 @@ impl qobject::CallBackend {
                             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '-'),
                     "Bad track name"
                 );
-                let base = std::env::var_os("XDG_CACHE_HOME")
-                    .map(std::path::PathBuf::from)
-                    .or_else(|| {
-                        std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache"))
-                    })
-                    .context("No cache directory")?;
-                let path = base.join("ost").join("music").join(&name);
+                let path = music_dir().context("No cache directory")?.join(&name);
                 if !path.exists() {
                     let bytes = api::video_clips::fetch_music(&url).await?;
-                    std::fs::create_dir_all(path.parent().unwrap())?;
-                    std::fs::write(&path, bytes)?;
+                    teams_cli::private_fs::write_private(&path, &bytes)?;
                 }
                 anyhow::Ok(format!("file://{}", path.display()))
             }
@@ -3446,29 +3903,18 @@ impl qobject::CallBackend {
     }
 
     pub fn audio_devices(self: Pin<&mut Self>) -> QString {
-        let (inputs, outputs) = teams_cli::calling::audio::list_devices();
-        let (default_input, default_output) = teams_cli::calling::audio::default_devices();
-        // Teams' audio devices (the Calls app's menu): cards whose
-        // microphone and speaker are both listed.
-        let groups: Vec<_> = teams_cli::calling::pw_defaults::device_groups()
-            .into_iter()
-            .filter(|g| inputs.contains(&g.mic) && outputs.contains(&g.speaker))
-            .collect();
-        // The microphones with their unique ids (names can repeat): the
-        // clip recorder's Mic menu.
-        let input_ids: Vec<_> = teams_cli::calling::audio::list_input_endpoints()
-            .into_iter()
-            .map(|(id, name)| json!({ "id": id, "name": name }))
-            .collect();
-        // A microphone named in OST_MIC_DEVICE (a PipeWire source the
-        // capture opens itself) counts as one even when the device list
-        // doesn't show it.
-        let mic_named = std::env::var_os("OST_MIC_DEVICE").is_some_and(|v| !v.is_empty());
-        QString::from(
-            json!({ "inputs": inputs, "outputs": outputs, "defaultInput": default_input, "defaultOutput": default_output, "groups": groups, "inputDevices": input_ids, "micNamed": mic_named })
-                .to_string()
-                .as_str(),
-        )
+        let qt = self.qt_thread();
+        crate::device_lists::ask(move || {
+            let _ = qt.queue(|mut this| {
+                let now = (crate::device_lists::current_json(), spatial_capable());
+                if this.rust().audio_devices_told != now {
+                    this.as_mut().rust_mut().audio_devices_told = now;
+                    let rev = this.rust().audio_devices_rev.wrapping_add(1);
+                    this.set_audio_devices_rev(rev);
+                }
+            });
+        });
+        QString::from(crate::device_lists::current_json().as_str())
     }
 
     pub fn network_online(&self) -> bool {
@@ -3584,7 +4030,6 @@ impl qobject::CallBackend {
     }
 
     pub fn start_global_shortcuts(self: Pin<&mut Self>) {
-        static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         // A test build binds them only when asked (OST_GLOBAL_SHORTCUTS=1),
         // so harness runs don't make the desktop ask about them.
         if cfg!(feature = "test-harness")
@@ -3592,48 +4037,37 @@ impl qobject::CallBackend {
         {
             return;
         }
-        if STARTED.swap(true, Ordering::SeqCst) {
+        let (press, assign) = tokio::sync::mpsc::unbounded_channel();
+        if ASSIGN_CALL_KEYS.set(press).is_err() {
             return;
         }
         let qt = self.qt_thread();
-        runtime().spawn(async move {
-            let bound_qt = qt.clone();
-            let lost_qt = qt.clone();
-            let lost_qt_end = qt.clone();
-            let result = teams_cli::calling::global_shortcuts::serve(
-                move |ids| {
-                    tracing::info!(?ids, "global call keys bound");
-                    let text = serde_json::to_string(&ids).unwrap_or_default();
-                    let _ = bound_qt.queue(move |mut this| {
-                        this.as_mut()
-                            .set_global_shortcuts_bound(QString::from(text.as_str()));
-                    });
-                },
-                move |id| {
-                    tracing::info!(%id, "global call key");
-                    let _ = qt.queue(move |mut this| {
-                        this.as_mut().global_shortcut(QString::from(id.as_str()));
-                    });
-                },
-                // The portal went away: none bound until it's back.
-                move || {
-                    let _ = lost_qt.queue(move |mut this| {
-                        this.as_mut()
-                            .set_global_shortcuts_bound(QString::from("[]"));
-                    });
-                },
-            )
-            .await;
-            if let Err(e) = result {
-                // No portal (or none came back), or the binding refused:
-                // the keys stay application shortcuts.
-                tracing::info!("global call keys: {e:#}");
-                let _ = lost_qt_end.queue(move |mut this| {
+        let shown_qt = qt.clone();
+        runtime().spawn(teams_cli::calling::global_shortcuts::run(
+            assign,
+            move |status| {
+                let bound = serde_json::to_string(&status.bound()).unwrap_or_default();
+                let json = serde_json::to_string(status).unwrap_or_default();
+                let _ = shown_qt.queue(move |mut this| {
                     this.as_mut()
-                        .set_global_shortcuts_bound(QString::from("[]"));
+                        .set_global_shortcuts_bound(QString::from(bound.as_str()));
+                    this.as_mut()
+                        .set_global_shortcuts_json(QString::from(json.as_str()));
                 });
-            }
-        });
+            },
+            move |id| {
+                tracing::info!(%id, "global call key");
+                let _ = qt.queue(move |mut this| {
+                    this.as_mut().global_shortcut(QString::from(id.as_str()));
+                });
+            },
+        ));
+    }
+
+    pub fn assign_global_shortcuts(self: Pin<&mut Self>) {
+        if let Some(press) = ASSIGN_CALL_KEYS.get() {
+            let _ = press.send(());
+        }
     }
 
     pub fn audio_test_meter(self: Pin<&mut Self>, on: bool) {
@@ -3742,21 +4176,22 @@ impl qobject::CallBackend {
         }
         let Some(dir) = download_dir() else { return };
         let qt = self.qt_thread();
+        // (Held from the click on: account_restart::download.)
+        let work = crate::account_restart::download(async move {
+            let client = TeamsClient::new().await?;
+            let zip = api::biometric::Biometric::new(&client)
+                .await?
+                .export(&kind)
+                .await?;
+            let path = dir.join(format!("{kind}_profile.zip"));
+            // Your voice or face profile: readable by you alone (0600,
+            // written whole; never through a link left at its name).
+            teams_cli::private_fs::write_private(&path, &zip)?;
+            api::downloads::record(&path);
+            anyhow::Ok(path)
+        });
         runtime().spawn(async move {
-            let result = async {
-                let client = TeamsClient::new().await?;
-                let zip = api::biometric::Biometric::new(&client)
-                    .await?
-                    .export(&kind)
-                    .await?;
-                let path = dir.join(format!("{kind}_profile.zip"));
-                // Your voice or face profile: readable by you alone (0600,
-                // written whole; never through a link left at its name).
-                teams_cli::private_fs::write_private(&path, &zip)?;
-                api::downloads::record(&path);
-                anyhow::Ok(path)
-            }
-            .await;
+            let result = work.await;
             let text = match result {
                 Ok(p) => tr("Downloaded %1").replace(
                     "%1",
@@ -5447,13 +5882,19 @@ impl qobject::CallBackend {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let mut slot = call_slot().lock().await;
-            let Some(call) = slot.outgoing.take() else { return };
+            let Some(mut call) = slot.outgoing.take() else { return };
             // Teams holds the organizer's main meeting while they're in a
             // room (its window shows "On hold" and Resume): a local hold
             // (CallState.LocalHold) — the meeting stays joined, nothing is
             // sent or played. The service's hold is for 1:1 calls (a
             // meeting answers its resume with 430 "Unable to find a
-            // holdee").
+            // holdee"). Our share ends with the hold (as Teams' hold), and
+            // the camera really goes off, as the window shows it: back in
+            // the meeting it stays off until it is turned on (TASK-1220).
+            call.stop_share();
+            if let Err(e) = call.set_camera(false, None) {
+                tracing::debug!("breakout room: camera: {}", short_error(&e));
+            }
             call.set_held(true);
             tracing::info!("main meeting on hold for a breakout room");
             slot.held_main = Some((call, main_url.clone(), main_title.clone()));
@@ -5467,6 +5908,7 @@ impl qobject::CallBackend {
             let _ = qt.queue(move |mut this| {
                 calling::set_call_held_meeting_json(QString::from(held.as_str()));
                 calling::set_call_camera_on(false);
+                calling::set_call_sharing(false);
                 calling::set_call_state(QString::default());
                 // Teams joins the room as any meeting: its conversation, then the call.
                 this.as_mut().rust_mut().move_audio.arm(audio_on);
@@ -6543,9 +6985,12 @@ impl qobject::CallBackend {
         // The meeting's own capability says it doesn't hide names: what was
         // kept for its chat goes (a meeting that stopped hiding them), and
         // every view is published again without it (Codex).
+        // Only that meeting's: a channel's meetings share its thread, and
+        // a post not known removes nothing (TASK-0901, Codex).
+        let thread = calling::call_thread_id().to_string();
         if !cap.mask_identities
             && calling::call_meeting()
-            && identity_mask::unkeep(&calling::call_thread_id().to_string())
+            && identity_mask::unkeep(&thread, identity_mask::call_post(&thread).as_deref())
         {
             crate::backend::republish_people_views();
         }
@@ -7006,15 +7451,93 @@ impl qobject::CallBackend {
             rows,
             now,
         );
-        let json = serde_json::to_string(&self.rust().transcript).unwrap_or_else(|_| "[]".into());
+        if reset {
+            self.publish_transcript_now();
+        } else {
+            self.publish_transcript();
+        }
+    }
+
+    /// Add a live message's rows to the Transcript pane; `peer`: from a 1:1
+    /// call's own data channel.
+    pub(super) fn show_live_transcript(
+        mut self: Pin<&mut Self>,
+        rows: Vec<teams_cli::calling::transcript::Entry>,
+        peer: bool,
+    ) {
+        use teams_cli::calling::transcript;
+        let now = teams_cli::clock::now_ms();
+        let merge = if peer {
+            transcript::merge_peer
+        } else {
+            transcript::merge_live
+        };
+        merge(&mut self.as_mut().rust_mut().transcript, rows, now);
+        self.publish_transcript();
+    }
+
+    /// The Transcript pane's rows changed: shown once a frame at most.
+    fn publish_transcript(mut self: Pin<&mut Self>) {
+        let now = std::time::Instant::now();
+        let wait = self.as_mut().rust_mut().transcript_pace.changed(now);
+        self.show_after(wait, Self::publish_transcript_now);
+    }
+
+    fn publish_transcript_now(mut self: Pin<&mut Self>) {
+        let any = !self.rust().transcript.is_empty();
+        if calling::call_transcript_any() != any {
+            calling::set_call_transcript_any(any);
+        }
+        let json = teams_cli::calling::transcript::pane_json(
+            &self.rust().transcript,
+            self.rust().transcript_open,
+        );
         if *calling::raw_transcript() != json {
             calling::set_call_transcript_json(QString::from(json.as_str()));
         }
+        let now = std::time::Instant::now();
+        self.as_mut().rust_mut().transcript_pace.shown(now);
+    }
+
+    pub fn transcript_pane_shown(mut self: Pin<&mut Self>, shown: bool) {
+        if self.rust().transcript_open != shown {
+            self.as_mut().rust_mut().transcript_open = shown;
+            self.publish_transcript_now();
+        }
+    }
+
+    /// Run `show` after `wait` ([`Pace::changed`]'s answer: now, later, or
+    /// not at all).
+    ///
+    /// [`Pace::changed`]: teams_cli::calling::transcript::Pace::changed
+    fn show_after(
+        self: Pin<&mut Self>,
+        wait: Option<std::time::Duration>,
+        show: fn(Pin<&mut Self>),
+    ) {
+        match wait {
+            Some(wait) if wait.is_zero() => show(self),
+            Some(wait) => {
+                let qt = self.qt_thread();
+                runtime().spawn(async move {
+                    tokio::time::sleep(wait).await;
+                    let _ = qt.queue(show);
+                });
+            }
+            None => {}
+        }
+    }
+
+    /// The captions window's list changed: shown once a frame at most.
+    pub(super) fn publish_captions(mut self: Pin<&mut Self>) {
+        let now = std::time::Instant::now();
+        let wait = self.as_mut().rust_mut().captions_pace.changed(now);
+        self.show_after(wait, Self::publish_captions_now);
     }
 
     /// The captions window's list: captions and ended RTT lines in time
     /// order, then the RTT lines being typed (yours last).
-    pub(super) fn publish_captions(self: Pin<&mut Self>) {
+    fn publish_captions_now(mut self: Pin<&mut Self>) {
         let me = core_user_mri();
         let mut rows = self.rust().captions.clone();
         rows.extend(teams_cli::calling::rtt::typing_order(
@@ -7025,6 +7548,8 @@ impl qobject::CallBackend {
         if *calling::raw_captions() != json {
             calling::set_call_captions_json(QString::from(json.as_str()));
         }
+        let now = std::time::Instant::now();
+        self.as_mut().rust_mut().captions_pace.shown(now);
     }
 
     /// Forget the last call's captions (a new call starts without them).
@@ -7589,7 +8114,7 @@ impl qobject::CallBackend {
                 anyhow::Ok(teams_cli::calling::roster::invitees_json(&list, &users))
             };
             let suggestions = async {
-                if !thread.ends_with("@thread.tacv2") && !thread.ends_with("@thread.skype") {
+                if !api::is_channel_thread(&thread) {
                     return Ok(Vec::new());
                 }
                 let people = api::channels::channel_people_first(&client, &thread, 5).await?;
@@ -7925,10 +8450,12 @@ impl qobject::CallBackend {
         let qt = self.qt_thread();
         let (j, t) = (join_url.clone(), title.clone());
         runtime().spawn(async move {
-            let preheat = call_slot().lock().await.preheat.take();
-            if let Some(p) = preheat {
-                p.stop.notify_one();
-                dispose_preheat(p);
+            {
+                let mut slot = call_slot().lock().await;
+                if let Some(p) = slot.preheat.take() {
+                    p.stop.notify_one();
+                    dispose_preheat(&mut slot, p);
+                }
             }
             let _ = qt.queue(move |mut this| {
                 this.as_mut().rust_mut().prejoin_picking = false;
@@ -8024,7 +8551,7 @@ impl qobject::CallBackend {
                     // Too slow: withdraw it and join afresh.
                     if let Some(p) = slot.preheat.take() {
                         p.stop.notify_one();
-                        dispose_preheat(p);
+                        dispose_preheat(&mut slot, p);
                     }
                     break;
                 }
@@ -8217,10 +8744,9 @@ impl qobject::CallBackend {
             let Some(p) = slot.preheat.take() else {
                 return;
             };
-            drop(slot);
             tracing::info!("pre-join closed: leaving its preheated call");
             p.stop.notify_one();
-            dispose_preheat(p);
+            dispose_preheat(&mut slot, p);
         });
     }
 
@@ -8233,9 +8759,8 @@ impl qobject::CallBackend {
             let Some(p) = slot.preheat.take() else {
                 return;
             };
-            drop(slot);
             p.stop.notify_one();
-            dispose_preheat(p);
+            dispose_preheat(&mut slot, p);
         });
         // A fresh join being placed (or one already in): hung up as usual,
         // but without the ended call's window (Teams' pre-join Cancel just
@@ -9883,16 +10408,19 @@ impl qobject::CallBackend {
                 .unwrap_or_else(|e| e.into_inner())
                 .take();
             let mut report = watch.map(|w| w.report).unwrap_or_default();
-            let (inputs, outputs) = teams_cli::calling::audio::list_devices();
-            if inputs.is_empty() {
+            // (As the call window last had them: this is the main thread.)
+            let devices = crate::device_lists::known();
+            if devices.as_ref().is_some_and(|d| d.inputs.is_empty()) {
                 report.note(teams_cli::calling::echo_report::Event::NoMics);
             }
-            if outputs.is_empty() {
+            if devices.as_ref().is_some_and(|d| d.outputs.is_empty()) {
                 report.note(teams_cli::calling::echo_report::Event::NoSpeakers);
             }
             let camera = test_camera();
             report.finish(camera.is_some(), calling::call_muted(), false);
-            let (default_mic, default_speaker) = teams_cli::calling::audio::default_devices();
+            let (default_mic, default_speaker) = devices
+                .map(|d| (d.default_input, d.default_output))
+                .unwrap_or_default();
             let settings = load_settings();
             let chosen = |key: &str, default: Option<String>| {
                 settings
@@ -10919,6 +11447,9 @@ impl qobject::CallBackend {
         }
         let viewer = core_user_mri();
         let before = teams_cli::calling::roster::role_of(&roster, &viewer);
+        // (Their names noted for the masking first: a demotion below drops
+        // the real ones; Codex.)
+        note_call_names_of(&delta);
         teams_cli::calling::roster::apply(&mut roster, delta);
         // Demoted to attendee: the real names given while privileged go
         // (Codex).
@@ -11764,17 +12295,18 @@ impl qobject::CallBackend {
         let Some(dir) = download_dir() else { return };
         let bytes =
             teams_cli::calling::meeting_options::utf16le_with_bom(&self.rust().attendance.tsv());
-        let msg =
-            match teams_cli::api::files::save_unique(&dir, "meetingAttendanceList.csv", &bytes) {
-                Ok(_) => {
-                    tracing::info!("attendance list saved");
-                    file_downloaded(true)
-                }
-                Err(e) => {
-                    tracing::warn!("attendance list: {}", short_error(&e));
-                    teams_cli::i18n::tr_id("The file didn't download.", "calling:k7tmqi8qv")
-                }
-            };
+        let msg = match crate::account_restart::download_now(|| {
+            teams_cli::api::files::save_unique(&dir, "meetingAttendanceList.csv", &bytes)
+        }) {
+            Ok(_) => {
+                tracing::info!("attendance list saved");
+                file_downloaded(true)
+            }
+            Err(e) => {
+                tracing::warn!("attendance list: {}", short_error(&e));
+                teams_cli::i18n::tr_id("The file didn't download.", "calling:k7tmqi8qv")
+            }
+        };
         core_status(QString::from(msg.as_str()));
     }
 
@@ -12878,11 +13410,13 @@ pub(crate) async fn reoffer_reply(
     // What the UI shows afterwards: (camera, sharing), when they change.
     // A camera that didn't start counts as Teams counts a busy camera.
     let mut camera_start = false;
+    // The call that took a share which had ended by then, by its queue.
+    let mut share_gone = None;
     let step = outcome.map(|(change, taken)| {
         if !taken {
             failed = Some(change);
         }
-        calling_logic::reoffer_step(change, taken, pending)
+        calling_logic::reoffer_step(change, taken, pending.map(|p| p.media))
     });
     let result: anyhow::Result<(Option<bool>, Option<bool>)> = match step {
         // The policy as it is now: it may have changed while Teams answered.
@@ -12905,6 +13439,10 @@ pub(crate) async fn reoffer_reply(
         }
         Ok(ReofferStep::Show(camera, sharing)) => Ok((camera, sharing)),
         Ok(ReofferStep::Refused(why)) => Err(anyhow::anyhow!(why)),
+        Ok(ReofferStep::ShareGone) => {
+            share_gone = Some(call.queue().clone());
+            Ok((None, Some(false)))
+        }
         Ok(ReofferStep::Unmixed { asked, taken }) => {
             tracing::info!(asked, taken, "spatial audio: meeting audio renegotiated");
             Ok((None, None))
@@ -12960,6 +13498,17 @@ pub(crate) async fn reoffer_reply(
             }
             None => tracing::info!("re-offer: the call changed before its answer was acknowledged"),
         }
+    }
+    // The call's sharing line opened for a share that had ended: closed
+    // again on that call, wherever it is by then (TASK-1220). In a task: its
+    // turn may come only after our hold's.
+    if let Some(queue) = share_gone {
+        tracing::info!("share: it ended before the call took it; the call is told");
+        runtime().spawn(async move {
+            if let Err(e) = stop_screen_on(queue).await {
+                tracing::warn!("share: its end not told: {}", short_error(&e));
+            }
+        });
     }
     true
 }
@@ -13024,7 +13573,7 @@ fn reoffer_came_to_nothing(
                 "spatial audio: the meeting's audio wasn't renegotiated"
             );
         }
-        ReofferStep::StartCamera | ReofferStep::StartShare(()) => {}
+        ReofferStep::StartCamera | ReofferStep::StartShare(()) | ReofferStep::ShareGone => {}
     }
 }
 
@@ -13079,6 +13628,12 @@ pub(crate) async fn resend_after_glare(qt: &cxx_qt::CxxQtThread<calling::qobject
             if change == Reoffer::Share(true) {
                 slot.share_pending = None;
             }
+            return None;
+        }
+        // Our hold ended the share while its re-offer waited to go again:
+        // it was refused, so the call has nothing open (TASK-1220).
+        if change == Reoffer::Share(true) && !share_waits_on(slot, queue) {
+            tracing::info!("glare: our share ended meanwhile; not offered again");
             return None;
         }
         tracing::info!(?change, "glare: our re-offer goes again");
@@ -13598,14 +14153,4 @@ fn set_lobby_join(meeting: String) {
 
 fn set_lobby_mic_asked(muted: bool) {
     LOBBY_JOIN.lock().unwrap_or_else(|e| e.into_inner()).1 = Some(muted);
-}
-
-/// Whether the lobby's switch changed the mute of the call joined last
-/// (its admission then tells the meeting the mute as it is, either way).
-pub(crate) fn lobby_mic_changed() -> bool {
-    LOBBY_JOIN
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .1
-        .is_some()
 }

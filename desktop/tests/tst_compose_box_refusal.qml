@@ -35,9 +35,11 @@ Item {
         function setNextLoop() { rec("setNextLoop", arguments) }
         function setNextImportance() { rec("setNextImportance", arguments) }
         function setNextSchedule() { rec("setNextSchedule", arguments) }
-        function sendThreadReply() { rec("sendThreadReply", arguments) }
-        function sendThreadFilesHtml() { rec("sendThreadFilesHtml", arguments) }
-        function sendThreadClip() { rec("sendThreadClip", arguments) }
+        // A thread's sends give back why they can't write to it, or "".
+        property string threadSays: ""
+        function sendThreadReply() { rec("sendThreadReply", arguments); return threadSays }
+        function sendThreadFilesHtml() { rec("sendThreadFilesHtml", arguments); return threadSays }
+        function sendThreadClip() { rec("sendThreadClip", arguments); return threadSays }
     }
     Ost.ComposeBox {
         id: box
@@ -54,7 +56,7 @@ Item {
         name: "ComposeBoxRefusal"
         when: windowShown
         function init() {
-            chatBackend.refuse = ""; chatBackend.calls = []; chatBackend.asked = []
+            chatBackend.refuse = ""; chatBackend.threadSays = ""; chatBackend.calls = []; chatBackend.asked = []
             box.clear(); box.videoClip = null; box.quote = null; box.importance = ""; box.scheduleAt = 0; box.sendPlan = null; box.submits = 0; box.bannerText = ""
             box.setDraftState({ text: "my reply" })
         }
@@ -78,6 +80,26 @@ Item {
             compare(chatBackend.asked[0][0], "reply")
             compare(chatBackend.asked[0][1], box.formattedText())
             compare(chatBackend.asked[0][4], String(Math.round(at)))
+        }
+        // The send itself says no (the channel isn't in the teams list): the
+        // box keeps it all, with why, and nothing it set stays for the next
+        // message; a clip's files and a Loop component don't go alone.
+        function test_a_reply_whose_send_says_no_keeps_the_box_whole() {
+            const why = "This wasn't sent."
+            const clip = { id: "c1", url: "https://x/c1", duration: 3000, width: 640, height: 360 }
+            for (const [name, files, withClip] of [["sendThreadReply", [], false], ["sendThreadFilesHtml", ["/tmp/a.txt"], false], ["sendThreadClip", ["/tmp/a.txt"], true]]) {
+                init()
+                chatBackend.threadSays = why
+                box.quote = root.quote; box.importance = "urgent"
+                if (withClip) box.videoClip = clip
+                compare(box.sendAsReply(root.channel, "1797900000000", files, false), false, name)
+                compare(chatBackend.calls.map(c => c[0]).filter(n => n.startsWith("send")), [name])
+                kept(0)
+                compare(box.videoClip, withClip ? clip : null, name)
+                compare(box.bannerText, why, name)
+                for (const next of ["setNextUrlPreview", "setNextAppCard", "setNextLoop", "setNextImportance", "setNextSchedule"])
+                    compare(chatBackend.calls.filter(c => c[0] === next).pop(), [next, ""], name + " " + next)
+            }
         }
         // A picture the box shows that lost its picture (its character left
         // as text while the box's picture is no longer in the text, as a

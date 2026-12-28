@@ -3,10 +3,11 @@ id: TASK-0970
 title: >-
   Desktop: web views draw blank under WSLg's d3d12 driver (null texture); notice
   it and fall back by itself
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@shell-agent'
 created_date: '2026-12-22T04:46:00Z'
-updated_date: '2026-12-26T05:37:00Z'
+updated_date: '2026-12-28T00:11:00Z'
 labels:
   - desktop
   - webengine
@@ -53,4 +54,35 @@ What OST should do, as a real WSLg user would need it: notice the case before th
 Open question for the fix: can a real Linux desktop hit the same path, a driver that renders with GBM on but can't export a dma_buf (a GPU without a DRM render node, a sandbox that hides /dev/dri, some virtual GPUs)? If so, AC #2's "only WSLg on d3d12" is too narrow: OST should notice the failure itself (the first null texture, or a dma_buf export probe before the first web view) and fall back to --disable-gpu-compositing wherever it happens, not just under WSLg. Answer it from Qt WebEngine's source and one non-WSL case before building.
 
 State check 2026-12-26 (shell, against origin/main babc5d5f7): no code on main (git grep d3d12, GALLIUM, null texture in desktop/src and src: none); "Built so far: nothing" above. To Do stays, nothing ticked. Missing: the open question (a non-WSL case) answered, then the fallback, its log line, the docs and the live checks.
+
+In code since 2026-12-27 (criteria 1 to 3 and 5; 4 is the live look).
+
+The open question: yes, a real Linux desktop can get there. Qt WebEngine takes GBM for granted with every driver but NVIDIA's (6.10.2 WebEngineContext::isGbmSupported, 6.140.1 RhiGpuInfo::determineGbmSupport) and never looks again. A GPU on an X server without DRI3 ends in the same null texture, and so does zink on a Vulkan driver without EXT_external_memory_dma_buf. Shown without WSL: Qt 6.10.2 on llvmpipe with --ignore-gpu-blocklist, under Xvfb (GLX) and weston (Wayland), drew blank, and with --disable-gpu-compositing it drew the page. So the check asks whether the driver can export; the name D3D12 is a shortcut.
+
+What OST does:
+- desktop/src/web_gpu.rs decides once per start, after a launch for a running OST was handed over and before the first other thread. web_gpu_probe.cpp asks the driver in a child process, 3 s at most for each platform Qt would try. A crash, a hang or no answer changes nothing.
+- EGL is asked only with /dev/dxg there or without a render node the user can open. A native Wayland start with a GPU costs nothing. On llvmpipe the question took 26 to 37 ms.
+- With GLX the X server is asked for its DRI3 device first; under WSL the renderer's name is read as well.
+- Flags the person set win, an empty QTWEBENGINE_CHROMIUM_FLAGS too. OST's restarts and the programs it starts get the person's value back, not OST's.
+- One log line, "web views' graphics: ...", says what was found and chosen.
+
+Measured on testpc1 (kernel 6.18.58.1-microsoft-standard-WSL2, 2026-12-27): there is a /dev/dri/renderD128 under WSL, a vgem device, and the user could open it. So a render node alone proves nothing there, and /dev/dxg counts first.
+
+For the live look (4), each with a harness build and the AppImage:
+1. No Qt variables set (the test PCs set QTWEBENGINE_CHROMIUM_FLAGS in environment.d: take it out for the run), GALLIUM_DRIVER=d3d12, a fresh profile: the page is drawn, one log line with "added: D3D12", no null texture. Note its ms.
+2. The same with QT_QPA_PLATFORM=xcb and with wayland.
+3. GALLIUM_DRIVER=llvmpipe: "draws in software" or "can share", the page drawn.
+4. Save and restart under D3D12: the same line again, not "is set".
+5. QTWEBENGINE_CHROMIUM_FLAGS= (empty): "nothing changed". Blank is expected with Qt WebEngine 6.10.2. The packages carry 6.140.1, which can end OST there instead.
+6. A PC whose GPU is NVIDIA's, under WSL: Qt WebEngine reads "NVIDIA" in D3D12's name and takes another way. Whether the flag helps there isn't known.
+
+2026-12-28 (shell), live on testpc2 (WSLg, Mesa 26.0.8, Intel UHD 630; slot s0970c, 2026-12-27 23:58 to 2026-12-28 00:08 UTC): the sign-in page with fresh profiles and no account, one window grab per start, each looked at. "Drawn" also means a render process ran and the log had no null texture.
+- Before, v0.6.9's AppImage under D3D12 with QTWEBENGINE_CHROMIUM_FLAGS taken out: blank (picture share 0 %), 5 "Compositor returned null texture". With the PC's own environment.d flag: drawn (67 %).
+- After, a harness build of this task's code, no Qt flags set. D3D12 on Wayland: drawn (67 %), "--disable-gpu-compositing added: D3D12 (Intel(R) UHD Graphics 630) can't share pictures with Qt Quick", 425 ms. D3D12 on X11 (xcb): the same line, drawn, 512 ms.
+- After, llvmpipe: drawn, "nothing changed", 81 ms. With GALLIUM_DRIVER not set Mesa took llvmpipe there too: drawn, "nothing changed", 145 ms.
+- First start after "wsl --shutdown", three times under D3D12: the question took 621, 630 and 737 ms, no null texture (no grab). Windows wasn't restarted, so its file cache may have been warm. Under 1.5 s, so the answer isn't kept between starts.
+
+Of the live look (4) that leaves: the AppImage with this code in it, steps 4 to 6, and Loop or a web app instead of the sign-in page.
+
+Every start of OST asks the driver again, a second one in the same session too (425 ms above). If that is felt to be too slow, the cheap next step is to keep the answer for the session.
 <!-- SECTION:NOTES:END -->

@@ -1,0 +1,13 @@
+# A notification pushed within the minute the feed's page is kept for
+# (TASK-0893): the push says the feed changed, so the page is read again at
+# once and Activity shows it, not a minute later.
+timeout 100
+log teams_cli::api::chat_sync=info
+expect 40 JSON.parse(settingsBackend.settingsJson || "{}").loaded == true
+wait 40 chat sync read \(after a message loss\)
+expect 10 JSON.parse(chatBackend.activityJson || "[]").length == 0
+phase reacted
+push 20 push-feed.json
+expect 15 JSON.parse(chatBackend.activityJson || "[]").map(i => [i.kind, i.actor_name, i.unread]) == [["reaction","Flow Colleague",true]]
+# (The start's read and the push's.)
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:notifications/messages == 2

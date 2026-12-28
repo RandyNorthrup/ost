@@ -12,9 +12,8 @@ import "../qml" as Ost
 // outside your org" sentence) as they're picked and again at Send, before
 // anything goes, and the clip stays in the box to remove; nothing is sent.
 // Once it's removed, the text goes. With no one external, the clip goes
-// with the message. (Mri, a singleton this folder import doesn't load as
-// one, warns where NewChat asks it; the people here are picked as
-// external or not by their own flag.) Offscreen (tools/ci/qml-tests.sh).
+// with the message. (The people here are picked as external or not by
+// their own flag.) Offscreen (tools/ci/qml-tests.sh).
 Item {
     id: top
     width: 900
@@ -67,6 +66,34 @@ Item {
             compare(chosenSpy.count, 1)
             compare(JSON.parse(chosenSpy.signalArguments[0][2]).text, "Hello")
             compare(JSON.parse(chosenSpy.signalArguments[0][2]).clip, null)
+        }
+
+        // Taken out of the box, its files go: its recording and its picture.
+        function test_a_clip_taken_out_goes_with_its_picture() {
+            const f = form([top.colleague])
+            const before = backend.mockCalls.length
+            f.composeForTest().clipRemoved()
+            compare(f.composeForTest().videoClip, null)
+            const gone = backend.mockCalls.slice(before).filter(c => c[0] === "removeRecorderFile").map(c => c[1])
+            compare(gone, [top.clip.path, top.clip.thumb])
+        }
+
+        // The form shows no link previews; the first link's is made as the
+        // message goes, as for a box that sends at once (a file on SharePoint
+        // goes as its card, with none).
+        function test_a_links_preview_is_asked_for_with_the_message() {
+            const f = form([top.colleague])
+            const box = f.composeForTest()
+            box.videoClip = null
+            box.setPlain("see this")
+            const link = url => "<p>see <a href=\"" + url + "\">this</a></p>"
+            for (const [html, want] of [[link("https://example.com/page"), "fetch"], ["<p>see this</p>", ""], [link("https://contoso.sharepoint.com/:w:/s/a/b.docx"), ""]]) {
+                // (RichText's export of the box, a stand-in here.)
+                box.richForTest().mockReturns = { exportHtml: html }
+                const m = JSON.parse(f.message())
+                compare(m.html, html)
+                compare(m.preview, want, html)
+            }
         }
 
         function test_a_clip_with_no_one_external_goes() {

@@ -3,10 +3,11 @@ id: TASK-0859
 title: >-
   Dialog scrims dim at Teams' 50% in High contrast: 92 dialogs use a fixed 40%
   black
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@meetx-agent'
 created_date: '2026-12-17T03:59:00Z'
-updated_date: '2026-12-26T05:37:00Z'
+updated_date: '2026-12-27T03:49:00Z'
 labels:
   - overlap
   - translucency
@@ -40,4 +41,6 @@ Dark: Fluent's webDarkTheme uses 50%. Teams 26304's own dialog backdrop is read 
 - The overlap scan's SCRIM (overlap_check.mjs) now holds Light 0.4, Dark 0.5, HC 0.5 from that read.
 
 State check 2026-12-26 (shell, against origin/main babc5d5f7): To Do stays, nothing ticked: on main 81 of the 127 Overlay.modal scrims are still a fixed Qt.rgba(0, 0, 0, 0.4) (Dark and High contrast want 50 %), and desktop/tests/dialog_overlay.test.mjs (TASK-0806's) refuses only an opaque black, not a colour that ignores the theme. The part done is other tasks' (TASK-0806, TASK-0612), as the line above says.
+
+Built so far (#1104): Theme.dialogScrim holds Teams 26334's backdrop (black at 40 % in Light, 50 % in Dark and High contrast, the 07:25 read above), and all 103 Overlay.modal scrims that had a fixed or partly themed colour use it. desktop/tests/dialog_overlay.test.mjs reads every Overlay.modal however it's spelled and fails one that isn't Theme.dialogScrim unless listed; tst_dialog_scrim.qml reads the dimming off the picture in each theme, over a theme change and with two dialogs stacked (cloud run at 21cfca071: green; drills Theme at 40 % everywhere, ConfirmDialog fixed, LeaveChatDialog transparent each red at its own line). Still open: #1, the scrims left as they are: OPEN in the test (ShareContactDialog and AddPeopleDialog transparent, RoleChangeDialog and PersonalCloudPicker 75 % #252424, PreJoin 40/60/80 %, CreateTeamDialog's discard question 20 %, CloudPicker's New folder), unmeasured on Teams in each theme, and the files in other hands (MeetingForm, CalendarView, MeetingOptionsDialog, Main.qml, TASK-0831's UnsavedChangesDialog), still a fixed 40 %; #2, the OPEN ones are listed without a Teams measurement, which the criterion asks for; #3, the translucency sweep in High contrast hasn't been run since.
 <!-- SECTION:NOTES:END -->

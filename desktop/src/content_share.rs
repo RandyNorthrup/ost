@@ -405,7 +405,7 @@ impl calling::qobject::CallBackend {
             let ppt = api::live_share::recent_docs(&client, false)
                 .await
                 .unwrap_or_else(|e| {
-                    tracing::warn!("recent decks: {}", short_error(&e));
+                    tracing::warn!("recent decks: {}", api::client::log_error(&e, 200));
                     Vec::new()
                 });
             let excel = api::live_share::recent_docs(&client, true)

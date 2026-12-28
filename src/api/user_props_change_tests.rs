@@ -1,0 +1,280 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+//! The writes that start from a fresh read of the user properties
+//! (TASK-0883): the team order and the recent reactions.
+
+use super::*;
+use crate::api::emoticons::add_recent_reaction;
+use crate::api::teams::{move_team, team_moved};
+use crate::test_support::{MockServer, Reply};
+use serde_json::{Value, json};
+
+const PROPS: &str = "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties";
+
+/// The properties' requests so far: "GET", or "PUT <name>".
+fn asked(server: &MockServer) -> Vec<String> {
+    server
+        .requests_to(PROPS)
+        .iter()
+        .map(|r| match r.query("name") {
+            Some(name) => format!("{} {name}", r.method),
+            None => r.method.clone(),
+        })
+        .collect()
+}
+
+/// The properties as a service keeps them: a PUT changes what the next GET
+/// gives.
+fn keep_properties(server: &MockServer, first: Value) -> Arc<Mutex<Value>> {
+    let props = Arc::new(Mutex::new(first));
+    let (read, written) = (props.clone(), props.clone());
+    server.on("GET", PROPS, move |_| {
+        Reply::json(200, read.lock().unwrap().clone())
+    });
+    server.on("PUT", PROPS, move |r| {
+        for (k, v) in r.json().as_object().unwrap() {
+            written.lock().unwrap()[k] = v.clone();
+        }
+        Reply::json(200, json!({}))
+    });
+    props
+}
+
+fn order(teams: &[&str]) -> Value {
+    crate::api::teams::teams_order_body(&ids(teams))["teamsOrder"].clone()
+}
+
+fn ids(list: &[&str]) -> Vec<String> {
+    list.iter().map(|s| s.to_string()).collect()
+}
+
+/// The team order now, by its places.
+fn saved_order(props: &Mutex<Value>) -> Vec<String> {
+    let list: Vec<Value> =
+        serde_json::from_str(props.lock().unwrap()["teamsOrder"].as_str().unwrap()).unwrap();
+    for (i, t) in list.iter().enumerate() {
+        assert_eq!(t["order"], json!(i));
+    }
+    list.iter()
+        .map(|t| t["teamId"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// A change starts from the properties as they are now, not as the last read
+/// kept them.
+#[tokio::test]
+async fn a_move_is_made_in_a_fresh_read_not_the_kept_one() {
+    keep_in_this_test();
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let props = keep_properties(&server, json!({"teamsOrder": order(&["a", "b", "c"])}));
+    // Kept by the app's own reads.
+    user_properties(&client).await.unwrap();
+    // Another device moves c to the front; here a moves to the end.
+    props.lock().unwrap()["teamsOrder"] = order(&["c", "a", "b"]);
+    let saved = move_team(&client, &ids(&["b", "c", "a"]), "a")
+        .await
+        .unwrap();
+    assert_eq!(saved, ids(&["c", "a", "b"]), "after c, where it was put");
+    assert_eq!(saved_order(&props), saved);
+    assert_eq!(asked(&server), ["GET", "GET", "PUT teamsOrder"]);
+    // And the next reader asks again.
+    user_properties(&client).await.unwrap();
+    assert_eq!(asked(&server).len(), 4);
+}
+
+/// A write chosen while a reader's request is on its way (its answer from
+/// before another device's change) still starts from a read of its own.
+#[tokio::test]
+async fn a_read_on_its_way_isnt_the_fresh_one() {
+    keep_in_this_test();
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let (entered_tx, entered) = std::sync::mpsc::channel::<()>();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let (entered_tx, released) = (Mutex::new(entered_tx), Mutex::new(released));
+    let reads = std::sync::atomic::AtomicUsize::new(0);
+    server.on("GET", PROPS, move |_| {
+        if reads.fetch_add(1, Ordering::SeqCst) == 0 {
+            entered_tx.lock().unwrap().send(()).unwrap();
+            released.lock().unwrap().recv().unwrap();
+            return Reply::json(200, json!({"recentReactions": "[\"like\"]"}));
+        }
+        Reply::json(200, json!({"recentReactions": "[\"cool\",\"like\"]"}))
+    });
+    server.on("PUT", PROPS, |_| Reply::json(200, json!({})));
+    let write = async {
+        while entered.try_recv().is_err() {
+            tokio::task::yield_now().await;
+        }
+        let (saved, ()) = tokio::join!(add_recent_reaction(&client, "fire"), async {
+            release.send(()).unwrap();
+        });
+        saved.unwrap()
+    };
+    let (read, saved) = tokio::join!(user_properties(&client), write);
+    assert_eq!(read.unwrap()["recentReactions"], json!("[\"like\"]"));
+    assert_eq!(saved, ids(&["fire", "cool", "like"]));
+    assert_eq!(asked(&server), ["GET", "GET", "PUT recentReactions"]);
+}
+
+/// A second change made while the first's write is still on its way starts
+/// after it is answered: read before that, it would put the older list back.
+#[tokio::test]
+async fn a_change_waits_for_the_one_before_to_be_written() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let props = keep_properties(&server, json!({"recentReactions": "[\"like\"]"}));
+    let (entered_tx, entered) = std::sync::mpsc::channel::<()>();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let (entered_tx, released) = (Mutex::new(entered_tx), Mutex::new(released));
+    let written = props.clone();
+    server.on("PUT", PROPS, move |r| {
+        let _ = entered_tx.lock().unwrap().send(());
+        // (Taken in only when let go; the later writes at once.)
+        let _ = released.lock().unwrap().recv();
+        written.lock().unwrap()["recentReactions"] = r.json()["recentReactions"].clone();
+        Reply::json(200, json!({}))
+    });
+    const OTHER: &str = "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/other";
+    server.json("GET", OTHER, 200, json!({}));
+    let first = add_recent_reaction(&client, "fire");
+    let second = async {
+        while entered.try_recv().is_err() {
+            tokio::task::yield_now().await;
+        }
+        let mut second = std::pin::pin!(add_recent_reaction(&client, "heart"));
+        // (Time enough for a read of its own: other requests come and go.)
+        for _ in 0..5 {
+            let other = std::pin::pin!(client.chat_get(OTHER));
+            match futures::future::select(second.as_mut(), other).await {
+                futures::future::Either::Left(_) => panic!("done before the first was written"),
+                futures::future::Either::Right((other, _)) => assert!(other.is_ok()),
+            }
+        }
+        assert_eq!(asked(&server), ["GET", "PUT recentReactions"]);
+        drop(release);
+        second.await
+    };
+    let (first, second) = tokio::join!(first, second);
+    assert_eq!(first.unwrap(), ids(&["fire", "like"]));
+    assert_eq!(second.unwrap(), ids(&["heart", "fire", "like"]));
+}
+
+/// The fresh read fails (refused, throttled, a server error): nothing is
+/// written, though an older answer is kept, and the error says so.
+#[tokio::test]
+async fn a_failed_fresh_read_writes_nothing() {
+    keep_in_this_test();
+    for status in [403, 500, 429] {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let props = json!({"teamsOrder": order(&["a", "b"]), "recentReactions": "[\"like\"]"});
+        keep_properties(&server, props);
+        user_properties(&client).await.unwrap();
+        server.on("GET", PROPS, move |_| {
+            Reply::json(status, json!({})).header("retry-after", "60")
+        });
+        let e = move_team(&client, &ids(&["b", "a"]), "b")
+            .await
+            .unwrap_err();
+        let said = format!("{e:#}");
+        assert!(said.contains("not written"), "{said}");
+        assert!(said.contains(&format!("HTTP {status}")), "{said}");
+        assert!(add_recent_reaction(&client, "fire").await.is_err());
+        assert!(
+            asked(&server).iter().all(|r| r == "GET"),
+            "{status}: {:?}",
+            asked(&server)
+        );
+    }
+}
+
+/// An account that never saved a property (404): its first order is the one
+/// shown, its first recent reaction goes before Teams' own list.
+#[tokio::test]
+async fn an_account_with_no_properties_saves_its_first() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.json(
+        "GET",
+        PROPS,
+        404,
+        json!({"message": "UserProperties not found"}),
+    );
+    server.on("PUT", PROPS, |_| Reply::json(200, json!({})));
+    let saved = move_team(&client, &ids(&["b", "a", "c"]), "b")
+        .await
+        .unwrap();
+    assert_eq!(saved, ids(&["b", "a", "c"]));
+    let recent = add_recent_reaction(&client, "fire").await.unwrap();
+    assert_eq!(recent[0], "fire");
+    assert!(recent.len() > 1);
+    assert!(
+        move_team(&client, &ids(&["a"]), "gone").await.is_err(),
+        "a team not in the list moves nowhere"
+    );
+    assert_eq!(asked(&server).len(), 4);
+}
+
+/// The sign-in ends while the fresh read is on its way (a sign-out, another
+/// account): nothing is written with it, and nothing is asked after.
+#[tokio::test]
+async fn a_sign_in_that_ended_writes_nothing() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let (entered_tx, entered) = std::sync::mpsc::channel::<()>();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let (entered_tx, released) = (Mutex::new(entered_tx), Mutex::new(released));
+    server.on("GET", PROPS, move |_| {
+        entered_tx.lock().unwrap().send(()).unwrap();
+        released.lock().unwrap().recv().unwrap();
+        Reply::json(200, json!({"teamsOrder": order(&["a", "b"])}))
+    });
+    server.on("PUT", PROPS, |_| Reply::json(200, json!({})));
+    let switch = async {
+        while entered.try_recv().is_err() {
+            tokio::task::yield_now().await;
+        }
+        crate::auth::oauth::sign_out_on_this_thread();
+        release.send(()).unwrap();
+    };
+    let shown = ids(&["b", "a"]);
+    let (saved, ()) = tokio::join!(move_team(&client, &shown, "b"), switch);
+    assert!(saved.is_err());
+    assert_eq!(asked(&server), ["GET"]);
+    assert!(add_recent_reaction(&client, "fire").await.is_err());
+    assert_eq!(asked(&server), ["GET"], "not even read any more");
+}
+
+#[test]
+fn a_move_is_made_in_the_order_the_service_has() {
+    let moved =
+        |order: &[&str], shown: &[&str], team: &str| team_moved(&ids(order), &ids(shown), team);
+    // As shown, when nothing else changed.
+    assert_eq!(
+        moved(&["a", "b", "c"], &["b", "a", "c"], "b"),
+        ["b", "a", "c"]
+    );
+    assert_eq!(
+        moved(&["a", "b", "c"], &["b", "c", "a"], "a"),
+        ["b", "c", "a"]
+    );
+    // First stays first, whatever another device put there meanwhile.
+    assert_eq!(
+        moved(&["c", "a", "b"], &["b", "a", "c"], "b"),
+        ["b", "c", "a"]
+    );
+    // A team this list doesn't show stays where it is.
+    assert_eq!(
+        moved(&["a", "other", "b", "c"], &["a", "c", "b"], "c"),
+        ["a", "c", "other", "b"]
+    );
+    // Teams without a place yet come after, as shown.
+    assert_eq!(
+        moved(&["b"], &["b", "d", "a", "c"], "d"),
+        ["b", "d", "a", "c"]
+    );
+    assert_eq!(moved(&[], &["b", "a"], "b"), ["b", "a"]);
+}

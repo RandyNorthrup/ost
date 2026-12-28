@@ -14,10 +14,11 @@ Rectangle {
     readonly property Theme th: theme
     /// [{id, name, peerMri, text, time}], newest first.
     property var drafts: []
+    property string teamsJson: ""
     signal openDraft(string id, string name)
     property string chip: ""
     // (A reply's draft is its channel's.)
-    readonly property var shown: drafts.filter(d => !chip || (chip === "channels") === DraftKeys.inChannel(d.id))
+    readonly property var shown: drafts.filter(d => !chip || (chip === "channels") === DraftKeys.inChannel(d.id, root.teamsJson))
     color: root.th.surface
     // Up / Down / Home / End through the drafts (ListKeys). Opening a draft
     // leaves this view for its chat, so Enter or Space opens it whatever

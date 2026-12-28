@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-25T00:27:00Z'
-updated_date: '2026-12-26T05:37:00Z'
+updated_date: '2026-12-27T02:51:00Z'
 labels:
   - parity
   - desktop
@@ -27,7 +27,7 @@ Found in slot A+B (2026-12-25 00:18 UTC, testpc2, OST main be65f3dcb's release h
 - [ ] #1 A meeting update (msGraph privateMeetingUpdated) reads as Teams: '<person> updated <meeting>' with the meeting's date and time range, never the raw DateTimeRange text
 - [ ] #2 A missed-meeting nudge (call/missedMeetingNudge) reads as Teams: '<person> asked you to join a meeting', with 'Meeting with <person>' as its place line
 - [x] #3 An activity type OST doesn't know never shows XML or its internal type name: a neutral sentence with the person and the chat instead
-- [ ] #4 Unit tests with the two captured items (names replaced) as fixtures, and one for an unknown type
+- [x] #4 Unit tests with the two captured items (names replaced) as fixtures, and one for an unknown type
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -49,4 +49,14 @@ Found in slot A+B (2026-12-25 00:18 UTC, testpc2, OST main be65f3dcb's release h
 - Slot C3's capture holds OST's items, not the service's raw ones, and no preview: the fixture's preview is the meeting name Teams showed for such an item.
 
 State check 2026-12-26 (shell, against origin/main babc5d5f7): #3 ticked: #971 on main, src/api/activity.rs's an_unknown_type_reads_neutrally ("Ann sent you an update", "Someone sent you an update" with no person; no type name, no '<') and only_teams_date_markup_is_taken_out. Not met: #2 (main's a_missed_meeting_nudge_reads_as_teams still gives the meeting's name as the place, not "Meeting with <person>"), #1 (the banner and desktop notification's wording, not on main) and #4 (the two captured items as fixtures). In Progress stays.
+
+2026-12-26 (finisher): branch task-1128-meeting-items-r1, rebased onto main 07b85002e without conflicts.
+- Built: the nudge's place is "Meeting with <who asked>"; the banner and the desktop notification word a meeting update's date and time range, never the markup.
+- #4: the two captured items (names replaced) and an unknown type are fixtures in src/api/activity.rs's tests; the banner's place in tst_activity_banner_place.qml (4 passed, two drills red at their predicted asserts).
+- clippy on GitHub green (run 52018669054).
+- On a test tree with this and three other finished branches merged: 6098 Rust tests passed, none failed (run 52023746361); all 172 QML test files on Qt 6.10.2 (run 52022686446); CI's qmllint green.
+- #4 ticked. Four Rust drills on that tree, each red at the asserts predicted before the run and nowhere else: the nudge's place back to the chat's topic (GitHub run 52026201984), the time range left as markup (GitHub run 52027902321, and once more on a cloud machine), the end's date dropped when a meeting ends on another day, and markup that can't be read kept (both on a cloud machine at 1c9bec740; the undrilled tree there: all Rust tests passed). The last two redden place_words_words_teams_date_markup.
+- #1 and #2 stay open for a look beside Teams: a real meeting update and a real nudge in the Activity feed, the banner and the desktop notification.
+
+- Built so far (#1105): #3 and #4 whole; #1 and #2 built, tested and drilled, open for the look beside Teams.
 <!-- SECTION:NOTES:END -->

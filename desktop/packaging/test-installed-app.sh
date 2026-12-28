@@ -16,7 +16,9 @@
 #   after $OST_START_SECONDS seconds (default 30), and its output names no
 #   missing library, Qt plugin or QML module;
 # - it shows a local page in Qt WebEngine and runs script in it
-#   (ost-desktop --check-web).
+#   (ost-desktop --check-web);
+# - with a damaged QML module it quits, says why in its log and leaves the
+#   next start alone (test-load-failure.sh).
 set -eu
 SRC=$(cd "$(dirname "$0")/../.." && pwd)
 WAIT=${OST_START_SECONDS:-30}
@@ -87,4 +89,6 @@ set -e
 echo "== ost-desktop --check-web: exit $status"
 grep 'check-web:' "$T/check-web.log" || cat "$T/check-web.log"
 [ "$status" = 0 ] || { echo "::error::ost-desktop can't show a page in Qt WebEngine (--check-web: exit $status)"; exit 1; }
+
+sh "$SRC/desktop/packaging/test-load-failure.sh"
 echo "== ost-desktop and teams-cli install and run on $PRETTY_NAME"

@@ -142,8 +142,12 @@ async fn serve(stream: tokio::net::TcpStream, path: &str) -> anyhow::Result<()> 
     let (mut tx, mut rx) = ws.split();
     tracing::info!("Avatars app connected for frames");
     // Requests out as the camera ticks; drawn frames in as they come (the
-    // app draws one per request, never holding the camera up).
-    let sender = tokio::spawn(async move {
+    // app draws one per request, never holding the camera up). The set ends
+    // the sender with this function, whichever way that ends: a page that
+    // crashed says no goodbye, and the sender would hold on to its half of
+    // the connection, going round for nobody until the next request.
+    let mut sender = tokio::task::JoinSet::new();
+    sender.spawn(async move {
         let mut after = 0u64;
         let mut lip_sync = false;
         loop {
@@ -151,7 +155,13 @@ async fn serve(stream: tokio::net::TcpStream, path: &str) -> anyhow::Result<()> 
                 ost_vfx::avatar::next_request(after, Duration::from_millis(500))
             })
             .await?;
-            let Some(r) = r else { continue };
+            let Some(r) = r else {
+                // (With the avatar off, next_request doesn't wait.)
+                if !ost_vfx::avatar::active() {
+                    tokio::time::sleep(crate::loopback_ws::OFF_REST).await;
+                }
+                continue;
+            };
             after = r.seq;
             if !r.visemes.is_empty() && !lip_sync {
                 lip_sync = true;
@@ -200,7 +210,6 @@ async fn serve(stream: tokio::net::TcpStream, path: &str) -> anyhow::Result<()> 
             _ => {}
         }
     }
-    sender.abort();
     tracing::info!(drawn, "Avatars app disconnected");
     Ok(())
 }

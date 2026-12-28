@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
@@ -63,7 +65,7 @@ Popup {
     Connections { target: Backends.appHost; enabled: !dlg.about; function onAppAboutJsonChanged() { dlg.takeAbout() } }
 
     anchors.centerIn: Overlay.overlay
-    modal: true; width: 900; height: 634.4; padding: 0
+    modal: true; focus: true; width: 900; height: 634.4; padding: 0
     background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
     onClosed: page.active = false
     onOpened: page.active = true

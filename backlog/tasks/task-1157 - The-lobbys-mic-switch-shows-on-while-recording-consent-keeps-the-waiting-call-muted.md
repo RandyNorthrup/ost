@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-25T14:49:00Z'
-updated_date: '2026-12-26T08:30:00Z'
+updated_date: '2026-12-27T16:19:00Z'
 labels:
   - calling
   - audio
@@ -25,7 +25,7 @@ It needs the consent details on the call while it waits in the lobby: they come 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Whether Teams sends a meeting's recording consent details to a participant waiting in its lobby is measured live and noted
+- [x] #1 Whether Teams sends a meeting's recording consent details to a participant waiting in its lobby is measured live and noted
 - [x] #2 When consent is required while waiting in the lobby, the lobby's mic switch never shows on while the call stays muted: it stays off, or the wish is kept and consent is asked once admitted
 - [x] #3 A unit test and a red drill by name
 <!-- AC:END -->
@@ -59,4 +59,17 @@ Test: calling_logic::tests::recording_consent_holds_the_lobby_switchs_unmute (th
 #1 stays open: whether Teams sends a meeting's recording consent details to a participant waiting in its lobby is measured in the cb1226 slot (2026-12-26 01:30 UTC, leg B).
 
 #1's meeting, proven 2026-12-26 03:03 UTC (bpath4.sh, out-0300): as test1, backend.createEvent(subject, start, end, "", true) → found in calendarBackend.calendarJson (id, join_url) → calendarAction eventOptions (EveryoneInCompany) → setEventOptions {AutoAdmittedUsers: "OrganizerOnly"} → read back OrganizerOnly → backend.deleteEvent(id), a new calendar read without it. Graph's onlineMeetings route was refused (403) for this account. #1 itself (consent asked in the lobby, the unmute held) still needs a live slot.
+
+Live 2026-12-26 22:50–23:06 UTC (slot cb1226t3, two OSTs in testpc1's WSL; the organiser's meeting needs everyone's agreement to its recording or transcript; a transcript running):
+- Waiting in the meeting's lobby, OST already had the meeting's consent details: consent enabled and required in all 18 reads over 4 minutes (first 22:55:35); the join answer said so.
+- OST showed nothing in the lobby while the person pressed nothing; the notice ('…You must agree to be included…') came once they were let in (22:59:57; the transcript's details reached OST 22:59:54).
+- From the code (main 3e65df624): unmuting in the lobby opens OST's question 'Do you agree to the use of your audio and video?', and Yes publishes the agreement at once; whether the mic then opens in the lobby is read live in cb1227l.
+- OST's pre-join has no way to agree before joining (Teams' has); that has its own task.
+
+Live 2026-12-27 16:05-16:18 UTC (slot cb1227l, two OSTs on testpc1, silent sources only; the organiser's meeting needs everyone's agreement, a transcript running; one run). As a guest waiting in the lobby:
+- Unmuting opens OST's question there. No keeps the call muted, tells the meeting "not agreed", and the next unmute asks again.
+- Yes tells the meeting "agreed" at once, and the microphone opens while still in the lobby (open at both reads, the last 15 s after Yes). The meeting did not mute it.
+- Once let in, the question did not come a second time (0 of 6 reads over a minute).
+- Not measured: the lobby's own switch in this state (the call's unmute was used), and whether an unmute from the lobby stays after admission (this run joined with "mute on join" set, which mutes again when let in).
+So #1 is answered: yes, a waiting participant already has the consent details (cb1226t3 above, and again here).
 <!-- SECTION:NOTES:END -->

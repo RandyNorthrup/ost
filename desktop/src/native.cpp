@@ -543,9 +543,15 @@ extern "C" int ost_first_audio_devices() noexcept
 #include <QtGui/QScreen>
 #include <QtGui/QSurfaceFormat>
 #include <QtGui/qguiapplication_platform.h>
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <dlfcn.h>
+#include <iterator>
+#include <memory>
+#include <type_traits>
+#include <utility>
+#include <vector>
 
 // Teams' notification banners (its "custom notifications" window, measured
 // on winpc 2026-11-15): a 372-wide window flush with the screen's left or
@@ -1043,12 +1049,23 @@ extern "C" int ost_banner_support() noexcept
 // Known limit: Hyprland and sway also give it the keyboard as the pointer
 // moves over it, so letters typed elsewhere meanwhile go to it.
 //
+// A window over the whole screen that takes every click (Annotate's, while
+// Whiteboard isn't in click-through mode) has the pointer over it all the
+// time, so there the pointer says nothing: on-demand only once the person
+// pressed in it (a tool or one of its fields in use) and while it holds the
+// keyboard, and a press again once the keyboard has gone elsewhere; until
+// then letters typed in another window stay there. (Sway, 2026-12-25: made
+// on-demand under the pointer, it got the keyboard 74 ms later with no
+// click, while the pointer was moved by 0 px before each letter typed.)
+//
 // The rule, as a function of its state (bits) and an event, so a unit test
 // can run it without a compositor (window_tool.rs).
 enum LayerKeysBit : std::uint8_t {
     LayerKeysOver = 1,    // the pointer is over it
     LayerKeysActive = 2,  // it holds the keyboard
     LayerKeysPressed = 4, // a touch or pen press, until it is active or 1 s has passed
+    LayerKeysCovers = 8,  // it covers the screen and takes every click
+    LayerKeysUsed = 16,   // pressed in since it covers the screen
 };
 enum LayerKeysEvent : std::uint8_t {
     LayerKeysEnter = 0,
@@ -1059,9 +1076,12 @@ enum LayerKeysEvent : std::uint8_t {
     LayerKeysTouchOrPen = 5,
     LayerKeysPressOver = 6,
     LayerKeysMousePress = 7, // a press of the person's own mouse in it
+    LayerKeysCoverOn = 8,    // it takes every click from now on (no input region)
+    LayerKeysCoverOff = 9,   // it takes the pointer only in a part (an input region)
 };
 extern "C" unsigned ost_layer_keys_step(unsigned state, int event) noexcept
 {
+    const unsigned covers = state & LayerKeysCovers;
     switch (event) {
     case LayerKeysEnter:
         return state | LayerKeysOver;
@@ -1071,14 +1091,19 @@ extern "C" unsigned ost_layer_keys_step(unsigned state, int event) noexcept
         // Hyprland), where a click there may not (Hyprland with
         // follow_mouse 2 keeps an on-demand layer surface's keyboard
         // through clicks in other windows; 2026-12-24).
-        return 0;
+        return covers;
     case LayerKeysActivated:
         return (state | LayerKeysActive) & ~unsigned(LayerKeysPressed);
     case LayerKeysDeactivated:
-        return state & ~unsigned(LayerKeysActive);
+        // Taking every click, the keyboard gone elsewhere: a press is
+        // needed again, or the next pointer motion over it (Hyprland) would
+        // take the keyboard back from where it went.
+        return state & ~unsigned(LayerKeysActive | (covers ? LayerKeysUsed : 0));
     case LayerKeysHidden:
         return 0;
     case LayerKeysTouchOrPen:
+        if (covers)
+            return state | LayerKeysUsed;
         return state & LayerKeysActive ? state : state | LayerKeysPressed;
     case LayerKeysPressOver:
         return state & ~unsigned(LayerKeysPressed);
@@ -1087,7 +1112,11 @@ extern "C" unsigned ost_layer_keys_step(unsigned state, int event) noexcept
         // let go of the keyboard under a resting pointer (a hold ended, or
         // hidden and shown again there): a click in a banner's reply field
         // isn't left at none until the pointer leaves and comes back.
-        return state | LayerKeysOver;
+        return state | LayerKeysOver | (covers ? unsigned(LayerKeysUsed) : 0u);
+    case LayerKeysCoverOn:
+        return (state | LayerKeysCovers) & ~unsigned(LayerKeysUsed);
+    case LayerKeysCoverOff:
+        return state & ~unsigned(LayerKeysCovers | LayerKeysUsed);
     default:
         return state;
     }
@@ -1102,6 +1131,8 @@ extern "C" int ost_layer_keys_press_event(int source) noexcept
 // Its keyboard interactivity: 2 on-demand, 0 none.
 extern "C" int ost_layer_keys_mode(unsigned state) noexcept
 {
+    if (state & LayerKeysCovers)
+        return state & (LayerKeysUsed | LayerKeysActive) ? 2 : 0;
     return state & (LayerKeysOver | LayerKeysActive | LayerKeysPressed) ? 2 : 0;
 }
 
@@ -1337,6 +1368,290 @@ extern "C" void ost_banner_keys(const char *title, bool on, bool exclusive) noex
     pressWatch = watch;
 }
 
+// Rust's work_area.rs, which these mirror: what the X server says about
+// panels, and a monitor's work area made of it (TASK-0801).
+struct OstRect
+{
+    int32_t x, y, w, h;
+};
+struct OstDock
+{
+    OstRect rect;
+    uint32_t desktop;
+    uint32_t partial[12];
+    uint32_t partial_len;
+    uint32_t strut[4];
+    uint32_t strut_len;
+};
+struct OstDesktop
+{
+    const OstRect *monitors;
+    const uint32_t *gtk;
+    const OstDock *docks;
+    double scale;
+    uint32_t monitor_count, gtk_count, dock_count, monitor;
+    int32_t root_w, root_h;
+    uint32_t current, xwayland;
+    OstRect geometry, available;
+};
+static_assert(sizeof(OstDock) == 92 && sizeof(OstDesktop) == 96);
+extern "C" bool ost_work_area(const OstDesktop *d, OstRect *out) noexcept;
+
+namespace {
+#if QT_CONFIG(xcb)
+// The libxcb calls (Qt's own copy, loaded with its xcb plugin) that read the
+// panels' properties, and the replies they answer with.
+struct XcbCookie
+{
+    unsigned int sequence;
+};
+struct XcbReplyHead
+{
+    uint8_t response_type, format; // (the format is a property's)
+    uint16_t sequence;
+    uint32_t length;
+};
+struct XcbPropertyReply
+{
+    XcbReplyHead head;
+    uint32_t type, bytes_after, value_len;
+    uint8_t pad[12];
+    // (the values follow)
+};
+struct XcbAtomReply
+{
+    XcbReplyHead head;
+    uint32_t atom;
+};
+struct XcbExtensionReply
+{
+    XcbReplyHead head;
+    uint8_t present;
+};
+struct XcbTreeReply
+{
+    XcbReplyHead head;
+    uint32_t root, parent;
+    uint16_t children;
+    uint8_t pad[14];
+    // (the children follow)
+};
+struct XcbAttributesReply
+{
+    XcbReplyHead head;
+    uint32_t visual;
+    uint16_t window_class;
+    uint8_t bit_gravity, win_gravity;
+    uint32_t backing_planes, backing_pixel;
+    uint8_t save_under, map_is_installed, map_state, override_redirect;
+};
+struct XcbGeometryReply
+{
+    XcbReplyHead head;
+    uint32_t root;
+    int16_t x, y;
+    uint16_t w, h, border;
+};
+struct XcbTranslateReply
+{
+    XcbReplyHead head;
+    uint32_t child;
+    int16_t x, y;
+};
+static_assert(sizeof(XcbPropertyReply) == 32 && sizeof(XcbTreeReply) == 32);
+struct XcbScreens
+{
+    const uint32_t *data; // (xcb_screen_t, whose first field is the root window)
+    int rem;
+    int index;
+};
+struct FreeReply
+{
+    void operator()(void *p) const { std::free(p); }
+};
+template<class T>
+using XcbReply = std::unique_ptr<T, FreeReply>;
+
+struct XPanels
+{
+    xcb_connection_t *c = nullptr;
+    XcbCookie (*intern_atom)(xcb_connection_t *, uint8_t, uint16_t, const char *) = nullptr;
+    XcbCookie (*get_property)(xcb_connection_t *, uint8_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t) = nullptr;
+    XcbCookie (*query_extension)(xcb_connection_t *, uint16_t, const char *) = nullptr;
+    XcbCookie (*query_tree)(xcb_connection_t *, uint32_t) = nullptr;
+    XcbCookie (*get_attributes)(xcb_connection_t *, uint32_t) = nullptr;
+    XcbCookie (*get_geometry)(xcb_connection_t *, uint32_t) = nullptr;
+    XcbCookie (*translate)(xcb_connection_t *, uint32_t, uint32_t, int16_t, int16_t) = nullptr;
+    void *(*wait_for_reply)(xcb_connection_t *, unsigned int, void **) = nullptr;
+    const void *(*get_setup)(xcb_connection_t *) = nullptr;
+    XcbScreens (*roots)(const void *) = nullptr;
+
+    bool load()
+    {
+        auto *x11 = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QX11Application>() : nullptr;
+        c = x11 ? x11->connection() : nullptr;
+        void *lib = c ? dlopen("libxcb.so.1", RTLD_NOW | RTLD_NOLOAD) : nullptr;
+        if (!lib)
+            return false;
+        auto sym = [lib](auto &call, const char *name) {
+            call = reinterpret_cast<std::remove_reference_t<decltype(call)>>(dlsym(lib, name));
+            return call != nullptr;
+        };
+        return sym(intern_atom, "xcb_intern_atom") && sym(get_property, "xcb_get_property")
+                && sym(query_extension, "xcb_query_extension") && sym(query_tree, "xcb_query_tree")
+                && sym(get_attributes, "xcb_get_window_attributes") && sym(get_geometry, "xcb_get_geometry")
+                && sym(translate, "xcb_translate_coordinates") && sym(wait_for_reply, "xcb_wait_for_reply")
+                && sym(get_setup, "xcb_get_setup") && sym(roots, "xcb_setup_roots_iterator");
+    }
+    // The answer to `k`; null for an error (a window gone since).
+    template<class T>
+    XcbReply<T> reply(XcbCookie k)
+    {
+        return XcbReply<T>(static_cast<T *>(wait_for_reply(c, k.sequence, nullptr)));
+    }
+    // (An atom nobody made yet is 0, "None": no window has the property.)
+    XcbCookie ask_atom(const QByteArray &name) { return intern_atom(c, 1, uint16_t(name.size()), name.constData()); }
+    uint32_t atom(XcbCookie k)
+    {
+        auto r = reply<XcbAtomReply>(k);
+        return r ? r->atom : 0;
+    }
+    // A property of 32-bit values of the predefined type `type`, and its
+    // values: none when it isn't set or is of another type or format.
+    XcbCookie ask(uint32_t window, uint32_t property, uint32_t type, uint32_t most = 4096)
+    {
+        return get_property(c, 0, window, property, type, 0, most);
+    }
+    std::vector<uint32_t> values(XcbCookie k, uint32_t type)
+    {
+        auto r = reply<XcbPropertyReply>(k);
+        if (!r || r->type != type || r->head.format != 32)
+            return {};
+        const auto *v = reinterpret_cast<const uint32_t *>(r.get() + 1);
+        return {v, v + r->value_len};
+    }
+};
+constexpr uint32_t xAtom = 4, xCardinal = 6, xWindow = 33; // (Xatom.h)
+
+// What the panels leave free of `screen`, in Qt's pixels, from what the
+// window manager and the docks say now (work_area.rs has the rules); Qt's
+// own availableGeometry() where the X server doesn't answer.
+QRect x11_work_area(QScreen *screen)
+{
+    const QRect available = screen->availableGeometry(), geometry = screen->geometry();
+    XPanels x;
+    if (!x.load())
+        return available;
+    // (More than one X screen, each a root of its own: which one Qt is on
+    // isn't told.)
+    const XcbScreens roots = x.roots(x.get_setup(x.c));
+    if (roots.rem != 1 || !roots.data)
+        return available;
+    const uint32_t root = *roots.data;
+
+    const XcbCookie names[]
+            = {x.ask_atom("_NET_SUPPORTED"),  x.ask_atom("_NET_CURRENT_DESKTOP"),  x.ask_atom("_NET_CLIENT_LIST"),
+               x.ask_atom("_NET_WM_DESKTOP"), x.ask_atom("_NET_WM_STRUT_PARTIAL"), x.ask_atom("_NET_WM_STRUT"),
+               x.ask_atom("_GTK_WORKAREAS")};
+    const XcbCookie xwl = x.query_extension(x.c, 8, "XWAYLAND");
+    const uint32_t supported = x.atom(names[0]), current = x.atom(names[1]), clients = x.atom(names[2]),
+                   desktop = x.atom(names[3]), partial = x.atom(names[4]), strut = x.atom(names[5]),
+                   workareas = x.atom(names[6]);
+    const auto extension = x.reply<XcbExtensionReply>(xwl);
+
+    const XcbCookie sizeAsked = x.get_geometry(x.c, root), supportedAsked = x.ask(root, supported, xAtom),
+                    currentAsked = x.ask(root, current, xCardinal, 1), clientsAsked = x.ask(root, clients, xWindow),
+                    treeAsked = x.query_tree(x.c, root);
+    const auto size = x.reply<XcbGeometryReply>(sizeAsked);
+    const std::vector<uint32_t> hints = x.values(supportedAsked, xAtom), now = x.values(currentAsked, xCardinal);
+    // The windows that can hold a strut: those the window manager manages,
+    // and the root's own children (a panel it doesn't manage).
+    std::vector<uint32_t> windows = x.values(clientsAsked, xWindow);
+    const auto tree = x.reply<XcbTreeReply>(treeAsked);
+    if (!size)
+        return available;
+    if (tree) {
+        const auto *v = reinterpret_cast<const uint32_t *>(tree.get() + 1);
+        windows.insert(windows.end(), v, v + tree->children);
+    }
+    std::sort(windows.begin(), windows.end());
+    windows.erase(std::unique(windows.begin(), windows.end()), windows.end());
+
+    // _GTK_WORKAREAS_D<n>, only while the window manager says it keeps them
+    // (one that ran before may have left its own).
+    std::vector<uint32_t> gtk;
+    const uint32_t desktopNow = now.empty() ? 0 : now.front();
+    if (workareas && std::find(hints.begin(), hints.end(), workareas) != hints.end()) {
+        const uint32_t name = x.atom(x.ask_atom("_GTK_WORKAREAS_D" + QByteArray::number(desktopNow)));
+        gtk = x.values(x.ask(root, name, xCardinal), xCardinal);
+    }
+
+    std::vector<std::pair<XcbCookie, XcbCookie>> strutsAsked;
+    if (partial || strut)
+        for (const uint32_t w : windows)
+            strutsAsked.emplace_back(x.ask(w, partial, xCardinal, 13), x.ask(w, strut, xCardinal, 5));
+    std::vector<OstDock> docks;
+    for (size_t i = 0; i < strutsAsked.size(); ++i) {
+        const std::vector<uint32_t> p = x.values(strutsAsked[i].first, xCardinal),
+                                    s = x.values(strutsAsked[i].second, xCardinal);
+        if (p.empty() && s.empty())
+            continue;
+        const uint32_t w = windows[i];
+        const XcbCookie shownAsked = x.get_attributes(x.c, w), sizeOf = x.get_geometry(x.c, w),
+                        placeAsked = x.translate(x.c, w, root, 0, 0), desktopAsked = x.ask(w, desktop, xCardinal, 1);
+        const auto shown = x.reply<XcbAttributesReply>(shownAsked);
+        const auto extent = x.reply<XcbGeometryReply>(sizeOf);
+        const auto place = x.reply<XcbTranslateReply>(placeAsked);
+        const std::vector<uint32_t> on = x.values(desktopAsked, xCardinal);
+        if (!shown || shown->map_state != 2) // (Viewable)
+            continue;
+        OstDock d {};
+        if (extent && place)
+            d.rect = {place->x, place->y, extent->w, extent->h};
+        d.desktop = on.empty() ? 0xFFFFFFFF : on.front();
+        d.partial_len = uint32_t(p.size());
+        std::copy_n(p.begin(), std::min(p.size(), std::size(d.partial)), d.partial);
+        d.strut_len = uint32_t(s.size());
+        std::copy_n(s.begin(), std::min(s.size(), std::size(d.strut)), d.strut);
+        docks.push_back(d);
+    }
+
+    // The monitors in X pixels: Qt keeps their place and divides the size.
+    std::vector<OstRect> monitors;
+    const QList<QScreen *> screens = QGuiApplication::screens();
+    for (const QScreen *sc : screens) {
+        const QRect g = sc->geometry();
+        const qreal scale = sc->devicePixelRatio();
+        monitors.push_back({g.x(), g.y(), qRound(g.width() * scale), qRound(g.height() * scale)});
+    }
+    auto rect = [](const QRect &r) { return OstRect {r.x(), r.y(), r.width(), r.height()}; };
+    const OstDesktop d {
+            monitors.data(),
+            gtk.data(),
+            docks.data(),
+            screen->devicePixelRatio(),
+            uint32_t(monitors.size()),
+            uint32_t(gtk.size()),
+            uint32_t(docks.size()),
+            uint32_t(screens.indexOf(screen)),
+            size->w,
+            size->h,
+            desktopNow,
+            extension && extension->present,
+            rect(geometry),
+            rect(available),
+    };
+    OstRect out {};
+    return ost_work_area(&d, &out) ? QRect(out.x, out.y, out.w, out.h) : available;
+}
+#else
+QRect x11_work_area(QScreen *screen)
+{
+    return screen->availableGeometry();
+}
+#endif
+} // namespace
+
 // Put the window titled `title` in `corner` ("BR", "TR", "BL", "TL"),
 // `margin` px from the top or bottom of the work area, on the output
 // banner_screen picks (`output`: the one Settings pins where the desktop has
@@ -1386,7 +1701,9 @@ extern "C" void ost_banner_place(const char *title, const char *corner, int marg
             return;
         if (w->screen() != screen)
             w->setScreen(screen);
-        const QRect area = screen->availableGeometry();
+        // (Not Qt's availableGeometry(): with several monitors it leaves
+        // the panels in.)
+        const QRect area = x11_work_area(screen);
         const int x = left ? area.left() : area.right() + 1 - w->width();
         const int y = top ? area.top() + margin : area.bottom() + 1 - margin - w->height();
         w->setPosition(x, y);
@@ -1434,6 +1751,25 @@ extern "C" const char *ost_banner_output() noexcept
     return banner_output_line().constData();
 }
 
+// Where the window titled `title` is, its monitor and that monitor's work
+// area as it is now (--banner-screen-test). False off X11: a Wayland client
+// isn't told where its surface is.
+struct OstPlaced
+{
+    OstRect banner, monitor, area;
+};
+extern "C" bool ost_banner_placed(const char *title, OstPlaced *out) noexcept
+{
+    if (!onGuiThread() || !out || QGuiApplication::platformName() != QLatin1String("xcb"))
+        return false;
+    const QWindow *w = window_titled(title);
+    if (!w || !w->isVisible() || !w->screen())
+        return false;
+    auto rect = [](const QRect &r) { return OstRect {r.x(), r.y(), r.width(), r.height()}; };
+    *out = {rect(w->geometry()), rect(w->screen()->geometry()), rect(x11_work_area(w->screen()))};
+    return true;
+}
+
 // Whether the desktop names a primary output (desktop_has_primary): where
 // it doesn't, Settings offers to pin the banner to one.
 extern "C" bool ost_banner_has_primary() noexcept
@@ -1459,8 +1795,11 @@ extern "C" bool ost_toolbar_prepare(const char *title) noexcept
     void *s = ls->get(w);
     if (!s)
         return false;
-    ls->setLayer(s, 3);        // LayerOverlay: over full-screen windows too
-    layer_keys_by_hover(w, s); // its menus' search takes keys when clicked
+    ls->setLayer(s, 3); // LayerOverlay: over full-screen windows too
+    if (compositor_is_kwin())
+        ls->setKeyboardInteractivity(s, 0); // none: ost_item_layer_menu_prepare
+    else
+        layer_keys_by_hover(w, s); // its menus' search takes keys when clicked
     ls->setActivateOnShow(s, false);
     ls->setScope(s, QStringLiteral("ost-sharing-control-bar"));
     ls->setAnchors(s, 1); // top, centred
@@ -1659,6 +1998,38 @@ extern "C" bool ost_item_layer_prepare(void *item, const char *scope, int layer)
     return true;
 }
 
+// Before the item's window first shows, on KWin only: an overlay surface for
+// the menus of a layer-shell window (the Sharing control bar's), which takes
+// the keyboard as it shows. False elsewhere: the menus stay in that window.
+// KWin leaves the keyboard on a layer surface that has it when the surface
+// asks for none (LayerShellV1Window::handleAcceptsFocusChanged, 6.6: it only
+// acts when a surface starts to want keys), and gives it back to the window
+// that had it once the surface is gone (Workspace::activateNextWindow). So
+// there the bar never asks for it, and its menus' surface goes with the menu
+// (TASK-1148).
+extern "C" bool ost_item_layer_menu_prepare(void *item, const char *scope) noexcept
+{
+    if (!onGuiThread())
+        return false;
+    QWindow *w = item_window(item);
+    if (!w || w->isVisible())
+        return false;
+    if (!QGuiApplication::platformName().startsWith(QLatin1String("wayland")) || !compositor_is_kwin())
+        return false;
+    const LayerShell *ls = layer_shell();
+    if (!ls)
+        return false;
+    void *s = ls->get(w);
+    if (!s)
+        return false;
+    ls->setLayer(s, 3);                 // LayerOverlay, as the bar
+    ls->setKeyboardInteractivity(s, 2); // KeyboardInteractivityOnDemand
+    ls->setActivateOnShow(s, true);
+    ls->setScope(s, QString::fromUtf8(scope ? scope : "ost"));
+    w->setProperty("_ost_layer", true);
+    return true;
+}
+
 // Anchor the item's layer-shell window: `anchors` top 1, bottom 2, left 4,
 // right 8; the margins from those edges of the work area.
 extern "C" void ost_item_layer_place(void *item, int anchors, int left, int top, int right, int bottom) noexcept
@@ -1718,6 +2089,9 @@ extern "C" bool ost_overlay_prepare(const char *title) noexcept
         return false;
     ls->setLayer(s, 3); // LayerOverlay
     layer_keys_by_hover(w, s);
+    // Without an input region it takes every click: the pointer is over it
+    // all the time (ost_window_input_region).
+    w->setProperty("_ost_covers_unmasked", true);
     ls->setActivateOnShow(s, false);
     ls->setScope(s, QStringLiteral("ost-annotation"));
     ls->setAnchors(s, 1 | 2 | 4 | 8);
@@ -1725,8 +2099,11 @@ extern "C" bool ost_overlay_prepare(const char *title) noexcept
     return true;
 }
 
-// Where the window titled `title` takes the pointer: only (x, y, w, h), or
-// everywhere when w or h is 0 (Whiteboard's click-through mode).
+// Where the window titled `title` takes the pointer: only (x, y, w, h)
+// (Whiteboard's click-through mode: its toolbar), nowhere when w or h is
+// negative (Annotate's board not there yet), or everywhere when w or h is
+// 0. Annotate's window taking every click has the pointer over it all the
+// time, so its keyboard then follows presses, not the pointer.
 extern "C" void ost_window_input_region(const char *title, int x, int y, int w, int h) noexcept
 {
     if (!onGuiThread())
@@ -1734,7 +2111,15 @@ extern "C" void ost_window_input_region(const char *title, int x, int y, int w, 
     QWindow *win = window_titled(title);
     if (!win)
         return;
-    win->setMask(w > 0 && h > 0 ? QRegion(x, y, w, h) : QRegion());
+    // Nowhere: Qt::WindowTransparentForInput, which Qt's Wayland window
+    // makes an empty input region at once (X11: input passes through).
+    const bool none = w < 0 || h < 0;
+    win->setFlag(Qt::WindowTransparentForInput, none);
+    const bool part = w > 0 && h > 0;
+    win->setMask(part ? QRegion(x, y, w, h) : QRegion());
+    if (win->property("_ost_covers_unmasked").toBool())
+        if (LayerKeysWatch *k = layer_keys_of(win))
+            k->step(part || none ? LayerKeysCoverOff : LayerKeysCoverOn);
 }
 
 // For development: with OST_QML_DIR set (a checkout's desktop/qml), QML
@@ -1836,27 +2221,45 @@ extern "C" void ost_drop_file_selector(void *engine) noexcept
                  int(selectors.size()));
 }
 
-// Test-harness builds: a top-level QML file that doesn't load (Main.qml,
-// the glue, net guard and video tests' files) ends the run at once, with
-// exit status 7 (main.rs's LOAD_FAILED_STATUS; TASK-1136). The engine has
-// already printed Qt's own error text ("QQmlApplicationEngine failed to
-// load component" and each error); without this the event loop ran on with
-// no window until the run's time limit.
+// A top-level QML file that doesn't load (Main.qml in a damaged install; the
+// harness tests' own files) ends the run at once, with exit status 7
+// (load_failure.rs's STATUS; TASK-1136, TASK-1137): without this the
+// event loop ran on with no window, holding the single-instance socket.
+// The file and Qt's errors go to ost_load_failed (load_failure.rs), which logs
+// them: Qt's own print of them reaches stderr only. Once a file has loaded
+// there is nothing left to watch: a component that fails later (a Loader's,
+// a page's) never quits OST.
 #include <QtCore/QCoreApplication>
+#include <QtCore/QMetaObject>
 #include <QtCore/QUrl>
+#include <QtQml/QQmlError>
+
+extern "C" void ost_load_failed(const char *url, const char *errors) noexcept;
 
 extern "C" void ost_quit_on_load_failure(void *engine) noexcept
 {
     if (!engine)
         return;
     auto *e = static_cast<QQmlApplicationEngine *>(engine);
-    QObject::connect(
-            e, &QQmlApplicationEngine::objectCreationFailed, e,
-            [](const QUrl &url) {
-                qCritical("ost-desktop: %s didn't load (Qt's errors above); quitting", qPrintable(url.toString()));
-                QCoreApplication::exit(7);
-            },
-            Qt::QueuedConnection);
+    // The three connections' context; goes with the first file that loads.
+    auto *watch = new QObject(e);
+    auto said = std::make_shared<QStringList>();
+    // (The engine emits a failed file's errors as warnings right before
+    // objectCreationFailed; the latest are kept.)
+    QObject::connect(e, &QQmlEngine::warnings, watch, [said](const QList<QQmlError> &errors) {
+        said->clear();
+        for (const QQmlError &error : errors)
+            said->append(error.toString());
+    });
+    QObject::connect(e, &QQmlApplicationEngine::objectCreationFailed, watch, [said](const QUrl &url) {
+        ost_load_failed(url.toString().toUtf8().constData(), said->join(QStringLiteral("; ")).toUtf8().constData());
+        // (Queued: the load runs before the event loop it ends.)
+        QMetaObject::invokeMethod(qApp, [] { QCoreApplication::exit(7); }, Qt::QueuedConnection);
+    });
+    QObject::connect(e, &QQmlApplicationEngine::objectCreated, watch, [watch](QObject *object) {
+        if (object)
+            watch->deleteLater();
+    });
 }
 
 // Development (test-harness builds): a crash (SIGSEGV, SIGBUS, SIGFPE,

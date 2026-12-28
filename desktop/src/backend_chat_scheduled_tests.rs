@@ -164,14 +164,35 @@ fn the_list_stays_until_answered_and_a_cancel_waits_out_a_hold() {
     let resume = body(src, "    fn resume_cancels(");
     assert!(!resume.contains("scheduled_cancels::settle("), "{resume}");
     let backend = include_str!("backend.rs");
-    let at = backend
-        .find("pub(crate) fn forget_signed_out_account_state(")
-        .unwrap();
-    let forget = &backend[at..at + backend[at..].find("\n}\n").unwrap()];
-    assert!(forget.contains("crate::scheduled_cancels::clear();"));
+    let function = |sig: &str| {
+        let at = backend.find(sig).unwrap_or_else(|| panic!("{sig}"));
+        &backend[at..at + backend[at..].find("\n}\n").unwrap()]
+    };
+    assert!(function("fn forget_what_is_held(").contains("crate::scheduled_cancels::clear();"));
+    // (A sign-out and another account in its place: the one list, TASK-0967.)
+    for way in [
+        "pub(crate) fn forget_signed_out_account_state(",
+        "pub(crate) fn forget_another_accounts_state(",
+    ] {
+        assert!(
+            function(way).contains("forget_what_is_held(outbox());"),
+            "{way}"
+        );
+    }
+    // (And a sign-out made elsewhere, at the next start: what it kept on disk.)
+    for kept in [
+        "crate::timeline_cache::clear();",
+        "forget_kept_listings_everywhere();",
+        "remove_profile_state_files();",
+    ] {
+        assert!(
+            function("pub fn wipe_web_storage_if_signed_out(").contains(kept),
+            "{kept}"
+        );
+    }
     // (Another account's state files go at its sign-in here, this too.)
     let stems = backend.find("const PROFILE_STATE_STEMS").unwrap();
-    // (To the list's end: its type, `[&str; 5]`, has a `;` of its own.)
+    // (To the list's end.)
     let stems = &backend[stems..stems + backend[stems..].find("];").unwrap()];
     assert!(stems.contains("CANCELS_STEM"), "{stems}");
 }

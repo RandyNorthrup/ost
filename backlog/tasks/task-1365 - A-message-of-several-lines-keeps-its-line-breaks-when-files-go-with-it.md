@@ -1,0 +1,31 @@
+---
+id: TASK-1365
+title: A message of several lines keeps its line breaks when files go with it
+status: To Do
+assignee: []
+created_date: '2026-12-28T00:27:00Z'
+updated_date: '2026-12-28T01:35:00Z'
+labels:
+  - bug
+  - compose
+  - files
+dependencies: []
+priority: medium
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Read in the code on 2026-12-28 (main 65f3c5324), seen before by the cloud agent that built TASK-1030; not run and not looked at in Teams.
+
+A message whose text has no formatting goes with its files as plain text (ComposeSend.plan's "files" path: sendFiles, and sendChatWindowFiles in a chat's own window). api::files::send_with_files and send_with_files_marked (src/api/files.rs) escape the text and put it in one <p>, its line ends left as they are. HTML shows a line end as a space, so the message can arrive as one run-on line. The same text without files keeps its lines: it goes through outbox::plain_html (src/api/outbox.rs), which writes <br>. With TASK-1030's change a post with files that has a subject, a banner or a time takes that way too.
+
+Older than TASK-1030, the same in the released versions. TASK-1074 was this fault in teams-cli's own sends.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 A message of three lines with a file arrives in Teams with its three lines, from a chat's box and from a chat's own window; looked at in Teams on a test account
+- [ ] #2 The same with a delivery option set
+- [ ] #3 A test of the HTML sent for a text of several lines with files, red without the fix; a text of one line goes as before
+<!-- AC:END -->

@@ -43,7 +43,7 @@ import com.ost.desktop
 Rectangle {
     id: root
     /// Your video effects and the theme, read through these (qualified).
-    readonly property var fx: videoEffects
+    readonly property VideoEffectsState fx: videoEffects
     readonly property Theme th: theme
     /// In a call (tabs and the footer) or before joining.
     property bool inCall: true
@@ -94,15 +94,15 @@ Rectangle {
     property string filterCategory: "Frames"
 
     function reload() {
-        const d = JSON.parse(callBackend.videoDevices())
+        const d = JSON.parse(Backends.call.videoDevices())
         cameras = d.devices || []
         currentCamera = d.current || ""
-        videoEffects.load()
+        root.fx.load()
     }
     function setPreview(on) {
         if (on === previewing) return
-        previewing = on && callBackend.setCameraPreview(true)
-        if (!on) callBackend.setCameraPreview(false)
+        previewing = on && Backends.call.setCameraPreview(true)
+        if (!on) Backends.call.setCameraPreview(false)
     }
     onVisibleChanged: {
         if (visible) { reload(); flick.contentY = 0 }
@@ -112,7 +112,7 @@ Rectangle {
     // shows the effects now). Turning it off under Decorate (a meeting's
     // Start) starts Decorate's.
     onCameraOnChanged: if (cameraOn) setPreview(false); else decorateCamera()
-    Component.onDestruction: if (previewing) callBackend.setCameraPreview(false)
+    Component.onDestruction: if (previewing) Backends.call.setCameraPreview(false)
 
     /// (Not under Decorate: its own Apply and turn on video, with the
     /// picture, is the one there.)
@@ -320,18 +320,18 @@ Rectangle {
                         x: 4; y: 4
                         kind: "none"; label: qsTr("None"); accessibleName: qsTr("No background effect")
                         selected: root.fx.applied === "none"
-                        onPicked: videoEffects.setBackground("none")
+                        onPicked: root.fx.setBackground("none")
                     }
                 }
                 Cell {
                     visible: root.fx.showOps
                     EffectTile {
                         x: 4; y: 4
-                        kind: "blur"; label: videoEffects.blurLabel
-                        blurKind: videoEffects.blurKind
+                        kind: "blur"; label: root.fx.blurLabel
+                        blurKind: root.fx.blurKind
                         selected: root.fx.applied === "blur"
-                        onPicked: videoEffects.setBackground("blur")
-                        onBlurPicked: kind => videoEffects.setBlur(kind)
+                        onPicked: root.fx.setBackground("blur")
+                        onBlurPicked: kind => root.fx.setBlur(kind)
                     }
                 }
                 // Teams' Style my room entry, after Blur (TASK-0778).
@@ -402,8 +402,8 @@ Rectangle {
                             label: uploadCell.modelData.id; accessibleName: qsTr("%1 background effect").arg(uploadCell.modelData.id)
                             removable: true
                             selected: root.fx.applied === uploadCell.modelData.id
-                            onPicked: videoEffects.setBackground(uploadCell.modelData.id)
-                            onRemoveRequested: root.notice = videoEffects.removeUpload(uploadCell.modelData.id)
+                            onPicked: root.fx.setBackground(uploadCell.modelData.id)
+                            onRemoveRequested: root.notice = root.fx.removeUpload(uploadCell.modelData.id)
                         }
                     }
                 }
@@ -417,7 +417,7 @@ Rectangle {
                             thumb: bgCell.modelData.thumb; animated: bgCell.modelData.animated
                             label: bgCell.modelData.name; accessibleName: qsTr("%1 background effect").arg(bgCell.modelData.name)
                             selected: root.fx.applied === bgCell.modelData.id
-                            onPicked: videoEffects.setBackground(bgCell.modelData.id)
+                            onPicked: root.fx.setBackground(bgCell.modelData.id)
                         }
                     }
                 }
@@ -455,17 +455,17 @@ Rectangle {
             // chips (24 px pills, 12 px/500, brand when chosen, #E6E6E6
             // not; 20 in, 13 below) and the category's filters in the
             // same 88 x 50 grid.
-            SectionHeader { visible: !root.showAll && (videoEffects.filters.filters || []).length > 0; key: "filters"; title: qsTr("Filters") }
+            SectionHeader { visible: !root.showAll && (root.fx.filters.filters || []).length > 0; key: "filters"; title: qsTr("Filters") }
             Column {
-                visible: !root.showAll && root.expanded.filters && (videoEffects.filters.filters || []).length > 0
+                visible: !root.showAll && root.expanded.filters && (root.fx.filters.filters || []).length > 0
                 width: 341.3
                 Item {
                     width: 341.3; height: 54
                     EffectTile {
                         x: 18.7; y: 4
                         kind: "none"; label: qsTr("None"); accessibleName: qsTr("No video effect selected")
-                        selected: videoEffects.filter === ""
-                        onPicked: videoEffects.setFilter("")
+                        selected: root.fx.filter === ""
+                        onPicked: root.fx.setFilter("")
                     }
                 }
                 Row {
@@ -498,7 +498,7 @@ Rectangle {
                     x: 14.7; columns: 3
                     bottomPadding: 20
                     Repeater {
-                        model: (videoEffects.filters.filters || []).filter(f => f.category === root.filterCategory)
+                        model: (root.fx.filters.filters || []).filter(f => f.category === root.filterCategory)
                         Cell {
                             id: filterCell
                             required property var modelData
@@ -506,8 +506,8 @@ Rectangle {
                                 x: 4; y: 4
                                 thumb: filterCell.modelData.thumb
                                 label: filterCell.modelData.name; accessibleName: filterCell.modelData.name
-                                selected: videoEffects.filter === filterCell.modelData.id
-                                onPicked: videoEffects.setFilter(filterCell.modelData.id)
+                                selected: root.fx.filter === filterCell.modelData.id
+                                onPicked: root.fx.setFilter(filterCell.modelData.id)
                             }
                         }
                     }
@@ -545,8 +545,8 @@ Rectangle {
                             onTapped: {
                                 if (cam.chosen) return
                                 root.currentCamera = cam.modelData.path
-                                callBackend.setCameraDevice(cam.modelData.path)
-                                if (root.previewing) { callBackend.setCameraPreview(false); callBackend.setCameraPreview(true) }
+                                Backends.call.setCameraDevice(cam.modelData.path)
+                                if (root.previewing) { Backends.call.setCameraPreview(false); Backends.call.setCameraPreview(true) }
                             }
                         }
                         Accessible.role: Accessible.RadioButton
@@ -564,14 +564,14 @@ Rectangle {
                 SettingSwitch {
                     label: qsTr("Adjust brightness")
                     info: qsTr("Enhance the quality of your video in low light conditions.")
-                    checked: videoEffects.brightness
-                    onToggled: videoEffects.setBrightness(!checked)
+                    checked: root.fx.brightness
+                    onToggled: root.fx.setBrightness(!checked)
                 }
                 SettingSwitch {
                     label: qsTr("Soft focus")
                     info: qsTr("Smoothen your appearance for a polished look.")
-                    checked: videoEffects.softFocus
-                    onToggled: videoEffects.setSoftFocus(!checked)
+                    checked: root.fx.softFocus
+                    onToggled: root.fx.setSoftFocus(!checked)
                 }
                 Item { width: 1; height: 0 }
             }
@@ -584,14 +584,14 @@ Rectangle {
                 SettingSwitch {
                     label: qsTr("Denoising")
                     info: qsTr("Enhance the quality of your video by reducing visual noise. This setting only works when your device has resources availlable.")
-                    checked: videoEffects.denoising
-                    onToggled: videoEffects.setDenoising(!checked)
+                    checked: root.fx.denoising
+                    onToggled: root.fx.setDenoising(!checked)
                 }
                 SettingSwitch {
                     label: qsTr("Mirror my video")
                     info: qsTr("Changing this setting will only change the view for you. This setting doesn’t currently work in Together mode.")
-                    checked: videoEffects.mirror
-                    onToggled: videoEffects.setMirror(!checked)
+                    checked: root.fx.mirror
+                    onToggled: root.fx.setMirror(!checked)
                 }
             }
         }
@@ -616,7 +616,7 @@ Rectangle {
                     visible: hasFrame
                     source: root.previewing ? "self" : ""
                     radius: 4
-                    transform: Scale { origin.x: preview.width / 2; xScale: videoEffects.mirror ? -1 : 1 }
+                    transform: Scale { origin.x: preview.width / 2; xScale: root.fx.mirror ? -1 : 1 }
                 }
             }
         }
@@ -625,7 +625,7 @@ Rectangle {
             FluentIcon { y: 0; name: "info-16-regular"; size: 16; color: root.th.text }
             Text {
                 x: 24; y: 0; height: 16; verticalAlignment: Text.AlignVCenter
-                text: root.previewing && videoEffects.mirror ? qsTr("Others will see this image reversed.") : qsTr("Others won't see your video while you preview.")
+                text: root.previewing && root.fx.mirror ? qsTr("Others will see this image reversed.") : qsTr("Others won't see your video while you preview.")
                 font.family: root.th.font; font.pixelSize: 12
                 color: root.th.text
             }
@@ -669,10 +669,10 @@ Rectangle {
         id: chooser
         title: qsTr("Open")
         nameFilters: [qsTr("Custom files (*.png *.jpeg *.jpg *.bmp)")]
-        onAccepted: videoEffects.addUpload(selectedFile, m => root.notice = m)
+        onAccepted: root.fx.addUpload(selectedFile, m => root.notice = m)
     }
     /// Test hook: Add new with `path`, as if picked; `done` gets the message.
-    function addForTest(path, done) { videoEffects.addUpload("file://" + path, m => { root.notice = m; if (done) done(m) }) }
+    function addForTest(path, done) { root.fx.addUpload("file://" + path, m => { root.notice = m; if (done) done(m) }) }
 
     component Cell: Item { width: 109.1; height: 58 }
 
@@ -739,7 +739,7 @@ Rectangle {
                 width: 14.4; height: 14.4; radius: 7.2
                 anchors.verticalCenter: parent.verticalCenter
                 x: (ss.checked ? 20.67 : 0.67) + 9 - 7.2
-                color: ss.checked ? root.th.hc("white", "#1AEBFF") : root.th.textSecondary
+                color: ss.checked ? root.th.hc("white", "#000000") : root.th.textSecondary
             }
             HoverHandler { id: swHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: ss.toggled() }

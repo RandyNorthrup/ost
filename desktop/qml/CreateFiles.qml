@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -156,7 +157,7 @@ Item {
         modal: true; focus: true; padding: 0
         width: 440; height: 240
         closePolicy: Popup.CloseOnEscape
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        Overlay.modal: Rectangle { color: root.ui.dialogScrim }
         background: FluentSurface { depth: 64; radius: 8; color: root.ui.surface }
         readonly property bool canCreate: nameInput.text.trim().length > 0 && !root.busy && !(error && nameInput.text === errorFor)
         function openFor(k) {
@@ -249,7 +250,7 @@ Item {
         modal: true; focus: true; padding: 0
         width: 440; height: 288
         closePolicy: Popup.CloseOnEscape
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        Overlay.modal: Rectangle { color: root.ui.dialogScrim }
         background: FluentSurface { depth: 64; radius: 8; color: root.ui.surface }
         readonly property bool canAdd: /^https?:\/\/[^\s\/]+/i.test(urlInput.text.trim()) && !/[\x00-\x1f\x7f]/.test(urlInput.text.trim()) && linkName.text.trim().length > 0 && !root.busy
         function openNew() {

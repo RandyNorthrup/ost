@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-24T07:06:00Z'
-updated_date: '2026-12-25T14:26:00Z'
+updated_date: '2026-12-26T23:51:00Z'
 labels:
   - desktop
   - chat
@@ -63,4 +63,12 @@ Decided with the coordinator (2026-12-24, plan on 0.6.5's send paths): #1's line
 
 - 2026-12-25, part 2 on task-1083-held (local, under review): the account's held file (held.json, owner-only, swept and removed with the other state files) keeps what waits in a run, written on every change. After a restart nothing is sent by itself: a chat's held messages go into its box one at a time (never over the chat's own draft, one that arrives later included), and only Send sends them, under the item's own id as the client message id, so the outbox's copy lets it go. A message for a chat not made yet is shown in the New chat form ("This message wasn't sent before OST closed.") and stays held until it's sent or deleted there.
 - Known and accepted: files that were being posted when OST died may already have gone and still come back as not sent (a separate task covers that).
+
+2026-12-26 (finisher), #1: branch task-1083-waiting-line-r1, rebased onto main 07b85002e (one conflict in Main.qml's Conversation, both properties kept).
+- tst_first_message_waiting_line.qml: 4 passed. Three of its four drills run again on the rebased branch, each red at its predicted assert (any chat's queue, typing row on the line, no line). The fourth (announced on every change) was red on the branch before the rebase only.
+- All 172 QML test files on GitHub (Qt 6.10.2) passed (run 52022686446), on a test tree with this and three other finished branches merged. No Rust line changed. qmllint: no category higher than on main (this machine's).
+- #1 stays open for a look in the real window: the test uses the real Conversation with a queue handed to it; Main.qml's line that hands it the queue is read, not tested.
+- #2 and #4-#6 come on a branch of their own.
+
+- Built so far (#1086): #1, the line over the box, and the line's half of #3. #1-#6 stay open: #1 for the look in the real window, #3 for its quit half, #2 and #4-#6 for the second part.
 <!-- SECTION:NOTES:END -->

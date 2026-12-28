@@ -54,7 +54,7 @@ Popup {
     x: Math.round((parent.width - width) / 2); y: Math.round((parent.height - height) / 2)
     width: 600; height: buttons.y + buttons.height + 24; padding: 0
     closePolicy: Popup.CloseOnEscape
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    Overlay.modal: Rectangle { color: root.th.dialogScrim }
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     onOpened: signOutButton.forceActiveFocus(Qt.PopupFocusReason)
     onClosed: {
@@ -108,26 +108,66 @@ Popup {
             HoverHandler { cursorShape: bodyText.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             Accessible.role: Accessible.StaticText
             Accessible.name: root.body
-            // Where its last line ends (Learn more's end): Text has no
+            // Where its last two lines end (Learn more's end, and the line
+            // before, where its first words are when it wraps): Text has no
             // positionToRectangle.
             property real lastEnd: 0
+            property real prevEnd: 0
             property real lastY: 0
             // (Lines are lineHeight apart, FixedHeight: line.y here is the
             // font's own spacing, before that's applied.)
-            onLineLaidOut: line => { bodyText.lastEnd = line.x + line.implicitWidth; bodyText.lastY = line.number * bodyText.lineHeight }
-            TextMetrics { id: learnMoreWidth; font: bodyText.font; text: root.learnMoreText }
-            // Learn more as a Tab stop of its own, over the link's words
-            // (on the last line; only its last word's part if it wrapped).
+            onLineLaidOut: line => {
+                bodyText.prevEnd = line.number === 0 ? 0 : bodyText.lastEnd
+                bodyText.lastEnd = line.x + line.implicitWidth
+                bodyText.lastY = line.number * bodyText.lineHeight
+            }
+            FontMetrics { id: bodyMetrics; font: bodyText.font }
+            // The link's part on the last line: the shortest end of its text
+            // that is as wide as that line, or narrower; all of it unless it
+            // wrapped. What comes before is on the line above (Text.Wrap
+            // breaks at a space, or in a word too long for a line).
+            readonly property int linkSplit: {
+                const t = root.learnMoreText, end = bodyText.lastEnd + 0.5
+                for (let i = 0; i < t.length; i++)
+                    if (bodyMetrics.advanceWidth(t.slice(i)) <= end) return i
+                return t.length
+            }
+            readonly property string linkHead: root.learnMoreText.slice(0, linkSplit).trim()
+            readonly property real tailWidth: bodyMetrics.advanceWidth(root.learnMoreText.slice(linkSplit).trim())
+            readonly property real headWidth: linkHead === "" ? 0 : bodyMetrics.advanceWidth(linkHead)
+            // Learn more as a Tab stop of its own, over all of the link's
+            // words: on the last line, and on the line before when it
+            // wrapped (its place for a screen reader is the box round both,
+            // as a browser gives a wrapped link's; a ring round each part).
             Item {
                 id: learnMoreStop
                 objectName: "signOutLearnMore"
-                x: Math.max(0, bodyText.lastEnd - learnMoreWidth.advanceWidth); y: bodyText.lastY
-                width: Math.max(1, bodyText.lastEnd - x); height: bodyText.lineHeight
+                readonly property real tailX: Math.max(0, bodyText.lastEnd - bodyText.tailWidth)
+                readonly property real headX: Math.max(0, bodyText.prevEnd - bodyText.headWidth)
+                readonly property bool wrapped: bodyText.linkHead !== "" && bodyText.lastY > 0
+                x: wrapped ? Math.min(headX, tailX) : tailX
+                y: wrapped ? bodyText.lastY - bodyText.lineHeight : bodyText.lastY
+                width: Math.max(1, (wrapped ? Math.max(bodyText.prevEnd, bodyText.lastEnd) : bodyText.lastEnd) - x)
+                height: wrapped ? 2 * bodyText.lineHeight : bodyText.lineHeight
                 activeFocusOnTab: true
                 Keys.onReturnPressed: root.learnMore(root.learnMoreLink)
                 Keys.onEnterPressed: root.learnMore(root.learnMoreLink)
                 Keys.onSpacePressed: root.learnMore(root.learnMoreLink)
-                Rectangle { visible: learnMoreStop.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 2; color: "transparent"; border.width: 2; border.color: root.th.text }
+                Rectangle {
+                    objectName: "signOutLearnMoreRing"
+                    visible: learnMoreStop.activeFocus
+                    x: learnMoreStop.tailX - learnMoreStop.x - 2
+                    y: learnMoreStop.height - bodyText.lineHeight - 2
+                    width: Math.max(1, bodyText.lastEnd - learnMoreStop.tailX) + 4; height: bodyText.lineHeight + 4
+                    radius: 2; color: "transparent"; border.width: 2; border.color: root.th.text
+                }
+                Rectangle {
+                    objectName: "signOutLearnMoreRingAbove"
+                    visible: learnMoreStop.activeFocus && learnMoreStop.wrapped
+                    x: learnMoreStop.headX - learnMoreStop.x - 2; y: -2
+                    width: Math.max(1, bodyText.prevEnd - learnMoreStop.headX) + 4; height: bodyText.lineHeight + 4
+                    radius: 2; color: "transparent"; border.width: 2; border.color: root.th.text
+                }
                 Accessible.role: Accessible.Link
                 Accessible.name: root.learnMoreText
                 Accessible.onPressAction: root.learnMore(root.learnMoreLink)

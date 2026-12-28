@@ -52,7 +52,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: root.ui.surface }
-    Overlay.modal: Rectangle { color: root.ui.hc("#66000000", "#80000000") }
+    Overlay.modal: Rectangle { color: root.ui.dialogScrim }
 
     // The focus starts where Fluent's dialog puts it (Teams desktop 26304,
     // 2026-12-11): on the first control, the icon button, in Create and
@@ -199,7 +199,7 @@ Popup {
                 }
                 HoverHandler { id: okHover; cursorShape: root.canConfirm ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler { onTapped: root.confirm() }
-                activeFocusOnTab: root.canConfirm
+                activeFocusOnTab: root.canConfirm || hcFill2.activeFocus
                 Keys.onReturnPressed: root.confirm()
                 Keys.onSpacePressed: root.confirm()
                 Rectangle {

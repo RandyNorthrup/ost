@@ -2,6 +2,8 @@
 
 This page compares how many requests OST and Teams desktop send to the chat service for the same account doing the same things. It also counts CSA, the second source of the chat list.
 
+Since TASK-1010 the chat list comes from the chat service only: the CSA and aggregator requests counted below are from before it.
+
 TASK-0849 (issue #671) set the goal. OST drew HTTP 429 throttles (Retry-After up to 180 s) on an account where Teams desktop drew none. So OST should send no more requests than Teams in each situation, or explain why it sends more.
 
 ## Where OST stands

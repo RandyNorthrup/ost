@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-23T04:55:00Z'
-updated_date: '2026-12-25T22:30:00Z'
+updated_date: '2026-12-27T18:27:00Z'
 labels:
   - compose
 dependencies: []
@@ -46,4 +46,6 @@ Fix (local-1020 c4a7e5c14, stacked on the post banner fixes): the picture and cl
 Closing sweep 2026-12-24: in v0.6.4 (release/0.6.4), main with the merge-back. #2 by ae641a9a8 (src/api/messages_compose_media_tests.rs::formats_go_out_the_same_with_a_picture_as_without, desktop/src/backend_helper_tests.rs::a_clips_message_keeps_the_texts_formats). Not proven: #1, no record of what Teams' own client shows; the 10:32 and 15:36 UTC runs read back from the service only.
 
 Closing pass 2026-12-25 (meetx, main d32e915dd; code and tests read, nothing run): #1 LIVE: testpc1 OST Test 1 sends three messages to OST Test 2 (inline code, code block with language/indent/blank line, quote): with a picture, with a clip, with neither; on testpc2 Teams as OST Test 2 read each (and DevTools: pre class=language-…, blockquote, code); delete them after.
+
+Place changed 2026-12-27: testpc1 is no longer a test machine. #1's three messages are sent from OST as OST Test 1 on linuxlt or in winpc's WSL; Teams as OST Test 2 on testpc2 reads them, as before.
 <!-- SECTION:NOTES:END -->

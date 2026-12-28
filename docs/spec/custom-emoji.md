@@ -79,6 +79,7 @@ live; items marked **unconfirmed** are read from code only, or are inferred.
 | `enableCustomEmoji` | `teamsMessagingConfiguration.customEmojis` | MT `beta/users/useraggregatesettings` |
 | `enableCustomEmojiCreation` | `messagingPolicy.createCustomEmojis` | MT `beta/users/effectivePolicies` |
 | `enableCustomEmojiDeletion` | `messagingPolicy.deleteCustomEmojis` | MT `beta/users/effectivePolicies` |
+| `receiptsEnabledType` (read receipts, not emoji: composer spec §7) | `messagingPolicy.readReceiptsEnabledType` | MT `beta/users/effectivePolicies` |
 | `isTenantAdmin` (UserResources) | `userResourcesSettings` | MT `beta/users/useraggregatesettings` |
 
 The method and body of the two MT calls are **unconfirmed** (base GTM `middleTier`, MT auth). The policy values override the ECS defaults in §8.

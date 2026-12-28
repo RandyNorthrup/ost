@@ -6,6 +6,13 @@ description: When OST asks you to sign in again.
 # Fix sign-in problems
 
 - If OST shows Microsoft's sign-in page again, sign in as in **Sign in to OST**.
+- If the sign-in page stays empty below OST's title bar, your graphics
+  driver may not be able to show web pages in OST. This happens mostly under
+  WSL on Windows. Start OST from a terminal like this (with the AppImage, its
+  file name in place of `ost-desktop`):
+  `QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu-compositing ost-desktop`.
+  OST 0.6 and earlier need this each time. Later versions notice such a
+  driver and do it by themselves.
 - OST keeps its sign-in in your system's keyring. Make sure a keyring
   service (such as GNOME Keyring or KWallet) is running and unlocked.
   Without one, OST keeps you signed in only until it quits, and

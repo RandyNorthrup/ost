@@ -5,7 +5,8 @@
 //! (a clip's recordings, pasted pictures): each profile's own folder,
 //! owner-only, under `<cache>/ost/accounts` (`private_fs::account_dir`).
 //! Its files go once their message has gone (the outbox), the whole folder
-//! at sign-out, and what nothing names any more at start. Earlier versions
+//! at sign-out, and what nothing names any more at a start 7 days later (a
+//! recording never sent isn't lost sooner, TASK-0973). Earlier versions
 //! kept them in folders every profile shared (`~/.cache/ost/recordings`,
 //! `~/.cache/ost/pasted`): those are cleaned up once per version, only of
 //! names OST made itself, old enough and named by no profile's draft or
@@ -21,9 +22,11 @@ use teams_cli::private_fs;
 /// pasted picture that no draft names yet, in the shared folders, for as
 /// long as it runs.
 const LEGACY_MIN_AGE: Duration = Duration::from_secs(7 * 24 * 3600);
-/// This profile's own files that nothing names are left this long (a
-/// second start racing a quit).
-const OWN_MIN_AGE: Duration = Duration::from_secs(3600);
+/// This profile's own files that nothing names are left as long: one may
+/// be a recording that was never sent (a quit or a crash while its box
+/// held it, or while it was being stored), named by no draft (TASK-0973).
+/// What was sent or removed goes at once, not here.
+const OWN_MIN_AGE: Duration = Duration::from_secs(7 * 24 * 3600);
 /// The state file that says which version found the old folders gone.
 const CLEANUP_MARK: &str = "account-files-cleanup";
 
@@ -46,6 +49,26 @@ pub(crate) fn recorder_name(n: &str) -> bool {
         .is_some_and(|(ms, i)| digits(ms) && digits(i))
 }
 
+/// A new owner-only file for the recorder in `dir` (its folder), before
+/// Qt or FFmpeg writes over it, keeping its rights (0600): a recording, a
+/// frame or a rendered clip is never readable by others, not even while
+/// it's being made. Its path; one of ours already there stays (made
+/// owner-only), a link or anything else at that name is refused.
+pub(crate) fn new_recorder_file(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
+    let path = dir.join(name);
+    match private_fs::create_private_file(dir, name) {
+        Ok(_) => Ok(path),
+        Err(e)
+            if e.kind() == std::io::ErrorKind::AlreadyExists
+                && std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_file()) =>
+        {
+            private_fs::make_private(&path);
+            Ok(path)
+        }
+        Err(e) => Err(e),
+    }
+}
+
 /// A pasted (or Attach media) picture's file: `<uuid>.<picture type>`
 /// (paste_compose_picture, compose_picture_copy).
 pub(crate) fn pasted_name(n: &str) -> bool {
@@ -65,6 +88,22 @@ pub(crate) fn new_picture_in(dir: &Path) -> std::io::Result<PathBuf> {
     Ok(dir.join(name))
 }
 
+/// A new owner-only `Pasted image <n>.png` in `dir` (a problem report's
+/// folder) for Qt to write a pasted picture over, n the first free number
+/// after as many as the folder has: one already there is the report's too
+/// and is never written over.
+pub(crate) fn new_pasted_image_in(dir: &Path) -> std::io::Result<PathBuf> {
+    let mut n = std::fs::read_dir(dir)?.count() + 1;
+    loop {
+        let name = format!("Pasted image {n}.png");
+        match private_fs::create_private_file(dir, &name) {
+            Ok(_) => return Ok(dir.join(name)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 /// What the state files `files` (drafts, outboxes) say, as one text a
 /// file's name is looked for in: None when one exists and can't be read
 /// (then nothing is deleted).
@@ -81,6 +120,13 @@ fn state_text(files: &[PathBuf]) -> Option<String> {
         }
     }
     Some(text)
+}
+
+/// Whether the state files `files` name the file `p`, or one of them
+/// can't be read (it may).
+pub(crate) fn named_in(files: &[PathBuf], p: &Path) -> bool {
+    let name = p.file_name().and_then(|n| n.to_str());
+    name.is_none_or(|n| state_text(files).is_none_or(|t| t.contains(n)))
 }
 
 /// Every profile's drafts and outbox in the state folder `state`.
@@ -820,6 +866,47 @@ pub(crate) fn clean_up_old_logs(
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// Three pictures pasted into a report, the first deleted, one more
+    /// pasted: all three files are there, each its own picture, and all are
+    /// owner-only.
+    #[test]
+    fn a_pasted_image_never_replaces_one_there() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tmp("pasted-images");
+        let paste = |picture: &str| {
+            let f = new_pasted_image_in(&dir).unwrap();
+            std::fs::write(&f, picture).unwrap();
+            f
+        };
+        let first = paste("one");
+        paste("two");
+        paste("three");
+        std::fs::remove_file(first).unwrap();
+        paste("four");
+        let mut there: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| {
+                let p = e.unwrap().path();
+                let mode = p.metadata().unwrap().permissions().mode() & 0o777;
+                assert_eq!(mode, 0o600, "{}", p.display());
+                (
+                    p.file_name().unwrap().to_str().unwrap().to_string(),
+                    std::fs::read_to_string(&p).unwrap(),
+                )
+            })
+            .collect();
+        there.sort();
+        let want = [
+            ("Pasted image 2.png", "two"),
+            ("Pasted image 3.png", "three"),
+            ("Pasted image 4.png", "four"),
+        ];
+        assert_eq!(there, want.map(|(n, c)| (n.to_string(), c.to_string())));
+        std::fs::remove_dir_all(&dir).unwrap();
+        // (No folder: an error, not a picture elsewhere.)
+        assert!(new_pasted_image_in(&dir).is_err());
+    }
 
     /// A sign-out's notices wait in an owner-only state file, in order,
     /// each once, until the next start takes them; then the file is gone.
@@ -1671,8 +1758,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&cache);
     }
 
-    /// This profile's own folder: what its drafts or outbox name stays,
-    /// another profile's folder isn't looked at.
+    /// This profile's own folder: what its drafts or outbox name stays, as
+    /// does a recording or picture nothing names until it's 7 days old (one
+    /// never sent, TASK-0973); another profile's folder isn't looked at.
     #[test]
     fn its_own_unnamed_files_go_at_start() {
         let (state, cache) = (tmp("state-o"), tmp("cache-o"));
@@ -1681,10 +1769,12 @@ mod tests {
         std::fs::create_dir_all(root.join("pasted")).unwrap();
         std::fs::create_dir_all(root.join("recordings")).unwrap();
         std::fs::create_dir_all(&other).unwrap();
-        old_file(&root.join("pasted").join(PIC), 1);
-        old_file(&root.join("pasted").join(PIC2), 1);
-        old_file(&root.join("recordings/clip-1.mp4"), 1);
-        old_file(&other.join(PIC3), 1);
+        old_file(&root.join("pasted").join(PIC), 7);
+        old_file(&root.join("pasted").join(PIC2), 30);
+        old_file(&root.join("pasted").join(PIC3), 6);
+        old_file(&root.join("recordings/clip-1.mp4"), 7);
+        old_file(&root.join("recordings/recording-2.mp4"), 6);
+        old_file(&other.join(PIC3), 30);
         let drafts = state.join("drafts-work.json");
         std::fs::write(
             &drafts,
@@ -1704,6 +1794,11 @@ mod tests {
             !root.join("pasted").join(PIC).exists() && !root.join("recordings/clip-1.mp4").exists()
         );
         assert!(root.join("pasted").join(PIC2).exists());
+        assert!(
+            root.join("pasted").join(PIC3).exists()
+                && root.join("recordings/recording-2.mp4").exists(),
+            "never sent, six days old"
+        );
         assert!(other.join(PIC3).exists(), "another profile's own folder");
         let _ = std::fs::remove_dir_all(&state);
         let _ = std::fs::remove_dir_all(&cache);

@@ -6,6 +6,7 @@ import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
 import com.ost.desktop
+import "mark_key.mjs" as MarkKey
 import "mention_query.mjs" as MentionQuery
 import "title_nav.mjs" as TitleNav
 
@@ -14,6 +15,10 @@ import "title_nav.mjs" as TitleNav
 // window buttons. Empty areas drag the window; double-click maximises.
 Rectangle {
     id: root
+    // Over the window's views; while the search suggestions show, over what
+    // covers those too (Main.qml: an open file, a picture, a call that
+    // failed, all at z 50), or a click couldn't reach them.
+    z: suggestions.visible ? 60 : 10
     property string userName
     /// Your own availability (from the presence service; "" until it
     /// answers).
@@ -60,6 +65,9 @@ Rectangle {
     /// Enter in search: Teams' results page for the text (with any
     /// "is:Messages" style tab in it).
     signal searchSubmitted(string text, var filters)
+    /// What was picked or searched for in the box opens now, in the window:
+    /// Main.qml closes what covers its views.
+    signal opening()
     /// Copilot in search (Teams' Serp catalyst, a licensed user with ECS
     /// autosuggest.enableSerpCatalystEntrySuggestion): the placeholders
     /// name Copilot and a query of two words or more is offered as "Ask
@@ -70,10 +78,13 @@ Rectangle {
     function setSearchText(t) { field.text = t }
     // Leaving the results page empties the box, as Teams 26334 does
     // (TASK-0945: its box keeps the query only while the page it opened
-    // shows; Back to the page leaves it empty). Not while you type in it.
-    function leaveResults() {
-        if (field.activeFocus || root.slashCmd || root.slashDone || root.gotoOn) return
+    // shows; Back to the page leaves it empty), also with the keyboard in
+    // the box (`left`: the results page was the one left). Between other
+    // apps a box you're typing in keeps its words.
+    function leaveResults(left) {
+        if ((field.activeFocus && !left) || root.slashCmd || root.slashDone || root.gotoOn) return
         field.text = ""; root.kqlPicks = []; root.searchOpen = false
+        field.focus = false
     }
     function boxForTest() { return field.text }
     // The box and its popup in window coordinates, and the popup's pills
@@ -82,7 +93,7 @@ Rectangle {
         const b = search.mapToItem(null, 0, 0)
         const pills = suggestions.pillsForTest ? suggestions.pillsForTest() : []
         return { winW: root.Window.window ? root.Window.window.width : 0, x: b.x, y: b.y, w: search.width, h: search.height,
-                 focused: field.activeFocus, popup: suggestions.visible ? { w: suggestions.width, h: suggestions.height } : null, pills: pills }
+                 focused: field.activeFocus, clear: clearButton.visible, popup: suggestions.visible ? { w: suggestions.width, h: suggestions.height } : null, pills: pills }
     }
     function focusForTest() { root.searchOpen = true; field.forceActiveFocus(); root.askSuggestions() }
     function suggestionsForTest() { return suggestions.items }
@@ -128,8 +139,9 @@ Rectangle {
     readonly property AppHostBackend ahb: Backends.appHost
     signal togglePin()
     // (Out of a slash command first: its rows hide the field, and a hidden
-    // field can't take the focus.)
-    function focusSearch() { if (root.slashCmd || root.slashDone || root.slashPerson) root.leaveSlash(); field.forceActiveFocus() }
+    // field can't take the focus; a folded box unfolds first for the same
+    // reason.)
+    function focusSearch() { if (root.slashCmd || root.slashDone || root.slashPerson) root.leaveSlash(); root.searchOpen = true; field.forceActiveFocus() }
     readonly property Item searchFieldItem: field
     // The profile flyout's parts (pages and menus), once what it shows is
     // made; profileParts() makes it first.
@@ -204,7 +216,7 @@ Rectangle {
             else if (p) suggestions.pickScope(p.key)
         }
         else if (op === "pick") root.pick(suggestions.options[Number(arg)])
-        else if (op === "hover") suggestions.current = Number(arg)
+        else if (op === "hover") suggestions.mark(Number(arg))
         else if (op === "action") { const j = arg.indexOf(":"); root.rowAction(suggestions.options[Number(arg.slice(0, j))], arg.slice(j + 1)) }
         else if (op === "tab") { if (box.picker && suggestions.current >= 0) root.pick(suggestions.options[suggestions.current]) }
         else if (op === "enter") root.enter()
@@ -254,7 +266,9 @@ Rectangle {
         readonly property bool hovered: hover.hovered
         // Tab reaches it and Enter or Space presses it, as Teams' title bar
         // buttons (tabIndex 0).
-        activeFocusOnTab: btn.usable
+        // (|| activeFocus: Qt won't end the focused item's Tab stop, and one
+        // turned off with the focus would stay one after it: TASK-1223.)
+        activeFocusOnTab: btn.usable || btn.activeFocus
         Keys.onPressed: e => { if (btn.usable && (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter)) { btn.clicked(); e.accepted = true } }
         Accessible.role: Accessible.Button
         Accessible.onPressAction: if (btn.usable) btn.clicked()
@@ -473,6 +487,9 @@ Rectangle {
             selectedTextColor: boxText.visible ? "transparent" : root.th.textOnBrand
             clip: true
             onTextEdited: peopleDebounce.restart()
+            // (Words in the box, typed or the results page's query, keep it
+            // unfolded in a narrow window.)
+            onTextChanged: if (text) root.searchOpen = true
             Keys.onEscapePressed: {
                 if (root.gotoOn) { root.leaveGoto(); return }
                 if (root.slashCmd || root.slashDone) { root.leaveSlash(); focus = false; root.searchOpen = false; return }
@@ -549,7 +566,7 @@ Rectangle {
             anchors.right: parent.right; anchors.rightMargin: 1; anchors.verticalCenter: parent.verticalCenter
             width: 32; height: 30; radius: root.th.radius
             color: clh.hovered ? root.th.titleHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(search, root.th.titleSearchIcon) }
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill([clearButton, search], root.th.titleSearchIcon) }
             HoverHandler { id: clh; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { if (root.slashCmd || root.slashDone) root.leaveSlash(); else if (root.gotoOn && !field.text) root.leaveGoto(); else { field.text = ""; root.kqlPicks = [] } field.forceActiveFocus(); root.askSuggestions() } }
             Accessible.role: Accessible.Button
@@ -798,6 +815,7 @@ Rectangle {
     signal startCallWith(string mri, string name)
     function runSlash(c) {
         if (c.kind === "moreapps" || c.app) {
+            root.opening()
             root.keepSuggestionsOpen = false; field.text = ""; field.focus = false
             root.openAppStore(c.app ? c.app.id : "")
             return
@@ -1081,10 +1099,15 @@ Rectangle {
         root.setBox((t.trim() ? t + " " : "") + k.token + " ")
     }
     function submit(text, filters) {
-        root.keepSuggestionsOpen = false
         field.text = text
+        root.submitWords(text, filters || null)
+    }
+    // The results for `words`, the box as it is (its filters stay in it).
+    function submitWords(words, filters) {
+        root.opening()
+        root.keepSuggestionsOpen = false
         field.focus = false
-        root.searchSubmitted(text, filters || null)
+        root.searchSubmitted(words, filters)
     }
     // The results page's filters for the picked KQL filters (Person ▾,
     // In ▾, File Type ▾, More ▾).
@@ -1105,6 +1128,14 @@ Rectangle {
     }
     // Enter: the picked row, else the results (with the filters).
     function enter() {
+        // (The row the arrows went to is gone from a new answer: Enter marks
+        // the first, announced, and acts on nobody; a second Enter acts.)
+        if (suggestions.lost && suggestions.options.length) {
+            suggestions.mark(0)
+            const f = suggestions.options[0]
+            field.Accessible.announce(String(f.plain_name || f.name || f.title || f.desc || ""))
+            return
+        }
         const o = suggestions.current >= 0 ? suggestions.options[suggestions.current] : null
         if (o) { root.pick(o); return }
         root.submitResults()
@@ -1120,9 +1151,7 @@ Rectangle {
             const f = root.resultFilters()
             if (!root.searchWords && !f) return
             const words = root.searchWords + (root.searchScope ? " is:" + root.scopeKeys[root.searchScope] : "")
-            root.keepSuggestionsOpen = false
-            field.focus = false
-            root.searchSubmitted(words.trim(), f)
+            root.submitWords(words.trim(), f)
             return
         }
         if (!root.searchWords) return
@@ -1151,6 +1180,7 @@ Rectangle {
             break
         case "card": root.showContactCard(item.mri || ("8:orgid:" + item.oid)); break
         case "pcs":
+            root.opening()
             close(); field.text = item.plain_name || item.name
             root.searchPerson({ name: item.plain_name || item.name, mail: item.mail || item.upn || "", mri: item.mri || "", from: false })
             return
@@ -1158,7 +1188,7 @@ Rectangle {
             if (item.kind === "file") Backends.core.copyText(item.url)
             else Backends.core.copyText("https://teams.microsoft.com/l/channel/" + encodeURIComponent(item.thread) + "/" + encodeURIComponent(item.title) + "?groupId=" + (item.group || ""))
             return
-        case "meetingchat": root.openChat(item.thread, item.title); break
+        case "meetingchat": root.opening(); root.openChat(item.thread, item.title); break
         case "join": root.joinMeeting(item.join, item.title); break
         case "recap": root.openMeetingRecap(item.thread, item.title, item.uid || "", item.start || "", item.end || ""); break
         default: return
@@ -1178,6 +1208,9 @@ Rectangle {
         if (item.kind === "filetype") { root.addPick({ kw: "filetype", token: "filetype:" + item.label, label: "filetype:" + item.value, value: item.value, icon: suggestions.fileIcon(item.ext) }, false); return }
         const done = () => { root.keepSuggestionsOpen = false; field.text = ""; root.kqlPicks = []; root.gotoOn = false; field.focus = false }
         const terms = root.searchWords.split(/\s+/).filter(w => !!w)
+        // (A file may open in the browser or its own app: Main.qml closes
+        // what covers its views when Office shows it in the window.)
+        if (["copilot", "person", "chat", "team", "channel", "event", "message", "image", "pcs"].indexOf(item.kind) >= 0) root.opening()
         switch (item.kind) {
         case "copilot": root.keepSuggestionsOpen = false; field.focus = false; root.askCopilot(item.title); return
         case "person": if (item.chat) root.openChat(item.chat, item.plain_name || item.name); else root.openPerson(item.oid, item.plain_name || item.name); break
@@ -1196,7 +1229,7 @@ Rectangle {
             return
         case "seemore":
             // (With the box's filters: a person's or a place's messages.)
-            if (item.from || root.kqlMode) { root.keepSuggestionsOpen = false; field.focus = false; root.searchSubmitted((item.query + " is:Messages").trim(), root.resultFilters()); return }
+            if (item.from || root.kqlMode) { root.submitWords((item.query + " is:Messages").trim(), root.resultFilters()); return }
             root.submit(item.query + " is:Messages"); return
         case "enter": root.submitResults(); return
         case "tip": root.gotoMode(); return
@@ -1586,7 +1619,7 @@ Rectangle {
             textFormat: Text.PlainText
             text: root.orgName
             font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-            color: root.th.textStrong
+            color: root.th.onFill(profile, root.th.textStrong)
         }
         Avatar {
             id: avatar
@@ -2057,7 +2090,7 @@ Rectangle {
                                         color: editHover.hovered ? root.th.menuHover : "transparent"
                                         FluentIcon { anchors.centerIn: parent; name: "edit-20"; size: 16; color: root.th.onFill(hcFill3, root.th.textSecondary) }
                                         HoverHandler { id: editHover; cursorShape: Qt.PointingHandCursor }
-                                        TapHandler { onTapped: flyoutBody.showPage("note") }
+                                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: flyoutBody.showPage("note") }
                                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Set status message")
                                     }
                                     Rectangle {
@@ -2120,7 +2153,7 @@ Rectangle {
                                 x: 26; y: 1.3 + (65 - 32) / 2; width: 32; height: 32; radius: 16
                                 color: root.th.pick("#E6E6E6", "#3D3D3D", "#000000")
                                 border.color: root.th.highContrast ? "#FFFFFF" : "transparent"; border.width: 0.67
-                                FluentIcon { anchors.centerIn: parent; name: "person-add-20"; size: 16; color: root.th.onFill(addAcct, root.th.textSecondary) }
+                                FluentIcon { anchors.centerIn: parent; name: "person-add-20"; size: 16; color: root.th.textSecondary }
                             }
                             Text { x: 76; y: 1.3 + (65 - 20) / 2; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Add another account"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(addAcct, root.th.text) }
                             HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
@@ -2162,7 +2195,7 @@ Rectangle {
                         activeFocusOnTab: true
                         Rectangle {
                             anchors.bottom: parent.bottom; width: parent.width; height: 1; radius: 0
-                            color: root.th.brand; visible: dd.activeFocus
+                            color: root.th.onFill(dd, root.th.brand); visible: dd.activeFocus
                         }
                         FluentIcon { visible: !!dd.leadIcon; x: 12; anchors.verticalCenter: parent.verticalCenter; name: dd.leadIcon; size: 16; color: root.th.onFill(dd, dd.leadColor || root.th.text) }
                         Text {
@@ -2395,7 +2428,22 @@ Rectangle {
                                 // "Suggestions", 47.3 px person rows), left of the editor.
                                 Popup {
                                     id: notePicker
-                                    property int current: 0
+                                    /// The person Up and Down went to, by MRI ("": none, the
+                                    /// first is current): the answer for the same words can
+                                    /// come again, and Enter mentions the one marked, not
+                                    /// whoever took their row (TASK-1272).
+                                    property string marked: ""
+                                    readonly property int current: marked ? MarkKey.at(people, marked, p => p.mri) : 0
+                                    function move(step) { if (people.length) marked = people[Math.max(0, Math.min(current + step, people.length - 1))].mri }
+                                    /// Gone from a new answer, Enter only marks the first
+                                    /// (announced); a second Enter mentions them.
+                                    function pick() {
+                                        const e = MarkKey.enter(people, marked, p => p.mri)
+                                        if (!e) return
+                                        if (e.take !== undefined) { notePage.pickMention(people[e.take]); return }
+                                        marked = people[0].mri
+                                        noteText.Accessible.announce(people[0].name)
+                                    }
                                     /// The queries asked since the page opened (an answer to
                                     /// an earlier visit's query isn't shown).
                                     property var asked: ({})
@@ -2431,7 +2479,6 @@ Rectangle {
                                     // (Only while the note page is up, for the query being
                                     // typed.)
                                     onPeopleChanged: {
-                                        current = 0
                                         if (noteText.mentionAt >= 0 && people.length && menu.visible && notePage.visible) { if (!opened) open() }
                                         else if (opened) close()
                                     }
@@ -2503,6 +2550,7 @@ Rectangle {
                                         // out ("s OST Test 2" is 12, winpc 2026-12-02).
                                         readonly property int count: length - (getText(0, length).match(/\u2060/g) || []).length
                                         onTextChanged: {
+                                            notePicker.marked = ""
                                             if (count > 280) { const p = cursorPosition; remove(length - (count - 280), length); cursorPosition = Math.min(p, length) }
                                             const found = MentionQuery.find(getText(0, cursorPosition), notePicker.opened ? mentionAt : -1)
                                             if (found) {
@@ -2533,9 +2581,9 @@ Rectangle {
                                                 if (cut) { remove(cut.from, cut.to); e.accepted = true; return }
                                             }
                                             if (!notePicker.opened) return
-                                            if (e.key === Qt.Key_Down) { notePicker.current = Math.min(notePicker.current + 1, notePicker.people.length - 1); e.accepted = true }
-                                            else if (e.key === Qt.Key_Up) { notePicker.current = Math.max(notePicker.current - 1, 0); e.accepted = true }
-                                            else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Tab) && notePicker.people.length) { notePage.pickMention(notePicker.people[notePicker.current]); e.accepted = true }
+                                            if (e.key === Qt.Key_Down) { notePicker.move(1); e.accepted = true }
+                                            else if (e.key === Qt.Key_Up) { notePicker.move(-1); e.accepted = true }
+                                            else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Tab) && notePicker.people.length) { notePicker.pick(); e.accepted = true }
                                             else if (e.key === Qt.Key_Escape) { notePicker.close(); e.accepted = true }
                                         }
                                         Text { visible: noteText.length === 0; text: qsTr("Type @ to mention someone in your status"); font: parent.font; color: root.th.textSecondary }

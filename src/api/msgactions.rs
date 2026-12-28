@@ -627,11 +627,25 @@ pub async fn set_pinned(
 /// Who has read a message (298781 `l`): the chat's members other than me
 /// whose horizon has passed it and who could see it. Returns (readers'
 /// MRIs, total), total being the other members (with a horizon or not).
+/// None where Teams doesn't read the chat's read horizons, decided before
+/// they're asked for by the rule Seen follows
+/// ([`super::messages::reads_horizons`]: read receipts off, by your policy
+/// or your own switch, a channel, a chat of one or of more than 20, a 1:1
+/// with a bot): its menu then has no Read by row (TASK-1263).
 pub async fn readers(
     client: &TeamsClient,
     conv: &str,
     arrival_ms: u64,
-) -> Result<(Vec<String>, usize)> {
+) -> Result<Option<(Vec<String>, usize)>> {
+    use super::messages::{not_read_for_members, not_read_whatever_the_members};
+    let receipts_on = super::messages::receipts_on_as_known(client);
+    if not_read_whatever_the_members(conv, receipts_on).is_some() {
+        return Ok(None);
+    }
+    let members = super::messages::chat_member_ids(client, conv).await?;
+    if not_read_for_members(&members).is_some() {
+        return Ok(None);
+    }
     let url = format!(
         "{}/v1/threads/{}/consumptionhorizons",
         client.chat_service_url(),
@@ -639,8 +653,7 @@ pub async fn readers(
     );
     let v: serde_json::Value = client.chat_get(&url).await?.json().await?;
     let me = client.self_mri().unwrap_or_default();
-    let members = super::messages::chat_member_ids(client, conv).await?;
-    Ok(readers_from(&v, &me, &members, arrival_ms))
+    Ok(Some(readers_from(&v, &me, &members, arrival_ms)))
 }
 
 pub fn readers_from(
@@ -1482,6 +1495,8 @@ pub async fn add_chat_members(
             &add_members_body(mris, history, now),
         )
         .await?;
+    // (Its members as kept are from before: its picture shows the new ones.)
+    super::chat::forget_members(chat_id);
     Ok(())
 }
 
@@ -1572,6 +1587,7 @@ pub async fn remove_chat_member(client: &TeamsClient, chat_id: &str, mri: &str) 
     client
         .chat_request(reqwest::Method::DELETE, &url, &serde_json::json!({}))
         .await?;
+    super::chat::forget_members(chat_id);
     Ok(())
 }
 

@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
+use teams_cli::api::{calendar, client::TeamsClient};
 
 use super::tr;
 
@@ -17,6 +18,55 @@ pub(crate) fn take_from(args: &mut Value) -> String {
         .and_then(|o| o.remove("_from"))
         .and_then(|v| v.as_str().map(str::to_string))
         .unwrap_or_default()
+}
+
+/// A channel meeting's update, in its team's calendar; `args` as the page
+/// sends them: {icalUid, startUtc, endUtc, eventType, seriesMasterId,
+/// calendar}, the times those of the event it opened.
+pub(crate) async fn update_channel_meeting(
+    client: &TeamsClient,
+    args: &Value,
+    team_id: &str,
+    form: &calendar::MeetingForm,
+    me: &calendar::Me,
+) -> anyhow::Result<()> {
+    let s = |k: &str| args[k].as_str().unwrap_or_default().to_string();
+    // (Teams' team events edit one event or the series.)
+    if form.scope == "following" {
+        return Err(calendar::for_the_person(
+            "A channel meeting's series is edited as a whole or one event at a time",
+        ));
+    }
+    let mut team_event = calendar::TeamEventRef {
+        team_id: team_id.to_string(),
+        ical_uid: s("icalUid"),
+        start_utc: s("startUtc"),
+        event_type: s("eventType"),
+        opened_start: s("startUtc"),
+        opened_end: s("endUtc"),
+    };
+    // Edit series: the series master (its iCalUId and start; in its
+    // team's calendar for a page read from there).
+    if form.scope == "series"
+        && let Some(master) = args["seriesMasterId"]
+            .as_str()
+            .filter(|m| !m.is_empty() && !m.contains(['/', '?', '#']))
+    {
+        let path = calendar::event_path_in(&s("calendar"), master)?;
+        let v: Value = client
+            .graph_get(&format!("{path}?$select=iCalUId,start"))
+            .await?
+            .json()
+            .await?;
+        team_event.ical_uid = v["iCalUId"].as_str().unwrap_or_default().to_string();
+        team_event.start_utc = v
+            .pointer("/start/dateTime")
+            .and_then(|t| t.as_str())
+            .map(|t| format!("{}Z", t.split('.').next().unwrap_or(t)))
+            .unwrap_or_default();
+        team_event.event_type = "seriesMaster".into();
+    }
+    calendar::update_team_meeting(client, &team_event, form, me).await
 }
 
 /// A failed action's answer: the meeting it was for, as its success names
@@ -219,17 +269,19 @@ pub(crate) fn refusal_detail(e: &anyhow::Error) -> String {
 ///   from any service (Outlook's actions, the answers and proposed times
 ///   sent through it, the middle tier, Graph): the caller
 ///   keeps today's words for that ("The connection timed out"), since "try
-///   again" could make a second meeting: OST's create doesn't send the
-///   same TransactionId again, which Teams' does;
-/// - Teams' overload sentence when the service answered ApplicationThrottled
-///   (Teams 26334's calendar error map, by the answer's error code, not its
-///   status);
+///   again" could make it twice; but a new meeting's create from its form
+///   sends the same TransactionId on every try, as Teams' does (TASK-1213),
+///   so it says Teams' words ([`failed_write_shown`], [`retry_safe`]);
+/// - Teams' sentence for the service's error code where Teams has one
+///   ([`teams_error_words`], Teams 26334's calendar error map: by the
+///   answer's code, not its status; the middle tier's errorCode, Graph's
+///   error.code, Outlook's ResponseCode), such as its overload sentence for
+///   ApplicationThrottled;
 /// - else `refused`: a status code (an expired sign-in's 401 too, which
 ///   Teams' map leaves to the action's own sentence) never reaches the
 ///   screen.
 pub(crate) fn refusal_words(e: &anyhow::Error, refused: String) -> Option<String> {
     use teams_cli::api::client::HttpError;
-    use teams_cli::i18n::tr_id;
     if let Some(p) = e
         .chain()
         .find_map(|c| c.downcast_ref::<teams_cli::api::calendar::ForThePerson>())
@@ -242,13 +294,18 @@ pub(crate) fn refusal_words(e: &anyhow::Error, refused: String) -> Option<String
         if teams_cli::api::calendar::open_outcome_status(h.status) {
             return None;
         }
-        if service_code(&h.body).as_deref() == Some("ApplicationThrottled") {
-            return Some(tr_id(
-                "This request couldn't be completed due to a temporary system overload. Please try again.",
-                "calendar:k1eyttcbb",
-            ));
-        }
-        return Some(refused);
+        return Some(
+            service_code(&h.body)
+                .and_then(|c| teams_error_words(&c))
+                .unwrap_or(refused),
+        );
+    }
+    // (Outlook's own no, answered: its code kept, TASK-1214.)
+    if let Some(o) = e
+        .chain()
+        .find_map(|c| c.downcast_ref::<teams_cli::api::calendar::OutlookRefused>())
+    {
+        return Some(teams_error_words(&o.code).unwrap_or(refused));
     }
     match e.chain().find_map(|c| c.downcast_ref::<reqwest::Error>()) {
         // (No connection made: nothing was sent.)
@@ -259,12 +316,30 @@ pub(crate) fn refusal_words(e: &anyhow::Error, refused: String) -> Option<String
 }
 
 /// The words a failed write shows (refusal_words), and whether its
-/// outcome is open: then today's words for it (open_outcome_words).
-pub(crate) fn failed_write_shown(e: &anyhow::Error, refused: String) -> (String, bool) {
-    match refusal_words(e, refused) {
+/// outcome is open: then today's words for it (open_outcome_words), or,
+/// when trying again can't make it twice (`retry_safe`), the refusal's
+/// (Teams' "We could not schedule this meeting. Please try again.").
+pub(crate) fn failed_write_shown(
+    e: &anyhow::Error,
+    refused: String,
+    retry_safe: bool,
+) -> (String, bool) {
+    match refusal_words(e, refused.clone()) {
         Some(w) => (w, false),
+        None if retry_safe => (refused, true),
         None => (open_outcome_words(e), true),
     }
+}
+
+/// Whether a write can be tried again without making it twice (TASK-1213):
+/// a new meeting's create whose form sends its TransactionId (the same on
+/// every Save of that form); the service answers a repeat
+/// ErrorDuplicateTransactionId, which the create takes as made.
+pub(crate) fn retry_safe(op: &str, args: &Value) -> bool {
+    op == "schedule"
+        && args["form"]["transactionId"]
+            .as_str()
+            .is_some_and(|t| !t.trim().is_empty())
 }
 
 /// An open outcome's words: today's (display_error's), never a status
@@ -294,7 +369,154 @@ fn service_code(body: &str) -> Option<String> {
     let v: Value = serde_json::from_str(body).ok()?;
     [&v["errorCode"], &v["error"]["code"]]
         .into_iter()
-        .find_map(|c| c.as_str().map(str::to_string))
+        .find_map(|c| c.as_str().filter(|c| !c.is_empty()).map(str::to_string))
+}
+
+/// The error code of a refused write: the service's answer's (an
+/// HttpError's body), or Outlook's ResponseCode of an answered no
+/// (TASK-1214).
+pub(crate) fn refusal_code(e: &anyhow::Error) -> Option<String> {
+    use teams_cli::api::client::HttpError;
+    e.chain().find_map(|c| {
+        c.downcast_ref::<HttpError>()
+            .and_then(|h| service_code(&h.body))
+            .or_else(|| {
+                c.downcast_ref::<teams_cli::api::calendar::OutlookRefused>()
+                    .map(|o| o.code.clone())
+                    .filter(|c| !c.is_empty())
+            })
+    })
+}
+
+/// Teams' sentence for a calendar error code (Teams 26334's calendar error
+/// map, services-io-calendar: code -> calendar string id; English from its
+/// en-us locale; TASK-1214). Every code of Teams' map is here, also those
+/// OST's own forms don't let happen, so the sentence is Teams' whichever
+/// way the service says it; None: the action's own sentence stays.
+pub(crate) fn teams_error_words(code: &str) -> Option<String> {
+    use teams_cli::i18n::tr_id;
+    Some(match code {
+        "CalendarEventCreationFailedOccurrenceTimeSpanTooBig" | "ErrorOccurrenceTimeSpanTooBig" => {
+            tr_id(
+                "Unable to schedule overlapping occurrences. Change how often it occurs and try again.",
+                "calendar:kbwotp7mx",
+            )
+        }
+        "CalendarEventEndDateIsEarlierThanStartDate"
+        | "ErrorCalendarEndDateIsEarlierThanStartDate" => {
+            tr_id("Start time can't be after end time.", "calendar:k1g8wh0kx")
+        }
+        "CalendarEventNotFound" | "ErrorItemNotFound" => tr_id(
+            "This meeting is no longer available, or you don't have permission to view it.",
+            "calendar:k61dmt3kj",
+        ),
+        "CalendarEventNull"
+        | "HtmlViewNotPresent"
+        | "EmptySchedulingServiceMeetingSettings"
+        | "EmptySchedulingServiceEvent" => tr_id(
+            "Something went wrong. Edit event to try again.",
+            "calendar:k32p9i9fp",
+        ),
+        "ErrorCalendarIsOrganizerForRsvp"
+        | "ErrorCalendarIsOrganizerForAccept"
+        | "ErrorCalendarIsOrganizerForDecline"
+        | "ErrorCalendarIsOrganizerForTentative" => tr_id(
+            "This event is already in your calendar.",
+            "calendar:k55thxjs7",
+        ),
+        "ErrorCalendarIsCancelledForRsvp"
+        | "ErrorCalendarIsCancelledForAccept"
+        | "ErrorCalendarIsCancelledForDecline"
+        | "ErrorCalendarIsCancelledForTentative" => {
+            tr_id("This event has been canceled.", "calendar:kbmcmgjy4")
+        }
+        "ExchangeInvalidLicense" | "ErrorInvalidLicense" => tr_id(
+            "Valid license missing for the account, please contact your system admin",
+            "calendar:ka21gva15",
+        ),
+        "ErrorInvalidRecipients" => tr_id(
+            "Some attendees won't be able to view the event. Try updating your event under Edit event -> Settings.",
+            "calendar:k2jubxkc7",
+        ),
+        "ErrorNonExistentMailbox" => tr_id(
+            "Mailbox not found, please contact your system admin",
+            "calendar:k1qqecq8f",
+        ),
+        "ErrorTimeZone" => tr_id(
+            "Time zone not currently supported. Choose a different one to continue.",
+            "calendar:k5xdx3d43",
+        ),
+        "ErrorOccurrenceCrossingBoundary" => tr_id(
+            "This time overlaps with future occurrences. Choose a new time to continue.",
+            "calendar:k6xnnr99k",
+        ),
+        "ErrorCalendarIsNotOrganizer" => tr_id(
+            "Only the organizer can cancel this event.",
+            "calendar:kp7iuy18",
+        ),
+        "ErrorInSchedulingServiceOutdatedEvent" => tr_id(
+            "This event has been changed. Refresh your calendar to get the latest.",
+            "calendar:k1cs3sev",
+        ),
+        "InvalidCancellationMessageFormat" => tr_id(
+            "Unable to cancel the event. Let’s try again later.",
+            "calendar:k4vcgfqgc",
+        ),
+        "InvalidConversationId" => tr_id(
+            "The conversation related to this event was deleted. Create a new event to continue.",
+            "calendar:k7szr09f7",
+        ),
+        "InvalidExchangeId" | "InvalidICalUid" => {
+            tr_id("Couldn’t update event. Try again.", "calendar:k7ncith3p")
+        }
+        "InvalidMailboxAddress" | "InvalidMailboxAddressOrGuid" => tr_id(
+            "Unable to send invite. The email for this team is wrong. Contact your admin to fix.",
+            "calendar:k2u2hbo5k",
+        ),
+        "InvalidMeetingOrganizer" => tr_id(
+            "Couldn’t RSVP to the event. Try again.",
+            "calendar:kcm0f1j96",
+        ),
+        "InvalidUpdateMessageFormat" => tr_id(
+            "Unable to update the event. Let's try again later.",
+            "calendar:k4lgauput",
+        ),
+        "ErrorQuotaExceeded" | "QuotaExceeded" => tr_id(
+            "Due to limited storage, this meeting could not be updated. Contact your IT admin to resolve this.",
+            "calendar:kci48hh4p",
+        ),
+        "ApplicationThrottled" => tr_id(
+            "This request couldn't be completed due to a temporary system overload. Please try again.",
+            "calendar:k1eyttcbb",
+        ),
+        _ => return None,
+    })
+}
+
+/// Teams' title for a refused write, by its code ([`refusal_code`],
+/// [`teams_error_title`]); OST's own words for the person have none.
+pub(crate) fn refusal_title(e: &anyhow::Error) -> Option<String> {
+    if e.chain().any(|c| {
+        c.downcast_ref::<teams_cli::api::calendar::ForThePerson>()
+            .is_some()
+    }) {
+        return None;
+    }
+    refusal_code(e).and_then(|c| teams_error_title(&c))
+}
+
+/// Teams' title for the error dialog of a calendar error code, where Teams
+/// gives one (Teams 26334: the quota codes and ApplicationThrottled, the
+/// codes it also takes as not worth trying again; TASK-1214).
+pub(crate) fn teams_error_title(code: &str) -> Option<String> {
+    use teams_cli::i18n::tr_id;
+    match code {
+        "ErrorQuotaExceeded" | "QuotaExceeded" => {
+            Some(tr_id("Limited storage", "calendar:k5tmr8z42"))
+        }
+        "ApplicationThrottled" => Some(tr_id("System overload", "calendar:k4ruw57lc")),
+        _ => None,
+    }
 }
 
 /// The events just made, with a successful change to one of them applied
@@ -559,18 +781,49 @@ pub(crate) fn forget_pending(pending: &[Pending], args: &Value) -> Vec<Pending> 
         .collect()
 }
 
+/// This and all following events (TASK-1039) from the occurrence that first
+/// started at `original_start` (UTC; `all_day`, it is all-day): how many
+/// meetings a save sends for a series with a number of them, from
+/// `kept_repeat_text`'s arguments. None for the whole series (no
+/// `original_start`) or one without a number.
+fn kept_left(a: &Value, tz: &jiff::tz::TimeZone) -> Option<u64> {
+    let mark = |i: usize| a["marks"][i].as_bool().unwrap_or(false);
+    teams_cli::api::calendar::kept_count_left(
+        &a["read"],
+        &a["recurrence"],
+        [mark(0), mark(1), mark(2)],
+        a["original_start"].as_str()?,
+        a["all_day"].as_bool().unwrap_or(false),
+        tz,
+    )
+}
+
 /// The event form's words for a series' kept repeat (TASK-1065): its
 /// arguments as JSON ({read: Graph's recurrence, recurrence: the form's
 /// {pattern, range} as a save sends it, marks: [interval set, range set,
-/// start set], start: the event's start, ISO 8601}), "" for none.
+/// start set], start: the event's start, ISO 8601}), "" for none. With
+/// `count` (this and all following events, TASK-1039): `kept_left`'s number
+/// ("11"; "0": none would be left), "" for a series without one. With
+/// `middle_tier` (a channel meeting's save; TASK-1038): the words for the
+/// rule the middle tier's path sends.
 pub fn kept_repeat_text(args_json: &str, tz: &jiff::tz::TimeZone) -> String {
     let a: Value = serde_json::from_str(args_json).unwrap_or_default();
     let mark = |i: usize| a["marks"][i].as_bool().unwrap_or(false);
+    if a["count"].as_bool() == Some(true) {
+        return kept_left(&a, tz).map(|n| n.to_string()).unwrap_or_default();
+    }
     let start = a["start"]
         .as_str()
         .and_then(|s| s.parse::<jiff::Timestamp>().ok());
+    // (A channel meeting's save goes through the middle tier: its words
+    // for the rule that path sends; TASK-1038.)
+    let words = if a["middle_tier"].as_bool() == Some(true) {
+        teams_cli::api::calendar::kept_repeat_text_mt
+    } else {
+        teams_cli::api::calendar::kept_repeat_text
+    };
     match start {
-        Some(start) => teams_cli::api::calendar::kept_repeat_text(
+        Some(start) => words(
             &a["read"],
             &a["recurrence"],
             [mark(0), mark(1), mark(2)],
@@ -584,19 +837,32 @@ pub fn kept_repeat_text(args_json: &str, tz: &jiff::tz::TimeZone) -> String {
 
 /// The rule a save sends for a series' kept repeat, for Outlook's time
 /// line (TASK-1159): `kept_repeat_text`'s arguments as JSON to Graph's
-/// `{pattern, range}` (and `last` for a numbered one), "" for none.
-pub fn kept_series_rule(args_json: &str) -> String {
-    let a: Value = serde_json::from_str(args_json).unwrap_or_default();
+/// `{pattern, range}` (and `last` for a numbered one), "" for none. This
+/// and all following events carry the meetings left (`kept_left`), so
+/// `last` is the new series' last one; no `last` where none is left, or
+/// where their number can't be told (a zone OST doesn't know, TASK-1121).
+pub fn kept_series_rule(args_json: &str, tz: &jiff::tz::TimeZone) -> String {
+    let mut a: Value = serde_json::from_str(args_json).unwrap_or_default();
     if !a["read"].is_object() {
         return String::new();
     }
+    let left = kept_left(&a, tz);
+    if let Some(n) = left.filter(|n| *n > 0) {
+        a["read"]["range"]["numberOfOccurrences"] = n.into();
+    }
     let mark = |i: usize| a["marks"][i].as_bool().unwrap_or(false);
-    teams_cli::api::calendar::kept_series_rule(
+    let mut rule = teams_cli::api::calendar::kept_series_rule(
         &a["read"],
         &a["recurrence"],
         [mark(0), mark(1), mark(2)],
-    )
-    .to_string()
+    );
+    if a["original_start"].is_string()
+        && left.is_none_or(|n| n == 0)
+        && let Some(r) = rule.as_object_mut()
+    {
+        r.remove("last");
+    }
+    rule.to_string()
 }
 
 /// The account whose kept meeting options a start sets (TASK-1091): the
@@ -870,6 +1136,193 @@ mod tests {
         assert_eq!(refusal_words(&e, refused.clone()), Some(refused));
     }
 
+    // TASK-1213: only a new meeting's create whose form sends its
+    // TransactionId can be tried again safely.
+    #[test]
+    fn only_a_create_with_its_forms_transaction_id_is_retry_safe() {
+        let with = json!({"form": {"subject": "Plan", "transactionId": "1-2-3-4-5"}});
+        assert!(retry_safe("schedule", &with));
+        // (No form of its own: a new TransactionId on each call.)
+        assert!(!retry_safe(
+            "schedule",
+            &json!({"form": {"subject": "Plan"}})
+        ));
+        assert!(!retry_safe(
+            "schedule",
+            &json!({"form": {"transactionId": "  "}})
+        ));
+        // (An update, a cancel, an answer: none sends one.)
+        for op in ["update", "cancel", "respond", "forward"] {
+            assert!(!retry_safe(op, &with), "{op}");
+        }
+    }
+
+    /// Every code of Teams 26334's calendar error map (services-io-calendar,
+    /// module 894670) says Teams' en-us sentence for it; an unknown code
+    /// leaves the action's own (TASK-1214).
+    #[test]
+    fn every_code_of_teams_calendar_error_map_says_teams_sentence() {
+        let map = [
+            (
+                "CalendarEventCreationFailedOccurrenceTimeSpanTooBig",
+                "Unable to schedule overlapping occurrences. Change how often it occurs and try again.",
+            ),
+            (
+                "ErrorOccurrenceTimeSpanTooBig",
+                "Unable to schedule overlapping occurrences. Change how often it occurs and try again.",
+            ),
+            (
+                "CalendarEventEndDateIsEarlierThanStartDate",
+                "Start time can't be after end time.",
+            ),
+            (
+                "ErrorCalendarEndDateIsEarlierThanStartDate",
+                "Start time can't be after end time.",
+            ),
+            (
+                "CalendarEventNotFound",
+                "This meeting is no longer available, or you don't have permission to view it.",
+            ),
+            (
+                "ErrorItemNotFound",
+                "This meeting is no longer available, or you don't have permission to view it.",
+            ),
+            (
+                "CalendarEventNull",
+                "Something went wrong. Edit event to try again.",
+            ),
+            (
+                "HtmlViewNotPresent",
+                "Something went wrong. Edit event to try again.",
+            ),
+            (
+                "EmptySchedulingServiceMeetingSettings",
+                "Something went wrong. Edit event to try again.",
+            ),
+            (
+                "EmptySchedulingServiceEvent",
+                "Something went wrong. Edit event to try again.",
+            ),
+            (
+                "ErrorCalendarIsOrganizerForRsvp",
+                "This event is already in your calendar.",
+            ),
+            (
+                "ErrorCalendarIsOrganizerForAccept",
+                "This event is already in your calendar.",
+            ),
+            (
+                "ErrorCalendarIsOrganizerForDecline",
+                "This event is already in your calendar.",
+            ),
+            (
+                "ErrorCalendarIsOrganizerForTentative",
+                "This event is already in your calendar.",
+            ),
+            (
+                "ErrorCalendarIsCancelledForRsvp",
+                "This event has been canceled.",
+            ),
+            (
+                "ErrorCalendarIsCancelledForAccept",
+                "This event has been canceled.",
+            ),
+            (
+                "ErrorCalendarIsCancelledForDecline",
+                "This event has been canceled.",
+            ),
+            (
+                "ErrorCalendarIsCancelledForTentative",
+                "This event has been canceled.",
+            ),
+            (
+                "ExchangeInvalidLicense",
+                "Valid license missing for the account, please contact your system admin",
+            ),
+            (
+                "ErrorInvalidLicense",
+                "Valid license missing for the account, please contact your system admin",
+            ),
+            (
+                "ErrorInvalidRecipients",
+                "Some attendees won't be able to view the event. Try updating your event under Edit event -> Settings.",
+            ),
+            (
+                "ErrorNonExistentMailbox",
+                "Mailbox not found, please contact your system admin",
+            ),
+            (
+                "ErrorTimeZone",
+                "Time zone not currently supported. Choose a different one to continue.",
+            ),
+            (
+                "ErrorOccurrenceCrossingBoundary",
+                "This time overlaps with future occurrences. Choose a new time to continue.",
+            ),
+            (
+                "ErrorCalendarIsNotOrganizer",
+                "Only the organizer can cancel this event.",
+            ),
+            (
+                "ErrorInSchedulingServiceOutdatedEvent",
+                "This event has been changed. Refresh your calendar to get the latest.",
+            ),
+            (
+                "InvalidCancellationMessageFormat",
+                "Unable to cancel the event. Let’s try again later.",
+            ),
+            (
+                "InvalidConversationId",
+                "The conversation related to this event was deleted. Create a new event to continue.",
+            ),
+            ("InvalidExchangeId", "Couldn’t update event. Try again."),
+            ("InvalidICalUid", "Couldn’t update event. Try again."),
+            (
+                "InvalidMailboxAddress",
+                "Unable to send invite. The email for this team is wrong. Contact your admin to fix.",
+            ),
+            (
+                "InvalidMailboxAddressOrGuid",
+                "Unable to send invite. The email for this team is wrong. Contact your admin to fix.",
+            ),
+            (
+                "InvalidMeetingOrganizer",
+                "Couldn’t RSVP to the event. Try again.",
+            ),
+            (
+                "InvalidUpdateMessageFormat",
+                "Unable to update the event. Let's try again later.",
+            ),
+            (
+                "ErrorQuotaExceeded",
+                "Due to limited storage, this meeting could not be updated. Contact your IT admin to resolve this.",
+            ),
+            (
+                "QuotaExceeded",
+                "Due to limited storage, this meeting could not be updated. Contact your IT admin to resolve this.",
+            ),
+            (
+                "ApplicationThrottled",
+                "This request couldn't be completed due to a temporary system overload. Please try again.",
+            ),
+        ];
+        assert_eq!(map.len(), 37);
+        for (code, words) in map {
+            assert_eq!(teams_error_words(code).as_deref(), Some(words), "{code}");
+        }
+        assert_eq!(teams_error_words("ErrorAccessDenied"), None);
+        assert_eq!(teams_error_words(""), None);
+        // Teams' dialog titles: the quota codes and the overload only.
+        for code in ["ErrorQuotaExceeded", "QuotaExceeded"] {
+            assert_eq!(teams_error_title(code).as_deref(), Some("Limited storage"));
+        }
+        assert_eq!(
+            teams_error_title("ApplicationThrottled").as_deref(),
+            Some("System overload")
+        );
+        assert_eq!(teams_error_title("ErrorItemNotFound"), None);
+    }
+
     fn refused_http(status: u16, body: &str) -> anyhow::Error {
         anyhow::Error::new(teams_cli::api::client::HttpError {
             status,
@@ -895,7 +1348,7 @@ mod tests {
                 kept.push(s);
             }
         });
-        let client = reqwest::Client::builder()
+        let client = teams_cli::test_support::loopback_client()
             .timeout(std::time::Duration::from_millis(300))
             .build()
             .unwrap();
@@ -921,11 +1374,11 @@ mod tests {
         // What the screen finally shows for them: no status code, no "try
         // again".
         for (what, e) in [
-            ("timeout", e),
-            ("504", refused_http(504, "")),
-            ("502", refused_http(502, "")),
+            ("timeout", &e),
+            ("504", &refused_http(504, "")),
+            ("502", &refused_http(502, "")),
         ] {
-            let (shown, open) = failed_write_shown(&e, refused.clone());
+            let (shown, open) = failed_write_shown(e, refused.clone(), false);
             assert!(open, "{what}: not open");
             assert!(!shown.is_empty(), "{what}: no words");
             assert!(
@@ -936,6 +1389,12 @@ mod tests {
                 !shown.to_lowercase().contains("try again"),
                 "{what}: {shown}"
             );
+            // TASK-1213: a new meeting's create from its form, which sends
+            // the same TransactionId on every Save, says Teams' words: a
+            // Save again can't make a second meeting.
+            let (shown, open) = failed_write_shown(e, refused.clone(), true);
+            assert!(open, "{what}: still logged as open");
+            assert_eq!(shown, refused, "{what}");
         }
         // (Nobody there: nothing was sent.)
         let gone = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1007,6 +1466,7 @@ mod tests {
     // the invokable's JSON (the same arguments); none without a rule read.
     #[test]
     fn a_kept_repeat_gives_the_rule_its_save_sends() {
+        let pst = jiff::tz::TimeZone::fixed(jiff::tz::offset(-8));
         let args = json!({
             "read": {"pattern": {"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["thursday"], "index": "fourth"},
                      "range": {"type": "numbered", "startDate": "2026-12-24", "numberOfOccurrences": 12}},
@@ -1015,7 +1475,7 @@ mod tests {
             "marks": [true, false, false],
             "start": "2026-12-24T19:00:00.000Z"
         });
-        let rule: Value = serde_json::from_str(&kept_series_rule(&args.to_string())).unwrap();
+        let rule: Value = serde_json::from_str(&kept_series_rule(&args.to_string(), &pst)).unwrap();
         assert_eq!(rule["pattern"]["type"], json!("relativeMonthly"));
         assert_eq!(rule["pattern"]["index"], json!("fourth"));
         assert_eq!(rule["pattern"]["interval"], json!(2));
@@ -1023,8 +1483,8 @@ mod tests {
         assert_eq!(rule["last"], json!("2028-10-26"));
         let mut none = args.clone();
         none["read"] = Value::Null;
-        assert_eq!(kept_series_rule(&none.to_string()), "");
-        assert_eq!(kept_series_rule("not json"), "");
+        assert_eq!(kept_series_rule(&none.to_string(), &pst), "");
+        assert_eq!(kept_series_rule("not json", &pst), "");
     }
 
     /// TASK-1091: a start resumes the picks under the signed-in client's
@@ -1046,6 +1506,148 @@ mod tests {
         );
         assert_eq!(options_account(Some(String::new()), ""), None);
         assert_eq!(options_account(None, ""), None);
+    }
+
+    // TASK-1038: `middle_tier` (a channel meeting's save) asks for the
+    // words of the middle tier's rule: a series every two years with its
+    // Until set ends on the new date there, and stays as read on Outlook's.
+    #[test]
+    fn a_channel_meeting_gets_the_middle_tiers_words() {
+        let pst = jiff::tz::TimeZone::fixed(jiff::tz::offset(-8));
+        let args = |middle_tier: bool| {
+            json!({
+                "read": {"pattern": {"type": "absoluteYearly", "interval": 2, "month": 1, "dayOfMonth": 4},
+                         "range": {"type": "noEnd", "startDate": "2027-01-04"}},
+                "recurrence": {"pattern": {"patternType": 5, "yearly": {"interval": 2, "month": 1, "dayOfMonth": 4}},
+                               "range": {"startDate": "2027-01-04T00:00:00-08:00", "endDate": "2035-06-29T00:00:00-08:00"}},
+                "marks": [false, true, false],
+                "start": "2027-01-04T18:00:00.000Z",
+                "middle_tier": middle_tier
+            })
+            .to_string()
+        };
+        let mt = kept_repeat_text(&args(true), &pst);
+        assert!(mt.contains("June 29"), "{mt}");
+        let outlook = kept_repeat_text(&args(false), &pst);
+        assert!(
+            !outlook.is_empty() && !outlook.contains("June 29"),
+            "{outlook}"
+        );
+    }
+
+    // TASK-1039: this and all following events from a numbered series'
+    // occurrence (`original_start`): how many meetings a save sends (T1 D2: from
+    // January 28, moved to February 4, 11 of 12), 0 with the Start date
+    // past its last meeting, none for the whole series or without a count.
+    #[test]
+    fn this_and_following_says_how_many_meetings_are_left() {
+        let pst = jiff::tz::TimeZone::fixed(jiff::tz::offset(-8));
+        // (The form names the new start's place: Thursday 4, First 0.)
+        let args = |from: &str, weekday: u64, place: u64| {
+            json!({
+                "read": {"pattern": {"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["thursday"], "index": "fourth"},
+                         "range": {"type": "numbered", "startDate": "2026-12-24", "numberOfOccurrences": 12}},
+                "recurrence": {"pattern": {"patternType": 4, "relativeMonthly": {"interval": 1, "dayOfTheWeek": weekday, "dayOfTheWeekIndex": place}},
+                               "range": {"startDate": format!("{from}T00:00:00-08:00")}},
+                "marks": [false, false, true],
+                "start": "2027-02-04T21:00:00.000Z",
+                "original_start": "2027-01-28T21:00:00Z",
+                "count": true
+            })
+        };
+        assert_eq!(
+            kept_repeat_text(&args("2027-02-04", 4, 0).to_string(), &pst),
+            "11"
+        );
+        assert_eq!(
+            kept_repeat_text(&args("2027-11-26", 5, 3).to_string(), &pst),
+            "0"
+        );
+        // Without an original start: none.
+        let mut whole = args("2027-02-04", 4, 0);
+        whole["original_start"] = json!(null);
+        assert_eq!(kept_repeat_text(&whole.to_string(), &pst), "");
+        // Without `count`: the words, as before.
+        let mut words = args("2027-02-04", 4, 0);
+        words["count"] = json!(false);
+        let t = kept_repeat_text(&words.to_string(), &pst);
+        assert!(t.contains("First") && t.contains("Thursday"), "{t}");
+        // Outlook's time line: the first Thursday from February 4, its 11th
+        // and last on December 2; the whole series' 12th is January 6.
+        let rule = |a: Value| -> Value {
+            serde_json::from_str(&kept_series_rule(&a.to_string(), &pst)).unwrap()
+        };
+        let following = rule(args("2027-02-04", 4, 0));
+        assert_eq!(following["pattern"]["index"], json!("first"));
+        assert_eq!(following["range"]["numberOfOccurrences"], json!(11));
+        assert_eq!(following["last"], json!("2027-12-02"));
+        let mut whole = args("2027-02-04", 4, 0);
+        whole["original_start"] = json!(null);
+        assert_eq!(rule(whole)["last"], json!("2028-01-06"));
+        // None left: no last day to say.
+        assert_eq!(rule(args("2027-11-26", 5, 3)).get("last"), None);
+        // In a zone OST doesn't know the number can't be told (TASK-1121):
+        // no last day, not the whole series' own.
+        let mut unknown = args("2027-02-04", 4, 0);
+        unknown["read"]["range"]["recurrenceTimeZone"] = json!("Atlantis Standard Time");
+        let unknown = rule(unknown);
+        assert_eq!(unknown["pattern"]["index"], json!("first"));
+        assert_eq!(unknown.get("last"), None);
+    }
+
+    // TASK-1039: the day split at is the series' own (its
+    // recurrenceTimeZone), as the save takes it, not the PC's: a daily
+    // series of 10 made in Pacific from January 1, its 3rd (3:30 PM
+    // Pacific, already the 4th in Berlin) edited from the 5th on a PC in
+    // Berlin: 8 left, where Berlin's day would leave 7. All-day, at 00:00
+    // UTC: its date (in Pacific the day before would leave 9).
+    #[test]
+    fn the_meetings_left_count_from_the_series_day() {
+        let berlin = jiff::tz::TimeZone::fixed(jiff::tz::offset(1));
+        let pst = jiff::tz::TimeZone::fixed(jiff::tz::offset(-8));
+        let args = |at: &str, all_day: bool, zone: Option<&str>| {
+            let mut range =
+                json!({"type": "numbered", "startDate": "2027-01-01", "numberOfOccurrences": 10});
+            if let Some(z) = zone {
+                range["recurrenceTimeZone"] = json!(z);
+            }
+            json!({
+                "read": {"pattern": {"type": "daily", "interval": 1}, "range": range},
+                "recurrence": {"pattern": {"patternType": 1, "daily": {"interval": 1}},
+                               "range": {"startDate": "2027-01-05T00:00:00+01:00"}},
+                "marks": [false, false, true],
+                "start": "2027-01-05T09:00:00.000Z",
+                "original_start": at,
+                "all_day": all_day,
+                "count": true
+            })
+            .to_string()
+        };
+        let late = "2027-01-03T23:30:00Z";
+        assert_eq!(
+            kept_repeat_text(&args(late, false, Some("Pacific Standard Time")), &berlin),
+            "8"
+        );
+        assert_eq!(
+            kept_repeat_text(&args(late, false, None), &berlin),
+            "7",
+            "no zone: the PC's"
+        );
+        let day = "2027-01-03T00:00:00Z";
+        assert_eq!(
+            kept_repeat_text(&args(day, true, Some("Pacific Standard Time")), &pst),
+            "8"
+        );
+        assert_eq!(
+            kept_repeat_text(&args(day, true, Some("W. Europe Standard Time")), &berlin),
+            "8"
+        );
+        // A zone OST doesn't know (TASK-1121): no number rather than the
+        // PC's (the save counts from the first meeting, which isn't here);
+        // all-day, still its date's.
+        let unknown = Some("Atlantis Standard Time");
+        assert_eq!(kept_repeat_text(&args(late, false, unknown), &berlin), "");
+        assert_eq!(kept_repeat_text(&args(day, true, unknown), &berlin), "8");
     }
 
     #[test]

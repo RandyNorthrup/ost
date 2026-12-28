@@ -12,7 +12,7 @@ use super::*;
 use crate::test_support::{MockServer, Reply, signed_in_config};
 use serde_json::json;
 
-const LIVE_TOKEN: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
+pub(super) const LIVE_TOKEN: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
 const AUTHZ: &str = "https://teams.microsoft.com/api/authsvc/v1.0/authz";
 const AUTHZ_PERSONAL: &str = "https://teams.live.com/api/auth/v2.0/authz/consumer";
 
@@ -35,7 +35,7 @@ fn throttled() -> Reply {
 
 /// Refused: the session ended (a personal account's refresh token spent
 /// or revoked).
-fn refused() -> Reply {
+pub(super) fn refused() -> Reply {
     Reply::json(
         400,
         json!({"error": "invalid_grant",
@@ -67,7 +67,7 @@ fn token_endpoint_but(
     });
 }
 
-fn personal_authz(server: &MockServer) {
+pub(super) fn personal_authz(server: &MockServer) {
     server.json(
         "POST",
         AUTHZ_PERSONAL,
@@ -76,7 +76,7 @@ fn personal_authz(server: &MockServer) {
     );
 }
 
-fn personal_config() -> Config {
+pub(super) fn personal_config() -> Config {
     let mut c = signed_in_config();
     c.auth_flow = Some(super::super::TEAMS_LIVE_FLOW.into());
     c
@@ -360,7 +360,14 @@ fn a_sign_out_removes_only_this_profiles_desktop_files() {
         std::fs::write(cache.join(format!("timelines{p}/x/t.json")), "{}").unwrap();
     }
     std::fs::create_dir_all(&state).unwrap();
-    for stem in ["outbox", "drafts", "chat-requests"] {
+    for stem in [
+        // (One to a line: branches add theirs side by side.)
+        "outbox",
+        "event-forms",
+        "drafts",
+        "held",
+        "chat-requests",
+    ] {
         for p in ["", "-work2"] {
             std::fs::write(state.join(format!("{stem}{p}.json")), "[]").unwrap();
         }
@@ -370,7 +377,14 @@ fn a_sign_out_removes_only_this_profiles_desktop_files() {
 
     remove_desktop_account_files(&cache, &state, None);
     assert!(!cache.join("timelines").exists());
-    for stem in ["outbox", "drafts", "chat-requests"] {
+    for stem in [
+        // (One to a line: branches add theirs side by side.)
+        "outbox",
+        "event-forms",
+        "drafts",
+        "held",
+        "chat-requests",
+    ] {
         assert!(!state.join(format!("{stem}.json")).exists());
         assert!(state.join(format!("{stem}-work2.json")).exists());
     }
@@ -417,5 +431,58 @@ async fn a_throttled_or_offline_renewal_never_signs_anyone_out() {
         // Asked once: the failure isn't retried at once against a
         // throttled service.
         assert_eq!(server.requests_to(WORK_TOKEN).len(), 1, "{what}");
+    }
+}
+
+/// TASK-1069: a sign-out is a new session and ends the sign-in, its tokens
+/// gone. (The desktop's kept files, which it deletes too, are the
+/// profile's: not in a test.)
+#[tokio::test]
+async fn a_sign_out_ends_the_sign_in() {
+    let _one = ONE_AT_A_TIME.lock().await;
+    let server = MockServer::start();
+    server.sign_in();
+    let session = Session::new();
+
+    sign_out_of(&session, clear_tokens).unwrap();
+    assert_eq!(session.current(), 1);
+    assert_eq!(session.sign_in(), 1, "the sign-in goes on");
+    let left = server.saved_config().unwrap();
+    assert!(left.get_refresh_token().is_none() && left.get_access_token().is_none());
+}
+
+/// TASK-1069: a refresh token that Azure AD refuses ends the sign-in, once:
+/// a second refresh of the same session, refused after it, ends nothing
+/// more. A throttled one ends nothing.
+#[tokio::test]
+async fn a_refused_refresh_ends_the_sign_in_once() {
+    let _one = ONE_AT_A_TIME.lock().await;
+    let server = MockServer::start();
+    server.sign_in();
+    let session = Session::new();
+    let started = session.current();
+    let numbers = || (session.current(), session.sign_in());
+
+    server.on("POST", WORK_TOKEN, |_| throttled());
+    let mut config = Config::load().unwrap();
+    assert!(
+        renew_locked(&session, &mut config, started, Renew::All)
+            .await
+            .is_err()
+    );
+    assert_eq!(numbers(), (0, 0), "a throttled refresh");
+    assert!(!take_sign_in_refused());
+
+    server.on("POST", WORK_TOKEN, |_| refused());
+    for (which, told) in [("the first", true), ("one after it", false)] {
+        let mut config = signed_in_config();
+        let e = renew_locked(&session, &mut config, started, Renew::All)
+            .await
+            .unwrap_err();
+        assert!(super::super::spa::needs_renewal(&e), "{e:#}");
+        assert_eq!(numbers(), (1, 1), "{which} refused");
+        let left = server.saved_config().unwrap();
+        assert!(left.get_refresh_token().is_none(), "{which} refused");
+        assert_eq!(take_sign_in_refused(), told, "{which} refused");
     }
 }

@@ -155,10 +155,11 @@ Item {
         }
         // Loading: Teams' skeleton.
         Rectangle {
+            id: skeleton
             visible: av.loading && !av.result
             x: 12; y: 82; width: Math.min(200, parent.width - 24); height: 20; radius: 4
             color: av.th.pick("#E6E6E6", "#3D3D3D", "#000000")
-            SequentialAnimation on opacity { running: parent.visible; loops: Animation.Infinite; NumberAnimation { to: 0.4; duration: 700 } NumberAnimation { to: 1; duration: 700 } }
+            SequentialAnimation on opacity { running: skeleton.visible; loops: Animation.Infinite; NumberAnimation { to: 0.4; duration: 700 } NumberAnimation { to: 1; duration: 700 } }
         }
         Item { id: bodyItem; visible: !card.empty; x: 12; y: 71.3; width: parent.width - 24; height: card.bodyHeight }
     }

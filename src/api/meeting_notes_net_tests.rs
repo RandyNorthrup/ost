@@ -633,3 +633,36 @@ async fn meetings_target_falls_back_to_the_drive() {
     );
     assert!(meetings_target(&client).await.is_err());
 }
+
+/// The collab object service's refusal can name the meeting and people: the
+/// log gets its status, and its error code when it has one.
+#[tokio::test]
+async fn a_refused_reserve_is_logged_without_the_services_words() {
+    let server = MockServer::start();
+    server.sign_in();
+    server.mint_tokens();
+    let url = "https://teams.microsoft.com/api/mcps/us/collab/reserveresource";
+    let words = "Avery Example ended Quarter review";
+    for (answer, code) in [
+        (
+            json!({"error": {"code": "ResourceLocked", "message": words}}),
+            "code=\"ResourceLocked\"",
+        ),
+        (json!({"message": words}), "code=\"\""),
+    ] {
+        server.json("POST", url, 409, answer);
+        let (log, _guard) = crate::test_support::log_lines();
+        let e = reserve("us", &meeting(), &caller(), Host::InMeeting)
+            .await
+            .unwrap_err();
+        assert!(format!("{e:#}").contains("answered 409"), "{e:#}");
+        let log = log.text();
+        let line = log
+            .lines()
+            .find(|l| l.contains("collab object service"))
+            .unwrap_or_else(|| panic!("{log}"));
+        assert!(line.contains("HTTP 409 Conflict"), "{line}");
+        assert!(line.contains(code), "{line}");
+        assert!(!log.contains("Avery") && !log.contains("Quarter"), "{log}");
+    }
+}

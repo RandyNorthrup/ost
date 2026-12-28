@@ -8,7 +8,9 @@ import QtQuick.Dialogs
 import com.ost.desktop
 import "mention_query.mjs" as MentionQuery
 import "bot_menu.mjs" as BotMenu
+import "collab_pane.mjs" as CollabPane
 import "draft_keys.mjs" as DraftKeys
+import "mark_key.mjs" as MarkKey
 
 // Teams' simplified compose (266342), measured on winpc. The same box is the
 // chat's compose and the in-place editor of a message (Teams edits in place
@@ -569,8 +571,11 @@ Item {
         if (!root.authWindow) root.authWindow = Qt.createComponent("AppAuthWindow.qml")
         const w = root.authWindow.createObject(null, { url: u, validDomains: domains })
         lastAuthWindow = w
+        // (The link and chat it was opened for: the box may show another
+        // chat by the time you're signed in.)
+        const link = root.previewUrl, chat = root.chatId
         w.finished.connect((ok, result) => {
-            if (ok) Backends.chat.appLinkAction("requery", root.previewUrl, root.chatId, result)
+            if (ok) Backends.chat.appLinkAction("requery", link, chat, result)
             Qt.callLater(() => w.destroy())
         })
         w.show()
@@ -612,6 +617,7 @@ Item {
             const url = root.firstLink()
             if (url === root.previewUrl) return
             root.previewUrl = url
+            root.autoPopupNext = false
             // A file in SharePoint or OneDrive: Teams' file card, not a
             // link preview (TASK-0639).
             root.urlPreview = null
@@ -626,8 +632,10 @@ Item {
             if (url !== root.previewUrl || !json) return
             try { root.urlPreview = JSON.parse(json) } catch (e) {}
         }
-        function onAppLinkCardFetched(url, json) {
-            if (url !== root.previewUrl || !json || (root.appCard && root.appCard.fromApp)) return
+        // (Asked in another chat, by this box before a switch or by another
+        // window's: not this box's, the same link or not; TASK-1068.)
+        function onAppLinkCardFetched(url, chat, json) {
+            if (url !== root.previewUrl || chat !== root.chatId || !json || (root.appCard && root.appCard.fromApp)) return
             try { root.appCard = JSON.parse(json) } catch (e) {}
             // Teams (707715): after Show Preview installed the app, a
             // sign-in or setup answer opens the app's window by itself
@@ -653,6 +661,12 @@ Item {
         if (urlPreview && link === previewUrl) return JSON.stringify(urlPreview)
         // Not fetched yet (sent at once): Teams gets it as it sends.
         return "fetch"
+    }
+    /// The same for a message that goes from another box than this one (New
+    /// chat's, whose box shows no previews): "fetch" with a link in it.
+    function previewAtSend() {
+        const link = firstLink()
+        return link && !sharePointFile(link) ? "fetch" : ""
     }
     /// The app card that goes with the message (as its card, or collapsed as
     /// its preview), or "".
@@ -1088,7 +1102,7 @@ Item {
                 visible: root.loopAllowed && !root.loop && !root.editing && root.scheduleAt === 0
                 width: parent.width; height: 32; radius: 4
                 color: collabHover.hovered ? root.th.menuHover : "transparent"
-                FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "loop-page-20"; size: 20 }
+                FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "loop-page-20"; size: 20; color: root.th.onFill(hcFillCollab, root.th.icon) }
                 Text { x: 34; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Make this collaborative"); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFillCollab, root.th.textStrong) }
                 HoverHandler { id: collabHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { const r = codeMenu.region; codeMenu.close(); if (r) root.makeCollaborative(r) } }
@@ -1152,7 +1166,7 @@ Item {
     function escapeHtml(t) { return root.th.esc(t).replace(/\n/g, "<br>") }
     // A value inside a double-quoted attribute of markup built here.
     function setPlain(t) { untypedChange(() => { emptyBox(); if (t) input.insert(0, escapeHtml(t)) }) }
-    function setHtml(h) { untypedChange(() => { emptyBox(); if (h) input.insert(0, h); input.cursorPosition = input.length }) }
+    function setHtml(h) { untypedChange(() => { emptyBox(); if (h) insertHtmlAt(0, h); input.cursorPosition = input.length }) }
     /// The box emptied as Teams' editor empties: a plain paragraph again,
     /// no pending caret format (QTextEdit's clear keeps the first block's
     /// heading, quote, list or code format).
@@ -1291,8 +1305,13 @@ Item {
         if (qtHtml) insertHtmlAt(0, html || "")
         else importRich((html || "") + formattedText())
     }
-    /// Qt's own HTML put in at `pos`, as it is.
-    function insertHtmlAt(pos, html) { input.insert(pos, html) }
+    /// Qt's own HTML put in at `pos`, as it is, without the empty line
+    /// Qt's import adds after a table (RichText's "imported").
+    function insertHtmlAt(pos, html) {
+        const before = input.length
+        input.insert(pos, html)
+        rich.apply(pos, pos + input.length - before, "imported", "")
+    }
     /// RichText's HTML into the box (replacing what it holds), the cursor
     /// at its end.
     function importRich(html) {
@@ -1650,14 +1669,14 @@ Item {
                     x: 48; y: 6; height: 19; width: parent.width - x - 8
                     elide: Text.ElideRight; textFormat: Text.StyledText
                     text: root.gotoBold(grow.title, gotoField.text)
-                    font.family: root.th.font; font.pixelSize: 14; color: root.th.text
+                    font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(grow, root.th.text)
                 }
                 Text {
                     x: 48; y: 23; height: 17; width: parent.width - x - 8
                     visible: !!grow.modelData.sub
                     elide: Text.ElideRight; textFormat: Text.PlainText
                     text: grow.modelData.sub || ""
-                    font.family: root.th.font; font.pixelSize: 12; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
+                    font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(grow, root.th.pick("#424242", "#D6D6D6", "#FFFFFF"))
                 }
                 HoverHandler { id: growHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.pickGoto(grow.index) }
@@ -1783,7 +1802,7 @@ Item {
                     width: sbLabel.implicitWidth + 16; height: 24; radius: 4
                     color: sbHover.hovered ? root.th.menuHover : "transparent"
                     border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
-                    Text { id: sbLabel; anchors.centerIn: parent; textFormat: Text.PlainText; text: sbBtn.modelData.label; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.text }
+                    Text { id: sbLabel; anchors.centerIn: parent; textFormat: Text.PlainText; text: sbBtn.modelData.label; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(sbBtn, root.th.text) }
                     HoverHandler { id: sbHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: Backends.core.openExternal(sbBtn.modelData.key === "manage" ? "https://onedrive.live.com/?gologin=true" : "https://aka.ms/GetMoreStorage") }
                     Accessible.role: Accessible.Button
@@ -1832,7 +1851,7 @@ Item {
             width: reshareLabel.implicitWidth + 18; height: 24; radius: 4
             color: reshareHover.hovered ? root.th.menuHover : root.th.pick("#FFFFFF", "#292929", "#000000")
             border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 1
-            Text { id: reshareLabel; anchors.centerIn: parent; text: qsTr("Reshare older file instead"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.text }
+            Text { id: reshareLabel; anchors.centerIn: parent; text: qsTr("Reshare older file instead"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(reshareBtn, root.th.text) }
             HoverHandler { id: reshareHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.reshareRequested() }
             Accessible.role: Accessible.Button
@@ -2361,9 +2380,10 @@ Item {
                 Accessible.name: qsTr("Type a chat or channel")
             }
             Rectangle {
+                id: hcFill17
                 x: 289; y: 6; width: 32; height: 20; radius: 4
                 color: gotoXHover.hovered ? root.th.menuHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
+                FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(hcFill17, root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                 HoverHandler { id: gotoXHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.closeGoto() }
                 Accessible.role: Accessible.Button
@@ -2577,7 +2597,7 @@ Item {
                                 visible: !!up && !up.done && !up.error
                                 x: 1; anchors.bottom: parent.bottom; anchors.bottomMargin: 1
                                 width: parent.width - 2; height: 2
-                                color: root.th.pick("#E6E6E6", "#3D3D3D", "#FFFFFF")
+                                color: root.th.pick("#E6E6E6", "#3D3D3D", "#000000")
                                 Rectangle { width: parent.width * Math.max(0, Math.min(1, upBar.up ? upBar.up.progress : 0)); height: 2; color: root.th.brand }
                                 Accessible.role: Accessible.ProgressBar
                                 Accessible.name: qsTr("Uploading")
@@ -2611,6 +2631,9 @@ Item {
                     x: 16.67; y: root.textBottom + 16.4
                     compose: true
                     appCard: root.appCard
+                    // (The box itself: another Enter would send the message
+                    // from Send, the stop before the card, or from its text.)
+                    focusAfter: root
                     onCollapseRequested: root.setAppCard({ collapsed: true })
                     onRemoveRequested: root.setAppCard({ removed: true })
                     onSettingsRequested: root.appCardSettingsRequested()
@@ -3329,6 +3352,9 @@ Item {
         copilotPopover.openFor()
     }
     function copilotForTest() { return copilotPopover }
+    readonly property bool inChannel: CollabPane.isChannelIn(
+        String(root.chatId || (root.chats ? root.chats.currentChatId : "") || "").split(";")[0],
+        root.chats && root.chats.teamsJson ? root.chats.teamsJson : "")
     CopilotPopover {
         id: copilotPopover
         compose: root
@@ -3336,7 +3362,7 @@ Item {
         postMode: root.post
         proofread: root.copilotState.proofread !== false
         threadId: root.chatId
-        contextType: String(root.chatId || Backends.chat.currentChatId).indexOf("@thread.tacv2") >= 0 ? "Channel" : "Chat"
+        contextType: root.inChannel ? "Channel" : "Chat"
         onReplaced: html => { root.setHtml(html); root.focusEditor() }
     }
     Shortcut {
@@ -3356,7 +3382,7 @@ Item {
             required property var modelData
             icon: modelData.id === "send" && !root.editing && modelData.ready ? "send-20-filled" : modelData.icon
             label: modelData.label
-            activeFocusOnTab: !!modelData.stop
+            activeFocusOnTab: !!modelData.stop  // focus-stop: fixed per tool; a RovingRow's is never a stop
             pressedState: !!modelData.pressed
             accent: modelData.id === "send" && !root.editing && !!modelData.ready
             disabled: !!modelData.disabled || !!root.blockedText
@@ -3433,7 +3459,7 @@ Item {
             CloudAttach {
                 id: attachItem
                 chatId: String(root.chatId || Backends.chat.currentChatId)
-                channel: chatId.indexOf("@thread.tacv2") >= 0
+                channel: root.inChannel
                 teamName: root.editTeamName
                 teamId: root.editTeamId
                 onUploadRequested: editUpload.open()
@@ -3575,28 +3601,37 @@ Item {
         Backends.chat.setNextImportance(root.importance)
         // (Files with one were refused above.)
         Backends.chat.setNextSchedule(root.scheduleAt > 0 ? String(Math.round(root.scheduleAt)) : "")
+        // (Why it can't go to this thread, asked by the send itself: nothing
+        // went, and the box keeps it all.)
+        let no = ""
         if (root.videoClip) {
             const c = root.videoClip
             Backends.chat.setNextLoop(loopJson)
-            Backends.chat.sendThreadClip(channel, rootId, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" }), html, JSON.stringify(media), quote, !!alsoChannel)
+            no = Backends.chat.sendThreadClip(channel, rootId, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" }), html, JSON.stringify(media), quote, !!alsoChannel)
             // (Its files go after it, on their own.)
-            if (files.length) Backends.chat.sendThreadFilesHtml(channel, rootId, files.join("\n"), "", "[]", "")
+            if (!no && files.length) Backends.chat.sendThreadFilesHtml(channel, rootId, files.join("\n"), "", "[]", "")
         } else if (files.length) {
-            Backends.chat.sendThreadFilesHtml(channel, rootId, files.join("\n"), html, JSON.stringify(media), quote)
+            no = Backends.chat.sendThreadFilesHtml(channel, rootId, files.join("\n"), html, JSON.stringify(media), quote)
             // (The file message can't carry it: a Loop component goes after
             // the files, on its own, as from the channel's box.)
-            if (loopJson) {
+            if (!no && loopJson) {
                 Backends.chat.setNextLoop(loopJson)
                 Backends.chat.sendThreadReply(channel, rootId, "", "[]", "", false)
             }
         } else {
             Backends.chat.setNextLoop(loopJson)
-            Backends.chat.sendThreadReply(channel, rootId, html, JSON.stringify(media), quote, !!alsoChannel)
+            no = Backends.chat.sendThreadReply(channel, rootId, html, JSON.stringify(media), quote, !!alsoChannel)
         }
         // (They went with this reply only.)
         Backends.chat.setNextLoop("")
         Backends.chat.setNextSchedule("")
         Backends.chat.setNextImportance("")
+        if (no) {
+            Backends.chat.setNextUrlPreview("")
+            Backends.chat.setNextAppCard("")
+            root.showBanner(no, false, 3000, false)
+            return false
+        }
         // The component is the message's now: Teams names its file.
         if (root.loop) root.loopSent()
         root.videoClip = null
@@ -3799,7 +3834,7 @@ Item {
         }
         HoverHandler { id: tbHover; cursorShape: tb.disabled ? Qt.ArrowCursor : Qt.PointingHandCursor }
         TapHandler { enabled: !tb.disabled; onTapped: tb.clicked() }
-        TapHandler { enabled: !tb.disabled; acceptedButtons: Qt.RightButton; onTapped: tb.rightClicked() }
+        TapHandler { enabled: !tb.disabled; acceptedButtons: Qt.RightButton; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: tb.rightClicked() }
         ToolTip {
             visible: tbHover.hovered; delay: 500
             y: -height - 4; padding: 8
@@ -4027,11 +4062,12 @@ Item {
                                 font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
                             }
                             Rectangle {
+                                id: hcFill18
                                 x: 280.8; y: 6; width: 39.2; height: 24; radius: 4
                                 color: addHover.hovered ? root.th.menuHover : root.th.surface
                                 border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
                                 opacity: root.addingApp === sug.modelData.id ? 0.5 : 1
-                                Text { anchors.centerIn: parent; text: qsTr("Add"); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
+                                Text { anchors.centerIn: parent; text: qsTr("Add"); font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill18, root.th.text) }
                                 HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: root.addSuggestedApp(sug.modelData, plusFlyout.anchorItem) }
                                 Accessible.role: Accessible.Button
@@ -4082,6 +4118,7 @@ Item {
                 }
                 // Get more apps: Teams' app store.
                 Rectangle {
+                    id: hcFill19
                     visible: !plusFlyout.plain
                     anchors { right: parent.right; rightMargin: 16; bottom: parent.bottom; bottomMargin: 16 }
                     width: 144.8; height: 32; radius: 4
@@ -4089,8 +4126,8 @@ Item {
                     border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
                     Row {
                         anchors.centerIn: parent; spacing: 6
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "add-square-20"; size: 20; color: root.th.text }
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Get more apps"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "add-square-20"; size: 20; color: root.th.onFill(hcFill19, root.th.text) }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Get more apps"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill19, root.th.text) }
                     }
                     HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { plusFlyout.close(); root.getMoreAppsRequested() } }
@@ -4391,7 +4428,7 @@ Item {
             if (q !== null && !/[\n\u2029]/.test(q) && root.botCommandRows(q).length) {
                 root.botQuery = q.replace(/\u00a0/g, " ")
                 if (!mentionPicker.opened) mentionPicker.open()
-                mentionPicker.current = 0
+                mentionPicker.marked = ""
                 return
             }
             root.botMenu = null
@@ -4409,7 +4446,7 @@ Item {
         if (q.trim().length >= 2 && root.mentionDirectory && q.trim() !== mentionAsked) mentionSearch.restart()
         if ((root.mentionRoster || root.mentionChat) && (changed || !rosterAsk.running)) rosterAsk.restart()
         showMentionRows()
-        mentionPicker.current = 0
+        mentionPicker.marked = ""
     }
     /// Whether add-people mode, or an empty list, closed the picker (it
     /// opens again when a search answer brings a match).
@@ -4615,7 +4652,14 @@ Item {
         height: Math.min(310.3, 43.2 + rowsCol.height + 8)
         closePolicy: Popup.CloseOnPressOutside
         focus: false
-        property int current: 0
+        /// The row Up and Down went to, by its kind and who or what it is, a
+        /// bot's command by its key ("": none, the first is current): the
+        /// chat's roster, the directory and the bots answer after the
+        /// typing, and Enter inserts the one marked, not whoever took its
+        /// row (TASK-1272).
+        property string marked: ""
+        function keyOf(p) { return p.everyone ? "everyone" : (p.kind || "person") + ":" + (p.key || p.mri || p.name || "") }
+        readonly property int current: marked ? MarkKey.at(people, marked, keyOf) : 0
         readonly property var people: {
             // A picked bot's commands (TASK-0427).
             if (root.botMenu) return root.botCommandRows(root.botQuery)
@@ -4676,8 +4720,19 @@ Item {
             if (root.canShareContact) rows.push({ kind: "share", name: qsTr("Share someone\u2019s contact info"), mail: "" })
             return rows
         }
-        function move(d) { if (people.length) current = (current + d + people.length) % people.length }
-        function pick() { if (people.length) { const p = people[Math.max(0, Math.min(current, people.length - 1))]; if (!p.disabled) root.insertMention(p) } else close() }
+        function move(d) {
+            if (!people.length) return
+            marked = keyOf(people[((current < 0 ? (d > 0 ? -1 : 0) : current) + d + people.length) % people.length])
+        }
+        /// Gone from a new answer, Enter only marks the first (announced);
+        /// a second Enter inserts it.
+        function pick() {
+            const e = MarkKey.enter(people, marked, keyOf)
+            if (!e) { close(); return }
+            if (e.take !== undefined) { const p = people[e.take]; if (!p.disabled) root.insertMention(p); return }
+            marked = keyOf(people[0])
+            input.Accessible.announce(people[0].name || "")
+        }
         readonly property rect caret: input.cursorRectangle
         // (A bot's commands open at the caret, as Teams' do.)
         readonly property int anchorAt: root.botMenu ? input.cursorPosition : Math.max(0, root.mentionAt)
@@ -4742,10 +4797,11 @@ Item {
                     }
                     // A tag: the tag icon on a 32 px lavender circle.
                     Rectangle {
+                        id: hcFill20
                         visible: prow.modelData.kind === "tag" && !prow.modelData.owners
                         x: 19.6; y: 7.6; width: 32; height: 32; radius: 16
                         color: root.th.pick("#C5CBFA", "#3D3E78", "#FFFFFF")
-                        FluentIcon { anchors.centerIn: parent; name: "tag-20"; size: 20; color: root.th.pick("#444791", "#C5CBFA", "#FFFFFF") }
+                        FluentIcon { anchors.centerIn: parent; name: "tag-20"; size: 20; color: root.th.onFill(hcFill20, root.th.pick("#444791", "#C5CBFA", "#FFFFFF")) }
                     }
                     // Team Owners: Teams' braces icon (20, NeutralForeground3)
                     // on a 32 px NeutralBackground4 circle (winpc 2026-12-01).
@@ -4881,7 +4937,7 @@ Item {
     function discardLoopForTest() { discardLoop() }
     function clearForTest() { emptyBox(); mentionAt = -1; botMenu = null; mentionPicker.close() }
     function mentionForTest(text) { input.insert(input.cursorPosition, text); input.cursorPosition = input.length }
-    function pickMentionForTest(n) { mentionPicker.current = n || 0; mentionPicker.pick() }
+    function pickMentionForTest(n) { mentionPicker.marked = mentionPicker.people.length ? mentionPicker.keyOf(mentionPicker.people[n || 0]) : ""; mentionPicker.pick() }
     function cursorForTest(p) { input.cursorPosition = p }
     function mentionPickerForTest() { return mentionPicker }
     /// The @ picker's rows as shown ("kind: name / second line"), [] closed.
@@ -4914,7 +4970,7 @@ Item {
         anchors.centerIn: Overlay.overlay
         closePolicy: Popup.CloseOnEscape
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-        Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
         Text { x: 24.7; y: 24.7; height: 28; verticalAlignment: Text.AlignVCenter; text: qsTr("Discard draft"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
         Rectangle {
             id: hcFill11
@@ -4972,7 +5028,7 @@ Item {
         anchors.centerIn: Overlay.overlay
         closePolicy: Popup.CloseOnEscape
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-        Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
         // What it shows, made when it first opens (TASK-0492).
         Loader {
             id: conflictInside

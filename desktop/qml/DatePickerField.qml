@@ -27,6 +27,9 @@ Item {
     property date date: new Date()
     property date minDate: new Date(1900, 0, 1)
     property date maxDate: new Date(2999, 11, 31)
+    // A form that names the field itself ("Start date", as Teams' form):
+    // its date apart from that name (TASK-1161).
+    Accessible.description: root.empty ? "" : root.th.fmtDate(root.date, root.format)
     signal picked(date date)
     /// How the field writes the date, and Fluent's filled-darker look
     /// (Schedule message: #F5F5F5, the underline only).

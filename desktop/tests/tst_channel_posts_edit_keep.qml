@@ -20,6 +20,11 @@ Item {
     // What ChannelPosts reads from Main.qml's context.
     Ost.Theme { id: theme }
     Backend { id: backend }
+    Component.onCompleted: {
+        Backends.core = backend; Backends.chat = chatBackend; Backends.call = callBackend; Backends.settings = settingsBackend
+        Backends.calendar = calendarBackend; Backends.files = filesBackend; Backends.appHost = appHostBackend
+        made.active = true
+    }
     ChatBackend { id: chatBackend }
     CallBackend { id: callBackend }
     SettingsBackend { id: settingsBackend }
@@ -34,6 +39,7 @@ Item {
         property string chatId: "19:posts-edit-keep@thread.tacv2"
         function replyAttached(list, i) { return false }
         function dayLabel(t) { return "" }
+        function deleteFailed(m) { return false }
         function conversationStamp(t) { return "" }
         function highlight(id) {}
         function menuOpenFor(id) { return false }
@@ -47,13 +53,20 @@ Item {
     }
     readonly property var base: [msg("200", "a post"), msg("201", "its reply", { root_id: "200" }), msg("300", "another post")]
 
-    Ost.ChannelPosts {
-        id: cp
-        width: 1000
-        height: 900
-        host: host
-        messages: root.base
+    // (Made once the registry has its backend, as in the app, where each
+    // backend is in it from its construction on.)
+    Loader {
+        id: made
+        active: false
+        sourceComponent: Ost.ChannelPosts {
+            width: 1000
+            height: 900
+            host: root.postsHost
+            messages: root.base
+        }
     }
+    readonly property QtObject postsHost: host
+    readonly property Ost.ChannelPosts cp: made.item as Ost.ChannelPosts
 
     /// The edit box (an editing ComposeBox) somewhere under `item`.
     function editBoxIn(item) {
@@ -63,7 +76,7 @@ Item {
         return null
     }
     function editBox() {
-        for (let i = 0; i < 4; i++) { const b = root.editBoxIn(cp.postSlotForTest(i)); if (b) return b }
+        for (let i = 0; i < 4; i++) { const b = root.editBoxIn(root.cp.postSlotForTest(i)); if (b) return b }
         return null
     }
 
@@ -72,8 +85,8 @@ Item {
         when: windowShown
 
         function init() {
-            cp.messages = root.base
-            cp.scheduledReplies = []
+            root.cp.messages = root.base
+            root.cp.scheduledReplies = []
         }
         function cleanup() { host.editingId = "" }
 
@@ -83,11 +96,11 @@ Item {
             const box = root.editBox()
             box.objectName = "typed in"
             // A reply to it, a new post, a reaction to the other post.
-            cp.messages = root.base.concat([root.msg("202", "a new reply", { root_id: "200", mine: false })])
+            root.cp.messages = root.base.concat([root.msg("202", "a new reply", { root_id: "200", mine: false })])
             compare(root.editBox(), box)
-            cp.messages = cp.messages.concat([root.msg("400", "a new post", { mine: false })])
+            root.cp.messages = root.cp.messages.concat([root.msg("400", "a new post", { mine: false })])
             compare(root.editBox(), box)
-            cp.messages = cp.messages.map(m => m.id === "300" ? Object.assign({}, m, { reactions: [{ key: "like", count: 1, mine: false, users: [] }] }) : m)
+            root.cp.messages = root.cp.messages.map(m => m.id === "300" ? Object.assign({}, m, { reactions: [{ key: "like", count: 1, mine: false, users: [] }] }) : m)
             compare(root.editBox(), box)
             compare(root.editBox().objectName, "typed in")
         }
@@ -97,9 +110,9 @@ Item {
             tryVerify(() => root.editBox() !== null, 2000, "the reply's edit box opens")
             const box = root.editBox()
             box.objectName = "typed in"
-            cp.messages = root.base.concat([root.msg("301", "a reply to the other post", { root_id: "300", mine: false })])
+            root.cp.messages = root.base.concat([root.msg("301", "a reply to the other post", { root_id: "300", mine: false })])
             compare(root.editBox(), box)
-            cp.scheduledReplies = [{ id: "7002", conversation: host.chatId + ";messageid=300", send_at_ms: 1797800000000,
+            root.cp.scheduledReplies = [{ id: "7002", conversation: host.chatId + ";messageid=300", send_at_ms: 1797800000000,
                                      message: root.msg("7002", "later", { root_id: "300" }) }]
             compare(root.editBox(), box)
             compare(root.editBox().objectName, "typed in")

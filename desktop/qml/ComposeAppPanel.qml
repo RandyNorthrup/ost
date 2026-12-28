@@ -168,8 +168,8 @@ Popup {
                                 Column {
                                     id: cmdCol
                                     x: 8; y: 8; width: parent.width - 16
-                                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: cmdRow.modelData.title || cmdRow.modelData.id || ""; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
-                                    Text { visible: !!cmdRow.modelData.description; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: cmdRow.modelData.description || ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+                                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: cmdRow.modelData.title || cmdRow.modelData.id || ""; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(cmdRow, root.th.text) }
+                                    Text { visible: !!cmdRow.modelData.description; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: cmdRow.modelData.description || ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(cmdRow, root.th.textSecondary) }
                                 }
                                 HoverHandler { id: cmdHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: { const c = cmdRow.modelData; root.close(); root.commandPicked(c) } }
@@ -195,8 +195,8 @@ Popup {
                                 Column {
                                     id: resCol
                                     x: resImg.visible ? 56 : 8; y: 8; width: parent.width - x - 8
-                                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: resRow.modelData.title; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
-                                    Text { visible: !!resRow.modelData.text; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: resRow.modelData.text; font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+                                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: resRow.modelData.title; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(resRow, root.th.text) }
+                                    Text { visible: !!resRow.modelData.text; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: resRow.modelData.text; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(resRow, root.th.textSecondary) }
                                 }
                                 HoverHandler { id: resHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: { const a = resRow.modelData.attachment; root.close(); root.resultPicked(a) } }

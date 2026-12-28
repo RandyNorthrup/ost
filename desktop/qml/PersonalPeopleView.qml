@@ -5,6 +5,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import com.ost.desktop
+import "cell_rows.mjs" as CellRows
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
 
 // A personal account's People app, as Teams for personal use shows it
 // (Teams 26304 on testpc2 and teams.live.com, 2026-11-28, TASK-0295):
@@ -28,6 +31,12 @@ import com.ost.desktop
 // off-network MRI): no presence or status, no card, left out of Active
 // now, and a single Invite button (copies your invite link: "Link copied
 // to clipboard") in place of Chat, Call and More options.
+// By keyboard (TASK-0857): All contacts and Active now are one Tab stop, Up
+// and Down between them; the contacts one, and the blocked people one, Up and
+// Down from person to person, Left and Right along what a person's row has;
+// the rest a stop each. The contacts come in anew every minute: the keyboard
+// stays with its person, or goes to who took their place (to their profile, not
+// to the button it was on: nobody is called or unblocked by an Enter too many).
 Item {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
@@ -69,6 +78,27 @@ Item {
     // Their presence as it changes (Teams free's list follows it live).
     Timer { interval: 60000; repeat: true; running: root.visible; onTriggered: root.load() }
 
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: root.th.focusRing(over)
+    }
+    /// The keyboard was on something that went with its view: on to what
+    /// stands for it there. (Hidden items keep the focus.)
+    onViewChanged: Qt.callLater(leaveHidden)
+    onShownChanged: Qt.callLater(leaveHidden)
+    function leaveHidden() {
+        const f = root.Window.activeFocusItem
+        if (!f || f.visible || !root.visible || !FocusWithin.within(f, root)) return
+        if (view === "blocked") crumb.forceActiveFocus(Qt.OtherFocusReason)
+        else if (view === "settings") blockedCard.button.forceActiveFocus(Qt.OtherFocusReason)
+        else navRows.forceActiveFocus(Qt.OtherFocusReason)
+    }
+
     Rectangle { anchors.fill: parent; color: root.th.surface }
 
     // ---- The pane (380 wide) ----------------------------------------
@@ -83,10 +113,15 @@ Item {
             x: 328; y: 14; icon: "settings-20"; tip: qsTr("People settings"); active: root.view === "settings" || root.view === "blocked"
             onClicked: root.view = "settings"
         }
-        Column {
+        RovingColumn {
+            id: navRows
+            /// The open view: where Tab lands.
+            property Item selected: root.view === "all" ? allRow : root.view === "active" ? activeRow : null
+            onSelectedChanged: if (selected) current = selected
+            items: [allRow, activeRow]
             x: 20; y: 69; width: parent.width - 40; spacing: 4
-            NavRow { label: qsTr("All contacts"); icon: root.view === "all" ? "people-20-filled" : "people-20"; selected: root.view === "all"; onClicked: root.view = "all" }
-            NavRow { label: qsTr("Active now"); icon: root.view === "active" ? "checkmark-circle-20-filled" : "checkmark-circle-20"; selected: root.view === "active"; onClicked: root.view = "active" }
+            NavRow { id: allRow; label: qsTr("All contacts"); icon: root.view === "all" ? "people-20-filled" : "people-20"; selected: root.view === "all"; onClicked: root.view = "all" }
+            NavRow { id: activeRow; label: qsTr("Active now"); icon: root.view === "active" ? "checkmark-circle-20-filled" : "checkmark-circle-20"; selected: root.view === "active"; onClicked: root.view = "active" }
         }
         Rectangle { x: 20; y: 153; width: parent.width - 40; height: 1; color: root.th.dividerSoft }
         // Your profile.
@@ -100,14 +135,21 @@ Item {
             HoverHandler { id: meh; cursorShape: Qt.PointingHandCursor }
             // (Not when More options is what's pressed.)
             TapHandler { onTapped: (pt) => { const q = meMore.mapFromItem(me, pt.position); if (!meMore.contains(q)) root.openProfile(Backends.core.userMri) } }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.openProfile(Backends.core.userMri) }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.openProfile(Backends.core.userMri) }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.openProfile(Backends.core.userMri) }
+            FocusOutline {}
+            Accessible.onPressAction: root.openProfile(Backends.core.userMri)
             Accessible.role: Accessible.Button
             Accessible.name: Backends.core.userName + ", " + qsTr("Your profile")
             // More options: Edit name and Change profile picture.
             RowTool {
                 id: meMore
+                row: me
                 x: parent.width - 28 - width / 2; anchors.verticalCenter: parent.verticalCenter
                 icon: "more-horizontal-20"; tip: qsTr("More options"); active: meMenu.opened
-                onClicked: meMenu.open()
+                onClicked: { const keys = activeFocus; meMenu.open(); meMenu.focusRing = keys }
                 MenuPopup {
                     id: meMenu
                     y: parent.height + 4; minRowWidth: 196
@@ -128,6 +170,12 @@ Item {
             }
             HoverHandler { id: ih; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: Backends.chat.peopleInviteLink() }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) Backends.chat.peopleInviteLink() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) Backends.chat.peopleInviteLink() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) Backends.chat.peopleInviteLink() }
+            FocusOutline {}
+            Accessible.onPressAction: Backends.chat.peopleInviteLink()
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Invite to Teams")
         }
@@ -150,6 +198,7 @@ Item {
                 id: findInput
                 x: 34; width: parent.width - 44; anchors.verticalCenter: parent.verticalCenter
                 font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true; selectByMouse: true
+                activeFocusOnTab: true
                 onTextChanged: findDebounce.restart()
                 Keys.onEscapePressed: text = ""
                 Text { visible: !findInput.text; text: qsTr("Find a contact"); color: root.th.textSecondary; font: findInput.font }
@@ -184,6 +233,12 @@ Item {
                     }
                     HoverHandler { id: nhh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.descending = !root.descending }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.descending = !root.descending }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.descending = !root.descending }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.descending = !root.descending }
+                    FocusOutline {}
+                    Accessible.onPressAction: root.descending = !root.descending
                     Accessible.role: Accessible.ColumnHeader
                     Accessible.name: qsTr("Name")
                 }
@@ -197,9 +252,31 @@ Item {
                 model: root.shown
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                delegate: Rectangle {
+                // One Tab stop (cell_rows.mjs): the keyboard's person, its
+                // place in the list, and what it is on there.
+                property string at: ""
+                property int atIndex: 0
+                property int col: 0
+                function keyOf(i) { return root.shown[i].mri }
+                function rowAt(i) {
+                    forceLayout()
+                    // (The current row stays made while it's scrolled away.)
+                    currentIndex = i
+                    positionViewAtIndex(i, ListView.Contain)
+                    return itemAtIndex(i)
+                }
+                function emptied() { navRows.forceActiveFocus(Qt.OtherFocusReason) }
+                function settle() { CellRows.settled(list, focusedItem) }
+                readonly property Item focusedItem: Window.activeFocusItem
+                onFocusedItemChanged: if (CellRows.unsettled(list, focusedItem)) Qt.callLater(list.settle)
+                activeFocusOnTab: count > 0 || activeFocus
+                keyNavigationEnabled: false
+                highlightMoveDuration: 0
+                // keyboard-group: the arrows go through the rows' cells, Enter and Space press one
+                Keys.onPressed: e => { e.accepted = CellRows.keyPressed(list, e, focusedItem, Application.layoutDirection === Qt.RightToLeft, it => it.Accessible.pressAction()) }
+                delegate: PersonRow {
                     id: crow
-                    required property var modelData
+                    cells: modelData.off_network ? [inviteRow, mail, copyTool] : [pic, chatTool, callTool, moreTool, mail, copyTool]
                     readonly property bool hot: rh.hovered || rowMenu.opened
                     width: ListView.view.width; height: 44
                     color: crow.hot ? root.th.rowHover : "transparent"
@@ -211,6 +288,11 @@ Item {
                         presence: crow.modelData.off_network ? "" : crow.modelData.blocked ? "Blocked" : (crow.modelData.presence || "Offline")
                         HoverHandler { enabled: !crow.modelData.off_network; cursorShape: Qt.PointingHandCursor }
                         TapHandler { enabled: !crow.modelData.off_network; onTapped: root.openProfile(crow.modelData.mri) }
+                        FocusOutline { anchors.margins: -2; over: crow }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("View profile")
+                        Accessible.description: crow.modelData.name || ""
+                        Accessible.onPressAction: if (!crow.modelData.off_network) root.openProfile(crow.modelData.mri)
                     }
                     Column {
                         x: 44; anchors.verticalCenter: parent.verticalCenter
@@ -235,7 +317,10 @@ Item {
                             Text { id: inviteRowLabel; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Invite"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(inviteRow, root.th.text) }
                         }
                         HoverHandler { id: irh; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { Backends.chat.peopleInviteLink(); inviteRow.done = true; inviteDone.restart() } }
+                        function press() { Backends.chat.peopleInviteLink(); inviteRow.done = true; inviteDone.restart() }
+                        TapHandler { onTapped: inviteRow.press() }
+                        FocusOutline {}
+                        Accessible.onPressAction: inviteRow.press()
                         Timer { id: inviteDone; interval: 5000; onTriggered: inviteRow.done = false }
                         ToolTip.visible: irh.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Copy invite link")
                         Accessible.role: Accessible.Button
@@ -246,12 +331,15 @@ Item {
                     Row {
                         visible: !crow.modelData.off_network
                         x: table.nameW - 120; anchors.verticalCenter: parent.verticalCenter; spacing: 0
-                        RowTool { anchors.verticalCenter: parent.verticalCenter; icon: "chat-20"; small: true; tip: qsTr("Chat"); onClicked: root.chatWith(crow.modelData.mri, crow.modelData.name) }
-                        RowTool { anchors.verticalCenter: parent.verticalCenter; icon: "call-20"; small: true; tip: qsTr("Call"); onClicked: root.callPerson(crow.modelData.mri, crow.modelData.name) }
+                        RowTool { id: chatTool; row: crow; tabStop: false; about: crow.modelData.name || ""; anchors.verticalCenter: parent.verticalCenter; icon: "chat-20"; small: true; tip: qsTr("Chat"); onClicked: root.chatWith(crow.modelData.mri, crow.modelData.name) }
+                        RowTool { id: callTool; row: crow; tabStop: false; about: crow.modelData.name || ""; anchors.verticalCenter: parent.verticalCenter; icon: "call-20"; small: true; tip: qsTr("Call"); onClicked: root.callPerson(crow.modelData.mri, crow.modelData.name) }
                         RowTool {
+                            id: moreTool
+                            row: crow
+                            tabStop: false; about: crow.modelData.name || ""
                             anchors.verticalCenter: parent.verticalCenter
                             icon: "more-horizontal-20"; tip: qsTr("More options"); active: rowMenu.opened
-                            onClicked: rowMenu.open()
+                            onClicked: { const keys = activeFocus; rowMenu.open(); rowMenu.focusRing = keys }
                             MenuPopup {
                                 id: rowMenu
                                 y: parent.height; minRowWidth: 128
@@ -268,15 +356,22 @@ Item {
                         visible: !!crow.modelData.email
                         x: table.nameW + 14; anchors.verticalCenter: parent.verticalCenter; spacing: 4
                         Text {
+                            id: mail
                             anchors.verticalCenter: parent.verticalCenter
                             width: Math.min(implicitWidth, table.emailW - 50); elide: Text.ElideRight
                             textFormat: Text.PlainText
                             text: crow.modelData.email || ""; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(crow, table.link)
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: Backends.core.openExternal("mailto:" + crow.modelData.email) }
+                            FocusOutline { anchors.margins: -2 }
+                            Accessible.role: Accessible.Link
+                            Accessible.name: text
+                            Accessible.onPressAction: Backends.core.openExternal("mailto:" + crow.modelData.email)
                         }
                         RowTool {
                             id: copyTool
+                            tabStop: false; about: crow.modelData.name || ""
+                            row: crow
                             anchors.verticalCenter: parent.verticalCenter
                             property bool done: false
                             icon: done ? "checkmark-16" : "copy-16"; small: true; tip: qsTr("Copy")
@@ -341,6 +436,12 @@ Item {
                 Text { id: syncLabel; anchors.centerIn: parent; text: qsTr("Sync device contacts"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(syncButton, "white") }
                 HoverHandler { id: sbh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: syncDialog.open() }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) syncDialog.open() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) syncDialog.open() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) syncDialog.open() }
+                FocusOutline {}
+                Accessible.onPressAction: syncDialog.open()
                 Accessible.role: Accessible.Button
                 Accessible.name: syncLabel.text
             }
@@ -368,7 +469,19 @@ Item {
                 text: qsTr("People"); font.family: root.th.font; font.pixelSize: 18
                 font.weight: root.view === "settings" ? Font.Bold : Font.Normal; color: root.th.text
                 HoverHandler { enabled: root.view === "blocked"; cursorShape: Qt.PointingHandCursor }
-                TapHandler { enabled: root.view === "blocked"; onTapped: root.view = "settings" }
+                // (By keyboard it goes back to where it came from.)
+                function press() {
+                    if (root.view !== "blocked") return
+                    root.view = "settings"
+                    if (activeFocus) blockedCard.button.forceActiveFocus(Qt.OtherFocusReason)
+                }
+                TapHandler { enabled: root.view === "blocked"; onTapped: crumb.press() }
+                activeFocusOnTab: root.view === "blocked" || activeFocus
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) crumb.press() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) crumb.press() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) crumb.press() }
+                FocusOutline { anchors.margins: -2 }
+                Accessible.onPressAction: crumb.press()
                 Accessible.role: root.view === "blocked" ? Accessible.Link : Accessible.Heading
                 Accessible.name: text
             }
@@ -385,12 +498,15 @@ Item {
                 onManage: syncDialog.open()
             }
             SettingCard {
+                id: blockedCard
                 icon: "prohibited-20"; title: qsTr("Blocked users"); subtitle: qsTr("Blocked users won't be able to call you, message you, or see your presence in Teams.")
                 onManage: root.view = "blocked"
             }
         }
         // (Scrolls when there are more blocked people than fit.)
         Flickable {
+            id: blockedFlick
+            FocusFollow { view: blockedFlick }
             visible: root.view === "blocked"
             anchors { fill: parent; topMargin: 60 }
             contentHeight: blockedCol.height + 40
@@ -411,24 +527,53 @@ Item {
                     text: qsTr("When you block people, you'll see them listed below.")
                     font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                 }
-                Repeater {
-                    model: root.blockedPeople
-                    Item {
-                        id: brow
-                        required property var modelData
-                        width: parent.width; height: 46
-                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
-                        Avatar { x: 6; y: 7; size: 32; name: brow.modelData.name || "?"; photoId: brow.modelData.mri; presence: "Blocked" }
-                        Text { x: 52; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 52 - 210; elide: Text.ElideRight
-                               textFormat: Text.PlainText
-                               text: brow.modelData.name || brow.modelData.mri; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
-                        Row {
-                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 6
-                            DialogButton { label: qsTr("Unblock"); onClicked: root.op("tflBlock", { mri: brow.modelData.mri, on: false }) }
-                            DialogButton { label: qsTr("Delete"); onClicked: root.op("tflForget", { mri: brow.modelData.mri }) }
+                // (A scope: it has the focus itself when the row under the
+                // keyboard goes.)
+                FocusScope {
+                    id: blockedRows
+                    width: parent.width; height: blockedInner.height
+                    // One Tab stop (cell_rows.mjs), as the contacts; but each
+                    // has only Unblock and Delete, so it doesn't go on to the
+                    // next by itself.
+                    readonly property bool actsAtOnce: true
+                    property string at: ""
+                    property int atIndex: 0
+                    property int col: 0
+                    readonly property int count: blockedRep.count
+                    function keyOf(i) { return root.blockedPeople[i].mri }
+                    function rowAt(i) { blockedInner.forceLayout(); return blockedRep.itemAt(i) }
+                    function emptied() { crumb.forceActiveFocus(Qt.OtherFocusReason) }
+                    function settle() { CellRows.settled(blockedRows, focusedItem) }
+                    readonly property Item focusedItem: Window.activeFocusItem
+                    onFocusedItemChanged: if (CellRows.unsettled(blockedRows, focusedItem)) Qt.callLater(blockedRows.settle)
+                    activeFocusOnTab: count > 0 || activeFocus
+                    // keyboard-group: the arrows go through the rows' cells, Enter and Space press one
+                    Keys.onPressed: e => { e.accepted = CellRows.keyPressed(blockedRows, e, focusedItem, Application.layoutDirection === Qt.RightToLeft, it => it.Accessible.pressAction()) }
+                    Column {
+                        id: blockedInner
+                        width: parent.width
+                        Repeater {
+                            id: blockedRep
+                            model: root.blockedPeople
+                            PersonRow {
+                                id: brow
+                                cells: [unblock, forget]
+                                color: "transparent"
+                                width: parent.width; height: 46
+                                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+                                Avatar { x: 6; y: 7; size: 32; name: brow.modelData.name || "?"; photoId: brow.modelData.mri; presence: "Blocked" }
+                                Text { x: 52; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 52 - 210; elide: Text.ElideRight
+                                       textFormat: Text.PlainText
+                                       text: brow.modelData.name || brow.modelData.mri; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                                Row {
+                                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 6
+                                    DialogButton { id: unblock; tabStop: false; about: brow.modelData.name || ""; label: qsTr("Unblock"); onClicked: root.op("tflBlock", { mri: brow.modelData.mri, on: false }) }
+                                    DialogButton { id: forget; tabStop: false; about: brow.modelData.name || ""; label: qsTr("Delete"); onClicked: root.op("tflForget", { mri: brow.modelData.mri }) }
+                                }
+                                Accessible.role: Accessible.ListItem
+                                Accessible.name: brow.modelData.name || ""
+                            }
                         }
-                        Accessible.role: Accessible.ListItem
-                        Accessible.name: brow.modelData.name || ""
                     }
                 }
             }
@@ -489,6 +634,11 @@ Item {
         onConfirmed: Backends.core.openExternal("https://go.microsoft.com/fwlink/?linkid=2272231")
     }
 
+    // A person's row: what the arrows go to in it, in order.
+    component PersonRow: Rectangle {
+        required property var modelData
+        required property list<Item> cells
+    }
     component NavRow: Rectangle {
         id: nr
         property string label
@@ -503,6 +653,8 @@ Item {
                font.weight: nr.selected ? Font.DemiBold : Font.Normal; color: root.th.onFill(nr, root.th.text) }
         HoverHandler { id: nh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: nr.clicked() }
+        FocusOutline {}
+        Accessible.onPressAction: nr.clicked()
         Accessible.role: Accessible.RadioButton
         Accessible.name: label
         Accessible.checked: selected
@@ -513,12 +665,25 @@ Item {
         property string tip
         property bool active: false
         property bool small: false
+        /// Whose it is, for a screen reader, on a person's row; there the
+        /// arrows reach it, not Tab.
+        property string about: ""
+        property bool tabStop: true
+        /// The person's row it lies on (Theme.onFill).
+        property Rectangle row: null
         signal clicked()
         width: small ? 24 : 32; height: small ? 24 : 32; radius: 4
         color: rth.hovered || rt.active ? root.th.hc(root.th.pick("#F5F5F5", "#3D3D3D", "#000000"), root.th.hcHighlight) : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: rt.icon; size: rt.small ? 16 : 20; color: rt.active ? root.th.brand : root.th.onFill(rt, root.th.textStrong) }
+        FluentIcon { anchors.centerIn: parent; name: rt.icon; size: rt.small ? 16 : 20; color: root.th.onFill([rt, rt.row], rt.active ? root.th.brand : root.th.textStrong) }
         HoverHandler { id: rth; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: rt.clicked() }
+        activeFocusOnTab: tabStop  // focus-stop: fixed per button
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) rt.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) rt.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) rt.clicked() }
+        FocusOutline {}
+        Accessible.onPressAction: rt.clicked()
+        Accessible.description: rt.about
         ToolTip.visible: rth.hovered; ToolTip.delay: 500; ToolTip.text: rt.tip
         Accessible.role: Accessible.Button
         Accessible.name: rt.tip
@@ -526,6 +691,9 @@ Item {
     component DialogButton: Rectangle {
         id: db
         property string label
+        /// As RowTool's.
+        property string about: ""
+        property bool tabStop: true
         signal clicked()
         width: 96; height: 32; radius: 4
         color: dbh.hovered ? root.th.rowHover : root.th.surface
@@ -533,6 +701,13 @@ Item {
         Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: db.label; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(db, root.th.text) }
         HoverHandler { id: dbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: db.clicked() }
+        activeFocusOnTab: tabStop  // focus-stop: fixed per button
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) db.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) db.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) db.clicked() }
+        FocusOutline {}
+        Accessible.onPressAction: db.clicked()
+        Accessible.description: db.about
         Accessible.role: Accessible.Button
         Accessible.name: db.label
     }
@@ -541,6 +716,7 @@ Item {
         property string icon
         property string title
         property string subtitle
+        readonly property alias button: manageButton
         signal manage()
         width: parent ? parent.width : 700; height: 78; radius: 4
         color: root.th.surface; border.width: 1; border.color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
@@ -550,7 +726,7 @@ Item {
             Text { textFormat: Text.PlainText; text: sc.title; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
             Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: sc.subtitle; font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
         }
-        DialogButton { anchors.right: parent.right; anchors.rightMargin: 56; anchors.verticalCenter: parent.verticalCenter; label: qsTr("Manage"); onClicked: sc.manage() }
+        DialogButton { id: manageButton; about: sc.title; anchors.right: parent.right; anchors.rightMargin: 56; anchors.verticalCenter: parent.verticalCenter; label: qsTr("Manage"); onClicked: sc.manage() }
         Accessible.role: Accessible.Grouping
         Accessible.name: sc.title
     }

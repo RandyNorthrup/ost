@@ -74,11 +74,32 @@ async fn a_message_teams_doesnt_show_or_a_missing_one_is_an_error() {
         .await
         .unwrap_err();
     assert_eq!(e.to_string(), "not a message Teams shows");
+    let shown = read_message_if_shown(&client, "19:one@thread.v2", "1").await;
+    assert!(shown.unwrap().is_none());
     server.json("GET", &url, 404, json!({}));
     let e = read_message(&client, "19:one@thread.v2", "1")
         .await
         .unwrap_err();
     assert!(e.to_string().contains("HTTP 404"));
+}
+
+/// TASK-1262: gone, or in a chat you're no longer in, is an answer: you have
+/// no such message. A refused token, a throttle or a failing service is none.
+#[tokio::test]
+async fn a_message_that_is_gone_is_told_from_one_that_couldnt_be_read() {
+    let mut told = Vec::new();
+    for status in [400, 401, 403, 404, 429, 500, 503] {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let url = format!("{CHAT}/v1/users/ME/conversations/19%3Agone%40thread.v2/messages/1");
+        server.json("GET", &url, status, json!({}));
+        let read = read_message_if_shown(&client, "19:gone@thread.v2", "1").await;
+        assert_eq!(server.requests_to(&url).len(), 1, "{status}");
+        if read.is_ok_and(|m| m.is_none()) {
+            told.push(status);
+        }
+    }
+    assert_eq!(told, [403, 404]);
 }
 
 #[tokio::test]
@@ -1160,6 +1181,22 @@ fn teams_reads_no_read_horizons_for_notes_a_new_chat_or_a_preview() {
     }
 }
 
+#[test]
+fn teams_reads_no_read_horizons_for_an_old_channel() {
+    let two = ["8:orgid:a".to_string(), "8:orgid:b".to_string()];
+    let id = "19:horizons-old-channel@thread.skype";
+    // Its id ends as a group chat's: only a team's list tells.
+    assert!(reads_horizons(id, &two, true));
+    crate::api::teams::remember_listed_channels(&[crate::api::teams::ListTeam {
+        channels: vec![crate::api::teams::ListChannel {
+            id: id.into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }]);
+    assert!(!reads_horizons(id, &two, true));
+}
+
 #[tokio::test]
 async fn a_threads_modality_and_a_conversations_facts_are_read() {
     let server = MockServer::start();
@@ -2010,4 +2047,454 @@ fn a_roster_read_after_a_change_goes_when_the_list_gives_another_version() {
     assert!(crate::api::chat::known_member_ids(conv).is_some());
     crate::api::chat::note_roster_versions([(conv, "9".to_string())]);
     assert_eq!(crate::api::chat::known_member_ids(conv), None);
+}
+
+const POLICIES: &str = "https://teams.microsoft.com/api/mt/amer/beta/users/effectivePolicies";
+
+/// The middle tier's effective policies, as live ("{namespace}": {"value":
+/// …}), with this `readReceiptsEnabledType` (None: left out).
+fn receipts_policy(server: &MockServer, value: Option<&str>) {
+    let mut policy = json!({ "createCustomEmojis": true });
+    if let Some(v) = value {
+        policy["readReceiptsEnabledType"] = json!(v);
+    }
+    server.json(
+        "POST",
+        POLICIES,
+        200,
+        json!({ "teamsMessagingPolicy": { "value": policy } }),
+    );
+}
+
+/// The same policy read OST makes for the custom emoji and link previews.
+async fn read_policy(client: &TeamsClient) {
+    crate::api::custom_emoji::messaging_policy(client)
+        .await
+        .unwrap();
+}
+
+/// A chat with these members, whose other members (at most the first two)
+/// have read up to 200; its read horizons' URL.
+fn receipts_chat(server: &MockServer, chat: &str, members: &[String]) -> String {
+    let thread = format!("{CHAT}/v1/threads/{}", crate::api::path_segment(chat));
+    server.json(
+        "GET",
+        &format!("{thread}?view"),
+        200,
+        json!({ "members": members.iter().map(|m| json!({ "id": m })).collect::<Vec<_>>() }),
+    );
+    let horizons = format!("{thread}/consumptionhorizons");
+    let read: Vec<_> = members
+        .iter()
+        .filter(|m| **m != me())
+        .map(|m| json!({ "id": m, "consumptionhorizon": "200;1;x", "messageVisibilityTime": 10 }))
+        .collect();
+    server.json(
+        "GET",
+        &horizons,
+        200,
+        json!({ "consumptionhorizons": read }),
+    );
+    horizons
+}
+
+const READ_TO_200: SeenRule = SeenRule {
+    read_to: 200,
+    visible_from: 10,
+};
+
+fn group_of(n: usize) -> Vec<String> {
+    let mut m = vec![me()];
+    m.extend((1..n).map(|i| format!("8:orgid:m{i}")));
+    m
+}
+
+/// TASK-1177: the messaging policy decides whose read receipts are on, as
+/// Teams' resolver (receiptsEnabledType): "None" nobody's, "Everyone"
+/// everybody's whatever the own switch says; "UserPreference", a value not
+/// known, one left out, or a policy that couldn't be read: the own switch.
+/// One policy read each, none made for the receipts.
+#[tokio::test]
+async fn read_receipts_follow_the_messaging_policy() {
+    // (policy, whether it can be read, own switch, receipts on)
+    let rows: [(Option<&str>, bool, Option<&str>, bool); 14] = [
+        (Some("None"), true, Some("true"), false),
+        (Some("None"), true, Some("false"), false),
+        (Some("None"), true, None, false),
+        (Some("Everyone"), true, Some("true"), true),
+        (Some("Everyone"), true, Some("false"), true),
+        (Some("Everyone"), true, None, true),
+        (Some("UserPreference"), true, Some("true"), true),
+        (Some("UserPreference"), true, Some("false"), false),
+        (Some("UserPreference"), true, None, true),
+        (Some("SomethingNew"), true, Some("false"), false),
+        (Some("SomethingNew"), true, None, true),
+        (None, true, Some("false"), false),
+        (None, false, Some("false"), false),
+        (None, false, None, true),
+    ];
+    for (i, (policy, readable, own, on)) in rows.into_iter().enumerate() {
+        let server = MockServer::start();
+        server.mint_tokens();
+        let client = server.sign_in();
+        let case = format!("policy {policy:?} (read: {readable}), own switch {own:?}");
+        if let Some(own) = own {
+            crate::api::user_props::note_saved(&client, "readReceiptsEnabled", own);
+        }
+        if readable {
+            receipts_policy(&server, policy);
+            read_policy(&client).await;
+        } else {
+            server.json("POST", POLICIES, 500, json!({}));
+            assert!(
+                crate::api::custom_emoji::messaging_policy(&client)
+                    .await
+                    .is_err()
+            );
+        }
+        let group = format!("19:policy-1177-{i}@thread.v2");
+        let one = format!(
+            "19:{}_99999999-0000-0000-0000-0000001177{i:02}@unq.gbl.spaces",
+            crate::test_support::ME_OID
+        );
+        for (chat, members) in [
+            (&group, group_of(3)),
+            (&one, one_on_one_members(&one).unwrap()),
+        ] {
+            let horizons = receipts_chat(&server, chat, &members);
+            let seen = peer_read_horizon(&client, chat).await.unwrap();
+            let asked = server.requests_to(&horizons).len();
+            assert_eq!(asked, usize::from(on), "read horizons asked, {case}");
+            assert_eq!(seen, on.then_some(READ_TO_200), "Seen, {case}");
+        }
+        assert_eq!(server.requests_to(POLICIES).len(), 1, "{case}");
+    }
+}
+
+/// TASK-1177: "Everyone" with the own switch off still asks nothing for a
+/// chat that doesn't qualify: a 1:1 with a bot, a group over 20, a chat of
+/// one, your notes, a channel; a group of 20 qualifies.
+#[tokio::test]
+async fn everyones_read_receipts_still_need_a_chat_that_qualifies() {
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    crate::api::user_props::note_saved(&client, "readReceiptsEnabled", "false");
+    receipts_policy(&server, Some("Everyone"));
+    read_policy(&client).await;
+    for (chat, members, asks) in [
+        ("19:twenty-1177@thread.v2", group_of(20), 1),
+        ("19:large-1177@thread.v2", group_of(21), 0),
+        ("19:alone-1177@thread.v2", group_of(1), 0),
+        (
+            "19:bot-1177@thread.v2",
+            vec![me(), "28:bot-1177".to_string()],
+            0,
+        ),
+        ("19:channel-1177@thread.tacv2", group_of(3), 0),
+    ] {
+        let horizons = receipts_chat(&server, chat, &members);
+        // (Its roster known, as the chat list has it: decided at once.)
+        chat_member_ids(&client, chat).await.unwrap();
+        let seen = peer_read_horizon(&client, chat).await.unwrap();
+        assert_eq!(server.requests_to(&horizons).len(), asks, "{chat}");
+        assert_eq!(seen, (asks == 1).then_some(READ_TO_200), "{chat}");
+    }
+}
+
+/// TASK-1263: Read by follows the whole rule Seen follows, decided before
+/// the read horizons are asked for. None of the chats Teams doesn't read
+/// them for has a list, and where receipts or the chat's kind decide it,
+/// nothing at all is asked, its members neither.
+#[tokio::test]
+async fn read_by_is_asked_only_where_seen_is() {
+    let bot = |n: usize| {
+        let mut m = group_of(n);
+        m.push("28:bot-1263".to_string());
+        m
+    };
+    let one_with_a_bot = bot(1);
+    // (Your policy, your own switch; what is asked: "" nothing, "members",
+    // or "horizons" too, with the readers and the total then.)
+    let rows = [
+        (
+            "your switch off",
+            None,
+            "false",
+            "g1",
+            group_of(3),
+            "",
+            None,
+        ),
+        (
+            "on",
+            None,
+            "true",
+            "g2",
+            group_of(3),
+            "horizons",
+            Some((2, 2)),
+        ),
+        (
+            "off, Everyone",
+            Some("Everyone"),
+            "false",
+            "g3",
+            group_of(3),
+            "horizons",
+            Some((2, 2)),
+        ),
+        (
+            "on, None",
+            Some("None"),
+            "true",
+            "g4",
+            group_of(3),
+            "",
+            None,
+        ),
+        (
+            "20 members",
+            None,
+            "true",
+            "g5",
+            group_of(20),
+            "horizons",
+            Some((19, 19)),
+        ),
+        (
+            "21 members",
+            None,
+            "true",
+            "g6",
+            group_of(21),
+            "members",
+            None,
+        ),
+        ("alone", None, "true", "g7", group_of(1), "members", None),
+        (
+            "you and a bot",
+            None,
+            "true",
+            "g8",
+            one_with_a_bot,
+            "members",
+            None,
+        ),
+        (
+            "a group with a bot",
+            None,
+            "true",
+            "g9",
+            bot(2),
+            "horizons",
+            Some((2, 2)),
+        ),
+        ("a channel", None, "true", "channel", group_of(3), "", None),
+    ];
+    for (case, policy, own, name, members, asks, list) in rows {
+        let server = MockServer::start();
+        server.mint_tokens();
+        let client = server.sign_in();
+        crate::api::user_props::note_saved(&client, "readReceiptsEnabled", own);
+        if policy.is_some() {
+            receipts_policy(&server, policy);
+            read_policy(&client).await;
+        }
+        let kind = if name == "channel" { "tacv2" } else { "v2" };
+        let chat = format!("19:{name}-1263@thread.{kind}");
+        let horizons = receipts_chat(&server, &chat, &members);
+        let before = server.requests().len();
+        let got = crate::api::msgactions::readers(&client, &chat, 100)
+            .await
+            .unwrap();
+        assert_eq!(got.map(|(who, total)| (who.len(), total)), list, "{case}");
+        let read = server.requests_to(&horizons).len();
+        assert_eq!(read, usize::from(asks == "horizons"), "horizons, {case}");
+        let all = server.requests().len() - before;
+        assert_eq!(all - read, usize::from(!asks.is_empty()), "members, {case}");
+    }
+}
+
+/// TASK-1177: the policy comes after chats were opened. "None" takes every
+/// Seen kept back, for a receipt or a roster change pushed since too, and
+/// Read by asks nothing; read again as "Everyone", the next read asks.
+#[tokio::test]
+async fn a_policy_that_comes_later_takes_a_kept_seen_back() {
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    let chat = "19:later-1177@thread.v2";
+    let horizons = receipts_chat(&server, chat, &group_of(3));
+    let asked = || server.requests_to(&horizons).len();
+    assert_eq!(
+        peer_read_horizon(&client, chat).await.unwrap(),
+        Some(READ_TO_200)
+    );
+    receipts_policy(&server, Some("None"));
+    read_policy(&client).await;
+    assert_eq!(kept_seen_rule(chat), Some(None), "the kept Seen stayed");
+    assert_eq!(
+        seen_after_receipt(chat, "8:orgid:m1", "300;2;x", Some(10)),
+        Some(None),
+        "a pushed receipt brought Seen back"
+    );
+    assert_eq!(
+        seen_after_roster(chat, group_of(3)),
+        Some(None),
+        "a roster change brought Seen back"
+    );
+    let readers = crate::api::msgactions::readers(&client, chat, 100)
+        .await
+        .unwrap();
+    assert_eq!(readers, None, "Read by listed someone");
+    assert_eq!(peer_read_horizon(&client, chat).await.unwrap(), None);
+    assert_eq!(asked(), 1, "read horizons asked under None");
+
+    receipts_policy(&server, Some("Everyone"));
+    read_policy(&client).await;
+    assert_eq!(
+        peer_read_horizon(&client, chat).await.unwrap(),
+        Some(READ_TO_200)
+    );
+    assert_eq!(asked(), 2);
+}
+
+/// TASK-1177: the policy is read while a chat's read horizons are on their
+/// way: "None" then shows none of them.
+#[tokio::test]
+async fn a_policy_that_comes_during_the_read_drops_its_seen() {
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    let chat = "19:during-1177@thread.v2";
+    let horizons = receipts_chat(&server, chat, &group_of(3));
+    chat_member_ids(&client, chat).await.unwrap();
+    receipts_policy(&server, Some("None"));
+    let (entered_tx, entered) = std::sync::mpsc::channel::<()>();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let (entered_tx, released) = (
+        std::sync::Mutex::new(entered_tx),
+        std::sync::Mutex::new(released),
+    );
+    server.on("GET", &horizons, move |_| {
+        let _ = entered_tx.lock().unwrap().send(());
+        let _ = released.lock().unwrap().recv();
+        Reply::json(
+            200,
+            json!({ "consumptionhorizons": [
+                { "id": "8:orgid:m1", "consumptionhorizon": "200;1;x", "messageVisibilityTime": 10 },
+                { "id": "8:orgid:m2", "consumptionhorizon": "200;1;x", "messageVisibilityTime": 10 },
+            ]}),
+        )
+    });
+    let policy = async {
+        while entered.try_recv().is_err() {
+            tokio::task::yield_now().await;
+        }
+        read_policy(&client).await;
+        release.send(()).unwrap();
+    };
+    let (seen, ()) = tokio::join!(peer_read_horizon(&client, chat), policy);
+    assert_eq!(seen.unwrap(), None, "Seen under None");
+    assert_eq!(kept_seen_rule(chat), None);
+}
+
+/// TASK-1177: the policy is the account's: after another account signs in,
+/// the first one's says nothing about it, and the first finds its own again.
+#[tokio::test]
+async fn a_receipts_policy_is_its_own_accounts() {
+    let server = MockServer::start();
+    server.mint_tokens();
+    let first = server.sign_in();
+    receipts_policy(&server, Some("None"));
+    read_policy(&first).await;
+    let mut other = crate::test_support::signed_in_config();
+    other.set_identity(crate::identity::AccountIdentity::work(
+        "99999999-0000-0000-0000-000000001177",
+        Some(crate::test_support::TENANT.into()),
+        Some("Other User".into()),
+        Some("other.user@example.test".into()),
+    ));
+    let second = server.sign_in_with(other);
+    let chat = "19:switch-1177@thread.v2";
+    let mut members = group_of(3);
+    members[0] = second.self_mri().unwrap();
+    receipts_chat(&server, chat, &members);
+    assert_eq!(
+        peer_read_horizon(&second, chat).await.unwrap(),
+        Some(READ_TO_200),
+        "the first account's policy held the second's"
+    );
+    let first = server.sign_in();
+    let chat = "19:switch-back-1177@thread.v2";
+    receipts_chat(&server, chat, &group_of(3));
+    assert_eq!(peer_read_horizon(&first, chat).await.unwrap(), None);
+}
+
+/// TASK-1177: a change of the policy is told once, and only when it turns
+/// receipts on or off for the account (so the open chat asks no more than
+/// it must); a failed read, or a reply without the messaging policy, leaves
+/// what was known.
+#[tokio::test]
+async fn a_changed_receipts_policy_is_told_once() {
+    use crate::api::receipts_policy::{ReceiptsPolicy, hides_seen, of, take_changed};
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    assert!(!take_changed(&client));
+    for same in ["UserPreference", "Everyone", "UserPreference"] {
+        receipts_policy(&server, Some(same));
+        read_policy(&client).await;
+        assert!(!take_changed(&client), "{same}: receipts were on already");
+    }
+    receipts_policy(&server, Some("None"));
+    read_policy(&client).await;
+    assert!(take_changed(&client));
+    assert!(!take_changed(&client), "told twice");
+    assert!(hides_seen());
+    for (status, reply) in [
+        (500, json!({})),
+        (200, json!({})),
+        (200, json!({ "policies": [] })),
+        (200, json!({ "teamsMeetingPolicy": { "value": {} } })),
+    ] {
+        server.json("POST", POLICIES, status, reply.clone());
+        let _ = crate::api::custom_emoji::messaging_policy(&client).await;
+        assert_eq!(of(&me()), ReceiptsPolicy::Nobody, "{status} {reply}");
+    }
+    receipts_policy(&server, None);
+    read_policy(&client).await;
+    assert_eq!(of(&me()), ReceiptsPolicy::UserPreference);
+    assert!(take_changed(&client) && !hides_seen());
+}
+
+/// With your own switch off, receipts are off under "UserPreference" and
+/// under "None" alike; going into "None" and back is still told once each,
+/// so the open chat drops a Read by list or a kept Seen drawn before, and
+/// shows them again after (Codex on #1124).
+#[tokio::test]
+async fn going_into_none_is_told_with_your_own_switch_off() {
+    use crate::api::receipts_policy::{hides_seen, take_changed};
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    crate::api::user_props::note_saved(&client, "readReceiptsEnabled", "false");
+    receipts_policy(&server, Some("UserPreference"));
+    read_policy(&client).await;
+    assert!(
+        !take_changed(&client),
+        "off before, off now, nothing hidden"
+    );
+    receipts_policy(&server, Some("None"));
+    read_policy(&client).await;
+    assert!(take_changed(&client), "into None");
+    assert!(hides_seen());
+    assert!(!take_changed(&client), "told twice");
+    receipts_policy(&server, Some("UserPreference"));
+    read_policy(&client).await;
+    assert!(take_changed(&client), "out of None");
+    assert!(hides_seen(), "your own switch is still off");
+    crate::api::user_props::note_saved(&client, "readReceiptsEnabled", "true");
+    assert!(!hides_seen());
 }

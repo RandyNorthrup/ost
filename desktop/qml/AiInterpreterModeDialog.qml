@@ -29,7 +29,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    Overlay.modal: Rectangle { color: root.th.dialogScrim }
     /// [{code, name}] the languages consecutive interpretation takes.
     property var languages: []
     /// Consecutive is on for everyone: only the organizer may turn it on.
@@ -106,7 +106,7 @@ Popup {
         id: close
         x: 437.33; y: 22.67; width: 32; height: 31.33; radius: 4
         color: closeHover.hovered ? root.th.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.textStrong }
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(close, root.th.textStrong) }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.close() }
         Accessible.role: Accessible.Button; Accessible.name: qsTr("Close interpreter mode dialog")
@@ -157,9 +157,10 @@ Popup {
     Row {
         x: 261.33; y: 469.33; spacing: 8
         Rectangle {
+            id: cancelButton
             width: 96; height: 31.33; radius: 4
             color: cancelHover.hovered ? root.th.menuHover : root.th.surface; border.color: root.th.stroke; border.width: 0.67
-            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(cancelButton, root.th.text) }
             HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.close() }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Cancel")

@@ -73,15 +73,15 @@ test("the rail draws its tiles with app_tile.mjs", () => {
     assert.ok(entry, "AppRail.qml has entryFor");
     assert.match(entry[1], /AppTile\.barIcon\(a\)/);
     // The glyph and the outline icon's fill both take the tile's colour.
-    const glyph = RAIL.match(/FluentIcon \{\n {20}visible: !railItem\.modelData\.iconUrl && !railItem\.modelData\.image([\s\S]*?)\n {16}\}/);
+    const glyph = RAIL.match(/FluentIcon \{\n {12}visible: !railItem\.modelData\.iconUrl && !railItem\.modelData\.image([\s\S]*?)\n {8}\}/);
     assert.ok(glyph, "the rail has its glyph");
     assert.match(glyph[1], /AppTile\.tint\(parent\.selected, root\.th\)/);
-    const fill = RAIL.match(/id: appOutlineFill([\s\S]*?)\n {16}\}/);
+    const fill = RAIL.match(/id: appOutlineFill([\s\S]*?)\n {8}\}/);
     assert.ok(fill, "the rail has the outline icon's fill");
     assert.match(fill[1], /AppTile\.tint\(parent\.selected, root\.th\)/);
     assert.doesNotMatch(glyph[1] + fill[1], /(theme|\bth)\.icon/);
     // The outline icon's alpha is kept (soft edges), not cut at 0.
-    const mask = RAIL.match(/maskSource: appOutline([\s\S]*?)\n {16}\}/);
+    const mask = RAIL.match(/maskSource: appOutline([\s\S]*?)\n {8}\}/);
     assert.ok(mask, "the rail masks the outline icon");
     assert.match(mask[1], /maskThresholdMin: 0\.5/);
     assert.match(mask[1], /maskSpreadAtMin: 1\.0/);
@@ -259,7 +259,8 @@ test("View more apps keeps its height during a search", () => {
     assert.equal(flyoutListFits(9, true), false);
     const pop = RAIL.match(/readonly property real cap: ([^\n]*)/);
     assert.ok(pop, "the flyout has its list's cap");
-    assert.match(pop[1], /AppTile\.flyoutListCap\(root\.Window\.height\)/);
+    assert.match(RAIL, /readonly property real winHeight: Window\.height/);
+    assert.match(pop[1], /AppTile\.flyoutListCap\(root\.winHeight\)/);
     assert.match(RAIL, /readonly property bool fits: AppTile\.flyoutListFits\(root\.moreAppsFor\(""\)\.filter\(e => !e\.divider\)\.length, noResults\)/);
     assert.match(RAIL, /height: moreApps\.fits \? Math\.max\(40, Math\.min\(contentHeight, moreApps\.cap\)\) : moreApps\.cap/);
 });

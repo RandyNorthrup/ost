@@ -25,19 +25,45 @@ Item {
     Ost.Theme { id: theme }
 
     // (The form's bodies go through the backend's sanitizer: as given.)
-    Backend { id: backend; mockReturns: ({ safeRichHtml: h => h, regionalFormatsJson: "{}" }) }
+    Backend {
+        id: backend
+        mockReturns: ({ safeRichHtml: h => h,
+                        regionalFormatsJson: JSON.stringify({ shortTime: "h:mm AP", longTime: "h:mm:ss AP", shortDate: "M/d/yyyy", longDate: "dddd, MMMM d, yyyy", longDateNoYear: "dddd, MMMM d" }) })
+    }
     ChatBackend { id: chatBackend }
+    CallBackend { id: callBackend }
+    CalendarBackend { id: calendarBackend }
     SettingsBackend { id: settingsBackend }
     FilesBackend { id: filesBackend }
     AppHostBackend { id: appHostBackend }
-
-    Ost.CalendarView {
-        id: view
-        anchors.fill: parent
+    // (Both views are made once the registry has its backends, as in the
+    // app, where each backend is in it from its construction on.)
+    Component.onCompleted: {
+        Backends.core = backend; Backends.chat = chatBackend; Backends.call = callBackend
+        Backends.calendar = calendarBackend; Backends.settings = settingsBackend
+        Backends.files = filesBackend; Backends.appHost = appHostBackend
+        viewMade.active = true
+        personalMade.active = true
     }
 
+    Loader {
+        id: viewMade
+        anchors.fill: parent
+        active: false
+        sourceComponent: Ost.CalendarView {}
+    }
+    readonly property Ost.CalendarView view: viewMade.item as Ost.CalendarView
+
     // (A personal account's event page, on its own: its options answers.)
-    Ost.PersonalEventPage { id: personal; visible: false; width: 600; height: 400 }
+    Loader {
+        id: personalMade
+        active: false
+        sourceComponent: Ost.PersonalEventPage { visible: false; width: 600; height: 400 }
+    }
+    readonly property Ost.PersonalEventPage personal: personalMade.item as Ost.PersonalEventPage
+
+    // (A made meeting's options: its words for the same values.)
+    Ost.MeetingOptionsDialog { id: optionsDialog }
 
     SignalSpy {
         id: actions
@@ -49,7 +75,10 @@ Item {
         name: "NewMeetingOptions"
         when: windowShown
 
+        // (The form before closed first: over one with changes a new one
+        // asks "Discard event".)
         function newForm() {
+            view.closeForm()
             view.newAgentMeeting(null, "Plan", "2027-01-11T09:00:00", 30, "")
             const form = view.form
             verify(form, "the form")
@@ -78,7 +107,7 @@ Item {
         function test_the_picks_reach_the_schedule() {
             const form = newForm()
             drop("lobbyBypassDropdown").chosen("Only organizers and co-organizers")
-            drop("recordAutoDropdown").chosen("On")
+            drop("recordAutoDropdown").chosen("Record and transcribe")
             const a = scheduled(form)
             compare(a.options, { AutoAdmittedUsers: "OrganizerOnly", AutoRecordAndTranscribeMode: "AutoRecordingAndTranscription" })
             compare(a.form.subject, "Plan")
@@ -99,7 +128,7 @@ Item {
             drop("lobbyBypassDropdown").chosen("People in my org and guests")
             compare(scheduled(form).options, { AutoRecordAndTranscribeMode: "Off", AutoAdmittedUsers: "EveryoneInCompany" }, "Off chosen: sent")
             form = newForm()
-            drop("recordAutoDropdown").chosen("On")
+            drop("recordAutoDropdown").chosen("Record and transcribe")
             drop("recordAutoDropdown").chosen("Organization default")
             compare(drop("recordAutoDropdown").value, "Organization default")
             compare(scheduled(form).options, {}, "back to the default: nothing sent")
@@ -109,6 +138,32 @@ Item {
             form = newForm()
             compare(drop("lobbyBypassDropdown").value, "Organization default")
             compare(scheduled(form).options, {})
+        }
+
+        // Teams' six lobby values and four recording values, each sent as
+        // its own; and a made meeting's options dialog has the same words
+        // for them, so none shows as Teams' name for it.
+        function test_the_lists_offer_every_value_teams_has() {
+            const lists = { lobbyBypassDropdown: "AutoAdmittedUsers", recordAutoDropdown: "AutoRecordAndTranscribeMode" }
+            const teams = {
+                AutoAdmittedUsers: ["OrganizerOnly", "InvitedUsers", "EveryoneInCompanyExcludingGuests", "EveryoneInCompany", "EveryoneInSameAndFederatedCompany", "Everyone"],
+                AutoRecordAndTranscribeMode: ["AutoRecordingAndTranscription", "AutoTranscriptionOnly", "AutoRecordingOnly", "Off"]
+            }
+            for (const name in lists) {
+                const option = lists[name]
+                newForm()
+                const offered = drop(name).options.filter(o => o[0] !== "Organization default")
+                const sent = []
+                for (const [value, words] of offered) {
+                    const form = newForm()
+                    drop(name).chosen(value)
+                    const options = scheduled(form).options
+                    compare(Object.keys(options), [option], value)
+                    sent.push(options[option])
+                    compare(optionsDialog.valueName(option, options[option]), words, "the options dialog's words")
+                }
+                compare(sent, teams[option], option)
+            }
         }
 
         // A virtual appointment's recording starts at the default too.
@@ -157,6 +212,7 @@ Item {
         }
         function openKind(kind) {
             if (kind === "meeting") return newForm()
+            view.closeForm()
             view.openVirtualAppointment()
             const form = view.form
             verify(form.virtualAppointment, "a virtual appointment")
@@ -166,9 +222,17 @@ Item {
             verify(form.primaryEnabled, "the virtual appointment can be sent")
             return form
         }
+        // What the save sends but the form's own TransactionId (TASK-1213;
+        // in the form and in its firstTry): each form has another, so with
+        // it no two saves were ever the same and the test below couldn't
+        // fail.
+        function sentBy(form) {
+            return JSON.stringify(scheduled(form), (key, value) => key === "transactionId" ? undefined : value)
+        }
         function test_no_control_in_the_options_pane_does_nothing() {
             for (const kind of ["meeting", "virtual appointment"]) {
-                const base = JSON.stringify(scheduled(openKind(kind)))
+                const base = sentBy(openKind(kind))
+                compare(sentBy(openKind(kind)), base, kind + ": nothing picked sends the same each time")
                 const shown = paneControls(openKind(kind)).filter(c => c.item.visible)
                 verify(shown.length > 0, kind + ": the pane's controls")
                 for (let i = 0; i < shown.length; i++) {
@@ -180,7 +244,7 @@ Item {
                         const form = openKind(kind)
                         const again = paneControls(form).filter(x => x.item.visible)[i].item
                         again.chosen(value)
-                        verify(JSON.stringify(scheduled(form)) !== base, kind + ": " + name + " = " + value + " changes nothing the save sends")
+                        verify(sentBy(form) !== base, kind + ": " + name + " = " + value + " changes nothing the save sends")
                     }
                 }
             }
@@ -475,6 +539,7 @@ Item {
             const dialog = view.form ? findChild(view, "meetingOptionsDialog") : null
             if (dialog && dialog.visible) closeDialog(dialog)
             if (view.form) { view.form.optionsWanted = false; view.form.optionsSaved = null }
+            view.closeForm()
         }
 
         function test_an_open_options_dialog_shows_the_set_picks() {
@@ -729,6 +794,7 @@ Item {
             const form = dlgForm()
             const [dialog, said] = parts()
             form.optionsWanted = true
+            view.closeForm()
             view.openPage({ id: "B", subject: "B", join_url: otherLink, is_organizer: true, start: "2027-01-11T09:00:00", end: "2027-01-11T09:30:00" }, "")
             verify(view.form === form, "the same form")
             compare(form.event.join_url, otherLink, "B open")

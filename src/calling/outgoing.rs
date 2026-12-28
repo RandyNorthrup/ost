@@ -104,6 +104,10 @@ pub struct OutgoingCall {
     /// shared with each [`LinksUpdate`]. `callbacks` is where new requests'
     /// callbacks go: the live session's, as soon as a newer one registered.
     relinked: std::sync::Arc<std::sync::Mutex<Relinked>>,
+    /// The leg's and the conversation's keep-alives, and the leg's
+    /// callbacks at a new address (TASK-1042, TASK-1043).
+    leg: super::call_links::Leg,
+    conversation: super::call_links::Conversation,
     /// The conversation's joinMeetingGroup and leaveMeetingGroup links
     /// (Interpreter's language groups).
     group_links: (Option<String>, Option<String>),
@@ -113,6 +117,9 @@ pub struct OutgoingCall {
     /// What the meeting last said about itself (locked, attendee
     /// restrictions).
     capability: super::meeting_options::MeetingCapability,
+    /// What the join's answer said about hiding names (meeting_options::
+    /// masking_named): None when it said nothing (TASK-0901).
+    masking_named: Option<bool>,
     /// The meeting's call recorder: its command URL (Record and
     /// transcribe) and what it does (transcript, recording, captions,
     /// Copilot).
@@ -203,6 +210,8 @@ pub struct OutgoingCall {
     /// The conversation's unmute link: unmuting yourself after the meeting
     /// muted you.
     unmute_link: Option<String>,
+    /// Which conversation update is the newest it has had (TASK-1286).
+    updates: super::update_order::UpdateOrder,
     /// The meeting has muted our endpoint (its audio stream is
     /// serverMuted), as the roster last said.
     server_muted: std::sync::atomic::AtomicBool,
@@ -349,7 +358,11 @@ impl OutgoingCall {
     /// Our Trouter callbacks, for a request sent later.
     fn callback_fn(&self) -> impl Fn(&str) -> String + Send + Sync + 'static + use<> {
         let (surl, epid) = self.callbacks.clone();
-        move |p: &str| signaling::trouter_callback(&surl, &epid, p)
+        let given = self.leg.given.clone();
+        move |p: &str| {
+            given.note(p);
+            signaling::trouter_callback(&surl, &epid, p)
+        }
     }
 
     pub fn has_audio(&self) -> bool {
@@ -395,6 +408,13 @@ impl OutgoingCall {
     /// not come yet), never shuts it (TASK-1149).
     pub fn cannot_unmute_self(&self) -> bool {
         self.is_server_muted() && !self.can_ask_unmute()
+    }
+
+    /// Whether `event` is an update of the conversation older than one this
+    /// call has had: Teams leaves it out whole (update_order.rs). To be
+    /// asked once for each event.
+    pub fn is_late_update(&mut self, event: &serde_json::Value) -> bool {
+        self.updates.is_late(event)
     }
 
     /// The unmute link from a conversationUpdate ([`updated_unmute_link`]).
@@ -581,6 +601,7 @@ impl OutgoingCall {
     /// Leave the meeting's conversation (and with it the call), as Teams'
     /// pre-join Cancel does for its preheated call: `POST links.leave`.
     pub async fn leave(mut self) -> Result<()> {
+        self.end_links();
         self.media = None;
         let link = self.leave_link.clone().context("No leave link")?;
         cc_post(
@@ -829,7 +850,7 @@ impl OutgoingCall {
     }
 
     /// A getAllParticipants reply in roster form.
-    fn participants_from(reply: &serde_json::Value) -> Vec<super::roster::Participant> {
+    pub fn participants_from(reply: &serde_json::Value) -> Vec<super::roster::Participant> {
         let list = reply
             .pointer("/response/participants")
             .or_else(|| reply.get("participants"))
@@ -859,7 +880,13 @@ impl OutgoingCall {
             })
             .collect();
         let event = serde_json::json!({ "callAgentPath": "conversation/rosterUpdate/", "body": { "participants": by_mri } });
-        super::roster::roster_delta(&event.to_string()).unwrap_or_default()
+        // (A list says nothing of whose identity the meeting hides: not
+        // said, until a roster update says; TASK-0901, Codex.)
+        let mut people = super::roster::roster_delta(&event.to_string()).unwrap_or_default();
+        for p in &mut people {
+            p.listed_only = true;
+        }
+        people
     }
 
     /// Who is waiting in the meeting's lobby: (MRI, name), as Teams asks
@@ -1378,6 +1405,12 @@ impl OutgoingCall {
     /// lines by its new mids).
     pub fn retarget(&mut self, links: LegLinks) -> bool {
         tracing::info!("call leg retargeted");
+        self.leg.at_link(
+            &links.call_leg,
+            links.keep_alive_secs,
+            &self.http,
+            &self.key,
+        );
         self.call_leg = Some(links.call_leg);
         if links.hold.is_some() {
             self.hold_link = links.hold;
@@ -1451,6 +1484,7 @@ impl OutgoingCall {
         // (Where UpdateConversationLinks registers the callbacks: the
         // meeting's now, not the lobby's.)
         self.notification_link = link("notificationLinks").or(self.notification_link.take());
+        let _ = self.links_update_here();
         self.group_links = (
             link("joinMeetingGroup").or(self.group_links.0.take()),
             link("leaveMeetingGroup").or(self.group_links.1.take()),
@@ -1470,8 +1504,16 @@ impl OutgoingCall {
         self.apply_phone_audio(update);
         self.unmute_link = link("unmute");
         self.message_link = link("sendMessage");
+        // The numbers go on: Teams counts them for the whole call, and the
+        // meeting may drop one it has seen, which would leave the others
+        // with the mute the lobby was told last (TASK-1320).
         if let Some(l) = link("updateEndpointState") {
-            self.endpoint_state = Some((l, std::sync::atomic::AtomicU64::new(0)));
+            match self.endpoint_state.as_mut() {
+                Some((old, _)) => *old = l,
+                None => {
+                    self.endpoint_state = Some((l, std::sync::atomic::AtomicU64::new(0)));
+                }
+            }
         }
         if let Some(c) = controller_link(&body) {
             self.controller = Some(c);
@@ -1495,6 +1537,12 @@ impl OutgoingCall {
             has_admit = self.admit_links.0.is_some(),
             "admitted from the lobby"
         );
+    }
+
+    /// Whether the join's answer said the meeting hides attendee names:
+    /// None when it said nothing about it (TASK-0901).
+    pub fn masking_named(&self) -> Option<bool> {
+        self.masking_named
     }
 
     /// The meeting's lock and attendee restrictions, as last reported.
@@ -1769,10 +1817,7 @@ impl OutgoingCall {
     /// None when its callbacks are there already (so it's asked once per
     /// address) or the conversation gave no notificationLinks link.
     pub fn links_update_for(&mut self, surl: &str, epid: &str) -> Option<LinksUpdate> {
-        let to = (
-            format!("{}/x{}/", surl.trim_end_matches('/'), self.call_tag),
-            epid.to_string(),
-        );
+        let to = self.base_at(surl, epid);
         if self.callbacks == to {
             return None;
         }
@@ -1781,6 +1826,30 @@ impl OutgoingCall {
         self.registered = rebase_callbacks(&self.registered, &from, &to);
         self.me.1 = rebase_callback(&self.me.1, &from, &to);
         self.links_update_here()
+    }
+
+    /// The call's callback base at the Trouter session (`surl`, `epid`).
+    fn base_at(&self, surl: &str, epid: &str) -> (String, String) {
+        let surl = surl.trim_end_matches('/');
+        (format!("{surl}/x{}/", self.call_tag), epid.to_string())
+    }
+
+    /// The request that has the call's leg take its callbacks at that
+    /// session, once (Teams' updateKeepAliveUrl; TASK-1042).
+    pub fn leg_update_for(&self, surl: &str, epid: &str) -> Option<super::call_links::LegUpdate> {
+        self.leg.update_for(&self.base_at(surl, epid))
+    }
+
+    /// Whether the leg is still to be told of the live Trouter session.
+    pub fn leg_behind_live_session(&self) -> bool {
+        crate::trouter::current_endpoint()
+            .is_some_and(|(s, e)| self.leg.behind(&self.base_at(&s, &e)))
+    }
+
+    /// The call is being ended or left: no update of its links goes any more.
+    fn end_links(&self) {
+        self.leg.end();
+        self.conversation.end();
     }
 
     /// The same UpdateConversationLinks at the call's callbacks as they
@@ -1804,14 +1873,17 @@ impl OutgoingCall {
             "roster": roster,
             "links": self.registered["links"],
         });
-        Some(LinksUpdate {
+        Some(self.conversation.keep(LinksUpdate {
             link,
             body,
             http: self.http.clone(),
             token: self.skype_token(),
             to: self.callbacks.clone(),
             relinked: self.relinked.clone(),
-        })
+            tag: self.call_tag.clone(),
+            every: Duration::ZERO,
+            keeper: std::sync::Weak::new(),
+        }))
     }
 
     /// Whether a Trouter session newer than the call's callbacks is live:
@@ -3816,6 +3888,7 @@ impl OutgoingCall {
     /// and a new offer's media session connects, without the call.
     pub fn answer_renegotiation_op(&mut self, event: &serde_json::Value) -> Op<Self, bool> {
         let cb = self.callback_fn();
+        self.leg.given.note("call/mediaAcknowledgement/");
         let controller = serde_json::json!({
             "controlVideoStreaming": cb("call/controlVideoStreaming/"),
             "csrcInfo": cb("call/csrcInfo/"),
@@ -3880,6 +3953,7 @@ impl OutgoingCall {
     /// conversation controller saying ConversationEndForAllInitiated), then
     /// stop our media.
     pub async fn end_for_everyone(mut self) -> Result<()> {
+        self.end_links();
         let url = self
             .controller
             .clone()
@@ -3912,6 +3986,7 @@ impl OutgoingCall {
 
     /// Stop media and end the call for both sides.
     pub async fn hang_up(mut self) -> Result<()> {
+        self.end_links();
         self.media = None;
         // A stream's watcher has no call leg: Teams leaves the conversation.
         if self.streaming && self.leave_link.is_some() {
@@ -4424,6 +4499,8 @@ async fn cc_send_in_call(
         None => send(None, &key.token_or_err().await?),
     }
     .await
+    // (Its link names the conversation: not in an error that is logged.)
+    .map_err(reqwest::Error::without_url)
     .with_context(|| format!("{what} failed to send"))?;
     // A conversation that doesn't take the user's token yet (Teams asks
     // the service's WWW-Authenticate for the token types it takes): the
@@ -4432,6 +4509,7 @@ async fn cc_send_in_call(
         tracing::info!("{what}: the call refused the IC3 token, sending the Skype token");
         resp = send(None, &key.token_or_err().await?)
             .await
+            .map_err(reqwest::Error::without_url)
             .with_context(|| format!("{what} failed to send"))?;
     }
     let status = resp.status();
@@ -4441,7 +4519,8 @@ async fn cc_send_in_call(
             "{what}: HTTP {status}: {}",
             text.chars().take(1500).collect::<String>()
         );
-        bail!("{what} failed: HTTP {status}");
+        let message = format!("{what} failed: HTTP {status}");
+        return Err(signaling::Refused::new(status, message).into());
     }
     tracing::info!("{what}: HTTP {status}");
     Ok(serde_json::from_str(&text).unwrap_or(serde_json::Value::Null))
@@ -4742,12 +4821,17 @@ fn mute_body(
 /// and again as it is after a failure.
 #[derive(Debug, Clone)]
 pub struct LinksUpdate {
-    link: String,
-    body: serde_json::Value,
-    http: reqwest::Client,
-    token: super::call_account::CallKey,
-    to: (String, String),
-    relinked: std::sync::Arc<std::sync::Mutex<Relinked>>,
+    pub(super) link: String,
+    pub(super) body: serde_json::Value,
+    pub(super) http: reqwest::Client,
+    pub(super) token: super::call_account::CallKey,
+    pub(super) to: (String, String),
+    pub(super) relinked: std::sync::Arc<std::sync::Mutex<Relinked>>,
+    pub(super) tag: String,
+    /// Set by its conversation ([`super::call_links::Conversation::keep`]):
+    /// the keep-alive's period, and whose turn it's sent in.
+    pub(super) every: Duration,
+    pub(super) keeper: std::sync::Weak<super::call_links::Keeper<LinksUpdate>>,
 }
 
 /// Where a call's conversation sends its pushes, kept with the call and
@@ -4760,7 +4844,7 @@ pub(crate) struct Relinked {
     /// last took our callbacks at (the join's, then each answer's).
     at: (String, String),
     /// Where they were last asked to go (the call's `callbacks`).
-    asked: (String, String),
+    pub(super) asked: (String, String),
     /// How many times the conversation took them at a new address.
     count: u64,
     /// The call's roster pushes counted when it last did: any after that
@@ -4802,9 +4886,17 @@ impl LinksUpdate {
         &self.body
     }
 
-    /// POSTs it to the conversation's notificationLinks link: the
-    /// conversation's answer (Teams reads it as a conversation response).
+    /// POSTs it to the conversation's notificationLinks link, in the
+    /// conversation's turn (not once the call ended): the conversation's
+    /// answer (Teams reads it as a conversation response).
     pub async fn send(&self) -> Result<serde_json::Value> {
+        match self.keeper.upgrade() {
+            Some(k) => k.send(self).await,
+            None => bail!("not sent: the call ended"),
+        }
+    }
+
+    pub(super) async fn post_now(&self) -> Result<serde_json::Value> {
         cc_post(
             &self.http,
             &self.token,
@@ -4827,7 +4919,7 @@ fn rebase_callback(url: &str, from: &(String, String), to: &(String, String)) ->
 }
 
 /// Every callback URL of ours at `from` in `v`, built again at `to`.
-fn rebase_callbacks(
+pub(super) fn rebase_callbacks(
     v: &serde_json::Value,
     from: &(String, String),
     to: &(String, String),
@@ -5149,6 +5241,8 @@ struct Acceptance {
     sdp: String,
     acknowledgement: Option<String>,
     call_leg: Option<String>,
+    /// The same message's `callKeepAliveInterval`.
+    keep_alive_secs: Option<u64>,
     hold: Option<String>,
     transfer: Option<String>,
     /// What a transfer replacing this call names (`links.replace`).
@@ -5235,6 +5329,7 @@ fn read_answer(json: &str) -> Option<std::result::Result<Acceptance, String>> {
         sdp: blob.to_string(),
         acknowledgement: link("acknowledgement"),
         call_leg: link("callLeg"),
+        keep_alive_secs: super::call_links::keep_alive_interval(body),
         hold: link("hold"),
         transfer: link("transfer"),
         replace: link("replace").or_else(|| link("replacement")),
@@ -5497,6 +5592,8 @@ impl LegMove {
 #[derive(Debug, PartialEq)]
 pub struct LegLinks {
     pub call_leg: String,
+    /// The message's `callKeepAliveInterval`, when it says one.
+    pub keep_alive_secs: Option<u64>,
     pub hold: Option<String>,
     pub transfer: Option<String>,
     /// What a transfer replacing this call names (`links.replacement`).
@@ -5521,6 +5618,7 @@ pub fn leg_retarget(json: &str) -> Option<LegLinks> {
     let link = |name: &str| links.get(name).and_then(|u| u.as_str()).map(str::to_string);
     Some(LegLinks {
         call_leg: link("callLeg")?,
+        keep_alive_secs: super::call_links::keep_alive_interval(v.get("body")?),
         hold: link("hold"),
         transfer: link("transfer"),
         replacement: link("replacement").or_else(|| link("replace")),
@@ -6033,6 +6131,8 @@ pub struct KeptConversation {
     http: reqwest::Client,
     /// The sign-in it was kept under (TASK-1172).
     key: super::call_account::CallKey,
+    /// Its keep-alive, and its callbacks at a new push address.
+    links: super::call_links::JoinedLinks,
 }
 
 impl KeptConversation {
@@ -6047,6 +6147,21 @@ impl KeptConversation {
         &self.tag
     }
 
+    /// UpdateConversationLinks for the Trouter session (`surl`, `epid`), as
+    /// [`OutgoingCall::links_update_for`].
+    pub fn links_update_for(&mut self, surl: &str, epid: &str) -> Option<LinksUpdate> {
+        let live = super::incoming::callback_base(surl, epid, Some(&self.tag));
+        self.links.update_for(&live, &self.http, &self.key)
+    }
+
+    /// Whether it is still to be told of the live Trouter session.
+    pub fn links_behind_live_session(&self) -> bool {
+        crate::trouter::current_endpoint().is_some_and(|(s, e)| {
+            let live = super::incoming::callback_base(&s, &e, Some(&self.tag));
+            self.links.behind(&live)
+        })
+    }
+
     /// Keep what the conversation's update says (its `meetingData`).
     pub fn note_event(&mut self, json: &str) {
         if let Some(md) = signaling::meeting_data_of(json, Some(&self.tag)) {
@@ -6056,6 +6171,7 @@ impl KeptConversation {
 
     /// Leave the conversation (`POST links.leave`).
     pub async fn leave(self) -> Result<()> {
+        self.links.end();
         let link = self.leave_link.clone().unwrap_or_else(|| {
             let (path, query) = self
                 .controller
@@ -6122,7 +6238,7 @@ pub async fn keep_conversation(
     };
     let http = crate::auth::token_hosts::http_client();
     let organizer = link.organizer_id.as_deref().zip(link.tenant_id.as_deref());
-    let (controller, leave_link) = signaling::join_conversation_without_call(
+    let (controller, leave_link, answer) = signaling::join_conversation_without_call(
         &http,
         conversation_url,
         &params,
@@ -6131,23 +6247,32 @@ pub async fn keep_conversation(
     )
     .await?;
     tracing::info!(tag = %tag, "kept the main meeting's conversation (no call)");
+    let me = serde_json::json!({
+        "id": caller_mri,
+        "displayName": display_name,
+        "endpointId": endpoint_id,
+        "participantId": participant_id,
+        "languageId": "en-US",
+    });
+    let joined = super::call_links::Joined::new(
+        (surl.clone(), endpoint_id.clone()),
+        me.clone(),
+        Default::default(),
+    );
+    let link_there = conversation_link(&answer.to_string(), "notificationLinks");
+    let links = super::call_links::JoinedLinks::start(Some(joined), link_there, &tag, &http, &key);
     Ok(KeptConversation {
         join_url: join_url.to_string(),
         link: link.clone(),
         controller,
         leave_link,
-        me: serde_json::json!({
-            "id": caller_mri,
-            "displayName": display_name,
-            "endpointId": endpoint_id,
-            "participantId": participant_id,
-            "languageId": "en-US",
-        }),
+        me,
         participant_id,
         tag,
         meeting_data: None,
         http,
         key,
+        links,
     })
 }
 
@@ -6563,6 +6688,7 @@ struct CallLinks {
     group_message_id: Option<String>,
     dial_in: Option<super::phone_audio::DialIn>,
     phone_audio: super::phone_audio::PhoneAudio,
+    updates: super::update_order::UpdateOrder,
     timers: super::meeting_timer::Timers,
     notes_organizer: String,
     notes: super::meeting_notes::Notes,
@@ -6616,6 +6742,9 @@ impl CallLinks {
                 );
                 (d, p)
             })
+            .unwrap_or_default();
+        let updates = serde_json::from_str::<serde_json::Value>(body)
+            .map(|v| super::update_order::UpdateOrder::from_answer(&v))
             .unwrap_or_default();
         let timers = serde_json::from_str::<serde_json::Value>(body)
             .ok()
@@ -6699,6 +6828,7 @@ impl CallLinks {
             group_message_id,
             dial_in,
             phone_audio,
+            updates,
             timers,
             notes_organizer,
             notes,
@@ -6781,6 +6911,8 @@ struct Placed<'a> {
     links: CallLinks,
     /// The callbacks the create or join request registered (TASK-0914).
     registered: serde_json::Value,
+    /// The leg, kept alive since the acceptance.
+    leg: super::call_links::Leg,
 }
 
 impl Placed<'_> {
@@ -6797,6 +6929,7 @@ impl Placed<'_> {
             preheat,
             links,
             registered,
+            leg,
         } = self;
         let thread_id = params.thread_id;
         let CallLinks {
@@ -6817,6 +6950,7 @@ impl Placed<'_> {
             group_message_id,
             dial_in,
             phone_audio,
+            updates,
             timers,
             notes_organizer,
             notes,
@@ -6894,6 +7028,8 @@ impl Placed<'_> {
                 params.trouter_surl.to_string(),
                 params.endpoint_id.to_string(),
             )),
+            leg,
+            conversation: Default::default(),
             group_links: (
                 conversation_link(response, "joinMeetingGroup"),
                 conversation_link(response, "leaveMeetingGroup"),
@@ -6903,6 +7039,9 @@ impl Placed<'_> {
                 .and_then(|v| super::ai_interpreter::meeting_state(&v))
                 .unwrap_or_default(),
             capability: capability.unwrap_or_default(),
+            masking_named: serde_json::from_str::<serde_json::Value>(response)
+                .ok()
+                .and_then(|v| super::meeting_options::masking_named(&v)),
             recorder: serde_json::from_str::<serde_json::Value>(response)
                 .map(|v| super::recorder::Tracker::from_join(&v))
                 .unwrap_or_default(),
@@ -6989,6 +7128,7 @@ impl Placed<'_> {
             room_pending: None,
             invited: Vec::new(),
             group_message_id,
+            updates,
             timers,
             notes,
             notes_organizer,
@@ -7269,6 +7409,8 @@ async fn start_tagged(
             created
         }
     };
+    // (Its conversation answered: its keep-alive counts from here.)
+    let joined_at = tokio::time::Instant::now();
     let links = CallLinks::read(&created.response_body, meeting_join, meeting_message_id);
     tracing::info!(members = members.len(), "group call members named");
     tracing::info!("call placed; waiting for the answer");
@@ -7359,9 +7501,17 @@ async fn start_tagged(
             tracing::warn!("Acceptance acknowledgement failed: {:#}", e);
         }
     };
-    // Teams posts nothing else to the call leg here (it is for keep-alives
-    // and hang-up); a callback re-registration on it is not something the
-    // web client does.
+    // Teams posts nothing else to the call leg here (it is for keep-alives,
+    // the callbacks at a new push address and hang-up). It's kept alive from
+    // here, while the media connects too.
+    let mut leg = super::call_links::Leg::new(
+        (surl.clone(), endpoint_id.clone()),
+        super::call_links::Given::placed(acceptance.acknowledgement.is_some() && !meeting_join),
+    );
+    if let Some(url) = &acceptance.call_leg {
+        leg.at_link(url, acceptance.keep_alive_secs, &http, &key);
+    }
+    leg.start();
 
     super::incoming::debug_dump("sdp-call-answer", &acceptance.sdp);
     // TASK-0342 research: the processor's choice for our camera
@@ -7447,7 +7597,7 @@ async fn start_tagged(
         Err(e) => (None, Some(e)),
     };
 
-    let call = Placed {
+    let mut call = Placed {
         response: &created.response_body,
         params: &params,
         call_tag,
@@ -7457,8 +7607,11 @@ async fn start_tagged(
         preheat,
         links,
         registered: created.registered.clone(),
+        leg,
     }
     .answered(acceptance, media);
+    let _ = call.links_update_here();
+    call.conversation.start(joined_at);
     // Media that didn't connect (ICE, DTLS or SRTP setup failed): the call
     // is left, not kept connected with no sound either way.
     if let Some(e) = media_failed {

@@ -463,7 +463,7 @@ Item {
         Rectangle {
             visible: toast.progress >= 0
             anchors.bottom: parent.bottom; x: 4; width: parent.width - 8; height: 2
-            color: toast.th.hc("#F0F0F0", "#FFFFFF")
+            color: toast.th.hc("#F0F0F0", "#000000")
             Rectangle { width: parent.width * Math.max(0, toast.progress); height: 2; color: toast.th.hc("#FFFFFF", "#1AEBFF") }
             Accessible.role: Accessible.ProgressBar
             Accessible.name: toast.title
@@ -490,7 +490,7 @@ Item {
         modal: true; focus: true; padding: 0
         width: 440; height: 24 + 31.33 + bodyHeight + 32 + 24
         closePolicy: Popup.CloseOnEscape
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         contentItem: Item {
         Text {
@@ -543,7 +543,7 @@ Item {
         width: Math.min(848.4, (Overlay.overlay ? Overlay.overlay.width : 1212) * 0.7)
         height: 24 + 31.33 + 8.33 + 316 + 2 + 31
         closePolicy: Popup.CloseOnEscape
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         function openFor(it) { target = it; list = []; error = ""; open(); load() }
         function load() { loading = true; Backends.files.driveAction(root.tag + "versions", JSON.stringify(target), "{}") }
@@ -635,7 +635,7 @@ Item {
                                     visible: vrow.hot
                                     x: 63; y: 9; width: 28; height: 28; radius: 2
                                     color: vmh.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : "transparent"
-                                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-16"; size: 16; color: root.th.onFill(vmore, root.th.pick("#605E5C", "#D6D6D6", "#FFFFFF")) }
+                                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-16"; size: 16; color: root.th.onFill([vmore, vrow], root.th.pick("#605E5C", "#D6D6D6", "#FFFFFF")) }
                                     HoverHandler { id: vmh; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: vmenu.open() }
                                     Accessible.role: Accessible.Button
@@ -706,7 +706,7 @@ Item {
         modal: true; focus: true; padding: 24
         width: 600
         closePolicy: Popup.CloseOnEscape
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         function openFor(it) {
             target = it; step = 1; url = ""; shareId = ""; busy = false; tried = false; copied = false; picked = []; found = []; query = ""
@@ -920,7 +920,7 @@ Item {
         modal: true; focus: true; padding: 24
         width: 600
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         contentItem: Item {
             implicitHeight: 31.33 + 6 + 119 - 2
@@ -1286,7 +1286,7 @@ Item {
         modal: true; focus: true; padding: 0
         width: 480; height: (facepile.visible ? facepile.y + facepile.height : hint.y + hint.height) + 24
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        Overlay.modal: Rectangle { color: copyLink.th.dialogScrim }
         background: FluentSurface { depth: 64; radius: 8; color: copyLink.th.surface }
         function start(it, how) {
             target = it; url = ""; copied = false; busy = true; look = how; people = []; info = null; copyWhenMade = false; kind = 0; shareId = ""
@@ -1316,7 +1316,7 @@ Item {
                 if (!op.startsWith(root.tag) || !copyLink.target) return
                 const kind = op.slice(root.tag.length)
                 const v = result ? JSON.parse(result) : null
-                if (error) { copyLink.busy = false; root.notice("error", qsTr("The link wasn't created"), error); return }
+                if (error) { copyLink.busy = false; root.notice("error", qsTr("Couldn't copy link.", "files:k1c5pr96z"), qsTr("Try again later.", "files:kci7ky0l2")); return }
                 if (kind === "info") {
                     copyLink.info = v
                     copyLink.make(v.default_existing ? 3 : v.default_scope, !!v.default_edit, "", "", [])
@@ -1500,8 +1500,8 @@ Item {
         width: Math.min(1140, Overlay.overlay ? Overlay.overlay.width - 32 : 1140)
         height: Math.min(720, Overlay.overlay ? Overlay.overlay.height - 32 : 720)
         closePolicy: Popup.CloseOnEscape
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
-        background: Rectangle { color: root.th.pick("#F5F5F5", "#141414", "#000000"); radius: 4 }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
+        background: Rectangle { color: root.th.pick("#F5F5F5", "#141414", "#000000"); radius: 4; PopupStart {} }
         function openFor(it, move) {
             target = it; moving = move; place = "mine"; shown = null
             root.jobCount = 1 + root.others.length
@@ -2220,7 +2220,7 @@ Item {
                                     }
                                 }
                                 HoverHandler { id: loch; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: pk.openLocation(frow.modelData) }
+                                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: pk.openLocation(frow.modelData) }
                                 ToolTip.visible: loch.hovered; ToolTip.delay: 500; ToolTip.text: (frow.modelData.location || []).join("/")
                                 Accessible.role: Accessible.Link
                                 Accessible.name: (frow.modelData.location || [])[0] || ""
@@ -2395,16 +2395,18 @@ Item {
         Accessible.name: label
         // Pin to Quick access: 24 px at the row's right (16 px glyph),
         // shown on hover, and always (solid) once pinned.
-        PinButton { visible: !!pr.lib && !pr.folded && (prh.hovered || pr.lib.pinned); x: 160; anchors.verticalCenter: parent.verticalCenter; lib: pr.lib }
+        PinButton { under: pr; visible: !!pr.lib && !pr.folded && (prh.hovered || pr.lib.pinned); x: 160; anchors.verticalCenter: parent.verticalCenter; lib: pr.lib }
     }
 
     component PinButton: Rectangle {
         id: pb
         property var lib: null
+        // The row it lies on, which lights up under the pointer.
+        property Rectangle under
         width: 24; height: 24; radius: 4
         color: pbh.hovered ? root.th.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : "transparent"
         readonly property bool pinned: !!lib && lib.pinned
-        FluentIcon { anchors.centerIn: parent; name: pb.pinned ? "pin-16-filled" : "pin-16"; size: 16; color: root.th.onFill(pb, root.ink) }
+        FluentIcon { anchors.centerIn: parent; name: pb.pinned ? "pin-16-filled" : "pin-16"; size: 16; color: root.th.onFill([pb, pb.under], root.ink) }
         HoverHandler { id: pbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.pinLibrary(pb.lib, !pb.pinned) }
         ToolTip.visible: pbh.hovered; ToolTip.delay: 300

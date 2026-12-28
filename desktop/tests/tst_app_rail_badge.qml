@@ -20,20 +20,29 @@ Item {
 
     // What AppRail reads from Main.qml's context.
     Ost.Theme { id: theme }
-    Backend { id: backend }
+    Backend { id: backend; mockReturns: ({ regionalFormatsJson: JSON.stringify({ shortTime: "h:mm AP", longTime: "h:mm:ss AP", shortDate: "M/d/yyyy" }) }) }
     SettingsBackend { id: settingsBackend }
+    Component.onCompleted: {
+        Backends.core = backend
+        Backends.settings = settingsBackend
+        railLoader.active = true
+    }
     QtObject {
         id: avatarHost
         property var app: ({ outline: "" })
     }
 
-    Ost.AppRail {
-        id: rail
-        width: 68
-        height: 700
-        unreadChats: 3
-        unreadActivity: 25
+    Loader {
+        id: railLoader
+        active: false
+        sourceComponent: Ost.AppRail {
+            width: 68
+            height: 700
+            unreadChats: 3
+            unreadActivity: 25
+        }
     }
+    readonly property Item rail: railLoader.item as Item
 
     TestCase {
         name: "AppRailBadge"

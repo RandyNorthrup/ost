@@ -204,7 +204,7 @@ Item {
             required property var modelData
             x: root.width - modelData.x; y: 13; width: 32; height: 33.3; radius: 4
             color: hbHover.hovered ? root.th.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: hb.modelData.k === "yours" && root.page === "yours" ? "library-20-filled" : hb.modelData.icon; size: 20; color: hb.modelData.k === "yours" && root.page === "yours" ? root.th.brand : root.th.textStrong }
+            FluentIcon { anchors.centerIn: parent; name: hb.modelData.k === "yours" && root.page === "yours" ? "library-20-filled" : hb.modelData.icon; size: 20; color: root.th.onFill(hb, hb.modelData.k === "yours" && root.page === "yours" ? root.th.brand : root.th.textStrong) }
             HoverHandler { id: hbHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: hb.modelData.k === "manage" ? root.openManage() : root.openYours() }
             ToolTip.visible: hbHover.hovered; ToolTip.delay: 500; ToolTip.text: modelData.tip
@@ -289,7 +289,7 @@ Item {
                 visible: !!card.app.installed
                 x: 29; y: 32; width: 24; height: 24; radius: 12; depth: 4
                 color: root.th.surface
-                FluentIcon { anchors.centerIn: parent; name: "checkmark-16"; size: 16; color: root.th.onFill(hcFill1, root.th.text) }
+                FluentIcon { anchors.centerIn: parent; name: "checkmark-16"; size: 16; color: root.th.text }
                 Accessible.role: Accessible.Graphic; Accessible.name: qsTr("Added")
             }
         }
@@ -480,7 +480,7 @@ Item {
                         width: chipText.implicitWidth + 32; height: 32; radius: 16
                         color: on ? root.th.pick("#EBF3FC", "#2B2B40", "#1AEBFF") : (chipHover.hovered ? root.th.menuHover : root.th.surface)
                         border.width: 0.67; border.color: on ? root.th.brand : root.th.stroke
-                        Text { id: chipText; anchors.centerIn: parent; textFormat: Text.PlainText; text: chip.modelData.l; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                        Text { id: chipText; anchors.centerIn: parent; textFormat: Text.PlainText; text: chip.modelData.l; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(chip, root.th.text) }
                         HoverHandler { id: chipHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.yourChip = chip.on ? "" : chip.modelData.k }
                         Accessible.role: Accessible.CheckBox; Accessible.name: chip.modelData.l; Accessible.checked: chip.on
@@ -510,7 +510,7 @@ Item {
                     id: filterBtn
                     x: parent.width - 96.5 - 32 + 40; y: 64; width: 32; height: 32; radius: 16
                     color: fbHover.hovered || filterPop.opened ? root.th.menuHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "filter-20"; size: 20; color: root.picked.length ? root.th.brand : root.th.textStrong }
+                    FluentIcon { anchors.centerIn: parent; name: "filter-20"; size: 20; color: root.th.onFill(filterBtn, root.picked.length ? root.th.brand : root.th.textStrong) }
                     HoverHandler { id: fbHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: filterPop.openAt(filterBtn, root.filterGroups) }
                     Accessible.role: Accessible.Button
@@ -655,7 +655,7 @@ Item {
         Rectangle {
             x: 184; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; radius: 2
             color: fr.checked ? root.th.checkedFill : "transparent"
-            border.width: fr.checked ? 0 : 0.67; border.color: root.th.textSecondary
+            border.width: fr.checked && !root.th.highContrast ? 0 : 0.67; border.color: root.th.onFill(fr, fr.checked ? root.th.checkedFill : root.th.textSecondary)
             FluentIcon { visible: fr.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.textOnBrand }
         }
         HoverHandler { id: frHover; cursorShape: Qt.PointingHandCursor }
@@ -715,7 +715,7 @@ Item {
                     id: devBack
                     x: 0; y: 62; width: 32; height: 32; radius: 4
                     color: devBackHover.hovered ? root.th.menuHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "chevron-left-20"; size: 20; color: root.th.textStrong }
+                    FluentIcon { anchors.centerIn: parent; name: "chevron-left-20"; size: 20; color: root.th.onFill(devBack, root.th.textStrong) }
                     HoverHandler { id: devBackHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.home() }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Back")
@@ -742,7 +742,7 @@ Item {
                     id: devFilterBtn
                     x: 1028 * Math.min(1, (devCol.width) / 1100); y: 64; width: 32; height: 32; radius: 16
                     color: dfHover.hovered || (filterPop.opened && filterPop.devices) ? root.th.menuHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "filter-20"; size: 20; color: root.th.textStrong }
+                    FluentIcon { anchors.centerIn: parent; name: "filter-20"; size: 20; color: root.th.onFill(devFilterBtn, root.th.textStrong) }
                     HoverHandler { id: dfHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: filterPop.openDevices(devFilterBtn) }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Filter (%1), %1 filter applied").arg(0)
@@ -767,16 +767,16 @@ Item {
         property var device
         signal opened()
         width: 239; height: 312
-        Rectangle { anchors.fill: parent; radius: 12; color: tileHover.hovered ? root.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent" }
+        Rectangle { id: tileFill; anchors.fill: parent; radius: 12; color: tileHover.hovered ? root.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent" }
         Rectangle {
             x: 16; y: 16; width: 207; height: 160; radius: 4; color: "#FFFFFF"
             Image { anchors.fill: parent; source: { Backends.core.emoticonsVersion; return Backends.core.picture(tile.device.image || "") }
                 fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true; sourceSize: Qt.size(414, 320) }
         }
-        Text { x: 16; y: 188; width: 207; height: 16; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: tile.device.name; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.text }
-        Text { x: 16; y: 208; width: 207; height: 16; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: tile.device.maker; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
-        Text { x: 16; y: 232; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: tile.device.price_text; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: root.th.text }
-        Text { x: 16; y: 264; width: 207; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight; lineHeight: 16; lineHeightMode: Text.FixedHeight; textFormat: Text.PlainText; text: tile.device.short; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
+        Text { x: 16; y: 188; width: 207; height: 16; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: tile.device.name; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(tileFill, root.th.text) }
+        Text { x: 16; y: 208; width: 207; height: 16; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: tile.device.maker; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(tileFill, root.th.text) }
+        Text { x: 16; y: 232; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: tile.device.price_text; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: root.th.onFill(tileFill, root.th.text) }
+        Text { x: 16; y: 264; width: 207; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight; lineHeight: 16; lineHeightMode: Text.FixedHeight; textFormat: Text.PlainText; text: tile.device.short; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(tileFill, root.th.text) }
         HoverHandler { id: tileHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: tile.opened() }
         Accessible.role: Accessible.ListItem; Accessible.name: tile.device.name + ", " + tile.device.maker + ", " + tile.device.price_text
@@ -822,7 +822,7 @@ Item {
         width: Math.min(1000, root.width - 80); height: Math.min(700, root.height - 40); padding: 0
         closePolicy: Popup.CloseOnEscape
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-        Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
         Loader {
             anchors.fill: parent; anchors.topMargin: 44
             active: checkoutDialog.opened
@@ -835,9 +835,10 @@ Item {
             }
         }
         Rectangle {
+            id: codeCloseButton
             x: parent.width - 52; y: 8; width: 32; height: 31.3; radius: 4
             color: coHover.hovered ? root.th.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.textStrong }
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(codeCloseButton, root.th.textStrong) }
             HoverHandler { id: coHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: checkoutDialog.close() }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")

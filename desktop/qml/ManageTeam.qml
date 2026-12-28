@@ -5,6 +5,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
+import "cell_rows.mjs" as CellRows
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
 
 // Manage team (a team's menu ▸ Manage team), in the conversation's place as
 // Teams shows it (measured on winpc, 2026-11-09):
@@ -26,6 +29,12 @@ import QtQuick.Controls.Basic
 // - Settings: TeamSettingsView.
 // - Apps: TeamAppsView.
 // - Tags: TagsView.
+// By keyboard (TASK-0857): the tabs are one Tab stop, on the open one, Left
+// and Right moving along them and Enter or Space opening one, as Teams'
+// header tabs; the filter pills one, on the chosen one; the channels one, Up
+// and Down along them, Left and Right between a channel's name, Hide and
+// More. The list is made anew whenever the teams come in: the keyboard stays
+// on its channel, or on the name of the one that took its place.
 Rectangle {
     id: page
     /// The window's theme, typed (one context lookup for the whole file).
@@ -46,6 +55,23 @@ Rectangle {
     onTeamIdChanged: { tab = "channels"; filter = "all"; sort = "az"; search.text = "" }
 
     readonly property var tabs: [["channels", qsTr("Channels")], ["members", qsTr("Members")], ["pending", qsTr("Pending requests")], ["settings", qsTr("Settings")], ["analytics", qsTr("Analytics")], ["apps", qsTr("Apps")], ["tags", qsTr("Tags")]]
+
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: page.th.focusRing(over)
+    }
+    /// The keyboard was on something that went with its tab: on to the tabs.
+    /// (Hidden items keep the focus.)
+    onTabChanged: Qt.callLater(leaveHidden)
+    function leaveHidden() {
+        const f = page.Window.activeFocusItem
+        if (f && !f.visible && page.visible && FocusWithin.within(f, page)) tabRow.forceActiveFocus(Qt.OtherFocusReason)
+    }
 
     // Header.
     Rectangle {
@@ -69,9 +95,13 @@ Rectangle {
             lineHeight: 24; lineHeightMode: Text.FixedHeight
             color: page.th.text
         }
-        Row {
+        RovingRow {
+            id: tabRow
+            items: [tabRep]
+            Accessible.role: Accessible.PageTabList
             x: title.x + title.width + 2; y: 2; height: 56.3
             Repeater {
+                id: tabRep
                 model: page.tabs
                 Item {
                     id: tabItem
@@ -95,9 +125,15 @@ Rectangle {
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: page.tab = tabItem.modelData[0] }
+                    // (Tab lands on the open one.)
+                    function land() { if (sel) { tabRow.selected = tabItem; tabRow.current = tabItem } }
+                    onSelChanged: land()
+                    Component.onCompleted: land()
+                    FocusOutline {}
                     Accessible.role: Accessible.PageTab
                     Accessible.name: modelData[1]
                     Accessible.selected: sel
+                    Accessible.onPressAction: page.tab = tabItem.modelData[0]
                 }
             }
         }
@@ -107,9 +143,17 @@ Rectangle {
             color: moreHover.hovered ? page.th.hover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: page.th.onFill(moreButton, teamMenu.menu.opened ? page.th.brand : page.th.textStrong) }
             HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: teamMenu.show(moreButton, moreButton.width - teamMenu.menu.implicitWidth, moreButton.height) }
+            function openMenu() { teamMenu.show(moreButton, moreButton.width - teamMenu.menu.implicitWidth, moreButton.height) }
+            function openByKeys() { openMenu(); teamMenu.menu.focusRing = true }
+            TapHandler { onTapped: moreButton.openMenu() }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) moreButton.openByKeys() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) moreButton.openByKeys() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) moreButton.openByKeys() }
+            FocusOutline {}
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("More options")
+            Accessible.onPressAction: moreButton.openByKeys()
         }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: page.th.tableBorder; color: page.th.divider }
     }
@@ -196,6 +240,8 @@ Rectangle {
         }
         HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pill.clicked() }
+        FocusOutline { radius: pill.radius }
+        Accessible.onPressAction: pill.clicked()
         // One filter of the row; the "more" pill opens a menu.
         Accessible.role: chevron ? Accessible.Button : Accessible.RadioButton
         Accessible.name: label
@@ -206,16 +252,22 @@ Rectangle {
         id: channelsTab
         visible: page.tab === "channels"
         anchors { top: header.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
-        Row {
+        RovingRow {
+            id: pills
+            /// The chosen filter: where Tab lands.
+            selected: page.filter === "all" ? allPill : page.filter === "shown" ? shownPill : morePill
+            onSelectedChanged: current = selected
+            items: [allPill, shownPill, morePill]
             x: 28; y: 24; spacing: 12
-            Pill { label: qsTr("All"); chosen: page.filter === "all"; width: 96; onClicked: page.filter = "all" }
-            Pill { label: qsTr("Shown for you"); chosen: page.filter === "shown"; onClicked: page.filter = "shown" }
+            Pill { id: allPill; label: qsTr("All"); chosen: page.filter === "all"; width: 96; onClicked: page.filter = "all" }
+            Pill { id: shownPill; label: qsTr("Shown for you"); chosen: page.filter === "shown"; onClicked: page.filter = "shown" }
             Pill {
                 id: morePill
                 readonly property bool inMore: ["hidden", "shared", "archived", "deleted"].indexOf(page.filter) >= 0
                 label: inMore ? page.filterNames[page.filter] : qsTr("%1 more").arg(4); chevron: true; chosen: inMore
                 width: Math.max(96, implicitWidth)
-                onClicked: moreMenu.open()
+                // (By keyboard, the pill has the focus: the menu's outline shows.)
+                onClicked: { const keys = activeFocus; moreMenu.open(); moreMenu.focusRing = keys }
                 MenuPopup {
                     id: moreMenu
                     y: parent.height + 5
@@ -237,6 +289,13 @@ Rectangle {
             }
             HoverHandler { id: sortHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: sortMenu.open() }
+            function openByKeys() { sortMenu.open(); sortMenu.focusRing = true }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) sortButton.openByKeys() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) sortButton.openByKeys() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) sortButton.openByKeys() }
+            FocusOutline {}
+            Accessible.onPressAction: sortButton.openByKeys()
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("%1 is selected", "teamsAndChannels:kcu55c7ro").arg(qsTr("Sort: %1", "teamsAndChannels:k9bigtxd6").arg(page.sortNames[page.sort]))
             MenuPopup {
@@ -260,8 +319,14 @@ Rectangle {
             }
             HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: createChannel.start(page.teamId, page.team.name || "") }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) createChannel.start(page.teamId, page.team.name || "") }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) createChannel.start(page.teamId, page.team.name || "") }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) createChannel.start(page.teamId, page.team.name || "") }
+            FocusOutline {}
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Add channel")
+            Accessible.onPressAction: createChannel.start(page.teamId, page.team.name || "")
         }
         // Search channels.
         Rectangle {
@@ -272,6 +337,7 @@ Rectangle {
                 id: search
                 x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
                 font.family: page.th.font; font.pixelSize: 14; color: page.th.text; clip: true
+                activeFocusOnTab: true
                 Text { visible: !search.text; text: qsTr("Search channels"); font: search.font; color: page.th.pick("#707070", "#ADADAD", "#FFFFFF") }
                 Accessible.role: Accessible.EditableText
                 Accessible.name: qsTr("Search channels")
@@ -285,9 +351,31 @@ Rectangle {
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
             model: page.rows
-            delegate: Rectangle {
+            // One Tab stop (cell_rows.mjs): the keyboard's channel, its
+            // place in the list, and what it is on there.
+            property string at: ""
+            property int atIndex: 0
+            property int col: 0
+            function keyOf(i) { return page.rows[i].id }
+            function rowAt(i) {
+                forceLayout()
+                // (The current row stays made while it's scrolled away.)
+                currentIndex = i
+                positionViewAtIndex(i, ListView.Contain)
+                return itemAtIndex(i)
+            }
+            function emptied() { pills.forceActiveFocus(Qt.OtherFocusReason) }
+            function settle() { CellRows.settled(channelList, focusedItem) }
+            readonly property Item focusedItem: Window.activeFocusItem
+            onFocusedItemChanged: if (CellRows.unsettled(channelList, focusedItem)) Qt.callLater(channelList.settle)
+            activeFocusOnTab: count > 0 || activeFocus
+            keyNavigationEnabled: false
+            highlightMoveDuration: 0
+            // keyboard-group: the arrows go through the rows' cells, Enter and Space press one
+            Keys.onPressed: e => { e.accepted = CellRows.keyPressed(channelList, e, focusedItem, Application.layoutDirection === Qt.RightToLeft, it => it.Accessible.pressAction()) }
+            delegate: ChannelRow {
                 id: row
-                required property var modelData
+                cells: [nameLink, hcFill2, rowMore]
                 width: channelList.width; height: 60.7
                 color: rowHover.hovered ? page.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
                 readonly property bool menuOpen: rowMenu.menu.opened && rowMenu.channel.id === row.modelData.id
@@ -296,6 +384,7 @@ Rectangle {
                 Row {
                     x: 20; y: 12; spacing: 14
                     Text {
+                        id: nameLink
                         textFormat: Text.PlainText
                         text: row.modelData.general ? qsTr("General") : row.modelData.name
                         font.family: page.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
@@ -303,8 +392,12 @@ Rectangle {
                         color: page.th.onFill(row, page.th.text)
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: page.openChannel(row.modelData.id, row.modelData.name) }
+                        FocusOutline { anchors.margins: -2 }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Go to channel")
+                        // (Which one: the arrows go from one to the next.)
+                        Accessible.description: text
+                        Accessible.onPressAction: page.openChannel(row.modelData.id, row.modelData.name)
                     }
                     FluentIcon { visible: !!row.modelData.general; anchors.verticalCenter: parent.verticalCenter; name: "home-20"; size: 16; color: page.th.onFill(row, page.th.text) }
                     // Recommended (14 after the name): #F5F5F5, a #E0E0E0
@@ -350,28 +443,39 @@ Rectangle {
                     border.color: page.th.stroke; border.width: 0.67
                     Text { id: hideText; anchors.centerIn: parent; text: row.modelData.shown === false ? qsTr("Show") : qsTr("Hide"); font.family: page.th.font; font.pixelSize: 12; color: page.th.onFill(hcFill2, page.th.text) }
                     HoverHandler { id: hideHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: Backends.chat.channelAction(row.modelData.shown === false ? "show" : "hide", page.teamId, row.modelData.id, "") }
+                    function flip() { Backends.chat.channelAction(row.modelData.shown === false ? "show" : "hide", page.teamId, row.modelData.id, "") }
+                    TapHandler { onTapped: hcFill2.flip() }
+                    FocusOutline {}
                     Accessible.role: Accessible.Button
                     Accessible.name: hideText.text
+                    Accessible.description: nameLink.text
+                    Accessible.onPressAction: hcFill2.flip()
                 }
                 Rectangle {
                     id: rowMore
                     visible: page.filter !== "deleted"
                     x: parent.width - 12 - 32; y: 18; width: 32; height: 24; radius: 4
                     color: rowMoreHover.hovered ? page.th.hover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: page.th.onFill(rowMore, row.menuOpen ? page.th.brand : page.th.textStrong) }
+                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: page.th.onFill([rowMore, row], row.menuOpen ? page.th.brand : page.th.textStrong) }
                     HoverHandler { id: rowMoreHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler {
-                        onTapped: {
-                            rowMenu.channel = row.modelData
-                            rowMenu.show(rowMore, rowMore.width - rowMenu.menu.implicitWidth, rowMore.height + 5)
-                        }
+                    function openMenu() {
+                        rowMenu.channel = row.modelData
+                        rowMenu.show(rowMore, rowMore.width - rowMenu.menu.implicitWidth, rowMore.height + 5)
                     }
+                    TapHandler { onTapped: rowMore.openMenu() }
+                    FocusOutline {}
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("More section options")
+                    Accessible.description: nameLink.text
+                    Accessible.onPressAction: { rowMore.openMenu(); rowMenu.menu.focusRing = true }
                 }
             }
         }
+    }
+    // A channel's row: what the arrows go to in it, in order.
+    component ChannelRow: Rectangle {
+        required property var modelData
+        required property list<Item> cells
     }
     // A row's channel menu (Teams: the channel menu without posts order or
     // Hide, which the row has).

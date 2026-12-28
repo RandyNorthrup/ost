@@ -4,6 +4,10 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+// (Mri, a singleton of the app's module: a test loads this file from its
+// folder, where only this import finds it as one; qmllint finds it there.)
+import com.ost.desktop // qmllint disable unused-imports
+import "mark_key.mjs" as MarkKey
 
 // Teams' voicemail transfer target (settings-app `rg`, measured on winpc
 // 2026-11-19): with no target, its people picker ("Type a name or number",
@@ -70,14 +74,36 @@ Item {
             for (const p of people.filter(p => exclude.indexOf(Mri.work(p.id)) < 0).slice(0, 8)) out.push({ kind: "person", name: p.name || "", sub: p.sub || "", mri: Mri.work(p.id), oid: p.id })
         return out
     }
-    property int current: 0
-    onTargetMriChanged: { list.close(); field.text = "" }
-    function typeForTest(q) { field.forceActiveFocus(); field.text = q; root.current = 0; root.search(q.trim()); if (q.trim()) list.open() }
+    /// The row Up and Down went to, by its MRI ("": none, the first is shown
+    /// marked): people come in after the number, and a choice is saved at
+    /// once, so Enter takes the one marked, not whoever took its row
+    /// (TASK-1272). Gone, nothing is marked.
+    property string markedMri: ""
+    readonly property int current: markedMri ? MarkKey.at(rows, markedMri, r => r.mri) : 0
+    function move(step) {
+        if (!rows.length) return
+        markedMri = rows[Math.max(0, Math.min(current + step, rows.length - 1))].mri
+    }
+    function enter() {
+        const e = MarkKey.enter(rows, markedMri, r => r.mri)
+        if (!e) return
+        if (e.take !== undefined) { choose(rows[e.take]); return }
+        // (The one marked is gone: the first, announced; a second Enter takes it.)
+        markedMri = rows[0].mri
+        field.Accessible.announce(rows[0].name)
+    }
+    /// The suggestions are asked for: they show once there are some. (The
+    /// list's `visible` bound to its own `opened` ran in a loop.)
+    property bool wanted: false
+    /// The pointer's place the list saw last (MarkKey.moved).
+    property var hoverSeen: null
+    onTargetMriChanged: { wanted = false; field.text = "" }
+    function typeForTest(q) { field.forceActiveFocus(); field.text = q; root.markedMri = ""; root.search(q.trim()); wanted = !!q.trim() }
     function rowsForTest() { return { open: list.opened, rows: rows.map(r => [r.kind, r.name, r.sub || "", r.mri]), list: list.opened ? [list.x, list.y, list.width, list.height] : null } }
     function choose(r) {
         root.picked(r.mri, r.oid, r.kind === "pstn" ? r.name : r.name)
         field.text = ""
-        list.close()
+        root.wanted = false
     }
     // The typed text in bold where it matches the name (Teams' <b>).
     function marked(name) {
@@ -100,13 +126,13 @@ Item {
             x: 12; width: parent.width - (text ? 42 : 24); anchors.verticalCenter: parent.verticalCenter
             font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true
             selectByMouse: true
-            onTextEdited: { root.current = 0; searchDelay.restart(); if (text.trim()) list.open(); else list.close() }
+            onTextEdited: { root.markedMri = ""; searchDelay.restart(); root.wanted = !!text.trim() }
             Text { visible: !field.text; textFormat: Text.PlainText; text: root.placeholder; font: field.font; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
-            Keys.onDownPressed: { if (!list.opened && root.rows.length) list.open(); root.current = Math.min(root.current + 1, root.rows.length - 1) }
-            Keys.onUpPressed: root.current = Math.max(root.current - 1, 0)
-            Keys.onReturnPressed: if (list.opened && root.rows.length) root.choose(root.rows[root.current])
-            Keys.onEnterPressed: if (list.opened && root.rows.length) root.choose(root.rows[root.current])
-            Keys.onEscapePressed: { text = ""; list.close() }
+            Keys.onDownPressed: { if (root.rows.length) root.wanted = true; root.move(1) }
+            Keys.onUpPressed: root.move(-1)
+            Keys.onReturnPressed: if (list.opened) root.enter()
+            Keys.onEnterPressed: if (list.opened) root.enter()
+            Keys.onEscapePressed: { text = ""; root.wanted = false }
             Accessible.role: Accessible.EditableText
             Accessible.name: root.accessibleName
         }
@@ -115,7 +141,11 @@ Item {
         Popup {
             id: list
             y: box.height; width: box.width; padding: 4
-            visible: opened && root.rows.length > 0
+            visible: root.wanted && root.rows.length > 0
+            // (Closed by a press outside, not for want of people to show.)
+            onClosed: if (root.rows.length > 0) root.wanted = false
+            // (Where the pointer went while it was shut, the list didn't see.)
+            onAboutToShow: root.hoverSeen = null
             closePolicy: Popup.CloseOnPressOutsideParent | Popup.CloseOnEscape
             background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
             contentItem: Column {
@@ -165,7 +195,16 @@ Item {
                             font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
                             color: root.th.onFill(row, root.th.textSecondary)
                         }
-                        HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) root.current = row.index }
+                        HoverHandler {
+                            id: rowHover; cursorShape: Qt.PointingHandCursor
+                            // (Only the pointer's own move marks: not a row
+                            // made or shown under it.)
+                            onPointChanged: {
+                                const p = point.scenePosition
+                                if (hovered && MarkKey.moved(root.hoverSeen, p)) root.markedMri = row.modelData.mri
+                                root.hoverSeen = p
+                            }
+                        }
                         TapHandler { onTapped: root.choose(row.modelData) }
                         Accessible.role: Accessible.ListItem
                         Accessible.name: row.modelData.name + (row.modelData.kind === "pstn" ? ", " + qsTr("External") : "")

@@ -9,8 +9,10 @@ import com.ost.desktop
 // reads, exports and imports a compose box, finds a received message's
 // inline code and its lines' baselines, and fills, reads and places the
 // chips of a plain-text box; KeyTyper (src/webengine.cpp) types into a
-// text field, drags across an area and hovers and clicks. GLUE ok / FAIL
-// lines; exits 0 when every check passes.
+// text field, drags across an area and hovers and clicks. A component that
+// fails once this file has loaded doesn't end the run, as a top-level file
+// that doesn't load does (src/native.cpp's ost_quit_on_load_failure,
+// TASK-1137). GLUE ok / FAIL lines; exits 0 when every check passes.
 Window {
     id: win
     width: 640; height: 480; visible: true
@@ -52,6 +54,7 @@ Window {
         }
     }
     KeyTyper { id: typer }
+    Loader { id: failsLater }
 
     function richText() {
         // ost_rich_apply, ost_rich_state, ost_rich_export.
@@ -105,6 +108,7 @@ Window {
         onTriggered: {
             switch (win.step++) {
             case 0:
+                failsLater.source = "qrc:/qt/qml/com/ost/desktop/qml/NotInTheApp.qml"
                 win.richText()
                 win.chipBoxes()
                 win.receivedText(0)
@@ -114,6 +118,8 @@ Window {
                 typer.typeText("abc\bd e")
                 break
             case 1: {
+                // (Reached at all: the run went on after it.)
+                win.check("a component that fails later", failsLater.status === Loader.Error, failsLater.status)
                 check("type keys", input.text === "abd e", JSON.stringify(input.text))
                 win.receivedText(1)
                 // ost_mouse_drag: press, moves, release, over about 360 ms.

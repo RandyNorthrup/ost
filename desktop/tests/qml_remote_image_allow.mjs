@@ -66,6 +66,7 @@ export const REMOTE_IMAGE_ALLOW = [
   { file: "PreJoin.qml", id: "8aafdef421", why: THEME }, // win.themeBackground
   { file: "PreJoin.qml", id: "6aa2efdc73", why: THEME + "; else the bundled logo" }, // win.themeLogo || "../assets/logo.png"
   { file: "PreviewBody.qml", id: "801582dd03", why: "drive preview streamed to a local file" }, // root.preview.path
+  { file: "PreviewBody.qml", id: "85fc3600dc", why: "PdfPages.pages: \"image://pdfpage/<document>/\", OST's own provider (src/pdf_pages.rs), then the page's index" }, // pdf.pages + parent.index
   { file: "ProfilePictureDialog.qml", id: "64437319bd", why: PICKED }, // root.chosen
   { file: "RecapCard.qml", id: "fd99f26f46", why: "thumb_local: " + CACHE }, // root.recs[0].thumb_local
   { file: "SearchSuggest.qml", id: "ee1ceb2e20", why: "Backends.core.cardImage (backend.cardImage) inside the block" }, // { ... Backends.core.cardImage(a...) }

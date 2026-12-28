@@ -20,13 +20,18 @@ Item {
     // backends through the Backends registry (their stand-ins record the
     // calls: no chat may be opened).
     Ost.Theme { id: theme }
-    Backend { id: backend; userMri: "8:orgid:me" }  // (Avatar still reads it by name.)
+    Backend {
+        id: backend
+        userMri: "8:orgid:me"
+        mockReturns: ({ regionalFormatsJson: JSON.stringify({ shortTime: "h:mm AP", longTime: "h:mm:ss AP", shortDate: "M/d/yyyy", longDate: "dddd, MMMM d, yyyy", longDateNoYear: "dddd, MMMM d" }) })
+    }
     ChatBackend { id: chatMock; currentChatId: "19:open@thread.v2" }
     AppHostBackend { id: hostMock }
     Component.onCompleted: {
         Backends.core = backend
         Backends.chat = chatMock
         Backends.appHost = hostMock
+        barMade.active = true
     }
     // The cards' sender's chat backend: the quick sends, each answered by
     // the test.
@@ -51,7 +56,14 @@ Item {
         onFailed: (mri, name, text) => told = told.concat([["failed", mri, text]])
         onRefused: (mri, name, text, why) => told = told.concat([["refused", mri, text, why]])
     }
-    Ost.TitleBar { id: bar; width: root.width; quickSender: sender }
+    // (Made once the registry has its backends, as in the app, where each
+    // backend is in it from its construction on.)
+    Loader {
+        id: barMade
+        active: false
+        sourceComponent: Ost.TitleBar { width: root.width; quickSender: sender }
+    }
+    readonly property Ost.TitleBar bar: barMade.item as Ost.TitleBar
 
     TestCase {
         name: "TitleBarSlashChat"

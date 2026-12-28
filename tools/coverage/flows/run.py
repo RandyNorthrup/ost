@@ -6,6 +6,7 @@
 Each flow is a directory with:
   routes.json  the mock services' answers for it (ost-mock-services' format),
                added after common-routes.json's (a flow's route wins);
+  seed/        files the profile starts with, if any (state/ost/…, cache/ost/…);
   steps.txt    what to do and check, one step a line ('#' comments):
                  timeout <secs>         the flow's own time limit, from the app's start
                                         through its last step (default 120); a flow over it
@@ -13,6 +14,10 @@ Each flow is a directory with:
                  log <targets>          more of the app's log for this flow (RUST_LOG
                                         directives added to the run's, such as
                                         teams_cli::api::chat_sync=info). Before the others.
+                 like <flow>…           these flows' routes and seed/ too, before its own
+                                        (its own win). Before the others.
+                 noseed                 nobody is signed in: the app starts at the sign-in
+                                        page. Before the others.
                  wait <secs> <regex>    until the app's log has a line matching it
                  rc <command>           a harness command (desktop/qml/HarnessTimers.qml:
                                         "js <expression>" logs "RC js <its JSON>")
@@ -24,15 +29,21 @@ Each flow is a directory with:
                                         tools/mock-services/trouter.rs): <file> (in the
                                         flow) is {"path": "messaging", "body": …}; the app
                                         must confirm its delivery (200) within <secs>
-                 request <METHOD> <url prefix> [<text the body has>]
+                 request <METHOD> <url prefix> [<text the body has>[ ... <text>]…]
                                         checked once the app has quit: the mock
-                                        services were sent such a request.
+                                        services were sent such a request (one body with
+                                        all the texts, in any order).
                  norequest <METHOD> <url prefix>
                                         checked once the app has quit: no such request was
                                         sent
                  requests <METHOD> <url prefix> <==|<=|>=> <N>
                                         checked once the app has quit: how many such
                                         requests were sent (TASK-0849: request counts)
+                 after <min> <max> <METHOD> <url prefix> <METHOD> <url prefix>
+                                        checked once the app has quit: the last request
+                                        like the first pair came <min> to <max> seconds
+                                        after the first request like the second pair (a
+                                        read that waits for a throttle's end, say)
                  nolog <regex>          checked once the app has quit: no line of the app's
                                         log matches it
                  phase <name>           the mock services' routes for that phase answer from now
@@ -41,9 +52,16 @@ Each flow is a directory with:
                  restart                quit the app through the harness (its profile written)
                                         and start it again on the same profile and mock
                                         services, as a user reopening it
+                 once <METHOD> <url prefix>
+                                        checked once the app has quit: no such request was
+                                        sent twice (the same address, query and all)
                  samequery <METHOD> <url prefix> <query name>
                                         checked once the app has quit: such requests were sent
                                         more than once, all with the same value for that name
+                 files <secs> <pattern> == <JSON>
+                                        the rights of the files matching the shell pattern, in
+                                        their names' order (["0600"]; [] for none), asked again
+                                        until they are that JSON
                In a step, {work} is the flow's own folder (the app's downloads go to its
                downloads/, XDG_DOWNLOAD_DIR).
 
@@ -65,6 +83,7 @@ profile joins the unit tests' (the harness's --rc-commands is added last).
 """
 
 import argparse
+import glob
 import json
 import os
 import re
@@ -109,8 +128,10 @@ class Flow:
         self.wanted = []
         self.unwanted = []
         self.counted = []
+        self.spaced = []
         self.unlogged = list(ALWAYS_UNLOGGED)
         self.same = []
+        self.once = []
         self.pushes = 0
         self.steps = self.read_steps()
         first = self.steps[0][1].split() if self.steps else []
@@ -120,11 +141,19 @@ class Flow:
         else:
             self.timeout = DEFAULT_TIMEOUT
         self.log_targets = ""
-        while self.steps and self.steps[0][1].split()[0] == "log":
-            self.log_targets += "," + self.steps[0][1].split(" ", 1)[1].strip()
+        self.signed_in = True
+        self.folders = [path]  # whose routes and seed/ it takes, its own last
+        while self.steps and self.steps[0][1].split()[0] in ("log", "like", "noseed"):
+            word, _, rest = self.steps[0][1].partition(" ")
+            if word == "log":
+                self.log_targets += "," + rest.strip()
+            elif word == "like":
+                self.folders[-1:-1] = [os.path.join(HERE, name) for name in rest.split()]
+            else:
+                self.signed_in = False
             self.steps = self.steps[1:]
-        if any(line.split()[0] in ("timeout", "log") for _, line in self.steps):
-            raise FlowFailed("timeout and log go first in steps.txt")
+        if any(line.split()[0] in ("timeout", "log", "like", "noseed") for _, line in self.steps):
+            raise FlowFailed("timeout, log, like and noseed go first in steps.txt")
         self.deadline = None
 
     def read_steps(self):
@@ -158,13 +187,14 @@ class Flow:
 
     def start(self):
         routes = json.load(open(os.path.join(HERE, "common-routes.json")))
-        routes += json.load(open(os.path.join(self.path, "routes.json")))
+        for folder in self.folders:
+            routes += json.load(open(os.path.join(folder, "routes.json")))
+            # (files a flow's routes name stay relative to the flow)
+            for f in os.listdir(folder):
+                if f.endswith(".json") and f != "routes.json":
+                    shutil.copy(os.path.join(folder, f), self.dir)
         merged = os.path.join(self.dir, "routes.json")
         json.dump(routes, open(merged, "w"))
-        # (files a flow's routes name stay relative to the flow)
-        for f in os.listdir(self.path):
-            if f.endswith(".json") and f != "routes.json":
-                shutil.copy(os.path.join(self.path, f), self.dir)
         self.mock_proc = subprocess.Popen(
             [self.mock, "serve", merged, self.state],
             stdout=open(os.path.join(self.dir, "mock.log"), "w"),
@@ -177,7 +207,11 @@ class Flow:
         else:
             raise FlowFailed("the mock services didn't start")
         env = self.env()
-        subprocess.run([self.mock, "seed"], env=env, check=True)
+        if self.signed_in:
+            subprocess.run([self.mock, "seed"], env=env, check=True)
+        for folder in self.folders:
+            if os.path.isdir(os.path.join(folder, "seed")):
+                shutil.copytree(os.path.join(folder, "seed"), self.dir, dirs_exist_ok=True)
         env.update(
             OST_MOCK_SERVICES=open(os.path.join(self.state, "addr")).read().strip(),
             OST_MOCK_SERVICES_CA=os.path.join(self.state, "ca.pem"),
@@ -294,6 +328,17 @@ class Flow:
         self.left(secs)
         raise FlowFailed(f"{expression} was {got}, not {want}, after {secs}s")
 
+    def files(self, secs, want, pattern):
+        """The rights of the files matching `pattern`, until they are `want`."""
+        end = time.time() + self.left(secs)
+        while True:
+            got = [f"{os.lstat(p).st_mode & 0o7777:04o}" for p in sorted(glob.glob(pattern)) if os.path.lexists(p)]
+            if got == want:
+                return
+            if time.time() >= end:
+                raise FlowFailed(f"files {pattern}: {got}, not {want}, after {secs}s")
+            time.sleep(0.25)
+
     def trouter_log(self):
         """The mock Trouter's records so far: only whole lines (a record the
         mock is still writing is read at the next poll)."""
@@ -348,6 +393,12 @@ class Flow:
                     if not sep:
                         raise FlowFailed("expect needs '<expression> == <JSON>'")
                     self.expect(float(secs), want.strip(), expression.strip())
+                elif word == "files":
+                    secs, _, check = rest.partition(" ")
+                    pattern, sep, want = check.rpartition(" == ")
+                    if not sep:
+                        raise FlowFailed("files needs '<pattern> == <JSON>'")
+                    self.files(float(secs), json.loads(want), pattern.strip())
                 elif word == "rc":
                     self.send(rest)
                 elif word == "sleep":
@@ -364,12 +415,17 @@ class Flow:
                     if op not in ("==", "<=", ">="):
                         raise FlowFailed(f"requests: unknown comparison {op!r}")
                     self.counted.append((method, prefix, op, int(n)))
+                elif word == "after":
+                    low, high, method, prefix, other, first = rest.split(" ")
+                    self.spaced.append((float(low), float(high), (method, prefix), (other, first)))
                 elif word == "nolog":
                     self.unlogged.append(rest)
                 elif word == "phase":
                     open(os.path.join(self.state, f"phase-{rest.strip()}"), "w").close()
                 elif word == "restart":
                     self.restart()
+                elif word == "once":
+                    self.once.append(rest.split(" "))
                 elif word == "samequery":
                     self.same.append(rest.split(" ", 2))
                 else:
@@ -397,8 +453,9 @@ class Flow:
         for want in self.wanted:
             method, prefix = want[0], want[1]
             body = want[2] if len(want) > 2 else None
+            texts = body.split(" ... ") if body else []
             if not any(
-                r["method"] == method and r["url"].startswith(prefix) and (body is None or body in r["body"])
+                r["method"] == method and r["url"].startswith(prefix) and all(t in r["body"] for t in texts)
                 for r in sent
             ):
                 raise FlowFailed(
@@ -410,6 +467,11 @@ class Flow:
             hit = next((r for r in sent if r["method"] == method and r["url"].startswith(prefix)), None)
             if hit:
                 raise FlowFailed(f"norequest: {method} {hit['url'][:200]} was sent")
+        for method, prefix in self.once:
+            urls = [r["url"] for r in sent if r["method"] == method and r["url"].startswith(prefix)]
+            again = sorted({f"{urls.count(u)} {u[:200]}" for u in urls if urls.count(u) > 1})
+            if again:
+                raise FlowFailed(f"once: {method} sent more than once: {'; '.join(again)}")
         for method, prefix, name in self.same:
             values = [
                 urllib.parse.parse_qs(urllib.parse.urlsplit(r["url"]).query).get(name, [""])[0]
@@ -424,6 +486,18 @@ class Flow:
             got = sum(1 for r in sent if r["method"] == method and r["url"].startswith(prefix))
             if not {"==": got == n, "<=": got <= n, ">=": got >= n}[op]:
                 raise FlowFailed(f"requests: {got} {method} {prefix} sent, wanted {op} {n}")
+        for low, high, later, first in self.spaced:
+            a, b = (
+                [r["ms"] for r in sent if r["method"] == method and r["url"].startswith(prefix)]
+                for method, prefix in (later, first)
+            )
+            if not a or not b:
+                raise FlowFailed(f"after: {len(a)} {' '.join(later)} and {len(b)} {' '.join(first)} sent")
+            secs = (a[-1] - b[0]) / 1000
+            if not low <= secs <= high:
+                raise FlowFailed(
+                    f"after: {' '.join(later)} came {secs:.1f}s after {' '.join(first)}, wanted {low:g} to {high:g}"
+                )
         for regex in self.unlogged:
             pat = re.compile(regex)
             hit = next((line for line in self.lines() if pat.search(line)), None)

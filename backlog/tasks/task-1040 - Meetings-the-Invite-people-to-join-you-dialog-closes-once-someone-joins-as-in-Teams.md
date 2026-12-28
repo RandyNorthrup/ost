@@ -7,7 +7,7 @@ status: To Do
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-23T23:27:00Z'
-updated_date: '2026-12-25T22:31:00Z'
+updated_date: '2026-12-27T01:30:00Z'
 labels:
   - parity
   - desktop
@@ -29,3 +29,13 @@ OST opens "Invite people to join you" (Copy meeting link / Add participants / Sh
 - [ ] #3 Opened again from the call bar while others are in, it behaves as Teams' does
 - [ ] #4 Tests with a drill, and one live meeting where a second account joins while the dialog is up
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Read in the code of Teams 26334.1703.5459.7547 on 2026-12-27 (file and character position; nothing tried live).
+- Opens by itself: once per call, for the organizer of a Meet now, when nobody else is connecting, connected, on hold or in the lobby; not when casting and not on a content-only screen. (552128-d7ef93ad84d34617.js, 155186; the setting for it is on in the production configuration.)
+- When someone joins: in a normal call window nothing closes it. The dialog's own rule asks for "nobody else in the call" only on a screen that can't be operated (a room's display). (share-meeting-invite-dialog-61ecf46409ef7059.js, 26546 to 29400; config-prod-f36e33779b121485.js, 201286.)
+- What closes it: its close button, Escape, a click outside it, and Add participants, which opens the People pane. (Same file, 11205.) OST's InviteDialog.qml closes on Escape, a click outside and Add participants too.
+- So by the code OST's dialog staying open when somebody joins is what Teams does. Not covered by reading: a server-side setting that differs for a tenant, and the live look #1 and #4 ask for.
+<!-- SECTION:NOTES:END -->

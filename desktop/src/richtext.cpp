@@ -984,8 +984,10 @@ struct ListWriter
             if (!numbered(list)) {
                 out += QStringLiteral("<ul>");
             } else {
-                const int n = qMax(1, list->format().start()) + qMax(0, list->itemNumber(block));
-                out += n > 1 ? QStringLiteral("<ol start=\"%1\">").arg(n) : QStringLiteral("<ol>");
+                // (0 is a start of its own; Qt's formats have 1 when none was given.)
+                const int first = list->format().start();
+                const int n = (first < 0 ? 1 : first) + qMax(0, list->itemNumber(block));
+                out += n != 1 ? QStringLiteral("<ol start=\"%1\">").arg(n) : QStringLiteral("<ol>");
             }
             open.append({list, depth});
         }
@@ -1226,8 +1228,8 @@ struct Importer
                                         : depth == 2 ? QTextListFormat::ListCircle
                                         : depth >= 3 ? QTextListFormat::ListSquare
                                                      : QTextListFormat::ListDisc);
-                    if (ol && b.value(QStringLiteral("start")).toInt() > 1)
-                        lf.setStart(b.value(QStringLiteral("start")).toInt());
+                    if (ol)
+                        lf.setStart(b.value(QStringLiteral("start")).toInt(1));
                     lists.insert(id, cur.createList(lf));
                 }
             } else if (kind == u"h" && level >= 1 && level <= 3) {
@@ -1264,6 +1266,86 @@ struct Importer
     }
 };
 
+// Qt's HTML import (an edit's setHtml) starts what follows a table in a
+// block of its own and leaves the empty one insertTable() made after the
+// table: one more empty line at each edit (TASK-1180). It goes, from the
+// tables put in at a..b, unless Qt needs it there: before another table and
+// at the end of the document or of a cell, where it is the only place to
+// type. Only that block has no text at all and follows a table directly; an
+// empty line of the message holds a no-break space, as Teams sends it, and
+// one that was in the box already starts at b.
+void dropTableGaps(QTextCursor &c, QTextDocument *doc, int a, int b)
+{
+    // Qt marks a table's end with U+FDD1, and with U+FDD0 where another
+    // table or cell begins.
+    const QChar tableEnd(0xfdd1);
+    for (QTextBlock blk = doc->findBlock(a); blk.isValid() && blk.position() < b; blk = blk.next()) {
+        const int at = blk.position();
+        const QTextBlock next = blk.next();
+        if (blk.length() != 1 || at == 0 || doc->characterAt(at - 1) != tableEnd
+            || doc->characterAt(at) != QChar::ParagraphSeparator || !next.isValid() || blk.textList())
+            continue;
+        c.setPosition(at);
+        c.deleteChar();
+        // What follows moved back by the deleted block; so does the end of
+        // what was put in, or the loop would go on into the text after it
+        // (a message given back in front of what was typed).
+        --b;
+        blk = c.block();
+    }
+}
+
+// Qt's HTML import keeps a <blockquote> as its first block's quote level
+// (QTextFormat::BlockQuoteLevel) and as the margins of every block in it
+// (40 px each side a level; the level isn't on the second paragraph on), but
+// the box's quote is its own mark, which its export and its quote look go
+// by: an edited message went out without its quotes (TASK-1255). Each block
+// put in at a..b with a quote level becomes the box's quote, as the Quote
+// button makes one, and so do the blocks right after it with the margins of
+// a quote level met since (both sides, as no other block Qt makes has them).
+// The box has one quote level: a quote inside one becomes part of it, and
+// quotes right after each other become one, as a draft's do. True if there
+// was one.
+bool markImportedQuotes(QTextCursor &c, QTextDocument *doc, int a, int b)
+{
+    bool any = false;
+    // The margins of the quote levels met since this run of quoted blocks
+    // began (a quote inside a quote has its own; a line of the outer one
+    // after it has the outer one's again).
+    QList<QPair<qreal, qreal>> run;
+    for (QTextBlock blk = doc->findBlock(a); blk.isValid() && blk.position() < b; blk = blk.next()) {
+        QTextBlockFormat bf = blk.blockFormat();
+        const QPair<qreal, qreal> margins(bf.leftMargin(), bf.rightMargin());
+        if (bf.intProperty(QTextFormat::BlockQuoteLevel) > 0) {
+            if (margins.first > 0 && margins.second > 0 && !run.contains(margins))
+                run.append(margins);
+        } else if (!run.contains(margins)) {
+            run.clear();
+            continue;
+        }
+        bf.clearProperty(QTextFormat::BlockQuoteLevel);
+        bf.setProperty(QuoteBlock, true);
+        c.setPosition(blk.position());
+        c.setBlockFormat(bf);
+        any = true;
+    }
+    return any;
+}
+
+// HTML Qt's import just put in at a..b, as the box's own: its quotes the
+// box's (with the quote look's margins for Qt's 40 px; no position moves),
+// then the empty lines Qt adds after tables gone. One undo takes this back
+// with the import.
+void fixImported(QTextDocument *doc, int a, int b)
+{
+    QTextCursor c(doc);
+    c.joinPreviousEditBlock();
+    if (markImportedQuotes(c, doc, a, b))
+        normalize(doc);
+    dropTableGaps(c, doc, a, b);
+    c.endEditBlock();
+}
+
 // Apply one of the formatting bar's commands to a..b. a and b are QML's
 // selection, which can be stale (the text changed under it): both are
 // clamped into the document first, so no command lands at the start
@@ -1273,6 +1355,11 @@ void applyOp(QTextDocument *doc, int a, int b, const QString &op, const QString 
     const int last = doc->characterCount() - 1;
     a = qBound(0, a, last);
     b = qBound(0, b, last);
+    if (op == u"imported") {
+        // (Before the edit block and the block formats the commands set.)
+        fixImported(doc, a, b);
+        return;
+    }
     QTextCursor c = selection(doc, a, b);
     QTextCursor blocks(doc);
     blocks.setPosition(qMin(a, b));
@@ -2203,14 +2290,85 @@ void ensureTestApp()
 } // namespace
 
 // For src/rich_text.rs's tests: `html` put in as an edit puts a message in
-// the box (Qt's HTML import, as ComposeBox's setHtml), then exported as the
-// message's HTML (TASK-1171).
-extern "C" char *ost_rich_test_edit_html(const char *html_utf8) noexcept
+// the box (Qt's HTML import, then "imported", as ComposeBox's setHtml),
+// then exported as the message's HTML (TASK-1171). `undone`: one undo and a
+// redo first, or "" when that undo doesn't empty the box again (TASK-1180).
+extern "C" char *ost_rich_test_edit_html(const char *html_utf8, bool undone) noexcept
 {
     ensureTestApp();
     QTextDocument doc;
     QTextCursor(&doc).insertHtml(QString::fromUtf8(html_utf8));
+    applyOp(&doc, 0, doc.characterCount(), QStringLiteral("imported"), QString());
+    if (undone) {
+        doc.undo();
+        if (!doc.isEmpty())
+            return dup(QString());
+        doc.redo();
+    }
     return dup(documentHtml(&doc));
+}
+
+// For src/rich_text.rs's tests: what was typed in the box (a one-cell table
+// holding "x", an empty line after it, then "mine"), with `html` put in front
+// of it as ComposeBox's insertHtmlAt(0, html) does (Qt's HTML import, then
+// "imported" over what it put in), exported as the message's HTML.
+extern "C" char *ost_rich_test_prepend_html(const char *html_utf8) noexcept
+{
+    ensureTestApp();
+    QTextDocument doc;
+    QTextCursor c(&doc);
+    c.insertTable(1, 1);
+    c.insertText(QStringLiteral("x"));
+    c.movePosition(QTextCursor::End);
+    c.insertBlock();
+    c.insertText(QStringLiteral("mine"));
+    const int before = doc.characterCount();
+    QTextCursor(&doc).insertHtml(QString::fromUtf8(html_utf8));
+    applyOp(&doc, 0, doc.characterCount() - before, QStringLiteral("imported"), QString());
+    return dup(documentHtml(&doc));
+}
+
+// For src/rich_text.rs's tests: `html` put in as an edit puts a message in
+// the box (Qt's HTML import, then "imported", as ComposeBox's setHtml), then
+// `steps` (';' between them) done as the box does them, and the document
+// read: JSON {html (exported as the message's HTML), empty}. A step:
+// "start" or "end" (the cursor), "enter" (Enter as ComposeBox's: on an
+// empty quote line it leaves the quote, else a new line in the block's
+// format), "type:<text>", "quote" (the Quote button at the cursor),
+// "undo" or "redo" (TASK-1255).
+extern "C" char *ost_rich_test_edit_steps(const char *html_utf8, const char *steps_utf8) noexcept
+{
+    ensureTestApp();
+    QTextDocument doc;
+    QTextCursor(&doc).insertHtml(QString::fromUtf8(html_utf8));
+    applyOp(&doc, 0, doc.characterCount(), QStringLiteral("imported"), QString());
+    QTextCursor cur(&doc);
+    cur.movePosition(QTextCursor::End);
+    const QString steps = QString::fromUtf8(steps_utf8);
+    for (const QString &step : steps.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+        if (step == u"start") {
+            cur.movePosition(QTextCursor::Start);
+        } else if (step == u"end") {
+            cur.movePosition(QTextCursor::End);
+        } else if (step == u"enter") {
+            if (cur.block().blockFormat().boolProperty(QuoteBlock) && cur.block().length() <= 1)
+                applyOp(&doc, cur.position(), cur.position(), QStringLiteral("quote"), QString());
+            else
+                cur.insertBlock();
+        } else if (step.startsWith(u"type:")) {
+            cur.insertText(step.mid(5));
+        } else if (step == u"quote") {
+            applyOp(&doc, cur.position(), cur.position(), QStringLiteral("quote"), QString());
+        } else if (step == u"undo") {
+            doc.undo();
+        } else if (step == u"redo") {
+            doc.redo();
+        }
+    }
+    QJsonObject o;
+    o.insert(QStringLiteral("html"), documentHtml(&doc));
+    o.insert(QStringLiteral("empty"), doc.isEmpty());
+    return dup(QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)));
 }
 
 // For src/rich_text.rs's tests: a document of `text`'s paragraphs (one per

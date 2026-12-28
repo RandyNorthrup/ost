@@ -14,6 +14,10 @@ use teams_cli::calling::webrtc_audio::Reoffer;
 pub(crate) enum ReofferStep<S> {
     /// Our screen: start the share that waited; sharing shows on.
     StartShare(S),
+    /// The call takes our screen, but the share that waited is gone (our
+    /// hold ended it, TASK-1220): nothing starts, sharing shows off, and
+    /// the call is told, or its sharing line stays open with nothing on it.
+    ShareGone,
     /// Our camera: start it; camera shows on (one that doesn't start counts
     /// as Teams counts a busy camera: `camera_start_failed`).
     StartCamera,
@@ -31,7 +35,10 @@ pub(crate) enum ReofferStep<S> {
 pub(crate) fn reoffer_step<S>(reoffer: Reoffer, taken: bool, share: Option<S>) -> ReofferStep<S> {
     match (reoffer, taken, share) {
         (Reoffer::Share(true), true, Some(share)) => ReofferStep::StartShare(share),
-        (Reoffer::Share(true), _, _) => ReofferStep::Refused("The call didn't take your screen"),
+        (Reoffer::Share(true), true, None) => ReofferStep::ShareGone,
+        (Reoffer::Share(true), false, _) => {
+            ReofferStep::Refused("The call didn't take your screen")
+        }
         (Reoffer::Share(false), _, _) => ReofferStep::Show(None, Some(false)),
         (Reoffer::Camera(true), true, _) => ReofferStep::StartCamera,
         (Reoffer::Camera(true), false, _) => {
@@ -213,11 +220,12 @@ pub(crate) fn same_lobby_meeting(switch: &str, call: &[&str]) -> bool {
     !switch.is_empty() && call.contains(&switch)
 }
 
-/// What the admission tells the meeting of our mute: muted, told again
-/// (TASK-1131); after the lobby's switch changed it, as it is either way
-/// (Codex on #979); else nothing (the join told it).
-pub(crate) fn admission_tell(muted: bool, lobby_switched: bool) -> Option<bool> {
-    (muted || lobby_switched).then_some(muted)
+/// What the admission tells the meeting of our mute: as it is, on or off,
+/// whatever changed it in the lobby (TASK-1131, TASK-1320). Not an open mic
+/// while the meeting has us muted (`server_muted`): that would ask the
+/// meeting to unmute us, which only a click does.
+pub(crate) fn admission_tell(muted: bool, server_muted: bool) -> Option<bool> {
+    (muted || !server_muted).then_some(muted)
 }
 
 /// [`LobbyMic`] for the lobby's switch of the meeting `switch` set to
@@ -466,14 +474,22 @@ mod tests {
     fn a_reoffers_answer_starts_what_the_call_took_and_shows_the_rest() {
         use ReofferStep::*;
         // Our screen: the share that waited starts only when the call took
-        // it; without one waiting, or not taken, it's refused.
+        // it; not taken, it's refused. Taken with none waiting any more (our
+        // hold ended it), nothing starts and the call is told.
         assert_eq!(
             reoffer_step(Reoffer::Share(true), true, Some(7)),
             StartShare(7)
         );
         let screen = Refused("The call didn't take your screen");
-        assert_eq!(reoffer_step(Reoffer::Share(true), true, None::<u8>), screen);
+        assert_eq!(
+            reoffer_step(Reoffer::Share(true), true, None::<u8>),
+            ShareGone
+        );
         assert_eq!(reoffer_step(Reoffer::Share(true), false, Some(7)), screen);
+        assert_eq!(
+            reoffer_step(Reoffer::Share(true), false, None::<u8>),
+            screen
+        );
         // Sharing off shows off, taken or not (a share waiting is let go).
         assert_eq!(
             reoffer_step(Reoffer::Share(false), false, Some(7)),
@@ -774,15 +790,28 @@ mod tests {
         }
     }
 
-    // TASK-1131 told a muted join again at its admission; after the lobby's
-    // switch changed the mute, it is told as it is, unmuted too, else the
-    // others could keep the join's "muted" (Codex on #979).
+    // TASK-1131 told a muted join again at its admission. TASK-1320: the
+    // mute is told as it is, unmuted too, whatever changed it in the lobby
+    // (its switch, a shortcut, a Yes to the recording question), else the
+    // others could keep the lobby's. An open mic isn't told while the
+    // meeting has us muted: that request asks it to unmute us.
     #[test]
-    fn the_admission_tells_the_mute_the_lobby_switch_left() {
+    fn the_admission_tells_the_mute_as_it_is() {
         assert_eq!(admission_tell(true, false), Some(true));
-        assert_eq!(admission_tell(false, false), None);
-        assert_eq!(admission_tell(false, true), Some(false));
+        assert_eq!(admission_tell(false, false), Some(false));
         assert_eq!(admission_tell(true, true), Some(true));
+        assert_eq!(admission_tell(false, true), None);
+        // The call's own two, asked where it is let in.
+        let backend = include_str!("backend.rs");
+        let admitted = &backend[backend
+            .find("call.admit_from_lobby(&update);\n                // The meeting's own facts")
+            .unwrap()..];
+        let admitted = &admitted[..admitted.find("            _ => None,").unwrap()];
+        assert!(
+            admitted.contains("admission_tell(call.is_muted(), call.is_server_muted())")
+                && admitted.contains("call.publish_mute_request(muted)"),
+            "{admitted}"
+        );
     }
 
     // The lobby's switch takes a click's own work (recording consent, the
@@ -901,16 +930,22 @@ mod tests {
             shown.contains("self.outgoing.as_ref().map(|c| c.mic_shut(hold))"),
             "a transfer from a placed call: {shown}"
         );
-        let carry = &backend[backend.find("let hold = slot.own_hold_counts();").unwrap()..];
-        let carry = &carry[..carry.find(".then(").unwrap()];
+        let handover = include_str!("call_handover_logic.rs");
+        let carry = &handover[handover.find("let hold = slot.own_hold_counts();").unwrap()..];
+        let carry = &carry[..carry.find("\n}\n").unwrap()];
         assert!(
-            carry.contains("replaced_active.as_ref().map(|c| c.mic_shut(hold))"),
+            carry.contains("replaced.active.as_ref().map(|c| c.mic_shut(hold))"),
             "a replacement of an answered call: {carry}"
         );
         assert!(
-            carry.contains("replaced_outgoing.as_ref().map(|c| c.mic_shut(hold))"),
+            carry.contains("replaced.outgoing.as_ref().map(|c| c.mic_shut(hold))"),
             "a replacement of a placed call: {carry}"
         );
+        // on_call_event applies it, before the replacement rings.
+        let at = backend
+            .find("call_handover_logic::carry_over(&mut slot, &replaced, &call);")
+            .expect("the replacement carries the mic over");
+        assert!(backend[at..].contains("call_handover_logic::ring_replacement(&mut slot, call);"));
         let own = &backend[backend
             .find("    fn own_hold_counts(&self) -> bool {")
             .unwrap()..];

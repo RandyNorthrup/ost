@@ -209,14 +209,14 @@ async fn send_shares_with_people_and_reports_sharepoints_error() {
         "POST",
         &prefix,
         200,
-        json!({"d": {"ErrorMessage": "Couldn't send the invitation."}}),
+        json!({"d": {"ErrorMessage": "Couldn't send the invitation.", "StatusCode": -7}}),
     );
+    let e = send(&item(host), &[], false, "").await.unwrap_err();
+    assert_eq!(e.to_string(), "Couldn't send the invitation.");
+    // (The log: no words of SharePoint's.)
     assert_eq!(
-        send(&item(host), &[], false, "")
-            .await
-            .unwrap_err()
-            .to_string(),
-        "Couldn't send the invitation."
+        crate::api::client::log_error(&e, 200),
+        "SharePoint refused: -7"
     );
     // A reply without "d" is read as it is.
     server.json("POST", &prefix, 200, json!({"ErrorMessage": ""}));

@@ -275,14 +275,15 @@ impl qobject::FilesBackend {
                 .as_str(),
         ));
         let qt = self.qt_thread();
+        // (Held from the click on: account_restart::download.)
+        let work = crate::account_restart::download(async move {
+            let client = TeamsClient::new().await?;
+            let bytes = api::video_clips::playable(&client, &url, None, None).await?;
+            let saved = api::files::save_unique(&dir, CLIP_DOWNLOAD_NAME, &bytes)?;
+            anyhow::Ok(place_download(saved, target.as_deref()))
+        });
         runtime().spawn(async move {
-            let result = async {
-                let client = TeamsClient::new().await?;
-                let bytes = api::video_clips::playable(&client, &url, None, None).await?;
-                let saved = api::files::save_unique(&dir, CLIP_DOWNLOAD_NAME, &bytes)?;
-                anyhow::Ok(place_download(saved, target.as_deref()))
-            }
-            .await;
+            let result = work.await;
             let msg = match result {
                 Ok(path) => tr("Saved %1 to %2")
                     .replace(
@@ -514,7 +515,7 @@ impl qobject::FilesBackend {
                             .set_channel_files_json(QString::from(v.to_string().as_str()));
                     }
                     Err(e) if op == "shortcut" => {
-                        tracing::warn!("Add shortcut to OneDrive: {}", short_error(&e));
+                        files_logic::log_failure("Add shortcut to OneDrive", &e);
                         core_status(QString::from(
                             format!("{}. {}", tr("1 shortcut wasn't added"), short_error(&e))
                                 .as_str(),
@@ -635,7 +636,7 @@ impl qobject::FilesBackend {
                 }
                 Err(e) => {
                     if shown.is_some() {
-                        tracing::warn!("OneDrive {view}: {}", short_error(e));
+                        files_logic::log_failure(&format!("OneDrive {view}"), e);
                     }
                     shown.is_some()
                 }
@@ -694,7 +695,7 @@ impl qobject::FilesBackend {
             let text = match result {
                 Ok(v) => json!({ "field": field, "values": v.into_iter().map(|(value, label)| json!({ "value": value, "label": label })).collect::<Vec<_>>() }),
                 Err(e) => {
-                    tracing::warn!("OneDrive filter values: {e:#}");
+                    files_logic::log_failure("OneDrive filter values", &e);
                     json!({ "field": field, "values": [], "error": short_error(&e) })
                 }
             }
@@ -716,7 +717,7 @@ impl qobject::FilesBackend {
             .await;
             let people: Vec<serde_json::Value> = result
                 .unwrap_or_else(|e| {
-                    tracing::warn!("OneDrive filter people: {e:#}");
+                    files_logic::log_failure("OneDrive filter people", &e);
                     Vec::new()
                 })
                 .into_iter()
@@ -799,19 +800,29 @@ impl qobject::FilesBackend {
             PendingSave::Clip(url) => self.as_mut().run_clip_download(url, dir, Some(target)),
             PendingSave::Zip { op, items, name } => {
                 let qt = self.qt_thread();
+                // (Held from the click on: account_restart::download.)
+                let work = crate::account_restart::download(async move {
+                    let saved =
+                        api::zip_download::download(&items, &dir, Some(name.as_str())).await?;
+                    let p = place_download(saved, Some(&target));
+                    anyhow::Ok(
+                        json!({ "path": p.display().to_string(), "name": p.file_name().and_then(|n| n.to_str()).unwrap_or_default() }),
+                    )
+                });
                 runtime().spawn(async move {
-                    let result = async {
-                        let saved = api::zip_download::download(&items, &dir, Some(name.as_str())).await?;
-                        let p = place_download(saved, Some(&target));
-                        anyhow::Ok(json!({ "path": p.display().to_string(), "name": p.file_name().and_then(|n| n.to_str()).unwrap_or_default() }))
-                    }
-                    .await;
+                    let result = work.await;
                     let (v, e) = match result {
                         Ok(v) => (v.to_string(), String::new()),
                         Err(e) => (String::new(), short_error(&e)),
                     };
-                    // identity_mask: no people (a zip save's result)
-                    let _ = qt.queue(move |mut this| this.as_mut().drive_action_done(QString::from(op.as_str()), QString::from(v.as_str()), QString::from(e.as_str())));
+                    let _ = qt.queue(move |mut this| {
+                        // identity_mask: no people (a zip save's result)
+                        this.as_mut().drive_action_done(
+                            QString::from(op.as_str()),
+                            QString::from(v.as_str()),
+                            QString::from(e.as_str()),
+                        )
+                    });
                 });
             }
         }
@@ -827,14 +838,15 @@ impl qobject::FilesBackend {
             teams_cli::i18n::tr_id("Downloading...", "files:k9b1qlyvw").as_str(),
         ));
         let qt = self.qt_thread();
+        // (Held from the click on: account_restart::download.)
+        let work = crate::account_restart::download(async move {
+            let client = TeamsClient::new().await?;
+            let saved = api::drive::download(&client, &item, &dir).await?;
+            anyhow::Ok(place_download(saved, target.as_deref()))
+        });
         runtime().spawn(async move {
             let started = std::time::Instant::now();
-            let result = async {
-                let client = TeamsClient::new().await?;
-                let saved = api::drive::download(&client, &item, &dir).await?;
-                anyhow::Ok(place_download(saved, target.as_deref()))
-            }
-            .await;
+            let result = work.await;
             api::drive_speed::timing("download", started, usize::from(result.is_ok()));
             let msg = match result {
                 Ok(path) => {
@@ -897,7 +909,10 @@ impl qobject::FilesBackend {
                 });
             }
         };
+        // (A refused sign-in's restart waits for it, TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Upload);
         runtime().spawn(async move {
+            let _held = held;
             // The bytes to send: files, and every file in the folders chosen.
             let sizes: Vec<u64> = {
                 let paths = paths.clone();
@@ -1301,7 +1316,8 @@ impl qobject::FilesBackend {
                         let all: Vec<api::drive::DriveItem> = std::iter::once(item.clone()).chain(more).collect();
                         let dir = download_dir().ok_or_else(|| anyhow::anyhow!("No download folder"))?;
                         let name = s("name");
-                        let path = api::zip_download::download(&all, &dir, Some(name.as_str()).filter(|n| !n.is_empty())).await?;
+                        // (A refused sign-in's restart waits for it, TASK-1188.)
+                        let path = crate::account_restart::download(api::zip_download::download(&all, &dir, Some(name.as_str()).filter(|n| !n.is_empty()))).await?;
                         json!({ "path": path.display().to_string(), "name": path.file_name().and_then(|n| n.to_str()).unwrap_or_default() })
                     }
                     "thumb" => {
@@ -1697,7 +1713,7 @@ impl qobject::FilesBackend {
                         // Dates, sharing and Activity as Teams' lists show
                         // them (SharePoint's rows; Graph's times otherwise).
                         let rows = rows.unwrap_or_else(|e| {
-                            tracing::warn!("picker rows: {e:#}");
+                            files_logic::log_failure("picker rows", &e);
                             Default::default()
                         });
                         let now = teams_cli::clock::local_now();
@@ -1754,7 +1770,7 @@ impl qobject::FilesBackend {
             let (value, error) = match result {
                 Ok(v) => (v.to_string(), String::new()),
                 Err(e) => {
-                    tracing::warn!("drive {op}: {}", short_error(&e));
+                    files_logic::log_failure(&format!("drive {op}"), &e);
                     (String::new(), short_error(&e))
                 }
             };
@@ -1861,35 +1877,13 @@ impl qobject::FilesBackend {
         }
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let result = async {
-                let client = TeamsClient::new().await?;
-                let item = match item {
-                    Some(i) => i,
-                    None => api::drive::item_by_url(&client, &url).await?,
-                };
-                // The file the link really names must be an Office file
-                // too (the name checked above is the message's).
-                api::drive::local_copy_if(&client, &item, desktop_office_file).await
-            }
+            let (msg, intent) = open_office_copy(&url, &name, item, |path| {
+                let _ = open_with("xdg-open", path);
+            })
             .await;
-            match result {
-                Ok(path) => {
-                    let _ = open_with("xdg-open", &path);
-                    // (Its app edits a copy on this device: TASK-0998.)
-                    let msg = tr("You're editing a copy. Changes you save don't go to Teams.");
-                    let _ = qt.queue(move |_| {
-                        with_core(|b| b.toast(&msg, "success"));
-                    });
-                }
-                Err(e) => {
-                    let msg = tr("%1 didn't open: %2")
-                        .replace("%1", &name)
-                        .replace("%2", &short_error(&e));
-                    let _ = qt.queue(move |_| {
-                        with_core(|b| b.toast(&msg, "error"));
-                    });
-                }
-            }
+            let _ = qt.queue(move |_| {
+                with_core(|b| b.toast(&msg, intent));
+            });
         });
     }
 
@@ -1926,13 +1920,14 @@ impl qobject::FilesBackend {
             teams_cli::i18n::tr_id("Downloading...", "files:k9b1qlyvw").as_str(),
         ));
         let qt = self.qt_thread();
+        // (Held from the click on: account_restart::download.)
+        let work = crate::account_restart::download(async move {
+            let client = TeamsClient::new().await?;
+            let saved = api::files::download(&client, &file, &dir).await?;
+            anyhow::Ok(place_download(saved, target.as_deref()))
+        });
         runtime().spawn(async move {
-            let result = async {
-                let client = TeamsClient::new().await?;
-                let saved = api::files::download(&client, &file, &dir).await?;
-                anyhow::Ok(place_download(saved, target.as_deref()))
-            }
-            .await;
+            let result = work.await;
             let msg = match result {
                 Ok(path) => {
                     tracing::info!(kind = %path.extension().and_then(|e| e.to_str()).unwrap_or(""), "file downloaded");
@@ -1956,6 +1951,13 @@ impl qobject::FilesBackend {
         let args: serde_json::Value =
             serde_json::from_str(&args_json.to_string()).unwrap_or(json!({}));
         let group_chats = group_chat_ids(&chat::chats_json().to_string());
+        // (The teams list says whose roster a picked channel has.)
+        let roster = if op.ends_with(":members") {
+            let teams = serde_json::from_str(&chat::teams_json().to_string()).unwrap_or_default();
+            files_logic::share_roster(&teams, &args["target"])
+        } else {
+            None
+        };
         // A file's sharing information (Copy link's first step), fetched
         // ahead when its menu opens ("prefetch_info") and kept a minute, so
         // Copy link is one round trip (TASK-0511). No link is made ahead.
@@ -2017,12 +2019,26 @@ impl qobject::FilesBackend {
                         let upns: Vec<String> = args["upns"].as_array().into_iter().flatten().filter_map(|u| u.as_str().map(str::to_string)).collect();
                         json!(api::sharing::check_access(&item, &upns).await?.into_iter().map(|(u, ok)| json!({ "upn": u, "ok": ok })).collect::<Vec<_>>())
                     }
+                    // Who of the picked chat or channel can't open the file.
+                    "members" => {
+                        let client = TeamsClient::new().await?;
+                        match &roster {
+                            Some(r) => json!(api::share_members::check(&client, &item, r).await?),
+                            None => json!(api::share_members::MembersAccess::default()),
+                        }
+                    }
+                    // Give access, for those people.
+                    "grant" => {
+                        let people: Vec<api::share_members::ShutOut> = serde_json::from_value(args["people"].clone())?;
+                        api::share_members::grant(&item, &people).await?;
+                        json!({})
+                    }
                     "post" => {
                         let client = TeamsClient::new().await?;
                         let targets = args["targets"].as_array().cloned().unwrap_or_default();
                         // (picked_conversation takes a chat over everyone else picked.)
-                        if files_logic::share_targets_refused(&targets) {
-                            anyhow::bail!(tr("A chat or channel can only be shared to by itself"));
+                        if let Some(why) = files_logic::share_targets_refusal(&targets) {
+                            anyhow::bail!(why);
                         }
                         let chat = picked_conversation(&client, &targets, &group_chats).await?;
                         let f = &args["file"];
@@ -2057,7 +2073,7 @@ impl qobject::FilesBackend {
             let share_op = op.rsplit(':').next().unwrap_or_default();
             api::drive_speed::timing(&format!("share:{share_op}"), started, usize::from(result.is_ok()));
             // (Sharing shows in the lists' Sharing column.)
-            if !matches!(share_op, "info" | "prefetch_info" | "people" | "recipients" | "access" | "frpeople") {
+            if !matches!(share_op, "info" | "prefetch_info" | "people" | "recipients" | "access" | "members" | "frpeople") {
                 forget_kept_listings();
             }
             if matches!(share_op, "info" | "prefetch_info")
@@ -2072,11 +2088,46 @@ impl qobject::FilesBackend {
             let (value, error) = match result {
                 Ok(v) => (v.to_string(), String::new()),
                 Err(e) => {
-                    tracing::warn!("share {op}: {}", short_error(&e));
+                    files_logic::log_failure(&format!("share {op}"), &e);
                     (String::new(), short_error(&e))
                 }
             };
             let _ = qt.queue(move |mut this| this.as_mut().share_done(QString::from(op.as_str()), QString::from(value.as_str()), QString::from(error.as_str())));
         });
+    }
+}
+
+/// A chat file's Open in app: a copy of the document on this device, handed
+/// to `open`, and the toast that says so (its text and intent), or why it
+/// didn't open.
+pub(super) async fn open_office_copy(
+    url: &str,
+    name: &str,
+    item: Option<api::drive::DriveItem>,
+    open: impl FnOnce(&std::path::Path),
+) -> (String, &'static str) {
+    let copy = async {
+        let client = TeamsClient::new().await?;
+        let item = match item {
+            Some(i) => i,
+            None => api::drive::item_by_url(&client, url).await?,
+        };
+        // The file the link really names must be an Office file too (the
+        // name the caller checked is the message's).
+        api::drive::local_copy_if(&client, &item, desktop_office_file).await
+    };
+    match copy.await {
+        Ok(path) => {
+            open(&path);
+            // (Its app edits a copy on this device: TASK-0998.)
+            let msg = tr("You're editing a copy. Changes you save don't go to Teams.");
+            (msg, "success")
+        }
+        Err(e) => {
+            let msg = tr("%1 didn't open: %2")
+                .replace("%1", name)
+                .replace("%2", &short_error(&e));
+            (msg, "error")
+        }
     }
 }

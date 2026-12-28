@@ -73,6 +73,8 @@
 "5 minutes before"		MeetingForm.qml:1000 OutlookEmailReminder.qml:57	
 "60 minutes - Least space for details"		CalendarView.qml:260	
 "<0>Early Access</0> through"		SettingsView.qml:4938	
+"A chat or channel can only be shared to by itself"		ShareFileDialog.qml:171 backend_files_logic.rs:114	
+"A message is waiting to be sent"		Conversation.qml:6056	
 "About to leave meeting ..."		RoomAutoExit.qml:94	
 "Accept the proposed time"		CalendarView.qml:1884	
 "Accessibility checker"		OutlookFormPane.qml:43	
@@ -312,6 +314,7 @@
 "Lime"		OutlookNewCategory.qml:39	
 "List of search result folders"		FileActions.qml:1903	
 "Live event video"		LiveStreamPlayer.qml:128	
+"Log: %1"		load_failure.rs:84	
 "Luggage"		CalendarView.qml:264	
 "Manage access (%1 people) Select to manage access."		OneDriveShare.qml:413	
 "Manage languages..."		EditorCard.qml:101	
@@ -356,6 +359,9 @@
 "OST Legal Information"		SettingsView.qml:4960	
 "OST Privacy Statement"		SettingsView.qml:4964	
 "OST asks after some calls. If a call had issues, Report a problem opens with its technical details (no one's name) for you to post as a public issue on GitHub."		SettingsView.qml:2398	
+"OST could not start: part of its installation is missing or damaged. Reinstall OST."		load_failure.rs:81	
+"OST couldn't read your organization's events policy, so this webinar can only be for your organization."		EventsView.qml:2880	
+"OST couldn't read your organization's events policy. Saving may fail if the policy doesn't allow who you chose."		EventsView.qml:2881	
 "OST notifications"		NotificationBanners.qml:36	
 "Objects"		EmojiPicker.qml:57 OutlookFormPane.qml:119	
 "Occurs day %1 of every month"		MeetingForm.qml:3609	
@@ -406,7 +412,7 @@
 "Proofing language"		OutlookEditorSettings.qml:90 OutlookEditorSettings.qml:97	
 "Public Team"		TeamSettingsView.qml:111	
 "Punctuation Conventions"		OutlookEditorSettings.qml:106	
-"React with %1"		NotificationBanners.qml:379	
+"Quick Share Failed"		ShareFileDialog.qml:80	
 "Red heart"		OutlookFormPane.qml:114	
 "Refinements"		OutlookEditorSettings.qml:120	
 "Remind me:"		OutlookEmailReminder.qml:147 OutlookEmailReminder.qml:177	
@@ -465,8 +471,8 @@
 "Soccer"		CalendarView.qml:266	
 "Some issues were found"		OutlookFormPane.qml:470	
 "Speaker"	calling:kp3u3qpn	AudioFlyout.qml:82 SettingsView.qml:2744 SettingsView.qml:2751	unknown id
-"Specific people with the link can edit"		ShareFileDialog.qml:143	
-"Specific people with the link can view"		ShareFileDialog.qml:143	
+"Specific people with the link can edit"		ShareFileDialog.qml:221	
+"Specific people with the link can view"		ShareFileDialog.qml:221	
 "Spelling"		OutlookEditorSettings.qml:104	
 "Split Clip"		VideoClipRecorder.qml:1306	
 "Sprint"		CalendarView.qml:269	
@@ -475,6 +481,10 @@
 "Stock images"		OutlookFormPane.qml:145 OutlookFormPane.qml:271	
 "Stop consulting and resume"		CallWindow.qml:5630	
 "Stroke menu."		ClipEditOverlay.qml:309	
+"This wasn't sent: a chat's window can't write to this conversation. Open it in the main window."		backend_chat.rs:2739	
+"This wasn't sent: its post can't be found."		backend_chat.rs:11270	
+"This wasn't sent: its video clip can't be read. Remove it and record it again."		backend_chat.rs:2745	
+"This wasn't sent: the channel isn't in your list of teams."		backend_chat.rs:11263	
 "To make your backgrounds, a still picture from your camera is sent to Microsoft."		StyleMyRoomView.qml:272	
 "Submit an app to your IT admin for approval and check the status of your submissions."		ManageAppsView.qml:276	
 "Submit feedback to OST"		FeedbackWindow.qml:79	
@@ -494,13 +504,13 @@
 "The file couldn't be opened"		FileActions.qml:292	
 "The folder color wasn't changed"		FileActions.qml:281	
 "The folder wasn't created"		FileActions.qml:1341	
-"The link wasn't created"		FileActions.qml:1140	
 "The transcript isn't available."		MeetingRecapsView.qml:1070	
 "The version wasn't deleted"		FileActions.qml:444	
 "The version wasn't restored"		FileActions.qml:444	
 "This Loop component is temporarily not available."		LoopCard.qml:188	
 "This app isn't available in OST yet."		Main.qml:15866	
 "This camera has no settings to change."		CameraSettingsDialog.qml:67	
+"This chat's messages can't be shown"		messages_loads.rs:67	
 "This file can't be opened"		FileViewer.qml:43	
 "This file has not been shared with a group yet."		OneDriveShare.qml:801	
 "This folder name is already in use."		OutlookUploadTo.qml:66	
@@ -541,6 +551,7 @@
 "We didn't find anything"		OutlookFormPane.qml:385	
 "We weren't able to create a new folder. Please try again."		OutlookUploadTo.qml:66	
 "What is your list about?"		PlaylistPicker.qml:346	
+"What you typed for a new event couldn't be kept."		backend_qobject.rs:715	
 "With %1"		SearchView.qml:296	
 "Work hours: %1 - %2"		ProfileCard.qml:91	
 "Yes, share"		FeedbackWindow.qml:221	
@@ -564,6 +575,7 @@
 "Your favorite files will show up here"		OneDriveView.qml:1052	
 "Your feedback opens as a public issue on GitHub (%1)."		SmartReplyFeedback.qml:146	
 "Your photos and videos will show up here"		OneDriveView.qml:1053	
+"Your sign-in ended before this was saved. Here is what you had typed."		EventFormWindow.qml:71	
 "You’ll pick a screen, window, or tab. Recording will start automatically. For optimal quality, ensure this tab is in view while recording."		VideoClipRecorder.qml:609	
 "[Me]"		OneDriveView.qml:755	
 "about %1"		ManageTeam.qml:163 ManageTeam.qml:166 ManageTeam.qml:170	

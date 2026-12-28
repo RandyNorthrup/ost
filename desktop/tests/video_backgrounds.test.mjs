@@ -5,7 +5,7 @@
 // (TASK-0641). `node --test desktop/tests/`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { tiles, banner, offeredTenant, NO_FILTERS, BLUR_ONLY, BLUR_AND_DEFAULT, ALL_FILTERS, applied, quickImages, backgroundsPart, effectsOn, greenScreen, addNew, policyAllows, styleMyRoom } from "../qml/video_backgrounds.mjs";
+import { tiles, banner, offeredTenant, NO_FILTERS, BLUR_ONLY, BLUR_AND_DEFAULT, ALL_FILTERS, applied, quickImages, quickColumns, quickImageCount, backgroundsPart, effectsOn, greenScreen, addNew, policyAllows, styleMyRoom } from "../qml/video_backgrounds.mjs";
 
 const img = id => ({ id });
 const kinds = list => list.map(x => x.type + (x.data ? ":" + x.data.id : ""));
@@ -71,6 +71,36 @@ test("Quick pickers: the organization's images, then Microsoft's when the policy
     assert.deepEqual(quickImages(t, c, true, 2).map(x => x.id), ["tenant:a", "m1"]);
     assert.deepEqual(quickImages(t, c, false, 4).map(x => x.id), ["tenant:a"]);
     assert.deepEqual(quickImages([], c, true, 4).map(x => x.id), ["m1", "m2", "m3"]);
+});
+
+// The pre-join quick picker's columns (TASK-1048; Teams 26334's quick
+// picker, read 2026-12-27): 6 from a 500 px picker, else 4, while the
+// prejoin visual refresh is off (live); with it one column per 63 px tile
+// and 8 px gap (78 px from a 720 px window).
+test("Pre-join quick picker: its columns follow its width", () => {
+    assert.equal(quickColumns(499, true, false), 4);
+    assert.equal(quickColumns(500, true, false), 6);
+    assert.equal(quickColumns(900, false, false), 6);
+    assert.equal(quickColumns(300, true, false), 4);
+    // Visual refresh: (width + 8) / 71 narrow, / 86 from 720.
+    assert.equal(quickColumns(276, false, true), 4);
+    assert.equal(quickColumns(275, false, true), 3);
+    assert.equal(quickColumns(418, false, true), 6);
+    assert.equal(quickColumns(336, true, true), 4);
+    assert.equal(quickColumns(335, true, true), 3);
+    assert.equal(quickColumns(594, true, true), 7);
+    assert.equal(quickColumns(10, true, true), 1);
+});
+
+test("Pre-join quick picker: the images are what None, blur and Decorate leave", () => {
+    // 12-27 as Test 1, a picker under 500 px: None, blur, Decorate, one image.
+    assert.equal(quickImageCount(quickColumns(480, true, false), 3), 1);
+    // 12-24 as Test 2, a wider one: three images.
+    assert.equal(quickImageCount(quickColumns(560, true, false), 3), 3);
+    // Without Decorate one more; under Blur only (no None) one more again.
+    assert.equal(quickImageCount(4, 2), 2);
+    assert.equal(quickImageCount(4, 1), 3);
+    assert.equal(quickImageCount(1, 3), 0);
 });
 
 // Where Teams offers backgrounds and effects at all (TASK-0721; Teams

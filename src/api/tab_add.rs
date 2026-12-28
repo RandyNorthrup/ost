@@ -845,6 +845,242 @@ pub async fn add_app_tab(
     Ok(id)
 }
 
+/// What picking a meeting app came to ([`open_app_tab`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AppPick {
+    /// The app has a tab here, found or added: its id ("" when the service
+    /// took it without saying which).
+    Tab(String),
+    /// The service says the tab is there already, but it isn't listed.
+    Nothing,
+    /// The same app is being added here already: that pick's answer is
+    /// this one's too.
+    OnItsWay,
+}
+
+/// The body of Teams' POST that adds an app without setup: no name,
+/// configuration or directive (a set-up tab's), the name only as what to
+/// show meanwhile.
+#[derive(serde::Serialize)]
+struct NewAppTab<'a> {
+    #[serde(rename = "appId")]
+    app_id: &'a str,
+    order: serde_json::Value,
+    #[serde(rename = "optimisticName", skip_serializing_if = "Option::is_none")]
+    optimistic_name: Option<&'a str>,
+}
+
+/// A pick on its way, by (account, chat, app): a second one of the same
+/// app sends nothing.
+struct PickHold((String, String, String));
+
+impl PickHold {
+    fn on_their_way<T>(f: impl FnOnce(&mut HashSet<(String, String, String)>) -> T) -> T {
+        static PICKS: Mutex<Option<HashSet<(String, String, String)>>> = Mutex::new(None);
+        let mut picks = PICKS.lock().unwrap_or_else(|e| e.into_inner());
+        f(picks.get_or_insert_with(HashSet::new))
+    }
+
+    fn take(key: (String, String, String)) -> Option<Self> {
+        Self::on_their_way(|p| p.insert(key.clone())).then(|| PickHold(key))
+    }
+}
+
+impl Drop for PickHold {
+    fn drop(&mut self) {
+        Self::on_their_way(|p| p.remove(&self.0));
+    }
+}
+
+/// A chat's tabs as they are now, from both places, merged as Teams merges
+/// them. Unlike [`chat_tabs`], a failed read is an error: what to add is
+/// decided on it.
+async fn tabs_now(client: &TeamsClient, chat_id: &str) -> Result<Vec<serde_json::Value>> {
+    let props = thread_properties(client, chat_id).await?;
+    let stored = if mt_tabs_here(client, &props, chat_id) {
+        mt_chat_tabs(client, chat_id).await?
+    } else {
+        Vec::new()
+    };
+    Ok(merge_chat_tabs(property_tabs(&props), &stored))
+}
+
+/// Whether a tab is an app's own page, added without setup: every tab
+/// whose directive names no other kind, one without a directive too (Teams
+/// 26334, TASK-1092).
+pub fn is_static(tab: &serde_json::Value) -> bool {
+    !matches!(
+        tab.get("directive").and_then(|d| d.as_str()),
+        Some(
+            "extension-tab"
+                | "tab-folder"
+                | "pinned-message-tab"
+                | "webpage-tab"
+                | "files-pin-tab"
+                | "channel-page-tab"
+        )
+    )
+}
+
+/// The id of `app_id`'s first tab among `tabs` that was added without
+/// setup. (One that was set up isn't it: Teams adds the app's own beside
+/// it.)
+fn tab_of(tabs: &[serde_json::Value], app_id: &str) -> Option<String> {
+    tabs.iter()
+        .find(|t| is_static(t) && str_at(t, "/definitionId").eq_ignore_ascii_case(app_id))
+        .map(|t| str_at(t, "/id"))
+}
+
+/// Why the middle tier didn't take a tab.
+struct NotAdded {
+    error: anyhow::Error,
+    /// Its message says the tab is there already.
+    duplicate: bool,
+    /// The tab may be there all the same (no answer, or the service failed).
+    unsure: bool,
+}
+
+/// The new tab's id from the answer to its POST (`{"value": <the tab>}`; an
+/// `errorCode` in a 2xx is a failure).
+async fn added_tab(
+    sent: reqwest::Result<reqwest::Response>,
+    url: &str,
+) -> std::result::Result<String, NotAdded> {
+    let resp = sent.map_err(|e| NotAdded {
+        error: e.into(),
+        duplicate: false,
+        unsure: true,
+    })?;
+    let status = resp.status();
+    let retry_after = super::client::retry_after(resp.headers());
+    // (A 2xx whose body can't be read: the tab was taken all the same.)
+    let body = resp.text().await.unwrap_or_default();
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
+    let code = v.get("errorCode").is_some_and(|c| {
+        !c.is_null()
+            && c.as_str() != Some("")
+            && c.as_i64() != Some(0)
+            && c.as_bool() != Some(false)
+    });
+    if status.is_success() && !code {
+        return Ok(str_at(&v, "/value/id"));
+    }
+    let said = body.to_lowercase();
+    let duplicate = said.contains("duplicateid") || said.contains("conflict");
+    let error = if status.is_success() {
+        anyhow::anyhow!(
+            "The service didn't add the tab: {}",
+            body.chars().take(300).collect::<String>()
+        )
+    } else {
+        super::client::HttpError {
+            status: status.as_u16(),
+            url: url.to_string(),
+            body,
+            retry_after,
+        }
+        .into()
+    };
+    Err(NotAdded {
+        error,
+        duplicate,
+        unsure: status.is_server_error(),
+    })
+}
+
+/// A meeting app picked in a call that needs no setup (its own static tab
+/// is a meeting side panel, [`store_content::MeetingPanel`]), as Teams
+/// opens it (Teams 26334, TASK-1092): the tab the app already has in the
+/// chat ([`is_static`]: not one that was set up), with nothing sent; else
+/// one added for everyone in the chat,
+/// `POST {mt}/beta/chats/{thread}/tabs` with the app, the order after the
+/// last tab's and its name. A chat's only: Teams adds a channel meeting's
+/// elsewhere.
+///
+/// `session` is the sign-in ([`crate::auth::session`]) the app was picked
+/// in: nothing is added under another. A tab the service took isn't added
+/// again, also when no read lists it yet.
+pub async fn open_app_tab(
+    client: &TeamsClient,
+    session: u64,
+    chat_id: &str,
+    app_id: &str,
+    app_name: &str,
+) -> Result<AppPick> {
+    /// One pick at a time: the next one's order comes after this one's.
+    static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    check_thread(chat_id)?;
+    anyhow::ensure!(
+        meeting_post(chat_id).is_none() && !chat_id.ends_with("@thread.tacv2"),
+        "Not a chat"
+    );
+    anyhow::ensure!(
+        !app_id.is_empty() && app_id.len() < 100 && !app_id.contains(['"', '\\', '/']),
+        "Not an app"
+    );
+    let chat = (account_of(client), chat_id.to_string());
+    let app = app_id.to_lowercase();
+    let Some(_hold) = PickHold::take((chat.0.clone(), chat.1.clone(), app.clone())) else {
+        return Ok(AppPick::OnItsWay);
+    };
+    let _turn = TURN.lock().await;
+    let tabs = tabs_now(client, chat_id).await?;
+    let known = tab_of(&tabs, app_id)
+        .or_else(|| mt_added(|added| added.get(&chat).and_then(|a| a.get(&app)).cloned()));
+    if let Some(id) = known {
+        return Ok(AppPick::Tab(id));
+    }
+    let orders: Vec<f64> = tabs
+        .iter()
+        .map(order_of)
+        .filter(|o| o.is_finite() && *o < f64::MAX)
+        .collect();
+    let name = app_name.trim();
+    let body = NewAppTab {
+        app_id,
+        order: serde_json::from_str(&js_number(add_order(&orders)))?,
+        optimistic_name: (!name.is_empty()).then_some(name),
+    };
+    let (base, token) = tabs::middle_tier(client).await?;
+    anyhow::ensure!(
+        crate::auth::session() == session,
+        "Signed out or in again since the app was picked"
+    );
+    let url = format!("{base}/beta/chats/{}/tabs", super::path_segment(chat_id));
+    let sent = client
+        .http()
+        .post(&url)
+        .bearer_auth(&token)
+        .json(&body)
+        .send()
+        .await;
+    match added_tab(sent, &url).await {
+        Ok(id) => {
+            mt_added(|added| added.entry(chat).or_default().insert(app, id.clone()));
+            record_used(app_id);
+            Ok(AppPick::Tab(id))
+        }
+        Err(not) => {
+            if not.duplicate || not.unsure {
+                // (Its middle tier has the tab, or may have it: read from
+                // now on.)
+                mt_added(|added| {
+                    added.entry(chat).or_default();
+                });
+            }
+            if !not.duplicate {
+                return Err(not.error);
+            }
+            tracing::info!("the app's tab is there already");
+            Ok(tabs_now(client, chat_id)
+                .await
+                .ok()
+                .and_then(|tabs| tab_of(&tabs, app_id))
+                .map_or(AppPick::Nothing, AppPick::Tab))
+        }
+    }
+}
+
 /// SharePoint Lists' app (a channel's New list and Existing list).
 pub const LISTS_APP: &str = "26bc2873-6023-480c-a11b-76b66605ce8c";
 
@@ -1280,7 +1516,7 @@ pub async fn chat_tabs_then(
     for t in merge_chat_tabs(own.clone(), &[]) {
         built.push(chat_tab(client, chat_id, &t, &ctx, false).await);
     }
-    if !reads_mt_tabs(&props, chat_id) {
+    if !mt_tabs_here(client, &props, chat_id) {
         return Ok(built);
     }
     first(built.clone());
@@ -1354,6 +1590,26 @@ fn mt_known<T>(f: impl FnOnce(&mut KnownMtTabs) -> T) -> T {
     static KNOWN: Mutex<Option<KnownMtTabs>> = Mutex::new(None);
     let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
     f(known.get_or_insert_with(HashMap::new))
+}
+
+/// The chats the middle tier took an app's tab for in this session, by
+/// (account, chat), each with those apps (their ids in lower case) whose
+/// tab no read has listed yet, and the tab's id.
+type AddedMtTabs = HashMap<(String, String), HashMap<String, String>>;
+
+/// `f` on the tabs added in the middle tier ([`AddedMtTabs`]).
+fn mt_added<T>(f: impl FnOnce(&mut AddedMtTabs) -> T) -> T {
+    static ADDED: Mutex<Option<AddedMtTabs>> = Mutex::new(None);
+    let mut added = ADDED.lock().unwrap_or_else(|e| e.into_inner());
+    f(added.get_or_insert_with(HashMap::new))
+}
+
+/// Whether this chat's middle tier is read: where Teams reads it
+/// ([`reads_mt_tabs`]), and once an app's tab was added there, which the
+/// thread's etag may not tell of yet.
+fn mt_tabs_here(client: &TeamsClient, props: &serde_json::Value, chat_id: &str) -> bool {
+    reads_mt_tabs(props, chat_id)
+        || mt_added(|added| added.contains_key(&(account_of(client), chat_id.to_string())))
 }
 
 /// One of a chat's tabs, from its thread property or the middle tier's
@@ -1461,10 +1717,29 @@ async fn mt_chat_tabs(client: &TeamsClient, chat_id: &str) -> Result<Vec<serde_j
         .json()
         .await
         .context("Chat tabs")?;
-    Ok(mt_tabs_in(&v))
+    let tabs = mt_tabs_in(&v);
+    // (An added tab that is listed: from now on the list says whether it's
+    // there.)
+    mt_added(|added| {
+        if let Some(apps) = added.get_mut(&(account_of(client), chat_id.to_string())) {
+            apps.retain(|app, _| tab_of(&tabs, app).is_none());
+        }
+    });
+    Ok(tabs)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// This test's thread reads the tabs with v1.0 (the settings are the
+    /// whole process's).
+    static READS_V1: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 fn mt_tabs_version() -> &'static str {
+    #[cfg(test)]
+    if READS_V1.get() {
+        return "v1.0";
+    }
     let v1 = super::ecs::setting("extensibility", "enableConfigurableTabsFromMT")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
@@ -1529,13 +1804,14 @@ pub fn merge_chat_tabs(
 
 /// Remove a chat's tab where it's kept: its thread property, or the
 /// middle tier's tab (`DELETE {mt}/beta/chats/{thread}/tabs/{id}`, Teams'
-/// Remove for one it added there, TASK-1092).
+/// Remove for one it added there, TASK-1092: always `beta`, also where the
+/// tabs are read with v1.0).
 pub async fn remove_chat_tab(client: &TeamsClient, thread_id: &str, tab_id: &str) -> Result<()> {
     let props = thread_properties(client, thread_id).await?;
     let in_thread = property_tabs(&props)
         .iter()
         .any(|t| str_at(t, "/id") == tab_id);
-    if in_thread || !reads_mt_tabs(&props, thread_id) {
+    if in_thread || !mt_tabs_here(client, &props, thread_id) {
         return remove_property(client, thread_id, tab_id).await;
     }
     check_thread(thread_id)?;
@@ -1546,8 +1822,7 @@ pub async fn remove_chat_tab(client: &TeamsClient, thread_id: &str, tab_id: &str
     client
         .http()
         .delete(format!(
-            "{base}/{}/chats/{}/tabs/{}",
-            mt_tabs_version(),
+            "{base}/beta/chats/{}/tabs/{}",
             super::path_segment(thread_id),
             super::path_segment(tab_id)
         ))
@@ -1560,6 +1835,11 @@ pub async fn remove_chat_tab(client: &TeamsClient, thread_id: &str, tab_id: &str
     mt_known(|known| {
         if let Some(v) = known.get_mut(&(account_of(client), thread_id.to_string())) {
             v.retain(|t| str_at(t, "/id") != tab_id);
+        }
+    });
+    mt_added(|added| {
+        if let Some(apps) = added.get_mut(&(account_of(client), thread_id.to_string())) {
+            apps.retain(|_, id| id != tab_id);
         }
     });
     Ok(())
@@ -1601,6 +1881,7 @@ pub fn tab_from_property(t: &serde_json::Value, ctx: &tabs::TabContext) -> Tab {
         creator: String::new(),
         lie: false,
         meeting_side_panel: false,
+        set_up: !is_static(t),
         id,
         app_id,
         kind,

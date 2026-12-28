@@ -698,7 +698,7 @@ Rectangle {
             // (A click and an assistive technology's press: TASK-0662.)
             function select() { root.page = ni.def.key; root.subPage = "" }
             TapHandler { onTapped: ni.select() }
-            activeFocusOnTab: sel
+            activeFocusOnTab: sel || ni.activeFocus
             Keys.onPressed: e => {
                 const k = e.key === Qt.Key_Down ? "down" : e.key === Qt.Key_Up ? "up" : e.key === Qt.Key_Home ? "home" : e.key === Qt.Key_End ? "end" : ""
                 if (k) { nav.moveFocus(ni, k); e.accepted = true }
@@ -1046,7 +1046,7 @@ Rectangle {
                 model: root.page === "general" && !root.subPage && !root.windowCards.consolidated ? root.windowCards.rows : []
                 WindowCard {
                     required property string modelData
-                    key: modelData; th: root.th; settings: Backends.settings
+                    key: modelData; settings: Backends.settings
                 }
             }
             // Teams' Meeting card (measured on winpc 2026-11-16). "New
@@ -1446,7 +1446,7 @@ Rectangle {
                 Rectangle {
                     visible: !!storageCard.st.total
                     width: parent.width - 28; height: 4; radius: 2
-                    color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+                    color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000")
                     Rectangle { height: parent.height; radius: 2; color: root.th.brand; width: storageCard.st.total ? Math.max(4, parent.width * storageCard.st.used / storageCard.st.total) : 0 }
                 }
                 SettingsParts.Gap { size: 12 }
@@ -2403,10 +2403,11 @@ Rectangle {
                                     onToggled: v => Backends.settings.changeSetting("prop", "userGraphSettings", JSON.stringify(appItem.switchPatch(v)))
                                 }
                                 Rectangle {
+                                    id: chevButton
                                     anchors.right: parent.right; anchors.rightMargin: 12.6; anchors.verticalCenter: parent.verticalCenter
                                     width: 24; height: 24; radius: 4
                                     color: chevH.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : "transparent"
-                                    FluentIcon { anchors.centerIn: parent; name: appItem.expanded ? "chevron-up-20" : "chevron-down-20"; size: 20; color: root.th.text }
+                                    FluentIcon { anchors.centerIn: parent; name: appItem.expanded ? "chevron-up-20" : "chevron-down-20"; size: 20; color: root.th.onFill(chevButton, root.th.text) }
                                     HoverHandler { id: chevH; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: { const o = Object.assign({}, appNotif.open); o[appItem.modelData.id] = !appItem.expanded; appNotif.open = o } }
                                     Accessible.role: Accessible.Button
@@ -3677,13 +3678,19 @@ Rectangle {
                 id: devices
                 visible: root.page === "devices" && !root.subPage
                 icon: "speaker-settings-20"; title: qsTr("Audio settings")
-                readonly property var list: root.page === "devices" ? JSON.parse(Backends.call.audioDevices()) : { inputs: [], outputs: [] }
+                readonly property var list: { Backends.call.audioDevicesRev; return root.page === "devices" ? JSON.parse(Backends.call.audioDevices()) : { inputs: [], outputs: [] } }
+                /// The devices a picker lists; until they are known, the
+                /// saved one (TASK-1211).
+                function listed(names, setting) {
+                    const saved = root.local(setting, "")
+                    return list.known === false && saved && saved !== "default" && saved !== "none" ? [saved] : names
+                }
                 property bool noise: root.local("noiseSuppression", "on") !== "off"
                 SettingsParts.SubHeading { text: qsTr("Speaker", "calling:kp3u3qpn") }
                 SettingsParts.Gap { size: 10.7 }
                 OutlineDropdown {
                     width: 292.7; height: 30
-                    readonly property var values: ["default"].concat(devices.list.outputs)
+                    readonly property var values: ["default"].concat(devices.listed(devices.list.outputs, "speakerDevice"))
                     options: values.map(v => ({ label: v === "default" ? qsTr("Default") : v }))
                     current: Math.max(0, values.indexOf(root.local("speakerDevice", "default")))
                     accessibleName: qsTr("Speaker", "calling:kp3u3qpn")
@@ -3694,7 +3701,7 @@ Rectangle {
                 SettingsParts.Gap { size: 10.7 }
                 OutlineDropdown {
                     width: 292.7; height: 30
-                    readonly property var values: ["default"].concat(devices.list.inputs)
+                    readonly property var values: ["default"].concat(devices.listed(devices.list.inputs, "micDevice"))
                     options: values.map(v => ({ label: v === "default" ? qsTr("Default") : v }))
                     current: Math.max(0, values.indexOf(root.local("micDevice", "default")))
                     accessibleName: qsTr("Microphone")
@@ -3842,7 +3849,7 @@ Rectangle {
                     }
                     SettingsParts.SwitchRow {
                         id: spatialRow
-                        readonly property bool capable: root.page === "devices" && Backends.call.spatialAudioCapable()
+                        readonly property bool capable: { Backends.call.audioDevicesRev; return root.page === "devices" && Backends.call.spatialAudioCapable() }
                         readonly property bool inOneToOne: Backends.call.callState === "connected" && !(callWindow && callWindow.meeting)
                         label: qsTr("Spatial audio")
                         sublabel: qsTr("Voices will sound like they're coming from where each person is positioned on your screen. Not yet available with wireless headphones. ") + qsTr("Available with Together mode, Gallery and Speaker view.")
@@ -3862,7 +3869,7 @@ Rectangle {
                 SettingsParts.Gap { size: 16.7 }
                 OutlineDropdown {
                     width: 292.7; height: 30
-                    readonly property var values: ["none"].concat(devices.list.outputs)
+                    readonly property var values: ["none"].concat(devices.listed(devices.list.outputs, "secondaryRinger"))
                     options: values.map(v => ({ label: v === "none" ? qsTr("None") : v }))
                     current: Math.max(0, values.indexOf(root.local("secondaryRinger", "none")))
                     accessibleName: qsTr("Secondary Ringer")
@@ -4048,6 +4055,7 @@ Rectangle {
                                 }
                                 HoverHandler { id: swatchHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler {
+                                    gesturePolicy: TapHandler.ReleaseWithinBounds
                                     onTapped: {
                                         videoCard.picking = !videoCard.picking
                                         Backends.core.setGreenScreenPicking(videoCard.picking)
@@ -5419,7 +5427,7 @@ Rectangle {
                                         // Teams shows its [placeholders] bold in brand colour.
                                         text: root.th.esc(sug.modelData.text).replace(/\[([^\]]*)\]/g, "<b><font color=\"" + root.th.brandForeground1 + "\">[$1]</font></b>")
                                         font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                        color: root.th.text
+                                        color: root.th.onFill(sug, root.th.text)
                                     }
                                     HoverHandler { id: sugHover; cursorShape: Qt.PointingHandCursor }
                                     TapHandler {
@@ -6204,7 +6212,7 @@ Rectangle {
         signal clicked()
         width: 32; height: 31.3; radius: 4
         color: cbh.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: cb.collapsed ? "chevron-down-20" : "chevron-up-20"; size: 20; color: root.th.text }
+        FluentIcon { anchors.centerIn: parent; name: cb.collapsed ? "chevron-down-20" : "chevron-up-20"; size: 20; color: root.th.onFill(cb, root.th.text) }
         HoverHandler { id: cbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: cb.clicked() }
         Accessible.role: Accessible.Button
@@ -6264,12 +6272,13 @@ Rectangle {
         }
         HoverHandler { cursorShape: mr.draggable ? Qt.OpenHandCursor : (mr.expander ? Qt.PointingHandCursor : Qt.ArrowCursor) }
         Rectangle {
+            id: delButton
             anchors.right: parent.right; anchors.rightMargin: 7; anchors.verticalCenter: parent.verticalCenter
             width: 32; height: 31.3; radius: 4
             color: delH.hovered ? root.th.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: root.th.text }
+            FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: root.th.onFill(delButton, root.th.text) }
             HoverHandler { id: delH; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: mr.remove() }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: mr.remove() }
             ToolTip.visible: delH.hovered
             ToolTip.text: qsTr("Delete")
             Accessible.role: Accessible.Button
@@ -6728,20 +6737,20 @@ Rectangle {
         FluentIcon {
             x: 22; anchors.verticalCenter: parent.verticalCenter; size: 20
             name: src.mobile ? "phone-mobile-20" : "outlook-logo-20"
-            color: src.mobile ? root.th.hc("#6264A2", "#FFFFFF") : root.th.textStrong
+            color: root.th.onFill(src, src.mobile ? root.th.hc("#6264A2", "#FFFFFF") : root.th.textStrong)
         }
         Column {
             x: 72; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 72 - 120
-            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: src.title; font.family: root.th.font; font.pixelSize: 14; font.bold: true; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
-            Text { visible: !!src.account; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: src.account; font.family: root.th.font; font.pixelSize: 12; font.bold: true; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.text }
+            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: src.title; font.family: root.th.font; font.pixelSize: 14; font.bold: true; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.onFill(src, root.th.text) }
+            Text { visible: !!src.account; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: src.account; font.family: root.th.font; font.pixelSize: 12; font.bold: true; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.onFill(src, root.th.text) }
         }
-        FluentIcon { visible: src.mobile; x: parent.width - 22 - 24; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-20"; size: 24; color: root.th.textStrong }
+        FluentIcon { visible: src.mobile; x: parent.width - 22 - 24; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-20"; size: 24; color: root.th.onFill(src, root.th.textStrong) }
         Text {
             id: actText
             visible: !src.mobile && !!src.action
             anchors.right: parent.right; anchors.rightMargin: 26; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
-            text: src.action; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.brandForeground1
+            text: src.action; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(src, root.th.brandForeground1)
             font.underline: actHover.hovered
             HoverHandler { id: actHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: src.act() }

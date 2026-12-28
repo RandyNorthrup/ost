@@ -7,6 +7,7 @@ status: To Do
 assignee:
   - '@coverage-agent'
 created_date: '2026-12-26T02:55:00Z'
+updated_date: '2026-12-27T02:10:00Z'
 labels:
   - tests
   - rust
@@ -29,3 +30,11 @@ TASK-1181 listed the tests that bound wall time (its notes, 2026-12-26). Six of 
 - [ ] #5 src/calling/rtx_tests.rs nacks_for_numbers_never_sent_cost_a_few_steps_each: the steps are counted, not timed against 1 s
 - [ ] #6 Each change red-drilled: the old slow or wrong behaviour put back fails the new check
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-27: two have failed under load since, so "None has failed yet" no longer holds.
+- a_keyframe_leaves_the_forwarder_spread_not_as_one_burst (#1) went red once under load, as an agent reported; no figures were kept.
+- One more test of the same kind, not in the list above: desktop/tests/card_markdown.test.mjs, "deeply nested link-shaped text is read in linear time". It failed with "took 950 ms" on the laptop at load 12 (about 02:05 UTC); alone at load 3.7 all 11 tests of the file pass. It should compare the work for two lengths, or count steps, instead of timing one.
+<!-- SECTION:NOTES:END -->

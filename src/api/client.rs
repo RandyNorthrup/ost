@@ -215,6 +215,18 @@ impl TeamsClient {
         })
     }
 
+    /// The sign-in as it is stored, for what is known of the account without
+    /// a request: nothing is renewed, so its tokens may have run out. None
+    /// when the config can't be read.
+    pub(super) fn as_stored() -> Option<Self> {
+        let session = crate::auth::session();
+        Some(Self {
+            http: token_hosts::http_client(),
+            config: Config::shared().ok()?,
+            session,
+        })
+    }
+
     /// A client over `config` as it is (no refresh), through this thread's
     /// test server ([`crate::test_support::MockServer`]).
     #[cfg(any(test, feature = "test-support"))]
@@ -1079,6 +1091,7 @@ impl TeamsClient {
         super::user_props::wrote(self, method, url);
         super::thread_read::wrote(self, method, url);
         super::quick_views::wrote(self, method, url);
+        super::activity::feed_read::wrote(self, method, url);
         super::missing::wrote(self, method, url);
         super::messages::wrote(self, method, url);
     }
@@ -1168,7 +1181,10 @@ impl TeamsClient {
 pub mod chat_gate {
     use std::collections::HashMap;
     use std::sync::Mutex;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    // (Tokio's clock, the one its waits run on: a test that holds it steps
+    // through a hold.)
+    use tokio::time::Instant;
 
     struct Gate {
         until: Instant,
@@ -1559,12 +1575,20 @@ fn redact_segment(seg: &str) -> String {
 /// redacted (display_url), the whole at most `max` characters and cut only
 /// in the where part; before, a chat GET's URL filled the line and the
 /// cause never showed. Any other: as before, its contexts then its cause.
-/// Never a token or a body beyond the services' short error text. What the
-/// user is shown is display_error.
+/// Never a token or a body beyond the services' short error text, and of a
+/// refusal by SharePoint only its status and code. What the user is shown is
+/// display_error.
 pub fn error_detail(e: &anyhow::Error, max: usize) -> String {
     // (An error that names no URL reads as before: its contexts, then its
     // cause.)
-    let whole = format!("{e:#}");
+    let parts: Vec<String> = e
+        .chain()
+        .map(|c| match c.downcast_ref::<super::sharing::Refusal>() {
+            Some(r) => r.for_log(),
+            None => c.to_string(),
+        })
+        .collect();
+    let whole = parts.join(": ");
     if !whole.contains("http://") && !whole.contains("https://") {
         return whole.chars().take(max).collect();
     }
@@ -1613,12 +1637,11 @@ pub fn error_detail(e: &anyhow::Error, max: usize) -> String {
                     }
                 })
         })
-        .unwrap_or_else(|| redact_urls(&e.root_cause().to_string()));
+        .unwrap_or_else(|| redact_urls(parts.last().map_or("", String::as_str)));
     // Where: the outermost context ("Chat GET <url> failed"), when it
     // isn't the cause itself.
-    let outer = e.to_string();
-    let place = if e.chain().count() > 1 {
-        redact_urls(&outer)
+    let place = if parts.len() > 1 {
+        redact_urls(&parts[0])
     } else {
         String::new()
     };
@@ -1679,6 +1702,18 @@ pub fn display_error(e: &anyhow::Error, max: usize) -> String {
         .chars()
         .take(max)
         .collect()
+}
+
+/// `display_error` for a log line: a refusal by SharePoint as its status and
+/// error code, for its own words can name files, sites and people.
+pub fn log_error(e: &anyhow::Error, max: usize) -> String {
+    match e
+        .chain()
+        .find_map(|c| c.downcast_ref::<super::sharing::Refusal>())
+    {
+        Some(r) => r.for_log().chars().take(max).collect(),
+        None => display_error(e, max),
+    }
 }
 
 // What display_error says for a failure that passes with time (a throttle,
@@ -1795,7 +1830,18 @@ pub fn throttle_wait(
 /// request (HTTP 429): as long as its `Retry-After` says (Teams'
 /// HttpThrottleHandler), or 2, 4 and 8 s apart when it says nothing; up
 /// to three more times.
-pub async fn retry_throttled<T, F, Fut>(mut f: F) -> Result<T>
+pub async fn retry_throttled<T, F, Fut>(f: F) -> Result<T>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T>>,
+{
+    retry_throttled_while(|| true, f).await
+}
+
+/// [`retry_throttled`] for work that may no longer be wanted when its wait
+/// is over (its chat left, its account signed out): `still` false after a
+/// wait ends it with [`user_action::Stopped`], and the request isn't made.
+pub async fn retry_throttled_while<T, F, Fut>(still: impl Fn() -> bool, mut f: F) -> Result<T>
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Result<T>>,
@@ -1810,6 +1856,9 @@ where
                         "throttled (429): asking again"
                     );
                     tokio::time::sleep(wait).await;
+                    if !still() {
+                        return Err(user_action::Stopped.into());
+                    }
                     fallback *= 2;
                 }
                 None => return Err(e),

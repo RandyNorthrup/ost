@@ -41,7 +41,7 @@
    "unqualified": 2
   },
   "desktop/qml/AnalyticsView.qml": {
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/AppAuthWindow.qml": {
    "unqualified": 3
@@ -63,8 +63,7 @@
    "unqualified": 1
   },
   "desktop/qml/AppRail.qml": {
-   "missing-property": 9,
-   "unqualified": 11,
+   "unqualified": 2,
    "use-proper-function": 2
   },
   "desktop/qml/AppWindow.qml": {
@@ -104,8 +103,7 @@
    "unqualified": 1
   },
   "desktop/qml/Avatar.qml": {
-   "missing-property": 2,
-   "unqualified": 10
+   "unqualified": 1
   },
   "desktop/qml/AvatarCreate.qml": {
    "unqualified": 1
@@ -114,10 +112,10 @@
    "unqualified": 1
   },
   "desktop/qml/AvatarPanel.qml": {
-   "unqualified": 22
+   "unqualified": 4
   },
   "desktop/qml/AvatarPicker.qml": {
-   "unqualified": 14
+   "unqualified": 3
   },
   "desktop/qml/BannerImageDialog.qml": {
    "unqualified": 1
@@ -168,7 +166,7 @@
    "unqualified": 1
   },
   "desktop/qml/CallsView.qml": {
-   "unqualified": 24,
+   "unqualified": 1,
    "use-proper-function": 2
   },
   "desktop/qml/CameraSettingsDialog.qml": {
@@ -262,9 +260,6 @@
   "desktop/qml/ClipDrawer.qml": {
    "unqualified": 2
   },
-  "desktop/qml/ClipEditOverlay.qml": {
-   "unqualified": 12
-  },
   "desktop/qml/ClipEffectPanels.qml": {
    "unqualified": 1
   },
@@ -276,11 +271,10 @@
    "use-proper-function": 2
   },
   "desktop/qml/CodeBoxes.qml": {
-   "missing-property": 1,
-   "unqualified": 7
+   "unqualified": 1
   },
   "desktop/qml/CodeCard.qml": {
-   "unqualified": 10
+   "unqualified": 1
   },
   "desktop/qml/CommunitiesView.qml": {
    "unqualified": 1
@@ -304,8 +298,7 @@
    "unqualified": 1
   },
   "desktop/qml/ConnectorCard.qml": {
-   "missing-property": 2,
-   "unqualified": 20
+   "unqualified": 1
   },
   "desktop/qml/ContactSyncQrDialog.qml": {
    "unqualified": 1
@@ -339,7 +332,6 @@
    "unqualified": 1
   },
   "desktop/qml/CoreAppWindow.qml": {
-   "missing-property": 5,
    "unqualified": 3
   },
   "desktop/qml/CreateChannelDialog.qml": {
@@ -471,9 +463,6 @@
   "desktop/qml/FunPicker.qml": {
    "unqualified": 1
   },
-  "desktop/qml/GalleryGrid.qml": {
-   "unqualified": 17
-  },
   "desktop/qml/GreetingDialog.qml": {
    "unqualified": 1
   },
@@ -514,7 +503,7 @@
    "unqualified": 1
   },
   "desktop/qml/ListCard.qml": {
-   "unqualified": 17
+   "unqualified": 1
   },
   "desktop/qml/ListKeys.qml": {
    "use-proper-function": 4
@@ -540,17 +529,13 @@
   },
   "desktop/qml/LoopChromeBar.qml": {
    "missing-property": 1,
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/LoopCommandingSurface.qml": {
    "unqualified": 1
   },
   "desktop/qml/LoopPage.qml": {
-   "unqualified": 11
-  },
-  "desktop/qml/Main.qml": {
-   "missing-property": 22,
-   "unqualified": 825
+   "unqualified": 2
   },
   "desktop/qml/ManageAppsView.qml": {
    "unqualified": 1
@@ -632,7 +617,6 @@
    "unqualified": 1
   },
   "desktop/qml/MtmaHub.qml": {
-   "missing-property": 8,
    "unqualified": 1
   },
   "desktop/qml/MutedNotice.qml": {
@@ -733,7 +717,7 @@
    "unqualified": 2
   },
   "desktop/qml/PersonalPhotosTab.qml": {
-   "unqualified": 7,
+   "unqualified": 1,
    "use-proper-function": 2
   },
   "desktop/qml/PersonalRefusedDialog.qml": {
@@ -750,14 +734,9 @@
    "unqualified": 1
   },
   "desktop/qml/PostBody.qml": {
-   "missing-property": 3,
-   "unqualified": 6
-  },
-  "desktop/qml/PostFiles.qml": {
-   "unqualified": 8
+   "unqualified": 1
   },
   "desktop/qml/PostThread.qml": {
-   "missing-property": 4,
    "unqualified": 5
   },
   "desktop/qml/PptLiveStage.qml": {
@@ -780,7 +759,7 @@
    "unqualified": 1
   },
   "desktop/qml/ProfileCard.qml": {
-   "unqualified": 18
+   "unqualified": 1
   },
   "desktop/qml/ProfilePictureDialog.qml": {
    "unqualified": 1
@@ -792,7 +771,7 @@
    "unqualified": 1
   },
   "desktop/qml/QuickViewsTest.qml": {
-   "unqualified": 14
+   "unqualified": 1
   },
   "desktop/qml/QuoteCard.qml": {
    "unqualified": 1
@@ -807,7 +786,7 @@
    "unqualified": 1
   },
   "desktop/qml/ReasoningBlock.qml": {
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/RecapCard.qml": {
    "unqualified": 1
@@ -896,8 +875,7 @@
    "unqualified": 1
   },
   "desktop/qml/SettingsParts.qml": {
-   "missing-property": 3,
-   "unqualified": 16
+   "unqualified": 14
   },
   "desktop/qml/SettingsView.qml": {
    "unqualified": 52
@@ -1032,13 +1010,13 @@
    "unqualified": 2
   },
   "desktop/qml/VideoEffectsPane.qml": {
-   "unqualified": 38
+   "unqualified": 3
   },
   "desktop/qml/VideoEffectsState.qml": {
-   "unqualified": 7
+   "unqualified": 1
   },
   "desktop/qml/VideoFlyout.qml": {
-   "unqualified": 30
+   "unqualified": 5
   },
   "desktop/qml/VideoTileMenu.qml": {
    "unqualified": 1
@@ -1056,7 +1034,7 @@
    "unqualified": 1
   },
   "desktop/qml/WorkflowsDialog.qml": {
-   "unqualified": 7
+   "unqualified": 1
   },
   "desktop/qml/YourTeams.qml": {
    "unqualified": 1

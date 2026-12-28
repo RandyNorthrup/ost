@@ -738,22 +738,37 @@ Item {
         ready = true
         if (root.pendingCtx) { var ctx = root.pendingCtx; root.pendingCtx = null; root.loadHostPage(ctx) }
     }
+    // A page can be closed before its view's files are compiled or the web
+    // channel's script is here (TASK-1274). The files belong to it and go
+    // with it, and from its end on it hears neither. (Closed with destroy()
+    // in the moment the compile ends, it still makes a view, which goes with
+    // it. Not Qt.callLater: that call still comes to a page a Loader has
+    // just closed, where the view's setSource crashes in Qt.)
+    property var channelRequest: null
     Component.onCompleted: {
-        root.viewFiles = ["WebProfile.qml", "WebAppWeb.qml"].map(f => Qt.createComponent(f, Component.Asynchronous))
-        var settled = () => root.viewFiles.every(c => c.status !== Component.Loading)
+        root.viewFiles = ["WebProfile.qml", "WebAppWeb.qml"].map(f => Qt.createComponent(f, Component.Asynchronous, root))
+        const settled = () => root.viewFiles.length > 0 && root.viewFiles.every(c => c.status !== Component.Loading)
         if (settled()) root.makeView()
-        else for (var c of root.viewFiles) c.statusChanged.connect(() => { if (!root.ready && settled()) root.makeView() })
+        else for (const c of root.viewFiles) c.statusChanged.connect(() => { if (!root.ready && settled()) root.makeView() })
         if (root.teamsHost) {
             // Qt's web channel client, from Qt's own resources.
             const x = new XMLHttpRequest()
             x.onreadystatechange = () => {
-                if (x.readyState !== XMLHttpRequest.DONE) return
+                if (x.readyState !== XMLHttpRequest.DONE || root.channelRequest !== x) return
+                root.channelRequest = null
                 root.channelJs = x.responseText
                 root.startHost()
             }
+            root.channelRequest = x
             x.open("GET", "qrc:///qtwebchannel/qwebchannel.js")
             x.send()
         }
+    }
+    Component.onDestruction: {
+        viewFiles = []
+        const x = channelRequest
+        channelRequest = null
+        if (x) { x.onreadystatechange = null; x.abort() }
     }
     // Another page for the same view (a different channel's Page).
     onHomeChanged: if (ready) { if (root.teamsHost) { if (root.channelJs && !root.homeTemplate) root.startHost() } else whenMediaReady(() => web.url = root.home) }
@@ -849,14 +864,15 @@ Item {
             }
             Item { width: 1; height: 56 }
             Rectangle {
+                id: retryButton
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: 96; height: 32; radius: 4
                 color: retryHover.hovered ? root.th.hover : "transparent"
                 Row {
                     anchors.centerIn: parent
                     spacing: 6
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-clockwise-20"; size: 20; color: root.th.text }
-                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Retry"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-clockwise-20"; size: 20; color: root.th.onFill(retryButton, root.th.text) }
+                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Retry"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(retryButton, root.th.text) }
                 }
                 HoverHandler { id: retryHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { root.addressRefused = false; root.reload() } }

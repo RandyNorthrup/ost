@@ -219,7 +219,7 @@ sudo apt install build-essential cargo rustc clang lld cmake nasm pkgconf \
   libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev libswscale-dev \
   libasound2-dev libpipewire-0.3-dev libssl-dev libopus-dev \
   libwebrtc-audio-processing-dev libdbus-1-dev xdg-desktop-portal \
-  qt6-qpa-plugins qt6-wayland qt6-svg-plugins qt6-image-formats-plugins \
+  qt6-qpa-plugins qt6-wayland qt6-svg-plugins qt6-image-formats-plugins qt6-image-formats-plugin-pdf \
   qml6-module-qtqml qml6-module-qtqml-workerscript qml6-module-qtquick \
   qml6-module-qtquick-templates qml6-module-qtquick-layouts qml6-module-qtcore \
   qml6-module-qt-labs-platform
@@ -366,12 +366,46 @@ Files OST keeps:
 | --- | --- |
 | `$XDG_CONFIG_HOME/ost/desktop.json` | Settings |
 | `$XDG_STATE_HOME/ost/drafts.json` | Unsent drafts, with their formatting (another account's profile: `drafts-<profile>.json`) |
+| `$XDG_STATE_HOME/ost/event-forms.json` | A webinar or town hall form that wasn't saved when a sign-in was refused, until the same account signs in again (another account's profile: `event-forms-<profile>.json`) |
 | `$XDG_STATE_HOME/ost/outbox.json` | Messages being sent, failed or queued offline (another account's profile: `outbox-<profile>.json`) |
 | `$XDG_CACHE_HOME/ost/photos/` | Profile and team pictures (refreshed daily) |
 | `$XDG_DATA_HOME/OST/QtWebEngine/ost-apps[-<profile>]/` | The embedded pages' web storage (cookies, site data); removed on sign-out |
 | `$XDG_CACHE_HOME/ost/feedback/<time>/` | A report's screenshots and its details file (Report a problem), for you to review and attach |
 | `$XDG_DOWNLOAD_DIR` (else `~/Downloads`) | Downloaded attachments |
 | `$XDG_CONFIG_HOME/autostart/ost-desktop.desktop` | Only with "Start with the computer" on |
+
+### Web pages that stay blank
+
+The sign-in page, Loop and web apps are web views (Qt WebEngine). They need
+a graphics driver that can share its pictures with the rest of the window
+(as a dma_buf). Some can't, and a page then loads but its view stays empty:
+Mesa's D3D12 driver, which draws on the GPU under WSLg (WSL's desktop), or a
+GPU used through an X server without DRI3. OST asks the driver before the
+first web view and adds `--disable-gpu-compositing` to Qt WebEngine's flags
+where it can't share: the processor then puts web pages together, and the
+rest of OST stays on the GPU. Where OST can't tell, or draws without a GPU
+anyway, it changes nothing. The driver is asked in a process of its own, so
+one that crashes or hangs doesn't stop OST.
+
+Each start says what it found and did, on one line of the log
+(`~/.local/state/ost/ost-desktop.log`):
+
+```
+web views' graphics: --disable-gpu-compositing added: D3D12 (<your GPU>) can't share pictures with Qt Quick
+```
+
+To choose yourself, set `QTWEBENGINE_CHROMIUM_FLAGS` before OST starts; OST
+then adds nothing of this and says so in that line:
+
+- `QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu-compositing`: web pages without
+  the GPU's help, where OST didn't notice that they stay blank, and in OST
+  0.6 and earlier, which don't ask the driver. From a terminal:
+  `QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu-compositing ost-desktop`.
+  `--disable-gpu` takes the GPU from them altogether.
+- `QTWEBENGINE_CHROMIUM_FLAGS=` (empty): no flags, whatever the driver.
+
+A `QTWEBENGINE_FORCE_USE_GBM` you set wins too. Don't set it to `0` under
+WSLg: OST then crashes in the graphics driver.
 
 ## Teams links and the browser's "Join on the Teams app"
 
@@ -389,6 +423,12 @@ xdg-open 'msteams:/l/meetup-join/19%3ameeting_...%40thread.v2/0?context=...'
 When OST is already running, the link goes to its window (over the same
 single-instance socket a second launch uses); otherwise OST starts and
 opens it once you're signed in.
+
+When OST's own window can't be loaded, as after a damaged or half-finished
+install, OST quits with exit status 7 instead of running with no window: the
+file and Qt's errors are in its log, a desktop notification says to reinstall
+OST and where the log is, and the next launch starts afresh
+(`desktop/packaging/test-load-failure.sh` checks it on the release packages).
 
 | Link | Opens |
 | --- | --- |
@@ -468,6 +508,12 @@ ost-desktop '<link>'` opens it in another account's.
 | Compose | `Shift+Enter` new line, `Alt+Shift+O` attach file, `Ctrl+B` / `Ctrl+I` / `Ctrl+U` / `Ctrl+Alt+X` bold, italic, underline, strikethrough, plus the usual undo, redo, cut, copy, paste and select all |
 | Messaging | `Ctrl+F` find in chat, `Ctrl+J` newest message, `Shift+Esc` mark all read (asks first, with "Don't ask again"), `Alt+Q` collapse all sections, `Ctrl+Alt+U` / `C` / `A` unread, chats, channels, `Ctrl+Alt+Z` clear filters, `Alt+P` details pane, `Alt+1`–`Alt+5` header tabs |
 | Calls and calendar | `Ctrl+Shift+M` mute, `Ctrl+Shift+O` camera, `Ctrl+Shift+H` leave, `Alt+Shift+A` start an audio call, `Ctrl+Shift+S` / `Ctrl+Shift+A` accept with audio / video, `Ctrl+Shift+D` decline, `Alt+N` schedule a meeting |
+
+The call keys Teams makes global (accept, decline, the sharing toolbar, a
+started meeting's Join and chat) work while another app is in use only once
+the desktop has a key for them. "Calls while you use another app" in the
+same list shows the key each one really has, or "Not assigned"; **Assign**
+opens the desktop's settings for them, or a sentence says where they are.
 
 ## Test harness
 
@@ -699,7 +745,9 @@ account.
 | `--sso-wait-test` | (TASK-0773; no sign-in, no network.) The sign-in page's wait for the identity broker (`qml/sign_in_sso.mjs`), run as the sign-in screen runs it, with the real WebSso object while its look is pending: the page must show within the wait's 3 s, and a missing member (such as a renamed `lookedUpChanged`) fails it. `SSOWAIT PASS` or `SSOWAIT FAIL` lines. CI runs it offscreen. |
 | `--websso-redirect-test` | (TASK-0773; no sign-in, no network beyond the machine.) The identity broker's credential (its PRT SSO cookie, `x-ms-RefreshTokenCredential`) reaches `https://login.microsoftonline.com` and nothing else, redirects included; another account's replaces it; signing out takes it out; Qt's default profile never gets it: the real sign-in plugin with a stand-in credential, and a local proxy that Chromium sends every request through (`src/websso_redirect_test.rs`: it tunnels every https host to a local HTTPS server with a self-signed certificate and answers plain http itself), so the requests keep the real host names. It loads redirects from the sign-in host off-origin, to `http://` on the same host (Chromium's HSTS preload upgrades that to https) and off it, to the same host and to a lookalike, and the lookalike hosts and `http://` directly; any credential off the sign-in host, a step that never arrives, or a sign-in request without the credential fails it. Logs WEBSSOREDIRECT lines (each request the servers saw), then PASS or FAIL, and quits. CI runs it (`qml/WebSsoRedirectTest.qml`). |
 | `--masked-meeting-test[=<dir>]` | (TASK-0642; no sign-in, no network.) A stand-in meeting that hides attendees' names, with stand-in people, fed through the backend's masking (desktop/src/backend_identity_mask.rs): the roster, captions and the transcript, the meeting chat (a quote, a forward, a mention, reactions), its members and typing, and photos cached for everyone. Then every view of it is walked: the People pane, the meeting chat in the call window and the main window, live captions, the transcript, and the hidden person's profile card and photo. Every text, accessible name, picture and photo on screen is read. Any of the hidden people's names, address, ids or photos fails it, and so does the presenter's name or photo missing (proof that the walk sees the views). `MASKWALK PASS` or `MASKWALK FAIL` lines; with `<dir>`, a picture of each view (`masked-*.png`). CI runs it offscreen. |
+| `--web-gpu-test=<driver>` | A made-up graphics driver in place of this PC's for the question before the first web view (TASK-0970, [Web pages that stay blank](#web-pages-that-stay-blank)), on any platform, offscreen too: `d3d12`, `no-export`, `llvmpipe`, `shares`, `crash` or `hang` (given up after 3 s). The log's `web views' graphics` line says what was chosen (`RUST_LOG=info`), and a `web-gpu-test` line the flags Qt WebEngine will read. Your own `QTWEBENGINE_CHROMIUM_FLAGS` still wins. Goes with other flags, such as `--check-web`. |
 | `--glue-test` | The C++ glue's QML items on their own (TASK-0591; no sign-in, no network): `RichText` (src/richtext.cpp) formats, reads, exports and imports a compose box, finds a received message's inline code boxes and its lines' baselines, and fills, reads, inserts and places the chips of a plain-text box; `KeyTyper` (src/webengine.cpp) types into a text field (letters, Backspace), drags across an area (a press, moves, a release) and hovers and clicks. `GLUE ok` / `GLUE FAIL` lines and `GLUE done, failures: N`; exit status 0 when every check passes. CI runs it offscreen with the software renderer, and the weekly sanitizer run under ASan and UBSan. |
+| `--a11y-press-test[=off]` | A screen reader's press on hand-made buttons (TASK-1225; no sign-in, no network), offscreen, through each item's accessible interface as AT-SPI's DoAction and UIA's Invoke reach it (src/a11y_press_test.qml, src/a11ypress.cpp), with every object made looked up at once, as a screen reader's bridge does: a TapHandler's tap at the item's centre, its own `Accessible.onPressAction` left alone, a Controls Button pressed once, a hand-made check box's Press and Toggle, a MouseArea's and a holder's click, a list row's (and none offered on a row nothing presses), `singleTapped`, items a Loader and a Repeater make after loading, through a highlight drawn over the item and in an `Item` without a size, a tap that removes its own item, two presses that stay two taps (no double tap), an item scrolled into view first; refused when covered, with another button on its centre, switched off (its TapHandler disabled, over a clickable row), disabled or under a modal popup (also one still opening), and an open menu closed first. `A11Y ok` / `FAIL` lines; exits 0 when every case passes. `=off` runs it without the factory (the red drill): it must fail, on the TapHandler's case and not on the Controls Button's. |
 | `--flyouts-test` | Menus and flyouts as Teams' (TASK-0404, auditC C-07..C-11), with real pointer and key events: MenuPopup's Fluent placement as a function (below-start, top-start when it only fits above, end-aligned at the window's right, kept in the window, a right-click's point) and on a test button at the window's bottom and top (above / under it, start-aligned, with the keyboard, Esc closing it); a menu closing when its view is hidden but not when its hover button hides; Settings and more and the profile flyout (take the keyboard, Esc closes them, a click elsewhere closes them, their button toggles them). Signed in: a channel row's ··· (the menu takes the keyboard without opening the channel, Teams' row items, under or above its button, Esc), switching to Calendar (the menu closes, the keyboard goes into Calendar), an event's card (takes the keyboard, Esc closes it, the keyboard back on its event), back to Chat (the keyboard in the chat list), and the bottom chat row's ··· (above its button, start-aligned, in the window). FLYOUTS ok / FAIL lines and `FLYOUTS done, failures: N`; with `--shots=<dir>`, `flyouts-*.png`. Needs the QtTest QML module. |
 | `--voice-isolation-test` | In a call (with `--join-test` or a 1:1 call harness; TASK-0181, TASK-0183): VITEST lines every 5 s with the noise suppression choice, the isolator's counters and the dominant speaker. `--vi-off-at=<s>` switches to Background noise only that many seconds after the call goes live (`--vi-on-at=<s>` back to Voice isolation); `--vi-announce` presses Announce active speaker (Ctrl+Alt+Shift+S, a real key event) at each line (ANNOUNCE lines); `--vi-admit` lets in whoever waits in the lobby; `--vi-camera` turns the camera on once in the call; `--vi-shots` captures the call window at each line (`-vi-<s>.png`). `--vi-audio-ui` opens the Audio settings pane at 10 s (`VITEST pane spatial row` lines at 10, 15 and 20 s log its Spatial audio row, `-vi-pane-15.png`; `--vi-spatial-pane` switches it from the pane at 15 s and back at 20 s) and the Mic flyout at 20 s (`VITEST spatial row` lines log its Spatial audio row from 20 to 45 s; `--vi-spatial-toggle` switches it at 25 s and back at 40 s); `--vi-pin-all=<n>` pins everyone else once <n> others are in the call and unpins them 30 s later. The lines also carry Sign language mode's actively signing people, their badges (tethered people, tooltip) and the stage (speaker, focused or pin area, focused videos). |
 | `--call-test` | Wait for a call, capture the toast, answer, capture, hang up (`--accept-video` answers with video when offered, `--camera-on` turns the camera on once connected). |
@@ -732,6 +780,7 @@ account.
 | `--recognition-states` | Settings ▸ Recognition in each of Teams' card states (set locally, nothing sent): CARDS and CARDROWS lines and pictures. |
 | `--recognition-test=<photo.jpg>,<voice.wav>` | Teams' face capture fed that photo and the voice capture fed that 16 kHz WAV, to the completion step; enrolls them (remove afterwards with `examples/biometric`). |
 | `--notif-banner-test[=hold]` | Teams' notification banners in each corner and size (test, chat message with quick reply, @mention, meeting started), BANNERS lines and a picture of each; puts the position and size back. `=hold`: shows them bottom right for 45 s, for clicking. |
+| `--banner-screen-test[=hold\|twice]` | The banner stays on the primary monitor while the main window moves (issue #401), and its gap: BANNERSCREEN lines with each window's screen and place, the output rule, and under X11 "gap 90 above the work area …" as measured; exits 1 (`BANNERSCREEN FAIL`) when the gap isn't the Wayland banner's. `--banner-screen-edge=<px>` also fails an X11 run whose banner isn't that far from its output's edge: the distance the Wayland banner has on the same output, read from the compositor (`tools/testinfra/compositor-sandbox/sandbox.sh layers`) or a screenshot, since a Wayland client isn't told. `=hold` keeps the banner up 40 s; `=twice` shows two, 15 s apart. |
 | `--notif-banner-live-test=<text>` | The first real chat banner is answered from it: a heart reaction and a quick reply saying `<text>`. |
 | `--transfer-test=<oid>` | Once a call connects, transfer it to that person (`--consult`: consult first, then Transfer from the banner); stays until the call ends. |
 | `--share-test` | In a call (with `--call-test --remote-hangup`): share a screen once connected (the portal's picker asks what), capture it after 30 s, then stop. |

@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtMultimedia
+import com.ost.desktop
 
 // The Calls app, laid out as Teams desktop's (measured at 1x): a header
 // with the Calls tile, the Personal tab and View contacts; then three
@@ -54,20 +55,14 @@ Item {
     /// Whether a recording card offers Share (its menu is the main
     /// window's; a popped-out Calls window has none).
     property bool canShareRecap: true
-    // The call backend's newer members, read untyped (TASK-0630).
-    readonly property var callsBe: callBackend
-    // The chat backend (block list, quick messages), read through here.
-    readonly property var chatsBe: chatBackend
-    // The theme and app backend for the Details' recording section, read
-    // through the view (qualified).
+    // The theme, read through the view (qualified).
     readonly property Theme th: theme
-    readonly property var be: backend
 
     // Teams' calling settings (SettingsView's synced settings), loaded when
     // the app first shows.
-    readonly property var synced: settingsBackend.settingsJson ? JSON.parse(settingsBackend.settingsJson) : ({ props: {}, mt: {} })
+    readonly property var synced: Backends.settings.settingsJson ? JSON.parse(Backends.settings.settingsJson) : ({ props: {}, mt: {} })
     readonly property var mt: synced.mt || {}
-    onVisibleChanged: if (visible) { if (!synced.loaded) settingsBackend.loadSettings(); loadBlocked() }
+    onVisibleChanged: if (visible) { if (!synced.loaded) Backends.settings.loadSettings(); loadBlocked() }
     Component.onCompleted: if (visible) loadBlocked()
     // Intelligent call delegation (Teams' isUserPAEligible: ECS
     // enablePersonalAttendant, a Copilot licence unless ECS
@@ -87,10 +82,10 @@ Item {
     property var phoneLinesForTest: null
     /// The tab shown ("" for Personal).
     property string lineTab: ""
-    readonly property var peopleNames: backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({})
+    readonly property var peopleNames: Backends.core.peopleNamesJson ? JSON.parse(Backends.core.peopleNamesJson) : ({})
     onLineTabsChanged: {
         var sla = lineTabs.filter(t => t.tabType === "SLA").map(t => t.delegatorId)
-        if (sla.length) backend.resolveNames(JSON.stringify(sla))
+        if (sla.length) Backends.core.resolveNames(JSON.stringify(sla))
         if (lineTab !== "" && !lineTabs.some(t => t.id === lineTab)) lineTab = ""
     }
     // (The settings are read first: ECS lookups notify nothing, so a
@@ -98,8 +93,8 @@ Item {
     readonly property bool paEligible: {
         const policy = paPolicy.personalAttendant, copilot = mt.copilot === true
         return (policy === "Enabled" || policy === "EnabledUserOverride")
-            && backend.ecsSetting("calling", "enablePersonalAttendant") === "true"
-            && (copilot || backend.ecsSetting("calling", "disablePALicenseCheck") === "true")
+            && Backends.core.ecsSetting("calling", "enablePersonalAttendant") === "true"
+            && (copilot || Backends.core.ecsSetting("calling", "disablePALicenseCheck") === "true")
     }
     readonly property bool paOn: paEligible && (paPolicy.personalAttendant === "Enabled" || (paPolicy.personalAttendant === "EnabledUserOverride" && (mt.attendant || {}).isEnabled === true))
     readonly property bool paCompleted: (((((synced.props || {}).userPersonalSettings) || {}).callingUserSettings) || {}).paOnboardingCompleted === true
@@ -183,7 +178,7 @@ Item {
         if (isMissed(c) || !c.duration_ms || c.duration_ms < 1000) return ""
         // "1h 5m" (no minutes when 0), "5m 3s", "3s"
         // (call_history_call_duration_long_mf / _short_mf).
-        return backend.durationText("history", Math.floor(c.duration_ms / 1000))
+        return Backends.core.durationText("history", Math.floor(c.duration_ms / 1000))
     }
     /// Teams' friendly date (438547): the time today, Yesterday, the
     /// weekday after the day eight days ago (Teams showed Saturday for six
@@ -261,13 +256,13 @@ Item {
     /// Call the call's person: a phone number is dialled as the dial pad
     /// dials it, a Teams user rung from your 1:1 chat with them.
     function callBack(c) {
-        if (isPstn(c)) callBackend.callPhoneNumber(String(c.peer_mri).slice(2))
+        if (isPstn(c)) Backends.call.callPhoneNumber(String(c.peer_mri).slice(2))
         else root.callPerson(oidOf(c.peer_mri), c.peer_name)
     }
     /// The numbers and people you blocked (Teams' block list, as Settings ▸
     /// Privacy shows it), read when the app shows and after Block / Unblock.
     property var blocked: []
-    function loadBlocked() { root.chatsBe.channelAction("people-list", "", "", JSON.stringify({ list: "blocked" })) }
+    function loadBlocked() { Backends.chat.channelAction("people-list", "", "", JSON.stringify({ list: "blocked" })) }
     function isBlocked(mri) { const m = String(mri || "").toLowerCase(); return root.blocked.some(b => String(b).toLowerCase() === m) }
     /// Block list changes accepted in the last two minutes ({mri: {on, at}}).
     property var blockChanges: ({})
@@ -282,12 +277,12 @@ Item {
         }
         return out
     }
-    function setBlocked(mri, on) { root.chatsBe.channelAction(on ? "people-list-add" : "people-list-remove", "", "", JSON.stringify({ list: "blocked", mri: mri })) }
+    function setBlocked(mri, on) { Backends.chat.channelAction(on ? "people-list-add" : "people-list-remove", "", "", JSON.stringify({ list: "blocked", mri: mri })) }
     Connections {
-        target: root.chatsBe
+        target: Backends.chat
         function onChannelActionResultChanged() {
             let r = {}
-            try { r = JSON.parse(root.chatsBe.channelActionResult || "{}") } catch (e) { return }
+            try { r = JSON.parse(Backends.chat.channelActionResult || "{}") } catch (e) { return }
             if (r.op === "people-list" && r.ok && r.data && r.data.list === "blocked") root.blocked = root.withChanges(r.data.mris || [])
             // Teams updates its copy of the list when the change is accepted
             // (setCallBlockingQueryCache): the service's list can still be
@@ -309,7 +304,7 @@ Item {
     }
     function openDetails(c) {
         root.selectedId = c.message_id
-        if (c.unread && c.activity_id) callBackend.markCallRead(c.activity_id)
+        if (c.unread && c.activity_id) Backends.call.markCallRead(c.activity_id)
     }
     // The row's ··· menu (Teams' call history row menu jt, 26304): a 1:1
     // row has Call back, Chat, Remove from view, Add to speed dial, Add
@@ -335,7 +330,7 @@ Item {
         const t = chatTarget(c)
         if (key === "callback") { if (isPstn(c)) callBack(c); else root.startCall(t.mri, t.name, t.thread, false) }
         else if (key === "chat") root.openChat(t.mri, t.name, t.thread, t.people)
-        else if (key === "remove") { if (root.selectedId === c.message_id) root.selectedId = ""; callBackend.removeCall(c.message_id) }
+        else if (key === "remove") { if (root.selectedId === c.message_id) root.selectedId = ""; Backends.call.removeCall(c.message_id) }
         else if (key === "speeddial") root.addSpeedDial({ mri: c.peer_mri, name: c.peer_name })
         // (a phone number: a new contact with that number, as Teams' editor
         // opens for one)
@@ -433,7 +428,7 @@ Item {
                 FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "share-20"; size: 16; color: root.th.onFill(hcFill2, root.th.textStrong) }
             }
             HoverHandler { id: vch; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: backend.openExternal("https://outlook.office.com/people/") }
+            TapHandler { onTapped: Backends.core.openExternal("https://outlook.office.com/people/") }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("View contacts")
         }
@@ -731,7 +726,7 @@ Item {
                     visible: row.unread
                     x: 9; anchors.verticalCenter: parent.verticalCenter
                     width: 4; height: 4; radius: 2
-                    color: root.th.redForeground1
+                    color: root.th.onFill(row, root.th.redForeground1)
                 }
                 CallFaces {
                     x: 18; anchors.verticalCenter: parent.verticalCenter
@@ -821,9 +816,9 @@ Item {
                         width: 32; height: 32; radius: root.th.radius
                         anchors.verticalCenter: parent.verticalCenter
                         color: mah.hovered || rowMenu.opened ? root.th.selected : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFill8, mah.hovered || rowMenu.opened ? root.th.brand : root.th.textStrong) }
+                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill([hcFill8, row], mah.hovered || rowMenu.opened ? root.th.brand : root.th.textStrong) }
                         HoverHandler { id: mah; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: rowMenu.open() }
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: rowMenu.open() }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("More actions", "calling:k8bpyqfoc")
                         MenuPopup {
@@ -849,7 +844,7 @@ Item {
                             Text { text: qsTr("Call", "calling:ka2l734dq"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.onFill(hcFill9, root.th.text) }
                         }
                         HoverHandler { id: cbh2; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: root.callBack(row.modelData) }
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.callBack(row.modelData) }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Call %1").arg(row.modelData.peer_name)
                     }
@@ -918,7 +913,7 @@ Item {
         // This view's answer for its call: each Calls view keeps its own
         // (the backend's last answer may be another window's call).
         property var recapResult: null
-        readonly property string recapRaw: root.callsBe.callRecapJson || ""
+        readonly property string recapRaw: Backends.call.callRecapJson || ""
         onRecapRawChanged: {
             const j = recapRaw ? JSON.parse(recapRaw) : null
             if (j && recapFor && j.key === recapFor) recapResult = j
@@ -927,7 +922,7 @@ Item {
             copilotOpen = false
             const j = recapRaw ? JSON.parse(recapRaw) : null
             recapResult = j && recapFor && j.key === recapFor ? j : null
-            if (recapFor) root.callsBe.loadCallRecap(c.is_group ? String(c.thread_id || "") : "", c.is_group ? "" : String(c.peer_mri || ""), recapFor)
+            if (recapFor) Backends.call.loadCallRecap(c.is_group ? String(c.thread_id || "") : "", c.is_group ? "" : String(c.peer_mri || ""), recapFor)
         }
         readonly property var recap: recapResult && recapResult.recap ? recapResult.recap : null
         readonly property var copilotRule: recapResult && recapResult.copilot ? recapResult.copilot : ({})
@@ -938,7 +933,7 @@ Item {
         function recorderName(rec) {
             if (!rec || !rec.initiator_id) return ""
             const oid = String(rec.initiator_id).split(":").pop().toLowerCase()
-            if (oid && oid === String(root.myMri || "").split(":").pop().toLowerCase()) return root.be.userName || ""
+            if (oid && oid === String(root.myMri || "").split(":").pop().toLowerCase()) return Backends.core.userName || ""
             if (c && !c.is_group && String(c.peer_mri || "").toLowerCase().endsWith(oid)) return c.peer_name || ""
             const p = (c && c.participants || []).find(x => String(x.mri || "").toLowerCase().endsWith(oid))
             return p ? (p.name || "") : ""
@@ -1126,7 +1121,7 @@ Item {
                             if (!t || !details.c || sending) return
                             // Refused before it goes (too large): it stays in
                             // the box, with why (0.6.2).
-                            const why = root.chatsBe.sendRefusal("message", t, "[]", "", "", "")
+                            const why = Backends.chat.sendRefusal("message", t, "[]", "", "", "")
                             if (why) { root.toastError(why); return }
                             const target = root.chatTarget(details.c)
                             sending = { id: root.selectedId, text: quick.text, target: target.thread || target.mri, sent: t }
@@ -1136,7 +1131,7 @@ Item {
                         // (This send's own answer only: a profile card's
                         // quick message answers for itself, TASK-0951.)
                         Connections {
-                            target: chatBackend
+                            target: Backends.chat
                             function onQuickMessageDone(target, text, ok) {
                                 const s = quickSend.sending
                                 if (!s || target !== s.target || text !== s.sent) return
@@ -1266,7 +1261,7 @@ Item {
                                             id: recDur
                                             anchors.centerIn: parent
                                             textFormat: Text.PlainText
-                                            text: recapPane.rec ? root.be.durationText("call", recapPane.rec.duration_seconds) : ""
+                                            text: recapPane.rec ? Backends.core.durationText("call", recapPane.rec.duration_seconds) : ""
                                             font.family: root.th.font; font.pixelSize: 14; color: "#FFFFFF"
                                         }
                                         Accessible.role: Accessible.StaticText
@@ -1278,13 +1273,13 @@ Item {
                                     Text {
                                         textFormat: Text.PlainText
                                         text: qsTr("Recording")
-                                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text
+                                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(recTile, root.th.text)
                                     }
                                     Text {
                                         width: parent.width; elide: Text.ElideRight
                                         textFormat: Text.PlainText
                                         text: details.recorderName(recapPane.rec)
-                                        font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
+                                        font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(recTile, root.th.textSecondary)
                                     }
                                 }
                                 HoverHandler { id: recTileHover; cursorShape: Qt.PointingHandCursor }
@@ -1311,7 +1306,7 @@ Item {
                                     font.family: root.th.font; font.pixelSize: 12; color: root.th.text
                                     onLinkActivated: link => {
                                         if (link === "here") root.openCallRecap(details.recapRef(), "")
-                                        else root.be.openExternal("https://learn.microsoft.com/microsoftteams/tmr-meeting-recording-change")
+                                        else Backends.core.openExternal("https://learn.microsoft.com/microsoftteams/tmr-meeting-recording-change")
                                     }
                                 }
                             }
@@ -1404,13 +1399,13 @@ Item {
                     id: vmCard
                     readonly property var vm: details.c && details.c.voicemail ? details.c.voicemail : null
                     readonly property var vmData: {
-                        const j = callBackend.voicemailJson ? JSON.parse(callBackend.voicemailJson) : null
+                        const j = Backends.call.voicemailJson ? JSON.parse(Backends.call.voicemailJson) : null
                         return j && vm && j.key === vm.internet_message_id ? j : null
                     }
                     // (asked each time: the one shown is the latest, so a load
                     // still out for another doesn't replace it; it isn't fetched
                     // again when it's the one loaded)
-                    onVmChanged: { vmPlayer.stop(); if (vm && vm.internet_message_id) callBackend.loadVoicemail(vm.internet_message_id) }
+                    onVmChanged: { vmPlayer.stop(); if (vm && vm.internet_message_id) Backends.call.loadVoicemail(vm.internet_message_id) }
                     visible: !!vm
                     x: 20; y: detDivider.y + 23; width: parent.width - 35
                     height: vmCol.implicitHeight + 22
@@ -1443,7 +1438,7 @@ Item {
                             contentHeight: vmTranscript.implicitHeight
                             clip: true
                             boundsBehavior: Flickable.StopAtBounds
-                            interactive: contentHeight > height
+                            interactive: width > 0 && contentHeight > height
                             ScrollBar.vertical: ScrollBar { policy: vmTranscriptFlick.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
                             Text {
                                 id: vmTranscript
@@ -1490,13 +1485,13 @@ Item {
                                     x: vmSlider.leftPadding; y: (vmSlider.height - height) / 2
                                     width: vmSlider.availableWidth; height: 4; radius: 2
                                     color: root.th.pick("#C7C7C7", "#5C5C5C", "#FFFFFF")
-                                    Rectangle { width: vmSlider.visualPosition * parent.width; height: parent.height; radius: 2; color: root.th.brandFill }
+                                    Rectangle { width: vmSlider.visualPosition * parent.width; height: parent.height; radius: 2; color: root.th.hc(root.th.brandFill, root.th.hcHighlight) }
                                 }
                                 handle: Rectangle {
                                     x: vmSlider.leftPadding + vmSlider.visualPosition * (vmSlider.availableWidth - width)
                                     y: (vmSlider.height - height) / 2
                                     width: 20; height: 20; radius: 10
-                                    color: root.th.brandFill
+                                    color: root.th.hc(root.th.brandFill, root.th.hcHighlight)
                                     border.width: 4; border.color: root.th.surface
                                 }
                             }
@@ -1516,8 +1511,8 @@ Item {
                                 color: vrH.hovered ? root.th.rowHover : "transparent"
                                 Row {
                                     anchors.centerIn: parent; spacing: 4
-                                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: vmCard.rate + "x"; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.textStrong }
-                                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: root.th.textStrong }
+                                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: vmCard.rate + "x"; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(vmRate, root.th.textStrong) }
+                                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: root.th.onFill(vmRate, root.th.textStrong) }
                                 }
                                 HoverHandler { id: vrH; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: rateMenu.open() }
@@ -1660,12 +1655,12 @@ Item {
                             required property var modelData
                             width: 32; height: 32; radius: root.th.radius
                             color: sbh.hovered ? root.th.selected : "transparent"
-                            FluentIcon { anchors.centerIn: parent; name: parent.modelData.icon; size: parent.modelData.icon === "dismiss-12" ? 12 : 20; color: root.th.onFill(hcFill12, root.th.textStrong) }
+                            FluentIcon { anchors.centerIn: parent; name: parent.modelData.icon; size: parent.modelData.icon === "dismiss-12" ? 12 : 20; color: root.th.onFill([hcFill12, sd], root.th.textStrong) }
                             HoverHandler { id: sbh; cursorShape: Qt.PointingHandCursor }
                             TapHandler {
                                 // (a phone number from the history is dialled)
                                 onTapped: parent.modelData.icon !== "call-20" ? root.removeSpeedDial(sd.modelData.contact)
-                                    : String(sd.modelData.id).startsWith("4:") ? callBackend.callPhoneNumber(String(sd.modelData.id).slice(2))
+                                    : String(sd.modelData.id).startsWith("4:") ? Backends.call.callPhoneNumber(String(sd.modelData.id).slice(2))
                                     : root.callPerson(sd.modelData.id, sd.modelData.name)
                             }
                             Accessible.role: Accessible.Button
@@ -1749,9 +1744,9 @@ Item {
         height: repCol.implicitHeight + 50
         closePolicy: Popup.CloseOnEscape
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-        Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
         Connections {
-            target: callBackend
+            target: Backends.call
             function onCallActionDone(op, ok) {
                 if (op !== "report" || !reportDialog.sending) return
                 const mine = reportDialog.opened && !!reportDialog.call && reportDialog.call.message_id === reportDialog.sentFor
@@ -1907,7 +1902,7 @@ Item {
                             reportDialog.sending = true; reportDialog.failed = false; reportDialog.sentFor = c.message_id
                             reportDialog.blockFor = reportDialog.offersBlock && reportDialog.blockCaller ? c.peer_mri : ""
                             // Teams names the other person, none on a group call.
-                            callBackend.reportCall(c.message_id, c.is_group ? "" : (c.peer_mri || ""), why.text)
+                            Backends.call.reportCall(c.message_id, c.is_group ? "" : (c.peer_mri || ""), why.text)
                         }
                     }
                     Accessible.role: Accessible.Button

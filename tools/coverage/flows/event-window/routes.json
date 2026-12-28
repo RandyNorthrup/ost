@@ -1,0 +1,8 @@
+[
+  {"method": "POST", "prefix": "https://teams.microsoft.com/api/mt/amer/beta/users/effectivePolicies", "status": 200,
+   "json": {"teamsEventsPolicy": {"eventAccessType": "Everyone", "townhallEventAttendeeAccess": "EveryoneInOrganizationAndGuests"}}},
+  {"method": "POST", "prefix": "https://teams.microsoft.com/api/teamsevents/us/events", "status": 500, "json": {"error": {"message": "Flow check: not now"}}},
+  {"method": "POST", "prefix": "https://teams.microsoft.com/api/teamsevents/us/events", "phase": "accepts", "status": 200,
+   "json": {"id": "flow-event-1", "type": "Webinar", "state": "Draft", "title": "Webinar",
+            "eventTime": {"startTime": "2026-12-01T18:00:00.000Z", "endTime": "2026-12-01T18:30:00.000Z"}}}
+]

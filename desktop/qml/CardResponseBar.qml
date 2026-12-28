@@ -58,7 +58,7 @@ Item {
         color: dh.hovered ? root.th.menuHover : "transparent"
         FluentIcon { anchors.centerIn: parent; size: 20; name: "dismiss-20"; color: root.th.onFill(hcFill1, root.th.textStrong) }
         HoverHandler { id: dh; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: root.dismissed() }
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.dismissed() }
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Close")
     }

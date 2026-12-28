@@ -42,9 +42,12 @@ QtObject {
     // second for the same people (another topic or message) is asked once
     // the first is answered, and can't take the first's chat when the two
     // are answered out of order (Codex on #849).
-    function request(asked, people, topic, message, start) {
+    // `opened()`: its chat is made and the open one, before `message` goes
+    // (a New message window's chat gets a window of its own: TASK-0960);
+    // never for a refused or failed one, nor for a chat opened meanwhile.
+    function request(asked, people, topic, message, start, opened) {
         if (!asked) return
-        const r = { asked: asked, people: people || [], topic: topic || "", message: message || "", start: start || null }
+        const r = { asked: asked, people: people || [], topic: topic || "", message: message || "", start: start || null, opened: opened || null }
         if (root.waiting.some(x => x.asked === asked)) { root.held = root.held.concat([r]); return }
         root.waiting = root.waiting.concat([r])
         if (start) start()
@@ -63,13 +66,18 @@ QtObject {
     // a Teams free contact or on a personal account; else a work account's
     // 1:1, oid): their chat opened and `message` sent there, or given back
     // when it didn't open (TASK-0954: a person a meeting masks, or not
-    // signed in), never sent into the chat that was open.
-    function sendInChatWith(oid, name, existing, people, message) {
+    // signed in), never sent into the chat that was open. `opened()` as
+    // request()'s, also when that chat was the open one already.
+    function sendInChatWith(oid, name, existing, people, message, opened) {
         const want = existing || (oid ? root.chats.oneOnOneChatId(oid) : "")
         if (want && existing) root.chats.selectChat(existing, name)
         else if (want) root.chats.openChatWith(oid, name)
         // (select_chat switches at once: open now, or refused.)
-        if (want && root.chats.currentChatId === want) { if (message) root.send(message); return true }
+        if (want && root.chats.currentChatId === want) {
+            if (opened) opened()
+            if (message) root.send(message)
+            return true
+        }
         if (message) root.givenBack(people || [], "", message, false)
         return false
     }
@@ -81,8 +89,11 @@ QtObject {
             if (!w) return
             root.waiting = root.waiting.filter(x => x !== w)
             if (outcome === "made" && id && root.made.indexOf(id) < 0) root.made = root.made.concat([id])
-            if (outcome === "made" && id && root.chats.currentChatId === id) { if (w.message) root.send(w.message) }
-            else root.givenBack(w.people, w.topic, w.message, outcome === "refused")
+            if (outcome === "made" && id && root.chats.currentChatId === id) {
+                const opened = w.opened
+                if (opened) opened()
+                if (w.message) root.send(w.message)
+            } else root.givenBack(w.people, w.topic, w.message, outcome === "refused")
             root.next(asked)
         }
     }

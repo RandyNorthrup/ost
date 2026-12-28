@@ -18,7 +18,17 @@
 //!
 //! Times: `timestampAudioSent` counts 100 ns since 1900 (NTP's epoch).
 
+use std::time::{Duration, Instant};
+
 use serde_json::Value;
+
+/// The most of a live row's text that is kept, in characters: our own
+/// figure, several times what someone says between two finals (Teams names
+/// no limit here).
+pub const MAX_TEXT: usize = 4_000;
+/// The most kept of a live row's id, of whose speech it is and of their
+/// name (Teams' own limit for a caption's id).
+const MAX_NAME: usize = 256;
 
 /// What a row of the pane is.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -70,12 +80,15 @@ pub fn results_from_live(payload: &Value) -> Vec<Entry> {
         .into_iter()
         .flatten()
         .map(|r| Entry {
-            id: s(r, "id"),
+            id: s_upto(r, "id", MAX_NAME),
             kind: Kind::Speech,
-            user_id: s(r, "userId"),
-            name: s(r, "displayName"),
-            text: s(r, "text"),
-            raw_text: r.get("rawText").and_then(Value::as_str).map(str::to_string),
+            user_id: s_upto(r, "userId", MAX_NAME),
+            name: s_upto(r, "displayName", MAX_NAME),
+            text: s_upto(r, "text", MAX_TEXT),
+            raw_text: r
+                .get("rawText")
+                .and_then(Value::as_str)
+                .map(|_| s_upto(r, "rawText", MAX_TEXT)),
             is_final: r.get("isFinal").and_then(Value::as_bool) == Some(true),
             at_ms: r
                 .get("timestampAudioSent")
@@ -127,9 +140,68 @@ pub const MAX_CAPTIONS: usize = 100;
 /// Add caption results ([`merge_live`]), keeping the newest
 /// [`MAX_CAPTIONS`].
 pub fn merge_captions(into: &mut Vec<Entry>, rows: Vec<Entry>, now_ms: i64) {
+    merge_newest(into, rows, now_ms, MAX_CAPTIONS);
+}
+
+/// The pane's rows from a 1:1 call's own data channel, where no media
+/// processor is known to be at the other end: at most this many (ours). A
+/// meeting's pane keeps every row.
+pub const MAX_PEER_ROWS: usize = 200;
+
+/// Add a 1:1 data channel's results ([`merge_live`]), keeping the newest
+/// [`MAX_PEER_ROWS`].
+pub fn merge_peer(into: &mut Vec<Entry>, rows: Vec<Entry>, now_ms: i64) {
+    merge_newest(into, rows, now_ms, MAX_PEER_ROWS);
+}
+
+/// The pane's rows as the window reads them. Nothing is written out, or
+/// read by the window, for a closed pane: it catches up as it opens.
+pub fn pane_json(rows: &[Entry], open: bool) -> String {
+    let rows = if open { rows } else { &[] };
+    serde_json::to_string(rows).unwrap_or_else(|_| "[]".into())
+}
+
+/// [`merge_live`], keeping the newest `keep` rows (and looking at no more
+/// than that many new ones).
+fn merge_newest(into: &mut Vec<Entry>, mut rows: Vec<Entry>, now_ms: i64, keep: usize) {
+    rows.drain(..rows.len().saturating_sub(keep));
     merge_live(into, rows, now_ms);
-    let extra = into.len().saturating_sub(MAX_CAPTIONS);
-    into.drain(..extra);
+    into.drain(..into.len().saturating_sub(keep));
+}
+
+/// The captions window and the Transcript pane are brought up to date at
+/// most this often: once a frame at 60 a second.
+pub const SHOW_EVERY: Duration = Duration::from_millis(16);
+
+/// When a list that changes as words arrive is shown: the first change at
+/// once, then one update every [`SHOW_EVERY`] with all that changed since.
+#[derive(Debug, Default)]
+pub struct Pace {
+    shown: Option<Instant>,
+    /// An update is on its way.
+    waiting: bool,
+}
+
+impl Pace {
+    /// The list changed: how long until it's shown (nothing: now), or None
+    /// when an update already on its way shows this too. The caller shows
+    /// the list then, and says so ([`Pace::shown`]).
+    pub fn changed(&mut self, now: Instant) -> Option<Duration> {
+        if self.waiting {
+            return None;
+        }
+        let wait = self.shown.map_or(Duration::ZERO, |at| {
+            (at + SHOW_EVERY).saturating_duration_since(now)
+        });
+        self.waiting = !wait.is_zero();
+        Some(wait)
+    }
+
+    /// The list has been shown as it is at `now`.
+    pub fn shown(&mut self, now: Instant) {
+        self.shown = Some(now);
+        self.waiting = false;
+    }
 }
 
 /// Seconds from 1900 to 1970.
@@ -145,6 +217,12 @@ fn s(v: &Value, k: &str) -> String {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_string()
+}
+
+/// At most the first `most` characters of [`s`].
+fn s_upto(v: &Value, k: &str, most: usize) -> String {
+    let text = v.get(k).and_then(Value::as_str).unwrap_or_default();
+    text.chars().take(most).collect()
 }
 
 /// A stored speaker or user id as Teams resolves it (its transcript
@@ -205,10 +283,10 @@ pub fn from_live(payload: &Value) -> Vec<Entry> {
     {
         if let Some(kind) = event_kind(&s(e, "type")) {
             out.push(Entry {
-                id: s(e, "id"),
+                id: s_upto(e, "id", MAX_NAME),
                 kind,
-                user_id: speaker_mri(&s(e, "userId"), false),
-                name: s(e, "displayName"),
+                user_id: speaker_mri(&s_upto(e, "userId", MAX_NAME), false),
+                name: s_upto(e, "displayName", MAX_NAME),
                 text: String::new(),
                 raw_text: None,
                 is_final: true,
@@ -711,6 +789,89 @@ mod tests {
         }
         assert_eq!(c.len(), MAX_CAPTIONS);
         assert_eq!(c.last().unwrap().id, "n/149");
+    }
+
+    #[test]
+    fn a_live_rows_strings_are_kept_up_to_a_length() {
+        let long = "é".repeat(MAX_TEXT + 1);
+        let live = serde_json::json!({
+            "recognitionResults": [{ "id": long, "userId": long, "displayName": long,
+                "text": long, "rawText": long, "isFinal": true }],
+            "events": [{ "type": "TranscriptStarted", "id": long, "userId": "a", "displayName": long }],
+        });
+        let rows = from_live(&live);
+        assert_eq!(rows.len(), 2);
+        let chars = |s: &str| s.chars().count();
+        assert_eq!(chars(&rows[0].text), MAX_TEXT);
+        assert_eq!(rows[0].raw_text.as_deref().map(chars), Some(MAX_TEXT));
+        for s in [&rows[0].id, &rows[0].user_id, &rows[0].name] {
+            assert_eq!(chars(s), MAX_NAME);
+        }
+        for s in [&rows[1].id, &rows[1].name] {
+            assert_eq!(chars(s), MAX_NAME);
+        }
+        // What fits stays as it came.
+        let whole = "é".repeat(MAX_TEXT);
+        let live = serde_json::json!({ "recognitionResults": [{ "id": "a/1", "text": whole }] });
+        assert_eq!(results_from_live(&live)[0].text, whole);
+    }
+
+    #[test]
+    fn a_one_to_one_channels_rows_are_capped_and_a_meetings_are_not() {
+        let row = |i: usize| {
+            serde_json::json!({ "id": format!("r/{i}"), "userId": "8:x",
+            "text": "words", "isFinal": true, "timestampAudioSent": 40031800316768100i64 + i as i64 * 10_000 })
+        };
+        let message = |from: usize, to: usize| {
+            from_live(
+                &serde_json::json!({ "recognitionResults": (from..to).map(row).collect::<Vec<_>>() }),
+            )
+        };
+        let (mut peer, mut meeting) = (Vec::new(), Vec::new());
+        // One message of many, then one row at a time.
+        merge_peer(&mut peer, message(0, 1_000), 0);
+        merge_live(&mut meeting, message(0, 1_000), 0);
+        for i in 1_000..1_010 {
+            merge_peer(&mut peer, message(i, i + 1), 0);
+            merge_live(&mut meeting, message(i, i + 1), 0);
+        }
+        assert_eq!(peer.len(), MAX_PEER_ROWS);
+        assert_eq!(
+            (peer[0].id.as_str(), peer[199].id.as_str()),
+            ("r/810", "r/1009")
+        );
+        assert_eq!(meeting.len(), 1_010);
+        assert_eq!(meeting[0].id, "r/0", "a meeting keeps its beginning");
+    }
+
+    #[test]
+    fn a_closed_pane_is_told_nothing_and_catches_up_as_it_opens() {
+        let mut rows = Vec::new();
+        for i in 0..3 {
+            let row = serde_json::json!({ "id": format!("r/{i}"), "userId": "8:x",
+                "text": "words", "isFinal": true, "timestampAudioSent": 40031800316768100i64 });
+            let message = serde_json::json!({ "recognitionResults": [row] });
+            merge_live(&mut rows, from_live(&message), 0);
+            assert_eq!(pane_json(&rows, false), "[]");
+        }
+        let shown: serde_json::Value = serde_json::from_str(&pane_json(&rows, true)).unwrap();
+        assert_eq!(shown.as_array().map(Vec::len), Some(3));
+    }
+
+    #[test]
+    fn a_list_is_shown_at_once_then_once_a_frame() {
+        let t = Instant::now();
+        let ms = Duration::from_millis;
+        let mut p = Pace::default();
+        assert_eq!(p.changed(t), Some(Duration::ZERO));
+        p.shown(t);
+        assert_eq!(p.changed(t + ms(5)), Some(ms(11)));
+        assert_eq!(p.changed(t + ms(6)), None, "the one on its way shows it");
+        // Shown late (the window was busy): the next counts from then.
+        p.shown(t + ms(30));
+        assert_eq!(p.changed(t + ms(31)), Some(ms(15)));
+        p.shown(t + ms(46));
+        assert_eq!(p.changed(t + ms(62)), Some(Duration::ZERO));
     }
 
     #[test]

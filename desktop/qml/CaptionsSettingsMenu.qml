@@ -102,13 +102,14 @@ Popup {
             anchors.right: parent.right; anchors.rightMargin: 10; y: 6
             width: 40; height: 20; radius: 10
             color: s.checked ? (sh.hovered ? root.th.brandHover : root.th.checkedFill) : "transparent"
-            border.color: s.checked ? "transparent" : root.th.textSecondary
+            // (On in High contrast: an edge, as the row can be as light blue.)
+            border.color: s.checked && !root.th.highContrast ? "transparent" : root.th.onFill(s, root.th.textSecondary)
             border.width: 0.67
             Rectangle {
                 width: 14.4; height: 14.4; radius: 7.2
                 anchors.verticalCenter: parent.verticalCenter
                 x: (s.checked ? 20.67 : 0.67) + 9 - 7.2
-                color: s.checked ? root.th.hc("white", "#1AEBFF") : root.th.textSecondary
+                color: s.checked ? root.th.hc("white", "#000000") : root.th.onFill(s, root.th.textSecondary)
             }
         }
         HoverHandler { id: sh; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) s.hovered() }

@@ -197,9 +197,9 @@ Item {
                 Row {
                     height: parent.height
                     Item { width: 64; height: parent.height; FluentIcon { anchors.centerIn: parent; name: frow.modelData.is_folder ? "folder-20-filled" : "document-20"; size: 20; color: root.ui.onFill(frow, frow.modelData.is_folder ? root.ui.hc("#C19C00", "#FFFFFF") : root.ui.textSecondary) } }
-                    Cell { width: table.wName; text: frow.modelData.name; strong: true }
-                    Cell { width: 180; text: root.ago(frow.modelData.modified) }
-                    Cell { width: 200; text: frow.modelData.modified_by }
+                    Cell { under: frow; width: table.wName; text: frow.modelData.name; strong: true }
+                    Cell { under: frow; width: 180; text: root.ago(frow.modelData.modified) }
+                    Cell { under: frow; width: 200; text: frow.modelData.modified_by }
                 }
                 Rectangle {
                     id: moreButton
@@ -207,9 +207,9 @@ Item {
                     anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
                     width: 32; height: 32; radius: root.ui.radius
                     color: mh.hovered ? root.ui.hc(root.ui.pane, root.ui.hcHighlight) : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.ui.onFill(moreButton, root.ui.textStrong) }
+                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.ui.onFill([moreButton, frow], root.ui.textStrong) }
                     HoverHandler { id: mh; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: actions.popup(frow.modelData, moreButton, 0, moreButton.height) }
+                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: actions.popup(frow.modelData, moreButton, 0, moreButton.height) }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("More options for %1").arg(frow.modelData.name)
                 }
@@ -311,9 +311,9 @@ Item {
         // meeting's masking tightens. TASK-0642.)
         property bool keepOnMasking: true
         anchors.centerIn: parent
-        width: 380; padding: 24; modal: true
+        width: 380; padding: 24; modal: true; focus: true
         onOpened: { folderName.text = ""; folderName.forceActiveFocus() }
-        background: Rectangle { radius: 8; color: root.ui.menu; border.color: root.ui.dividerSoft }
+        background: Rectangle { radius: 8; color: root.ui.menu; border.color: root.ui.dividerSoft; PopupStart {} }
         contentItem: Column {
             spacing: 14
             Text { text: qsTr("Create a folder"); font.family: root.ui.font; font.pixelSize: 18; font.weight: Font.Bold; color: root.ui.text }
@@ -382,8 +382,10 @@ Item {
     component Cell: Item {
         property alias text: t.text
         property bool strong: false
+        // The row it lies on, which lights up under the pointer.
+        property Rectangle under
         height: 48
-        Text { id: t; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; width: parent.width - 12; elide: Text.ElideRight; font.family: root.ui.font; font.pixelSize: root.ui.base; color: parent.strong ? root.ui.text : root.ui.textStrong }
+        Text { id: t; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; width: parent.width - 12; elide: Text.ElideRight; font.family: root.ui.font; font.pixelSize: root.ui.base; color: root.ui.onFill(parent.under, parent.strong ? root.ui.text : root.ui.textStrong) }
     }
 
     // Test harness hooks

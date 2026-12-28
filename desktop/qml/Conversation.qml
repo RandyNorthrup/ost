@@ -37,6 +37,12 @@ Rectangle {
     /// Your own presence (the roster shows it on your row).
     property string myPresence: ""
     property string typingText: ""
+    /// New chat's messages waiting in Main's queue, by chat (TASK-1083:
+    /// each sent once its chat is open and the box holds nothing of
+    /// yours), and how many wait for this one: the line over the box says
+    /// so while any does.
+    property var firstQueues: ({})
+    readonly property int firstWaiting: (root.firstQueues[root.chatId] || []).length
     /// The typer whose avatar the typing indicator shows.
     property string typingAvatar: ""
     property string typingAvatarId: ""
@@ -217,12 +223,23 @@ Rectangle {
                 // in Teams).
                 const after = m.thread_bookmark > 0 ? m.thread_bookmark : (m.thread_read_to || 0)
                 const unread = after > 0 ? g.replies.filter(x => Number(x.id) > after).length : 0
-                out.push(Object.assign({}, m, { thread_unread: unread, thread_replies: g.replies.length, thread_last: last ? last.time : "", thread_last_sender: last ? last.sender : "", thread_last_mri: last ? last.sender_mri : "", thread_last_text: last ? last.text : "", thread_last_id: last ? last.id : "", thread_last_mine: last ? !!last.mine : false, thread_repliers: g.replies.map(x => ({ name: x.sender, mri: x.sender_mri })) }))
+                out.push(Object.assign({}, m, { thread_title: root.threadTitle(m), thread_unread: unread, thread_replies: g.replies.length, thread_last: last ? last.time : "", thread_last_sender: last ? last.sender : "", thread_last_mri: last ? last.sender_mri : "", thread_last_text: last ? last.text : "", thread_last_id: last ? last.id : "", thread_last_mine: last ? !!last.mine : false, thread_repliers: g.replies.map(x => ({ name: x.sender, mri: x.sender_mri })) }))
             } else if (m.shared_in_main) {
-                out.push(Object.assign({}, m, { thread_title: g.root ? (g.root.text || "").split("\n")[0] : "" }))
+                out.push(Object.assign({}, m, { thread_title: root.threadTitle(g.root) }))
             }
         }
         return out
+    }
+    /// What Teams calls a thread: its first message's first line or, when
+    /// it has no text, what it is. A deleted first message, one that isn't
+    /// loaded (null) and one with nothing to name: "Thread" (TASK-1228;
+    /// tst_threads_pane_no_text.qml).
+    function threadTitle(m) {
+        const line = m ? (m.text || "").split("\n")[0] || m.meeting_title || "" : ""
+        if (line) return line
+        if (m && !m.deleted && m.forward) return qsTr("Forwarded a message", "messaging:k9d6qptd8")
+        if (m && !m.deleted && (m.files || []).length) return qsTr("Sent a file", "messaging:k8dmr6j2d")
+        return qsTr("Thread", "messaging:k7wbv5ymj")
     }
     /// Channel tabs a message may link (a tab conversation's first post
     /// links its tab): [{id, name, icon}].
@@ -1017,9 +1034,11 @@ Rectangle {
     // container, as Teams hosts it (ChannelPageTab, docs/spec/loop-host.md).
     readonly property var webTab: channelTabs.find(t => t.name === tab && t.kind === "ChannelPage") || null
     // New pages this OST added (their pages are made when they open), and
-    // whether the tab being added is one.
+    // the channels one is being added in: the answer names its channel and
+    // may come once another is open (TASK-0961;
+    // tst_conversation_added_tabs.qml).
     property var newPageTabs: []
-    property bool pendingNewPage: false
+    property var newPagesAsked: []
     function openTab(i) { if (i < tabNames.length) tab = i === 0 ? "" : tabNames[i] }
     // A tab picked from "+N": a website tab opens in the browser, as
     // Teams opens it; any other becomes the open tab.
@@ -1046,10 +1065,11 @@ Rectangle {
         else if (key === "existingPage") existingPageDialog.start(root.teamId, root.chatId)
         // New page: Teams adds an "Untitled page" tab at once and opens it;
         // Loop's page container makes the page.
-        else if (key === "newPage") { root.pendingNewPage = true; Backends.appHost.addNewPageTab(root.teamId, root.chatId) }
+        else if (key === "newPage") { root.newPagesAsked = root.newPagesAsked.concat([root.chatId]); Backends.appHost.addNewPageTab(root.teamId, root.chatId) }
     }
     // A tab just added opens, as Teams opens it (not a website tab, which
-    // opens in the browser).
+    // opens in the browser), once the tabs are read again; not when you
+    // come back after opening another chat or channel first.
     property string pendingOpenTab: ""
     onChannelTabsChanged: if (pendingOpenTab) {
         const t = channelTabs.find(x => x.id === pendingOpenTab)
@@ -1190,30 +1210,31 @@ Rectangle {
         if (firstClip.waitingIn === root.draftChat) root.sendAfterClip = true
     }
     // Its clip, held for its chat if you leave it first (TASK-0953).
-    FirstMessageClip { id: firstClip; chats: Backends.chat; renderer: Backends.core }
+    FirstMessageClip { id: firstClip; chats: Backends.chat; renderer: Backends.core; onApartBack: chat => { if (chat === root.chatId) root.takeApart() } }
     /// The new chat form's message, once its chat is open here: what was
-    /// written ({text, html, media}), its delivery option, files from this
-    /// device, cloud files and a recorded clip go as from this chat's own
-    /// compose box (Teams makes the chat as the first message goes).
+    /// written ({text, html, media, preview}), its delivery option, files
+    /// from this device, cloud files and a recorded clip go into this chat
+    /// (Teams makes the chat as the first message goes). It goes with what
+    /// the form set and nothing else: an existing chat's box may hold its
+    /// kept draft (text, quote, schedule, files), which it never passes
+    /// through and never takes the place of (TASK-1071).
     function adoptAndSend(p) {
         // (No files into a chat with someone on Teams free: Teams turns
         // them off there, and their sharing would leave that person out.
         // A message with files or a clip that can't go here stays in the
         // box with Teams' sentence for the chat, and nothing goes:
         // TASK-1072. Before, it went without them.)
-        const files = compose.filesAllowed
-        compose.setDraftState({ text: p.text || "", html: p.html || "", media: p.media || [] })
-        compose.importance = p.importance || ""
-        if (!files && ((p.files || []).length || (p.cloud || []).length || p.clip)) {
-            root.pendingFiles = p.files || []
-            cloudAttach.pending = p.cloud || []
-            compose.videoClip = p.clip ? Object.assign({}, p.clip, { uploading: false }) : null
+        if (!compose.filesAllowed && ((p.files || []).length || (p.cloud || []).length || p.clip)) {
+            root.formInBox(p)
             root.filesRefused()
             return
         }
-        root.pendingFiles = files ? (p.files || []) : []
-        cloudAttach.pending = files ? (p.cloud || []) : []
-        if (p.clip && files) {
+        if (p.clip && root.boxFree()) {
+            // In the box, where you see it wait for its clip.
+            compose.setDraftState({ text: p.text || "", html: p.html || "", media: p.media || [] })
+            compose.importance = p.importance || ""
+            root.pendingFiles = p.files || []
+            cloudAttach.pending = p.cloud || []
             compose.videoClip = Object.assign({}, p.clip, { uploading: true, id: "", url: "", rendering: !!p.clip.spec && !p.clip.path })
             root.sendAfterClip = true
             firstClip.started(root.clipChat)
@@ -1223,8 +1244,71 @@ Rectangle {
             else Backends.chat.videoClipUpload(root.clipChat, compose.videoClip.path, compose.videoClip.thumb)
             return
         }
-        root.sendCompose()
+        if (p.clip) {
+            // Beside the box, which holds something of this chat's.
+            firstClip.sendApart(root.clipChat, { clip: p.clip, text: p.text || "", html: root.formHtml(p), media: p.media || [], importance: p.importance || "" })
+            // (A clip's message carries no files: they're the box's then,
+            // as after any clip's message, composeWent.)
+            root.addFormFiles(p)
+            root.composeSent()
+            return
+        }
+        const refused = composeSend.go(root.formState(p))
+        if (!refused) { root.composeSent(); return }
+        // (Refused: in the box, ahead of what it holds, and in its draft.)
+        root.formInBox(p)
+        root.boxRefused(refused)
     }
+    /// The box holds nothing of its chat's: nothing written or attached,
+    /// no quote, delivery option or schedule.
+    function boxFree() { return root.boxEmpty() && !root.sendAfterClip && !compose.importance && !(compose.scheduleAt > 0) }
+    /// A message's HTML; one with only its text, that text as HTML.
+    function formHtml(p) { return p.html || (p.text ? "<p>" + root.th.esc(p.text) + "</p>" : "") }
+    /// The form's message as Send takes a box's (composeState).
+    function formState(p) {
+        const lines = (p.files || []).map(f => ReturnedFiles.lineFor(f, {}, {})).concat(cloudAttach.linesOf(p.cloud || []))
+        return {
+            popout: false, chatId: root.chatId, keepsDraft: true,
+            hasFiles: lines.length > 0, fileLines: lines.join("\n"),
+            text: p.text || "", formatted: p.html || "", media: p.media || [], picturesLost: false,
+            loop: false, loopJson: "", appCardFromApp: false, appCard: "",
+            previewsAllowed: compose.previewsAllowed, preview: lines.length > 0 ? "" : p.preview || "",
+            clip: null, quoting: null, importance: p.importance || "", scheduleAt: 0, postKept: null, post: ""
+        }
+    }
+    /// The form's message that can't go, in this chat's box ahead of what
+    /// it holds, as a message given back (returnToBox).
+    function formInBox(p) {
+        root.returnToBox({ text: p.text || "", html: p.html || "", media: p.media || [], importance: p.importance || "" })
+        root.addFormFiles(p)
+        if (p.clip) root.clipInBox(Object.assign({}, p.clip, { uploading: false }))
+    }
+    function addFormFiles(p) {
+        root.pendingFiles = root.pendingFiles.concat((p.files || []).filter(f => root.pendingFiles.indexOf(f) < 0))
+        cloudAttach.pending = cloudAttach.pending.concat((p.cloud || []).filter(c => !cloudAttach.pending.some(x => x.key === c.key)))
+    }
+    /// A clip back in the box; one the box has already stays, and this one
+    /// waits for the box with its chat.
+    function clipInBox(clip) {
+        if (!compose.videoClip) compose.videoClip = clip
+        else firstClip.keepApart(root.clipChat, { clip: clip, text: "", html: "", media: [], importance: "" })
+    }
+    /// A message that waited beside the box for its clip and couldn't go
+    /// (the clip wasn't stored, or its send was refused), back in the box
+    /// of its chat, if that is open and has no clip of its own.
+    function takeApart() {
+        if (root.popout || compose.videoClip) return
+        // (chatId, not clipChat: as another chat opens, that binding still
+        // has the one you left, and its message would come into this box.)
+        const m = firstClip.takeApart(root.chatId)
+        if (!m) return
+        if (m.html || m.media.length) root.returnToBox({ text: m.text, html: m.html, media: m.media, importance: m.importance })
+        compose.videoClip = m.clip
+    }
+    // Your clip gone, sent or taken out: one that waited for that comes now.
+    // (Later, as the box is emptied after its clip and is without one for a
+    // moment as the chat changes; takeApart looks again.)
+    Connections { target: compose; function onVideoClipChanged() { if (!compose.videoClip) Qt.callLater(root.takeApart) } }
     function sendAfterClipForTest() { return root.sendAfterClip }
     /// The compose box holds nothing you're writing.
     function boxEmpty() {
@@ -1481,7 +1565,7 @@ Rectangle {
         // (Qt's own HTML goes in as it is; RichText's export, a message
         // with files, through the importer with what's there since.)
         compose.media = (d.media || []).concat(compose.media)
-        compose.prependHtml(d.html || "", !!d.qtHtml)
+        compose.prependHtml(root.formHtml(d), !!d.qtHtml)
         root.restoreSendOptions(d, true)
     }
     Connections {
@@ -1601,7 +1685,9 @@ Rectangle {
     Menu {
         id: recapShareMenu
         property var ref: null
-        MenuItem { text: qsTr("Share recap access"); onTriggered: recapShare.openFor(recapShareMenu.ref) }
+        // (Closed first: the focus is back where the menu was opened before
+        // the dialog takes it, which so gives it back there.)
+        MenuItem { text: qsTr("Share recap access"); onTriggered: { recapShareMenu.close(); recapShare.openFor(recapShareMenu.ref) } }
         MenuItem { text: qsTr("Copy link"); onTriggered: recapShare.copyLink(recapShareMenu.ref) }
     }
     RecapShareDialog { id: recapShare }
@@ -1764,7 +1850,7 @@ Rectangle {
     function insertTextForTest(t) { compose.insertText(t) }
     onChatIdChanged: {
         if (focusLatestPending && focusLatestChat !== chatId) focusLatestPending = false
-        root.deleteFailedIds = ({})
+        msgHost.deleteFailedIds = ({})
         safeZone.end()
         const perfT = root.perfOn ? Date.now() : 0
         compose.storageFull = false
@@ -1789,7 +1875,7 @@ Rectangle {
         tabExpanded = false
         tabConversationTab = null
         openedAt = new Date()
-        tab = ""; finding = false; findMark = { id: "", terms: [] }; seekId = ""; participants.visible = false
+        tab = ""; pendingOpenTab = ""; finding = false; findMark = { id: "", terms: [] }; seekId = ""; participants.visible = false
         channelPosts.heldPost = ""
         // (Teams closes a chat's Copilot when another chat opens.)
         copilotOpen = false; copilotHistoryOpen = false; copilotUnread = 0
@@ -1833,6 +1919,7 @@ Rectangle {
         // Back in it before then: that message back in its box.
         const heldMessage = firstClip.arriving(draftChat)
         if (heldMessage) root.restoreFirstMessage(heldMessage)
+        root.takeApart()
         if (root.detailsPaneOpen) root.loadDetailsShared()
         if (root.perfOn) Backends.core.perfMark("qml: Conversation's onChatIdChanged", Date.now() - perfT, 0)
     }
@@ -3064,7 +3151,7 @@ Rectangle {
                             textFormat: Text.PlainText
                             text: "+" + joinButton.hidden
                             font.family: root.th.font; font.pixelSize: 14
-                            color: root.th.textSecondary
+                            color: root.th.onFill(liveRoster, root.th.textSecondary)
                         }
                     }
                     HoverHandler { id: rosterPillHover; cursorShape: Qt.PointingHandCursor }
@@ -3653,16 +3740,9 @@ Rectangle {
         return qsTr("%1 at %2 after %3", "messaging:k8wz1fjxn").arg(what).arg(time).arg(full)
     }
     function editedTip(m) { return m && m.edit_time > 0 ? qsTr("Edited %1").arg(root.th.messageStampLong(m.edit_time)) : qsTr("Edited") }
-    /// Messages whose delete failed (Teams' "Delete failed", 436560 `Q`).
-    property var deleteFailedIds: ({})
-    // (A new attempt, or a chat change, takes the mark off: agy on #359.)
-    // (Every delete, from the menu or the keyboard, takes the mark off.)
-    onDeleteMessage: id => root.clearDeleteFailed(id)
-    function clearDeleteFailed(id) { if (root.deleteFailedIds[id]) { const o = Object.assign({}, root.deleteFailedIds); delete o[id]; root.deleteFailedIds = o } }
-    Connections {
-        target: Backends.chat
-        function onDeleteFailed(id) { const o = Object.assign({}, root.deleteFailedIds); o[id] = true; root.deleteFailedIds = o }
-    }
+    // (Every delete, from the menu or the keyboard, takes the "Delete
+    // failed" mark off, and its refusal is read out: MessageHost.)
+    onDeleteMessage: id => msgHost.deleteAsked(id)
     onLandOnLastReadChanged: navSoon()
     /// Test hooks (TASK-0614): the navigation state, what the list shows,
     /// the buttons' places, and a button by name.
@@ -3864,7 +3944,7 @@ Rectangle {
         // "… is typing" shows) and 6 more, its newest message's bottom 34
         // over the box (TASK-0701); the meeting chat pane's last row or
         // message too (TASK-0717, read 2026-12-13).
-        anchors.bottomMargin: root.chatRequest || root.selecting || root.peerNoteShown ? 12 : 34
+        anchors.bottomMargin: (root.chatRequest || root.selecting || root.peerNoteShown ? 12 : 34) + root.waitingSpace
         clip: true
         spacing: 0
         verticalLayoutDirection: ListView.BottomToTop
@@ -4009,7 +4089,7 @@ Rectangle {
             readonly property bool sendFailed: modelData.send_state === "failed"
             // The name line shows for a failed message even within a group.
             // (A message whose delete failed shows it on its name line.)
-            readonly property bool deleteFailed: root.deleteFailedIds[modelData.id] === true && !modelData.deleted
+            readonly property bool deleteFailed: msgHost.deleteFailed(modelData)
             readonly property bool showMeta: (!grouped || sendFailed || deleteFailed) && !isRow && !scheduledMsg
             // The "Last read" line, then the day divider, sit above the message.
             readonly property int dividerH: (modelData.dayDivider ? 30 : 0) + (modelData.lastRead ? 28 : 0)
@@ -5756,11 +5836,12 @@ Rectangle {
                 readonly property bool checked: root.selectedIds.indexOf(msg.modelData.id) >= 0
                 visible: root.selecting && reason !== "none"
                 Rectangle {
+                    id: hcFill6
                     x: root.gutL + 4; y: (parent.height - 2 - height) / 2
                     width: 16; height: 16; radius: 2
                     color: selectLayer.checked ? root.th.brand : "transparent"
                     border.width: 1; border.color: selectLayer.checked ? root.th.brand : (selectLayer.reason !== "" ? root.th.disabled : root.th.textSecondary)
-                    FluentIcon { visible: selectLayer.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: "white" }
+                    FluentIcon { visible: selectLayer.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.onFill(hcFill6, "white") }
                 }
                 HoverHandler { id: selectHover; cursorShape: selectLayer.reason === "" || selectLayer.checked ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler { onTapped: root.toggleSelected(msg.modelData) }
@@ -6071,11 +6152,13 @@ Rectangle {
     // The keyboard's focus outline on an item of a RovingRow (the header's
     // tabs): Fluent's strokeFocus2, 2 px, radius 4, as ToolButton32's.
     component FocusOutline: Rectangle {
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
         anchors.fill: parent; radius: 4
         visible: parent.activeFocus
         color: "transparent"
         border.width: 2
-        border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+        border.color: root.th.focusRing(over)
     }
     component SuggestionChip: Item {
         id: chipItem
@@ -6132,11 +6215,44 @@ Rectangle {
             }
         }
     }
+    // A message New chat kept for this chat and hasn't sent yet (Main's
+    // first-message queue, TASK-1083): "A message is waiting to be sent"
+    // over the box while any waits, for the open chat only; gone once
+    // none waits. Teams has no such line, as it keeps no such queue. A
+    // screen reader hears it once as it comes, not again as the count
+    // changes. The typing indicator and suggested replies sit over it.
+    Text {
+        id: waitingLine
+        visible: root.firstWaiting > 0 && compose.visible
+        x: compose.x + 16; y: compose.y - 4 - height
+        width: compose.width - 32; height: 16
+        verticalAlignment: Text.AlignVCenter
+        textFormat: Text.PlainText
+        text: qsTr("A message is waiting to be sent")
+        elide: Text.ElideRight
+        font.pixelSize: 12
+        color: root.th.textSecondary
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text
+        onVisibleChanged: if (visible) root.announceWaiting()
+    }
+    /// Room the waiting line takes over the box: the typing indicator,
+    /// which otherwise tucks its avatar 8 px under the box's edge, goes up
+    /// by the line and that 8, and the messages with it.
+    readonly property real waitingSpace: waitingLine.visible ? 28 : 0
+    /// Times the waiting line was read out (tests).
+    property int waitingAnnounced: 0
+    function announceWaiting() {
+        root.waitingAnnounced += 1
+        waitingLine.Accessible.announce(waitingLine.text)
+    }
+    function waitingLineForTest() { return waitingLine }
+    function typingRowForTest() { return typingRow }
     Row {
         id: smartReplyRow
         visible: (root.smartReplyItems.special.length + root.smartReplyItems.text.length) > 0 && compose.visible && root.typingText.length === 0
         anchors.right: compose.right
-        y: compose.y - 8 - height
+        y: (waitingLine.visible ? waitingLine.y - 4 : compose.y - 8) - height
         height: 24
         Accessible.role: Accessible.ToolBar
         Accessible.name: qsTr("Suggested reply")
@@ -6437,7 +6553,7 @@ Rectangle {
     Row {
         id: typingRow
         visible: root.typingText.length > 0
-        x: compose.x + 16; y: compose.y - 24
+        x: compose.x + 16; y: waitingLine.visible ? waitingLine.y - height : compose.y - 24
         height: 32
         Accessible.role: Accessible.StaticText
         Accessible.name: root.typingText
@@ -7045,7 +7161,7 @@ Rectangle {
         property string title
         default property alias body: tdBody.data
         anchors.centerIn: Overlay.overlay
-        modal: true; padding: 24; width: 600
+        modal: true; focus: true; padding: 24; width: 600
         background: FluentSurface { depth: 64; radius: 8 }
         contentItem: Column {
             Item { width: 1; height: 19.4 }
@@ -7209,10 +7325,14 @@ Rectangle {
             if (r.op === "rename" && renameDialog.tab && r.tab === renameDialog.tab.id) {
                 if (r.ok) { if (root.tab === renameDialog.tab.name) root.tab = renameField.text.trim(); renameDialog.close() }
                 else { renameDialog.saving = false; renameDialog.failure = qsTr("Unable to save %1 tab configuration.").arg(renameDialog.tab.name) }
-            } else if (r.op === "add" && r.ok && r.conversation === root.chatId && r.tab && root.visible) {
+            } else if (r.op === "add") {
                 // A New page's tab: its page is made when it opens.
-                if (root.pendingNewPage) { root.newPageTabs = root.newPageTabs.concat([r.tab]); root.pendingNewPage = false }
-                root.pendingOpenTab = r.tab
+                const asked = root.newPagesAsked.indexOf(r.conversation)
+                if (asked >= 0) {
+                    root.newPagesAsked = root.newPagesAsked.filter((_, i) => i !== asked)
+                    if (r.ok && r.tab) root.newPageTabs = root.newPageTabs.concat([r.tab])
+                }
+                if (r.ok && r.conversation === root.chatId && r.tab && root.visible) root.pendingOpenTab = r.tab
             } else if (r.op === "remove" && removeDialog.tab && r.tab === removeDialog.tab.id) {
                 if (r.ok) { if (root.tab === removeDialog.tab.name) root.tab = ""; removeDialog.close() }
                 else { removeDialog.removing = false; removeDialog.failure = qsTr("We couldn't remove your tab. Please try later.") }
@@ -7343,7 +7463,7 @@ Rectangle {
                         x: 198.2; anchors.verticalCenter: parent.verticalCenter
                         width: 32; height: 32; radius: 4
                         color: "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: removeHover.hovered ? "dismiss-20-filled" : "dismiss-20"; size: 20; color: removeHover.hovered ? root.th.brand : root.th.textStrong }
+                        FluentIcon { anchors.centerIn: parent; name: removeHover.hovered ? "dismiss-20-filled" : "dismiss-20"; size: 20; color: root.th.onFill(prow, removeHover.hovered ? root.th.brand : root.th.textStrong) }
                         HoverHandler { id: removeHover; cursorShape: Qt.PointingHandCursor }
                         // (Teams keeps the People list open behind the
                         // confirmation, Teams web 2026-12-09.)
@@ -7420,7 +7540,7 @@ Rectangle {
         function start(m) { member = m; leaving = false; open() }
         function startLeave(m) { member = m; leaving = true; open() }
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-        Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
         Text {
             x: 24.7; y: 24.7; width: 550; height: 28; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
             textFormat: Text.PlainText
@@ -7492,13 +7612,15 @@ Rectangle {
         // so the box it leaves next is empty and the chat keeps nothing.)
         onRemoved: chat => { if (root.draftChat && keptBoxes.belongs(String(root.draftChat), chat)) root.dropBox() }
     }
-    /// What the box holds besides its draft, gone: its files and an app's
-    /// card (TASK-0956).
+    /// What the box holds besides its draft, gone: its files, an app's card
+    /// (TASK-0956), and an empty box's quote, delivery option and schedule.
     function dropBox() {
         // (Their uploads stop too, as the box's Discard does, TASK-0618.)
         for (const p of root.pendingFiles) root.chats.cancelAttachUpload(root.filesChat || root.chatId, p)
         root.clearAttachments()
         BoxCard.leave(compose)
+        // (With no text they're all the box has, and would be kept beside.)
+        if (!root.plainText().trim()) { root.quoting = null; compose.importance = ""; compose.scheduleAt = 0 }
     }
     // An app's card in the box (a poll picked here) is its chat's too, kept
     // with its files (TASK-0956): 0.6.4 left it in the box, and the next
@@ -7516,7 +7638,11 @@ Rectangle {
         k.card = BoxCard.leave(compose)
         k.options = options || null
         k.optionsInDraft = !!inDraft
-        if (cloudAttach.leave(chat) || k.files.length || k.card) keptBoxes.keep(chat, k)
+        // Its options alone too, when no draft of the chat took them (a box
+        // without text keeps none) nor its held clip did: they were gone when
+        // you came back, without a word (TASK-0968).
+        const alone = !!options && !inDraft && !firstClip.heldFor(chat)
+        if (cloudAttach.leave(chat) || k.files.length || k.card || alone) keptBoxes.keep(chat, k)
         else keptBoxes.take(chat)
         root.pendingFiles = []
     }
@@ -7900,7 +8026,7 @@ Rectangle {
             // (A files message carries no link preview or link card, and
             // the box shows none beside files; an app's own card is
             // refused at Send with files.)
-            preview: root.hasFiles ? "" : compose.previewForSend(),
+            previewsAllowed: compose.previewsAllowed, preview: root.hasFiles ? "" : compose.previewForSend(),
             appCard: root.hasFiles && !(compose.appCard && compose.appCard.fromApp) ? "" : compose.appCardForSend(),
             clip: c ? { id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" } : null,
             quoting: root.quoting, importance: compose.importance, scheduleAt: compose.scheduleAt, postKept: root.postKept(),
@@ -7941,7 +8067,10 @@ Rectangle {
         // Refused (the backend's check, asked before anything goes), the
         // box keeps it all, with why (0.6.2).
         const refused = composeSend.sendFrom({ current: root.composeState, sent: root.composeWent })
-        if (!refused) return
+        if (refused) root.boxRefused(refused)
+    }
+    /// The box keeps a message that was refused, and says why (`refused`).
+    function boxRefused(refused) {
         // Its quote, delivery option and schedule in its chat's draft too
         // (saved first), or the box says the schedule stays only while the
         // chat is open (TASK-0978).
@@ -8231,7 +8360,8 @@ Rectangle {
         // The app card's settings button: Settings ▸ Privacy (Teams).
         onAppCardSettingsRequested: root.openPrivacySettings()
         onAppCardPermissionsRequested: id => root.openAppDetails(id)
-        visible: root.chatName.length > 0 && !root.chatRequest && (!root.isChannel || ((root.posting || root.threadsLayout) && root.tab === "")) && ["Attendance", "Breakout Rooms", "Q&A", "Meeting Whiteboard", "Notes", "Recap", "Storyline", "Shared"].indexOf(root.tab) < 0 && !(root.tab === "Files" || root.personal && root.tab === "Photos") && !root.channelTabs.some(t => t.name === root.tab && !root.isChannel) && !root.readOnly && !root.selecting
+        // (An open thread always has it, whatever the thread is called.)
+        visible: (root.chatName.length > 0 || (root.threadPane && root.threadRoot.length > 0)) && !root.chatRequest && (!root.isChannel || ((root.posting || root.threadsLayout) && root.tab === "")) && ["Attendance", "Breakout Rooms", "Q&A", "Meeting Whiteboard", "Notes", "Recap", "Storyline", "Shared"].indexOf(root.tab) < 0 && !(root.tab === "Files" || root.personal && root.tab === "Photos") && !root.channelTabs.some(t => t.name === root.tab && !root.isChannel) && !root.readOnly && !root.selecting
         // New posts at the top: in the list's top card, scrolling with it.
         readonly property bool atTop: post && channelPosts.newestAtTop
         anchors { left: parent.left; right: parent.right }
@@ -8485,7 +8615,17 @@ Rectangle {
     readonly property bool loadWaiting: root.chatOpen && root.tab === "" && root.loadBusy && (root.postsLayout ? root.messages.length === 0 : list.count === 0) && root.loadError.length === 0
     property bool loadSpinnerDue: false
     onLoadWaitingChanged: if (!loadWaiting) loadSpinnerDue = false
+    // Another chat opened, loading too: its own 300 ms, not the last one's.
+    Connections {
+        target: root
+        function onChatIdChanged() {
+            root.loadSpinnerDue = false
+            if (root.loadWaiting) loadSpinnerDelay.restart()
+        }
+    }
     Timer {
+        id: loadSpinnerDelay
+        objectName: "messagesLoadingDelay"
         interval: 300
         running: root.loadWaiting && !root.loadSpinnerDue
         onTriggered: root.loadSpinnerDue = true

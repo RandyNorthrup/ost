@@ -159,7 +159,8 @@ Window {
     /// Settings ▸ Notifications ▸ Size: Compact.
     property bool compact: false
     readonly property bool leftSide: corner.endsWith("L")
-    readonly property color fill: root.th.hc("#444791", "#FFFFFF")
+    /// (High contrast as Teams 26334: a black card with a white edge.)
+    readonly property color fill: root.th.hc("#444791", "#000000")
     /// The app's icon and name in the header (Teams' own there).
     readonly property string appName: "OST"
     /// Teams' toast names the account in its header, "<UPN> - <organization>"
@@ -204,6 +205,9 @@ Window {
     /// Show a banner (Backend::banner_requested's JSON).
     function add(json) {
         const t = typeof json === "string" ? JSON.parse(json) : json
+        // An activity's place as its feed row words it: an app's can hold
+        // Teams' date markup (a calendar update's time range).
+        if (String(t.id || "").startsWith("activity:") && t.subtitle) t.subtitle = root.th.activityPlace(t.subtitle)
         corner = ["BR", "TR", "BL", "TL"].indexOf(Backends.settings.setting("notificationCorner")) >= 0 ? Backends.settings.setting("notificationCorner") : "BR"
         compact = Backends.settings.setting("notificationSize") === "COMPACT"
         const old = toasts[t.id]
@@ -221,7 +225,7 @@ Window {
         regenerate(t.id)
         // Teams' sound for it (Settings ▸ Notifications ▸ Sound).
         if (!t.silent && t.kind !== "call" && t.sound) {
-            root.readDevices(); soundLoader.active = true
+            soundLoader.active = true
             var sound = soundLoader.item as MediaPlayer
             sound.stop()
             // (Settings ▸ Devices' speaker as it is now, as Teams switches at
@@ -231,6 +235,7 @@ Window {
             if (speaker && sound.audioOutput.device.description !== speaker.description) sound.audioOutput.device = speaker
             sound.source = "../assets/sounds/" + t.sound + ".mp3"
             sound.play()
+            lateSound.restart()
         }
     }
     /// Teams' keys for the newest "meeting started" card (Ctrl+Shift+J
@@ -379,6 +384,17 @@ Window {
         }
     }
 
+    // A sound server that stands still takes no more than the player's
+    // buffer (0.1 s), and plays the rest once it answers. A notification's
+    // sound that late says nothing any more: dropped (TASK-1211).
+    Timer { id: lateSound; interval: 2000; onTriggered: root.dropLateSound() }
+    function dropLateSound() {
+        const sound = soundLoader.item as MediaPlayer
+        // (Played to its end, it is past that too.)
+        if (!sound || sound.position >= 200) return
+        console.info("BANNER sound dropped: not heard in time", sound.source)
+        sound.stop()
+    }
     // (Made for the first sound: a media player starts the media backend
     // when it's made; TASK-0505.)
     Loader {
@@ -396,9 +412,10 @@ Window {
     /// The speaker chosen in Settings ▸ Devices (Teams plays notification
     /// sounds there), else the default.
     // (Read just after the main window's first frame, which Main.qml asks
-    // for with readDevices(): reading the devices loads Qt Multimedia's
-    // backend, about 90 ms, which the first frame needn't wait for; and
-    // before the first sound if that comes sooner. TASK-0492.)
+    // for with readDevices(), or half a second after a start without a
+    // window; never for a sound or a ring, which take what is known then.
+    // TASK-0492, TASK-1211.)
+    Timer { interval: 500; running: !root.outputs; onTriggered: root.readDevices() }
     property MediaDevices outputs: null
     Component { id: outputsMaker; MediaDevices {} }
     function readDevices() {
@@ -409,9 +426,9 @@ Window {
         root.outputs.audioOutputsChanged.connect(root.keepDevices)
         console.info("BANNER devices", root.outputList.length)
     }
-    // The speakers as last listed, and the default: asking for them again
-    // asks the sound server each time (a sound read them twice, 3-5 ms;
-    // TASK-0492), so they're kept until they change.
+    // The speakers as last listed, and the default, for the banners' sounds
+    // and the ring (CallRinger): kept until they change (reading them twice
+    // for a sound took 3-5 ms; TASK-0492).
     property var outputList: []
     property var outputDefault: null
     function keepDevices() { root.outputList = root.outputs.audioOutputs; root.outputDefault = root.outputs.defaultAudioOutput }
@@ -455,6 +472,7 @@ Window {
         width: 360; height: root.cardHeight(toast)
         radius: 8
         color: root.fill
+        border.width: root.th.highContrast ? 1 : 0; border.color: "white"
         clip: true
         onHeldChanged: {
             if (!toast) return
@@ -480,7 +498,7 @@ Window {
         // strokeFocus2 edge.)
         // (Ctrl+Alt+T's hold: the ring stays while the focus is anywhere in
         // the card, its quick reply too.)
-        Rectangle { anchors.fill: parent; z: 50; radius: parent.radius; color: "transparent"; visible: card.activeFocus || (root.byKeyboard && root.takesKeys && root.holdsFocus(card)); border.width: 2; border.color: "white" }
+        Rectangle { anchors.fill: parent; z: 50; radius: parent.radius; color: "transparent"; visible: card.activeFocus || (root.byKeyboard && root.takesKeys && root.holdsFocus(card)); border.width: 2; border.color: root.th.hc("white", root.th.hcHighlight) }
         Keys.onEscapePressed: if (toast) root.dismiss(toast.id)
         Keys.onReturnPressed: card.activated()
         Accessible.role: Accessible.Grouping
@@ -518,7 +536,7 @@ Window {
     component UrgentBadge: Rectangle {
         id: hcFill1
         width: 16; height: 16; radius: 8
-        color: root.th.hc("white", "#000000")
+        color: "white"
         FluentIcon { anchors.centerIn: parent; name: "important-20-filled"; size: 12; color: root.th.onFill(hcFill1, root.th.hc("#D13438", "#FFFFFF")) }
     }
 
@@ -609,6 +627,7 @@ Window {
                         return q.map(k => k === "yes" && Backends.core.skinTone > 0 ? "yes-tone" + Backends.core.skinTone : k)
                     }
                     delegate: Rectangle {
+                        id: quick
                         required property var modelData
                         readonly property string key: typeof modelData === "string" ? modelData : (modelData.key || modelData.id || "")
                         width: 32; height: 31.33; radius: 4
@@ -617,7 +636,8 @@ Window {
                         HoverHandler { id: emoHover; cursorShape: Qt.PointingHandCursor }
                         MouseArea { anchors.fill: parent; onClicked: { reactMenu.close(); rb.reacted(parent.key) } }
                         Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("React with %1").arg(parent.key)
+                        // (Teams' words; Teams puts the reaction's id in them, "yes".)
+                        Accessible.name: qsTr("%1 emoji").arg(Backends.core.emoticonName(quick.key))
                     }
                 }
             }
@@ -645,7 +665,7 @@ Window {
             visible: !!pic.toast && !!pic.toast.reaction
             width: Math.round(pic.size / 2); height: width; radius: width / 2
             x: pic.size * 30 / 48 - (width - pic.size * 20 / 48) / 2; y: x
-            color: root.th.hc("white", "#000000")
+            color: "white"
             Emoticon {
                 anchors.centerIn: parent; size: Math.round(pic.size * 20 / 48); named: "large"
                 key: reactionRing.visible ? pic.toast.reaction : ""
@@ -689,7 +709,8 @@ Window {
         property alias input: field
         signal sent()
         height: 32; radius: 4
-        color: root.th.hc("#383966", "#FFFFFF")
+        color: root.th.hc("#383966", "#000000")
+        border.width: root.th.highContrast ? 1 : 0; border.color: "white"
         TextInput {
             id: field
             x: 12.67; width: parent.width - 12.67 - 34; height: parent.height
@@ -847,7 +868,7 @@ Window {
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                     width: replyRow.implicitWidth + 17.33; height: 23.33; radius: 4
                     color: "transparent"
-                    border.width: 1; border.color: replyHover.hovered ? root.th.hc("white", "#1AEBFF") : Qt.rgba(1, 1, 1, 0.2)
+                    border.width: 1; border.color: replyHover.hovered ? root.th.hc("white", "#1AEBFF") : root.th.hc(Qt.rgba(1, 1, 1, 0.2), "#FFFFFF")
                     Row {
                         id: replyRow
                         anchors.centerIn: parent; spacing: 4
@@ -991,8 +1012,8 @@ Window {
                 readonly property bool primary: index === 0
                 width: (acts.width - acts.spacing * (acts.list.length - 1)) / Math.max(1, acts.list.length)
                 height: 32; radius: 4
-                color: primary ? (abMouse.pressed ? root.th.hc("#C5CBFA", "#1AEBFF") : abHover.hovered ? root.th.hc("#E8EBFA", "#1AEBFF") : root.th.hc("white", "#000000"))
-                               : (abMouse.pressed ? Qt.rgba(0, 0, 0, 0.3) : abHover.hovered ? Qt.rgba(0, 0, 0, 0.1) : "transparent")
+                color: primary ? (abMouse.pressed ? root.th.hc("#C5CBFA", "#1AEBFF") : abHover.hovered ? root.th.hc("#E8EBFA", "#1AEBFF") : "white")
+                               : (abMouse.pressed ? root.th.hc(Qt.rgba(0, 0, 0, 0.3), "#1AEBFF") : abHover.hovered ? root.th.hc(Qt.rgba(0, 0, 0, 0.1), "#1AEBFF") : "transparent")
                 border.width: 1; border.color: "white"
                 Row {
                     anchors.centerIn: parent; spacing: 6
@@ -1062,13 +1083,16 @@ Window {
                 visible: false
                 layer.enabled: true
             }
+            // (Not in High contrast, as Teams.)
             MultiEffect {
+                visible: !root.th.highContrast
                 anchors.fill: parent
                 source: plateClip
                 blurEnabled: true; blur: 1.0; blurMax: 32
                 maskEnabled: true; maskSource: plateMask
             }
             Rectangle {
+                visible: !root.th.highContrast
                 anchors.fill: parent; radius: 8
                 gradient: Gradient {
                     GradientStop { position: 0; color: Qt.rgba(0, 0, 0, 0.7) }
@@ -1076,6 +1100,7 @@ Window {
                 }
             }
             Rectangle {
+                visible: !root.th.highContrast
                 anchors.fill: parent; radius: 8
                 gradient: Gradient {
                     GradientStop { position: 0; color: Qt.rgba(0, 0, 0, 0) }
@@ -1207,7 +1232,7 @@ Window {
         property bool decline: false
         signal clicked()
         width: 102.67; height: 32; radius: 4
-        color: decline ? (cbMouse.pressed ? root.th.hc("#A4262C", "#1AEBFF") : cbHover.hovered ? root.th.hc("#BC2F32", "#1AEBFF") : root.th.hc("#D13438", "#000000"))
+        color: decline ? (cbMouse.pressed ? root.th.hc("#A4262C", "#1AEBFF") : cbHover.hovered ? root.th.hc("#BC2F32", "#1AEBFF") : root.th.hc("#D13438", "#FFFFFF"))
                        : (cbMouse.pressed ? root.th.hc("#383966", "#1AEBFF") : cbHover.hovered ? root.th.hc("#4F52B2", "#1AEBFF") : root.th.hc("#5B5FC7", "#FFFFFF"))
         FluentIcon { anchors.centerIn: parent; name: cb.icon; size: 20; color: root.th.onFill(cb, "white") }
         HoverHandler { id: cbHover; cursorShape: Qt.PointingHandCursor }

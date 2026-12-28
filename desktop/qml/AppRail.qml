@@ -6,6 +6,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Effects
 import QtQuick.Window
+import com.ost.desktop
 import "app_tile.mjs" as AppTile
 
 // Left app bar: icon-only buttons on a 44 px pitch, selected one marked by a
@@ -207,7 +208,7 @@ Rectangle {
     /// The unpinned apps (View more apps), in Teams' order.
     readonly property var flyoutApps: barApps.filter(a => a.flyout && !isPinnedApp(a) && inView(a.id) && keyOf(a.id) !== "add")
     /// Apps pinned to the bar before your apps load (Events' Pin app).
-    property var pinned: settingsBackend.setting("eventsAppPinned") === "true" ? ["events"] : []
+    property var pinned: Backends.settings.setting("eventsAppPinned") === "true" ? ["events"] : []
     // Teams' default bar until your apps load.
     // (A personal account's bar is personalEntries.)
     readonly property var defaultApps: (split ? [
@@ -263,8 +264,8 @@ Rectangle {
     readonly property string hoistedKey: hoistedEntries.length ? hoistedEntries[0].key : ""
     /// Store's Unpin (Teams' appBar client preference isStoreUnpinned, kept
     /// on this device): Store then sits at the end of View more apps.
-    property bool storeUnpinned: settingsBackend.setting("appBarStoreUnpinned") === "true"
-    function setStoreUnpinned(on) { settingsBackend.setSetting("appBarStoreUnpinned", on ? "true" : "false"); storeUnpinned = on }
+    property bool storeUnpinned: Backends.settings.setting("appBarStoreUnpinned") === "true"
+    function setStoreUnpinned(on) { Backends.settings.setSetting("appBarStoreUnpinned", on ? "true" : "false"); storeUnpinned = on }
     // The extra tile sits under an inset divider (Teams' Divider, margin
     // 2 px above and below: the tile 5 px lower, measured on testpc1).
     readonly property var apps: personal ? barEntries : shownEntries.concat(hoistedEntries.length ? [{ key: "", divider: true, label: "", icon: "", keys: "" }] : [])
@@ -396,6 +397,10 @@ Rectangle {
     function activate(key) { if (key === "more") moreApps.open(); else pick(key) }
     /// (Theme through one property, for the bar's delegates.)
     readonly property Theme th: theme
+    /// The window's content item and height, typed: what the flyouts and menus
+    /// are placed in.
+    readonly property Item winContent: Window.contentItem
+    readonly property real winHeight: Window.height
     function dropAt(from, y) {
         dragFrom = -1
         const to = appAt(y)
@@ -421,196 +426,7 @@ Rectangle {
         Repeater {
             id: railRepeater
             model: root.apps
-            delegate: Item {
-                id: railItem
-                required property var modelData
-                readonly property bool selected: !root.noneChosen && (root.split && (modelData.key === "chat" || modelData.key === "teams")
-                    ? root.current === "chat" && root.collabPane === (modelData.key === "teams" ? "teams" : "chats")
-                    : root.current === modelData.key)
-                width: root.width; height: modelData.divider ? (root.showNames ? 5 : 1) : root.showNames ? 56 : 40
-                enabled: !modelData.divider
-                Rectangle { visible: !!railItem.modelData.divider; x: 12; width: parent.width - 24; height: 1; anchors.verticalCenter: parent.verticalCenter; color: root.th.divider }
-                // With app names (Teams, measured): the chosen app's whole 68 x 56
-                // item is filled, its bar 3 x 47, the label 10 px under the icon.
-                Rectangle {
-                    id: hcFill2
-                    // High contrast fills the selected app's whole 68 x 44 item
-                    // with #1AEBFF (Teams, measured), names or not.
-                    visible: (root.showNames || root.th.highContrast) && (parent.selected || hover.hovered && root.showNames)
-                    anchors.fill: parent
-                    color: parent.selected ? root.th.hc(root.th.surface, root.th.hcHighlight) : root.th.hover
-                }
-                Rectangle {
-                    visible: parent.selected
-                    width: 3; height: root.showNames ? 47 : 32; radius: 2
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: root.th.highContrast ? "#000000" : root.th.brand
-                }
-                Rectangle {
-                    id: hcFill1
-                    visible: !root.showNames
-                    anchors.centerIn: parent
-                    width: 40; height: 40; radius: root.th.radius
-                    color: hover.hovered && !parent.selected ? root.th.hover : "transparent"
-                }
-                // A colour mark as it is, the same selected or not: Teams
-                // free's Copilot 24 px; an app's colour icon 20 px (Teams'
-                // tile image size).
-                Image {
-                    id: appColour
-                    visible: !!railItem.modelData.image
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    y: root.showNames ? 8 + (24 - height) / 2 : (parent.height - height) / 2
-                    width: railItem.modelData.imageSize || 24; height: width; sourceSize: Qt.size(48, 48)
-                    source: { backend.emoticonsVersion; return backend.appPicture(railItem.modelData.image || "") }
-                    asynchronous: true; smooth: true
-                }
-                FluentIcon {
-                    visible: !railItem.modelData.iconUrl && !railItem.modelData.image
-                    id: railIcon
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    y: root.showNames ? 8 : (parent.height - height) / 2
-                    size: 24
-                    name: railItem.modelData.iconUrl || railItem.modelData.image ? "" : parent.selected ? railItem.modelData.icon + "-filled" : railItem.modelData.icon
-                    // Teams' tile colour (app_tile.mjs): #616161, brand
-                    // when selected (measured on testpc1 2026-12-05).
-                    color: root.th.onFill([hcFill1, hcFill2], AppTile.tint(parent.selected, root.th))
-                }
-                Image {
-                    id: appOutline
-                    visible: false
-                    width: 20; height: 20
-                    source: { backend.emoticonsVersion; return backend.appPicture(railItem.modelData.iconUrl || "") }
-                    asynchronous: true
-                    sourceSize: Qt.size(48, 48)
-                    smooth: true
-                    layer.enabled: true
-                }
-                // (The icon's shape as a mask over the glyph colour.)
-                Rectangle {
-                    id: appOutlineFill
-                    visible: false
-                    width: 20; height: 20
-                    color: root.th.onFill([hcFill1, hcFill2], AppTile.tint(parent.selected, root.th))
-                    layer.enabled: true
-                }
-                MultiEffect {
-                    visible: !!railItem.modelData.iconUrl
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    y: root.showNames ? 10 : (parent.height - height) / 2
-                    // Teams draws an app's outline icon 20 px (its manifest's
-                    // smallImage, tinted by an SVG filter).
-                    width: 20; height: 20
-                    source: appOutlineFill
-                    maskEnabled: true
-                    maskSource: appOutline
-                    // The icon's alpha as is (Teams' mask-image), edges
-                    // soft: a smoothstep from 0 to 1. MultiEffect's
-                    // defaults make any non-zero alpha opaque, which drew
-                    // Shifts' cut-out clock hand thin and its corners hard.
-                    maskThresholdMin: 0.5
-                    maskSpreadAtMin: 1.0
-                }
-                Text {
-                    visible: root.showNames && railItem.modelData.key !== "more"
-                    x: 4; y: 34; width: parent.width - 8
-                    horizontalAlignment: Text.AlignHCenter
-                    elide: Text.ElideRight
-                    textFormat: Text.PlainText
-                    text: railItem.modelData.label
-                    font.family: root.th.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight
-                    color: root.th.onFill([hcFill1, hcFill2], parent.selected ? root.th.brand : root.th.textSecondary)
-                }
-                Rectangle {
-                    id: hcFill3
-                    readonly property int count: railItem.modelData.key === "chat" ? root.unreadChats
-                        : railItem.modelData.key === "activity" ? root.unreadActivity
-                        : railItem.modelData.key === "teams" && root.split ? root.unreadTeams : 0
-                    visible: count > 0
-                    // Teams' count (a fui-CounterBadge 16 high) sits 14 px
-                    // right of its 24 px icon's left edge and 4 px above
-                    // its top, names or not (Chat, measured on winpc
-                    // 2026-12-15: icon 22,101, badge 36,97).
-                    x: railIcon.x + 14; y: railIcon.y - 4
-                    width: Math.max(16, badgeText.implicitWidth + 8); height: 16; radius: 8
-                    color: root.th.railBadge
-                    border.color: root.th.chrome; border.width: 1
-                    Text {
-                        id: badgeText
-                        anchors.centerIn: parent
-                        textFormat: Text.PlainText
-                        text: parent.count
-                        color: root.th.onFill(hcFill3, "white")
-                        font.family: root.th.font; font.pixelSize: root.th.caption; font.weight: Font.DemiBold
-                    }
-                }
-                // The pointer on a web app's tile: Qt WebEngine loads (Main).
-                HoverHandler { id: hover; onHoveredChanged: if (hovered) root.appHovered(railItem.modelData.key) }
-                // (One path for a click and an assistive technology's press:
-                // TASK-0662. A touch has no hover: the press, before the tap.)
-                function activate() { if (!railItem.modelData.divider) root.activate(railItem.modelData.key) }
-                TapHandler { onPressedChanged: if (pressed) root.appHovered(railItem.modelData.key); onTapped: railItem.activate() }
-                // Keyboard (Teams' app bar: Ctrl+F6 lands on its first app;
-                // Up / Down move, Enter or Space opens, the 2 px ring).
-                Rectangle {
-                    visible: railItem.activeFocus
-                    anchors.centerIn: parent
-                    width: 44; height: 44; radius: root.th.radius
-                    color: "transparent"; border.color: root.th.text; border.width: 2
-                }
-                // Teams' drag to reorder (its app bar's sortable list): a
-                // pinned app dragged up or down takes the place of the app
-                // it's dropped on, as Move up / Move down do (reorderApp).
-                DragHandler {
-                    id: reorderDrag
-                    enabled: root.movable(railItem.modelData)
-                    target: null
-                    xAxis.enabled: false
-                    onActiveChanged: {
-                        if (active) { root.dragFrom = railItem.index; return }
-                        root.dropAt(railItem.index, railItem.mapToItem(railItem.parent, 0, centroid.position.y).y)
-                    }
-                    onCentroidChanged: if (active) root.dragY = railItem.mapToItem(railItem.parent, 0, centroid.position.y).y
-                }
-                Keys.onUpPressed: root.focusApp(railItem.index, -1)
-                Keys.onDownPressed: root.focusApp(railItem.index, 1)
-                Keys.onReturnPressed: root.activate(railItem.modelData.key)
-                Keys.onEnterPressed: root.activate(railItem.modelData.key)
-                Keys.onSpacePressed: root.activate(railItem.modelData.key)
-                required property int index
-                // Teams' app bar menu (TileContextMenu): beside the bar,
-                // centred on the tile ("after", align center), kept in the
-                // window.
-                TapHandler {
-                    enabled: railItem.modelData.key !== "more"
-                    acceptedButtons: Qt.RightButton
-                    onTapped: railItem.openMenu()
-                }
-                function openMenu() {
-                    railMenu.entries = root.flatMenu(root.menuFor(modelData, true))
-                    if (!railMenu.entries.length) return
-                    railMenu.parent = root.Window.contentItem
-                    const p = railItem.mapToItem(root.Window.contentItem, 0, 0)
-                    railMenu.x = p.x + root.width
-                    railMenu.y = Math.max(0, Math.min(p.y + railItem.height / 2 - railMenu.implicitHeight / 2, root.Window.height - railMenu.implicitHeight))
-                    railMenu.open()
-                }
-                MenuPopup {
-                    id: railMenu
-                    property var entries: []
-                    items: entries
-                    onPicked: i => root.runMenu(railItem.modelData, entries[i].key)
-                }
-                function menuForTest() { openMenu(); return railMenu.entries.map(e => e.separator ? "|" : e.label) }
-                function closeMenu() { railMenu.close() }
-                function pickForTest(label) { const i = railMenu.entries.findIndex(e => e.label === label); if (i < 0) return false; railMenu.close(); root.runMenu(modelData, railMenu.entries[i].key); return true }
-                ToolTipLabel { id: railTip; text: railItem.modelData.keys ? qsTr("%1 (%2)").arg(railItem.modelData.label).arg(railItem.modelData.keys) : railItem.modelData.label; shown: hover.hovered || railItem.tipShownForTest }
-                property bool tipShownForTest: false
-                function tipForTest() { return railTip }
-                Accessible.role: modelData.divider ? Accessible.Separator : Accessible.Button
-                Accessible.name: modelData.keys ? qsTr("%1 (%2)").arg(modelData.label).arg(modelData.keys) : modelData.label
-                Accessible.onPressAction: railItem.activate()
-            }
+            delegate: RailTile {}
         }
     }
 
@@ -692,7 +508,7 @@ Rectangle {
     function openFlyout() { moreApps.open() }
     function repeaterForTest() { return railRepeater }
     function closeMenusForTest() {
-        for (let i = 0; i < railRepeater.count; i++) { const it = railRepeater.itemAt(i); if (it) it.closeMenu() }
+        for (let i = 0; i < railRepeater.count; i++) { const it = railRepeater.itemAt(i) as RailTile; if (it) it.closeMenu() }
         flyoutMenu.close(); moreApps.close()
     }
     Popup {
@@ -700,15 +516,15 @@ Rectangle {
         // (No meeting's people: apps; what is typed in it stays when a
         // meeting's masking tightens. TASK-0642.)
         property bool keepOnMasking: true
-        parent: root.Window.contentItem
+        parent: root.winContent
         x: root.width
         // Centred on View more apps, kept in the window.
         function place() {
             let button = null
-            for (let i = 0; i < railRepeater.count; i++) { const it = railRepeater.itemAt(i); if (it && it.modelData.key === "more") button = it }
+            for (let i = 0; i < railRepeater.count; i++) { const it = railRepeater.itemAt(i) as RailTile; if (it && it.modelData.key === "more") button = it }
             if (!button) return
-            const p = button.mapToItem(root.Window.contentItem, 0, 0)
-            y = Math.max(8, Math.min(p.y + button.height / 2 - height / 2, root.Window.height - height - 8))
+            const p = button.mapToItem(root.winContent, 0, 0)
+            y = Math.max(8, Math.min(p.y + button.height / 2 - height / 2, root.winHeight - height - 8))
         }
         onAboutToShow: place()
         onHeightChanged: if (visible) place()
@@ -719,7 +535,7 @@ Rectangle {
         // there are fewer than 10 apps to list without a search, so a
         // search keeps the flyout's height. (Teams' list box starts 4 px
         // above OST's first row.)
-        readonly property real cap: AppTile.flyoutListCap(root.Window.height) - 4
+        readonly property real cap: AppTile.flyoutListCap(root.winHeight) - 4
         readonly property bool noResults: appSearch.text.length > 0 && shown.length === 0
         readonly property bool fits: AppTile.flyoutListFits(root.moreAppsFor("").filter(e => !e.divider).length, noResults)
         onOpened: { appSearch.text = ""; appSearch.forceActiveFocus() }
@@ -777,19 +593,7 @@ Rectangle {
                 // A search's divider between the pinned apps and the rest
                 // (Teams, measured on testpc1: 4 px under the row above, 4
                 // above the next).
-                delegate: Item {
-                    id: slot
-                    required property var modelData
-                    readonly property Item row: flyoutRow
-                    width: 269; height: modelData.divider ? 5 : 40
-                    Rectangle { visible: !!slot.modelData.divider; x: 2; y: 2; width: 268; height: 1; color: root.th.dividerSoft }
-                    FlyoutRow {
-                        id: flyoutRow; visible: !slot.modelData.divider; entry: slot.modelData
-                        onActivated: root.openFlyoutEntry(slot.modelData)
-                        // The pointer on a web app's row: Qt WebEngine loads (Main).
-                        onWarmUp: if (!slot.modelData.store) root.appHovered(slot.modelData.key)
-                    }
-                }
+                delegate: FlyoutSlot {}
             }
             // Nothing found: Teams' "No results found", a divider and its
             // app acquisition link, "Search in Store", which opens the
@@ -843,7 +647,7 @@ Rectangle {
         id: flyoutMenu
         property var entry: null
         property var entries: []
-        parent: root.Window.contentItem
+        parent: root.winContent
         items: entries
         onPicked: i => { const e = entry, k = entries[i].key; moreApps.close(); root.runMenu(e, k) }
     }
@@ -870,8 +674,211 @@ Rectangle {
     /// View more apps' rows as drawn (harness --onedrive-narrow-test).
     function flyoutRowsForTest() {
         const out = []
-        for (let i = 0; i < listView.count; i++) { const r = listView.itemAtIndex(i); if (r && !r.modelData.divider) out.push(r.row.tileForTest()) }
+        for (let i = 0; i < listView.count; i++) { const r = listView.itemAtIndex(i) as FlyoutSlot; if (r && !r.modelData.divider) out.push(r.row.tileForTest()) }
         return out
+    }
+    component RailTile: Item {
+        id: railItem
+        required property var modelData
+        readonly property bool selected: !root.noneChosen && (root.split && (modelData.key === "chat" || modelData.key === "teams")
+            ? root.current === "chat" && root.collabPane === (modelData.key === "teams" ? "teams" : "chats")
+            : root.current === modelData.key)
+        width: root.width; height: modelData.divider ? (root.showNames ? 5 : 1) : root.showNames ? 56 : 40
+        enabled: !modelData.divider
+        Rectangle { visible: !!railItem.modelData.divider; x: 12; width: parent.width - 24; height: 1; anchors.verticalCenter: parent.verticalCenter; color: root.th.divider }
+        // With app names (Teams, measured): the chosen app's whole 68 x 56
+        // item is filled, its bar 3 x 47, the label 10 px under the icon.
+        Rectangle {
+            id: hcFill2
+            // High contrast fills the selected app's whole 68 x 44 item
+            // with #1AEBFF (Teams, measured), names or not.
+            visible: (root.showNames || root.th.highContrast) && (parent.selected || hover.hovered && root.showNames)
+            anchors.fill: parent
+            color: parent.selected ? root.th.hc(root.th.surface, root.th.hcHighlight) : root.th.hover
+        }
+        Rectangle {
+            visible: parent.selected
+            width: 3; height: root.showNames ? 47 : 32; radius: 2
+            anchors.verticalCenter: parent.verticalCenter
+            color: root.th.highContrast ? "#000000" : root.th.brand
+        }
+        Rectangle {
+            id: hcFill1
+            visible: !root.showNames
+            anchors.centerIn: parent
+            width: 40; height: 40; radius: root.th.radius
+            color: hover.hovered && !parent.selected ? root.th.hover : "transparent"
+        }
+        // A colour mark as it is, the same selected or not: Teams
+        // free's Copilot 24 px; an app's colour icon 20 px (Teams'
+        // tile image size).
+        Image {
+            id: appColour
+            visible: !!railItem.modelData.image
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: root.showNames ? 8 + (24 - height) / 2 : (parent.height - height) / 2
+            width: railItem.modelData.imageSize || 24; height: width; sourceSize: Qt.size(48, 48)
+            source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(railItem.modelData.image || "") }
+            asynchronous: true; smooth: true
+        }
+        FluentIcon {
+            visible: !railItem.modelData.iconUrl && !railItem.modelData.image
+            id: railIcon
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: root.showNames ? 8 : (parent.height - height) / 2
+            size: 24
+            name: railItem.modelData.iconUrl || railItem.modelData.image ? "" : parent.selected ? railItem.modelData.icon + "-filled" : railItem.modelData.icon
+            // Teams' tile colour (app_tile.mjs): #616161, brand
+            // when selected (measured on testpc1 2026-12-05).
+            color: root.th.onFill([hcFill1, hcFill2], AppTile.tint(parent.selected, root.th))
+        }
+        Image {
+            id: appOutline
+            visible: false
+            width: 20; height: 20
+            source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(railItem.modelData.iconUrl || "") }
+            asynchronous: true
+            sourceSize: Qt.size(48, 48)
+            smooth: true
+            layer.enabled: true
+        }
+        // (The icon's shape as a mask over the glyph colour.)
+        Rectangle {
+            id: appOutlineFill
+            visible: false
+            width: 20; height: 20
+            color: root.th.onFill([hcFill1, hcFill2], AppTile.tint(parent.selected, root.th))
+            layer.enabled: true
+        }
+        MultiEffect {
+            visible: !!railItem.modelData.iconUrl
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: root.showNames ? 10 : (parent.height - height) / 2
+            // Teams draws an app's outline icon 20 px (its manifest's
+            // smallImage, tinted by an SVG filter).
+            width: 20; height: 20
+            source: appOutlineFill
+            maskEnabled: true
+            maskSource: appOutline
+            // The icon's alpha as is (Teams' mask-image), edges
+            // soft: a smoothstep from 0 to 1. MultiEffect's
+            // defaults make any non-zero alpha opaque, which drew
+            // Shifts' cut-out clock hand thin and its corners hard.
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 1.0
+        }
+        Text {
+            visible: root.showNames && railItem.modelData.key !== "more"
+            x: 4; y: 34; width: parent.width - 8
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            text: railItem.modelData.label
+            font.family: root.th.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight
+            color: root.th.onFill([hcFill1, hcFill2], parent.selected ? root.th.brand : root.th.textSecondary)
+        }
+        Rectangle {
+            id: hcFill3
+            readonly property int count: railItem.modelData.key === "chat" ? root.unreadChats
+                : railItem.modelData.key === "activity" ? root.unreadActivity
+                : railItem.modelData.key === "teams" && root.split ? root.unreadTeams : 0
+            visible: count > 0
+            // Teams' count (a fui-CounterBadge 16 high) sits 14 px
+            // right of its 24 px icon's left edge and 4 px above
+            // its top, names or not (Chat, measured on winpc
+            // 2026-12-15: icon 22,101, badge 36,97).
+            x: railIcon.x + 14; y: railIcon.y - 4
+            width: Math.max(16, badgeText.implicitWidth + 8); height: 16; radius: 8
+            color: root.th.railBadge
+            border.color: root.th.chrome; border.width: 1
+            Text {
+                id: badgeText
+                anchors.centerIn: parent
+                textFormat: Text.PlainText
+                text: parent.count
+                color: root.th.onFill(hcFill3, "white")
+                font.family: root.th.font; font.pixelSize: root.th.caption; font.weight: Font.DemiBold
+            }
+        }
+        // The pointer on a web app's tile: Qt WebEngine loads (Main).
+        HoverHandler { id: hover; onHoveredChanged: if (hovered) root.appHovered(railItem.modelData.key) }
+        // (One path for a click and an assistive technology's press:
+        // TASK-0662. A touch has no hover: the press, before the tap.)
+        function activate() { if (!railItem.modelData.divider) root.activate(railItem.modelData.key) }
+        TapHandler { onPressedChanged: if (pressed) root.appHovered(railItem.modelData.key); onTapped: railItem.activate() }
+        // Keyboard (Teams' app bar: Ctrl+F6 lands on its first app;
+        // Up / Down move, Enter or Space opens, the 2 px ring).
+        Rectangle {
+            visible: railItem.activeFocus
+            anchors.centerIn: parent
+            width: 44; height: 44; radius: root.th.radius
+            color: "transparent"; border.color: root.th.text; border.width: 2
+        }
+        // Teams' drag to reorder (its app bar's sortable list): a
+        // pinned app dragged up or down takes the place of the app
+        // it's dropped on, as Move up / Move down do (reorderApp).
+        DragHandler {
+            id: reorderDrag
+            enabled: root.movable(railItem.modelData)
+            target: null
+            xAxis.enabled: false
+            onActiveChanged: {
+                if (active) { root.dragFrom = railItem.index; return }
+                root.dropAt(railItem.index, railItem.mapToItem(railItem.parent, 0, centroid.position.y).y)
+            }
+            onCentroidChanged: if (active) root.dragY = railItem.mapToItem(railItem.parent, 0, centroid.position.y).y
+        }
+        Keys.onUpPressed: root.focusApp(railItem.index, -1)
+        Keys.onDownPressed: root.focusApp(railItem.index, 1)
+        Keys.onReturnPressed: root.activate(railItem.modelData.key)
+        Keys.onEnterPressed: root.activate(railItem.modelData.key)
+        Keys.onSpacePressed: root.activate(railItem.modelData.key)
+        required property int index
+        // Teams' app bar menu (TileContextMenu): beside the bar,
+        // centred on the tile ("after", align center), kept in the
+        // window.
+        TapHandler {
+            enabled: railItem.modelData.key !== "more"
+            acceptedButtons: Qt.RightButton
+            onTapped: railItem.openMenu()
+        }
+        function openMenu() {
+            railMenu.entries = root.flatMenu(root.menuFor(modelData, true))
+            if (!railMenu.entries.length) return
+            railMenu.parent = root.winContent
+            const p = railItem.mapToItem(root.winContent, 0, 0)
+            railMenu.x = p.x + root.width
+            railMenu.y = Math.max(0, Math.min(p.y + railItem.height / 2 - railMenu.implicitHeight / 2, root.winHeight - railMenu.implicitHeight))
+            railMenu.open()
+        }
+        MenuPopup {
+            id: railMenu
+            property var entries: []
+            items: entries
+            onPicked: i => root.runMenu(railItem.modelData, entries[i].key)
+        }
+        function menuForTest() { openMenu(); return railMenu.entries.map(e => e.separator ? "|" : e.label) }
+        function closeMenu() { railMenu.close() }
+        function pickForTest(label) { const i = railMenu.entries.findIndex(e => e.label === label); if (i < 0) return false; railMenu.close(); root.runMenu(modelData, railMenu.entries[i].key); return true }
+        ToolTipLabel { id: railTip; text: railItem.modelData.keys ? qsTr("%1 (%2)").arg(railItem.modelData.label).arg(railItem.modelData.keys) : railItem.modelData.label; shown: hover.hovered || railItem.tipShownForTest }
+        property bool tipShownForTest: false
+        function tipForTest() { return railTip }
+        Accessible.role: modelData.divider ? Accessible.Separator : Accessible.Button
+        Accessible.name: modelData.keys ? qsTr("%1 (%2)").arg(modelData.label).arg(modelData.keys) : modelData.label
+        Accessible.onPressAction: railItem.activate()
+    }
+    component FlyoutSlot: Item {
+        id: slot
+        required property var modelData
+        readonly property FlyoutRow row: flyoutRow
+        width: 269; height: modelData.divider ? 5 : 40
+        Rectangle { visible: !!slot.modelData.divider; x: 2; y: 2; width: 268; height: 1; color: root.th.dividerSoft }
+        FlyoutRow {
+            id: flyoutRow; visible: !slot.modelData.divider; entry: slot.modelData
+            onActivated: root.openFlyoutEntry(slot.modelData)
+            // The pointer on a web app's row: Qt WebEngine loads (Main).
+            onWarmUp: if (!slot.modelData.store) root.appHovered(slot.modelData.key)
+        }
     }
     component FlyoutRow: Rectangle {
         id: row
@@ -886,7 +893,7 @@ Rectangle {
             x: 4; anchors.verticalCenter: parent.verticalCenter
             width: 28; height: 28; radius: 6
             color: root.th.surface; border.color: root.th.stroke; border.width: 1
-            FluentIcon { anchors.centerIn: parent; name: row.entry.icon || "apps-20"; size: 20; color: root.th.onFill(row, root.th.text) }
+            FluentIcon { anchors.centerIn: parent; name: row.entry.icon || "apps-20"; size: 20; color: root.th.text }
         }
         // A platform app's tile as Teams draws it (read on winpc
         // 2026-11-30, TASK-0402): its icon stretched over a 24 px <img> 4
@@ -901,7 +908,7 @@ Rectangle {
             Rectangle { anchors.fill: parent; color: root.th.pick("#FAFAFA", "#1F1F1F", "#000000") }
             Image {
                 anchors.fill: parent; sourceSize: Qt.size(48, 48)
-                source: { backend.emoticonsVersion; return backend.appPicture(row.entry.tile || "") }
+                source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(row.entry.tile || "") }
                 fillMode: Image.Stretch; smooth: true; asynchronous: true
             }
             RoundedCorners {
@@ -933,9 +940,9 @@ Rectangle {
                 flyoutMenu.entry = row.entry
                 flyoutMenu.entries = root.flatMenu(root.menuFor(row.entry, false))
                 if (!flyoutMenu.entries.length) return
-                const p = row.mapToItem(root.Window.contentItem, ev.position.x, ev.position.y)
+                const p = row.mapToItem(root.winContent, ev.position.x, ev.position.y)
                 flyoutMenu.x = p.x
-                flyoutMenu.y = Math.max(0, Math.min(p.y - flyoutMenu.implicitHeight / 2, root.Window.height - flyoutMenu.implicitHeight))
+                flyoutMenu.y = Math.max(0, Math.min(p.y - flyoutMenu.implicitHeight / 2, root.winHeight - flyoutMenu.implicitHeight))
                 flyoutMenu.open()
             }
         }

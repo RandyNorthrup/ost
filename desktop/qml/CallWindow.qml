@@ -9,6 +9,7 @@ import com.ost.desktop
 import "raised_hands.mjs" as RaisedHands
 import "meeting_stage.mjs" as Stage
 import "call_bar.mjs" as CallBar
+import "collab_pane.mjs" as CollabPane
 
 // A 1:1 call, laid out as the Teams call screen (light theme, measured
 // from the Teams client at 1x): a 60 px meeting bar with the timer on the
@@ -318,6 +319,8 @@ Window {
     // Teams' People pane reads its invitees and suggestions as it opens.
     onSideChanged: {
         if (side === "people" && meeting) win.calls.loadRosterExtras()
+        // Its rows are kept up to date while it's open only.
+        win.calls.transcriptPaneShown(side === "transcript")
         // Rooms open: hoisted onto the bar (Teams' WhenActive).
         if (side === "rooms") hoistWhen("StartBreakoutRoomButton", "WhenActive")
     }
@@ -479,13 +482,31 @@ Window {
             isScreenSharerOnT2: "true", osType: "Linux", meetingType: String(contentMeetingType),
             meetingTenantId: shareHost.tenantId(), screenSharer: "1" }))
     }
+    // Annotate's board didn't load (AnnotationOverlay's failed): its
+    // window goes at once, Annotate stops, and Teams' content error says
+    // so (TASK-1151).
+    property bool annotationGaveUp: false
+    property bool annotationFailedNotice: false
+    // A new Annotate drops the last one's notice (a new call too,
+    // onStateChanged) and may make its window again. Not as Annotate goes
+    // off: annotationFrameUrl may still have its address then, and the
+    // window was made once more over the whole screen.
+    onAnnotatingChanged: if (annotating) { annotationFailedNotice = false; annotationGaveUp = false }
+    function annotationBoardFailed() {
+        // Annotate already off (its window on its way out): nothing to say.
+        if (!annotating) return
+        annotationGaveUp = true
+        annotationFailedNotice = true
+        Backends.call.contentShareStop()
+    }
     Loader {
-        active: win.annotationFrameUrl !== "" && win.sharing
+        active: win.annotationFrameUrl !== "" && win.sharing && !win.annotationGaveUp
         sourceComponent: AnnotationOverlay {
             visible: true
             frameUrl: win.annotationFrameUrl
             thread: Backends.call.callThreadId
             meetingTitle: win.peer
+            onFailed: win.annotationBoardFailed()
             onBoardReported: (url, passThrough) => {
                 const u = url.indexOf("annotation=true") >= 0 ? url : url + (url.indexOf("?") >= 0 ? "&" : "?") + "annotation=true"
                 Backends.call.contentShareState(JSON.stringify(passThrough !== undefined && passThrough !== null ? { url: u, passThrough: passThrough } : { url: u }))
@@ -1447,6 +1468,7 @@ Window {
     /// earlier call, a breakout room or the meeting before it moved).
     function loadAppTabs() {
         meetingAppTabs = []; pendingAppTabId = ""; pendingAppAdd = ""; pendingStaticPanel = null
+        pendingAppPick = null; staticPages = ({})
         if (side === "app") side = ""
         meetingAppTab = null
         // (Its list emptied, the next answer is a first load's: the thread's
@@ -1462,13 +1484,33 @@ Window {
             if (!s || s.loading || !win.live || !win.appsThread || s.channel !== win.appsThread) return
             // (Only an app with a meeting side panel: a chat-only app's tab
             // isn't one of the meeting's apps.)
-            win.meetingAppTabs = (s.tabs || []).filter(t => t.kind === "Extension" && !!t.content_template && !!t.meeting_side_panel)
+            var tabs = (s.tabs || []).map(win.withPage)
+            win.meetingAppTabs = tabs.filter(t => t.kind === "Extension" && !!t.content_template && !!t.meeting_side_panel)
             // An app just added: its side panel, once its tab is saved
             // (an earlier load, from before the tab was saved, lacks it).
-            var added = win.pendingAppTabId ? (s.tabs || []).find(x => x.id === win.pendingAppTabId) : null
-            if (!added) return
-            win.pendingAppTabId = ""; win.pendingAppAdd = ""
-            win.openMeetingApp(added)
+            var added = win.pendingAppTabId ? tabs.find(x => x.id === win.pendingAppTabId) : null
+            // An app opened without setup, its tab in the chat but not in
+            // the whole answer (its read failed, or is behind): its page
+            // opens all the same, the bar's button comes with a later read.
+            // (Not at the thread's early answer: the tab isn't there.)
+            var page = !added && win.pendingAppPick && win.pendingAppPick.saved && !s.early ? win.pendingAppPick.panel : null
+            if (!added && !page) return
+            win.openMeetingApp(added || page)
+        }
+        // A picked app that needs no setup: its tab is there (found or
+        // added), and opens with the tabs' read that follows.
+        function onChannelTabResultChanged() {
+            var r = JSON.parse(win.appHost.channelTabResult || "{}")
+            if (r.op !== "meetingApp" || !win.live || !r.conversation || r.conversation !== win.appsThread) return
+            // (Teams' title and text, whatever the reason. An app the
+            // organization blocks was never asked for: OST's own words.)
+            if (!r.ok) win.appBackend.showToast(r.blocked ? r.error : qsTr("Something went wrong") + ". " + qsTr("We couldn't save your tab. Please try again"), "error")
+            // (The app picked last opens; another's tab only gets its button.)
+            var p = win.pendingAppPick
+            if (!p || p.panel.app_id !== r.app) return
+            if (!r.open) { win.pendingAppPick = null; return }
+            win.pendingAppPick = { panel: p.panel, saved: true }
+            win.pendingAppTabId = r.tab
         }
     }
     /// The meeting app whose side panel is open (side "app"): its tab.
@@ -1476,7 +1518,40 @@ Window {
     /// An app being added from the Apps pane: its side panel opens once its
     /// tab is saved.
     property string pendingAppAdd: ""
-    function openMeetingApp(tab) { meetingAppTab = tab; side = "app" }
+    // (What opens, or is set up, last is what stays: nothing picked before
+    // opens over it.)
+    function forgetAppPick() { pendingAppTabId = ""; pendingAppAdd = ""; pendingAppPick = null }
+    function openMeetingApp(tab) { forgetAppPick(); meetingAppTab = tab; side = "app" }
+    /// An app picked that needs no setup, {panel: its own page as a tab
+    /// (staticPanelTab), saved: its tab is in the chat}; null once it's
+    /// open, or another was picked.
+    property var pendingAppPick: null
+    /// The pages of the apps opened without setup, by app id in lower case:
+    /// what a listed tab without an address of its own shows.
+    property var staticPages: ({})
+    function withPage(t) {
+        var p = t.content_template ? null : staticPages[(t.app_id || "").toLowerCase()]
+        return p ? Object.assign({}, t, { content_template: p.content_template, entity_id: t.entity_id || p.entity_id }) : t
+    }
+    /// An app installed in a chat whose own tab is a side panel is never
+    /// set up, one with a setup page neither (Teams 26334, TASK-1092). A
+    /// channel meeting's tabs are added elsewhere (a channel with a legacy
+    /// id too).
+    function needsNoSetup(app) {
+        var mp = (appsTeam ? app.team_panel : app.chat_panel) || {}
+        return !!mp.url && !!app.installed && !!appsThread && !CollabPane.isChannelIn(appsThread.split(";messageid=")[0], appChats.teamsJson)
+    }
+    /// Open an installed app that needs no setup as Teams does: its tab in
+    /// the chat, found or added (the backend's), then its page.
+    function openWithoutSetup(app, panel) {
+        staticPages = Object.assign({}, staticPages, { [String(app.id).toLowerCase()]: panel })
+        // (Clicked again: it goes on waiting for the same tab.)
+        if (!pendingAppPick || pendingAppPick.panel.app_id !== app.id) {
+            forgetAppPick()
+            pendingAppPick = { panel: panel, saved: false }
+        }
+        appHost.openMeetingAppTab(appsThread, app.id, app.name || "")
+    }
     /// A static side panel app's panel, as a tab (its own: no tab is
     /// pinned for it).
     function staticPanelTab(app, panel) {
@@ -1885,7 +1960,7 @@ Window {
         if (state === "calling") lobbyToast.resetForCall()
         if (state === "calling" || state === "connecting") { transcriptRan = false; openTranscriptWhenStarted = false; hoistedControls = [] }
         // (A new call's notices: TASK-0642.)
-        if (state === "calling" || state === "connecting") { maskAlertShown = false; overflowAlertShown = false; complianceAlert = null; complianceShownFor = "" }
+        if (state === "calling" || state === "connecting") { maskAlertShown = false; overflowAlertShown = false; complianceAlert = null; complianceShownFor = ""; annotationFailedNotice = false }
         // The speaker's mute is the call's (Teams' toggleMuteSpeaker): a
         // call that ends muted gives the volume back. The volume itself
         // (as last set, loaded at start; Teams' starts at 50) carries into
@@ -2055,6 +2130,8 @@ Window {
     function readDeviceCounts() {
         try {
             const d = JSON.parse(calls.audioDevices())
+            // (Not known yet isn't none; TASK-1211.)
+            if (d.known === false) throw new Error("not known yet")
             micDeviceCount = d.micNamed ? Math.max(1, (d.inputs || []).length) : (d.inputs || []).length
             speakerDeviceCount = (d.outputs || []).length
         } catch (e) { micDeviceCount = -1; speakerDeviceCount = -1 }
@@ -2070,6 +2147,7 @@ Window {
         running: win.barMounted && win.visible
         onTriggered: win.readDeviceCounts()
     }
+    Connections { target: win.calls; enabled: win.barMounted; function onAudioDevicesRevChanged() { win.readDeviceCounts() } }
     /// The camera is being turned on (Teams' "Turning on camera…").
     readonly property bool cameraPending: calls.callCameraPending && !cameraOn && live
     /// Your voice's level for the Mic glyph while the mic is on (Teams'
@@ -2704,8 +2782,10 @@ Window {
             win.recorderCommand(mode === "copilot" ? "startCopilot" : mode === "transcription" ? "startTranscription" : "startRecording", language, audioOnly)
         }
     }
-    // The Transcript pane: its rows, and asking for the stored ones.
+    // The Transcript pane: its rows (while it's open), whether it has any,
+    // and asking for the stored ones.
     property var transcript: []
+    property bool transcriptAny: false
     // Live captions (Language and speech ▸ Show live captions).
     property bool captionsOn: false
     property var captions: []
@@ -3061,7 +3141,7 @@ Window {
     // A transcript has run in this meeting (Teams' hasBeenStarted: More
     // then offers Show transcript).
     property bool transcriptRan: false
-    readonly property bool transcriptStarted: transcriptRan || transcribing || transcript.length > 0
+    readonly property bool transcriptStarted: transcriptRan || transcribing || transcriptAny
     onTranscribingChanged: {
         // Copilot is told when the transcript starts or stops; Start in
         // its alert opens the pane once the transcript runs.
@@ -3343,9 +3423,10 @@ Window {
                         Row {
                             spacing: 8
                             Rectangle {
+                                id: manageSettingsButton
                                 width: manageText.implicitWidth + 24; height: 32; radius: 4
                                 color: manageHover.hovered ? theme.menuHover : theme.surface; border.color: theme.stroke; border.width: 0.67
-                                Text { id: manageText; anchors.centerIn: parent; text: qsTr("Manage settings"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                                Text { id: manageText; anchors.centerIn: parent; text: qsTr("Manage settings"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(manageSettingsButton, theme.text) }
                                 HoverHandler { id: manageHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: { interpCard.close(); interpreterDialog.show(!win.interpreterInGroup) } }
                                 Accessible.role: Accessible.Button; Accessible.name: manageText.text
@@ -4233,9 +4314,10 @@ Window {
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("More information")
             }
             Rectangle {
+                id: addVideosButton
                 x: 196; y: 14; width: 32; height: 32; radius: 4
                 color: addVideosHover.hovered ? theme.hover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "video-add-20"; size: 20; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
+                FluentIcon { anchors.centerIn: parent; name: "video-add-20"; size: 20; color: theme.onFill(addVideosButton, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                 HoverHandler { id: addVideosHover; cursorShape: Qt.PointingHandCursor }
                 ToolTip.visible: addVideosHover.hovered; ToolTip.text: qsTr("Add Videos")
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Add Videos")
@@ -4259,7 +4341,7 @@ Window {
                         border.width: chosen ? 0 : 1; border.color: theme.divider
                         Text {
                             id: pillText; anchors.centerIn: parent; textFormat: Text.PlainText; text: win.manageFilterLabel(pill.modelData)
-                            color: pill.chosen ? "white" : theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+                            color: theme.onFill(pill, pill.chosen ? "white" : theme.pick("#424242", "#D6D6D6", "#FFFFFF"))
                             font.family: theme.font; font.pixelSize: 12; font.weight: pill.chosen ? Font.DemiBold : Font.Normal
                         }
                         HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
@@ -4433,7 +4515,7 @@ Window {
                             width: ppText.implicitWidth + 13.3; height: 24; radius: 12
                             color: chosen ? theme.brand : ppHover.hovered ? theme.hover : "transparent"
                             Text { id: ppText; anchors.centerIn: parent; textFormat: Text.PlainText; text: win.manageFilterLabel(ppill.modelData)
-                                   color: ppill.chosen ? "white" : theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+                                   color: theme.onFill(ppill, ppill.chosen ? "white" : theme.pick("#424242", "#D6D6D6", "#FFFFFF"))
                                    font.family: theme.font; font.pixelSize: 12; font.weight: ppill.chosen ? Font.DemiBold : Font.Normal }
                             HoverHandler { id: ppHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: win.manageFilter = ppill.modelData }
@@ -4442,9 +4524,10 @@ Window {
                     }
                 }
                 Rectangle {
+                    id: producerAddButton
                     x: parent.width - 46; y: 14; width: 32; height: 32; radius: 4
                     color: prodAddHover.hovered ? theme.hover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "video-add-20"; size: 20; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
+                    FluentIcon { anchors.centerIn: parent; name: "video-add-20"; size: 20; color: theme.onFill(producerAddButton, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                     HoverHandler { id: prodAddHover; cursorShape: Qt.PointingHandCursor }
                     ToolTip.visible: prodAddHover.hovered; ToolTip.text: qsTr("Add Videos")
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Add Videos")
@@ -5285,6 +5368,7 @@ Window {
         p.kind = Qt.binding(() => win.appsTeam ? "channelMeetingPanel" : "meetingPanel")
         p.closed.connect(() => { win.side = "" })
         p.openApp.connect(tab => win.openMeetingApp(tab))
+        p.noSetupApps = Qt.binding(() => p.recentApps.filter(a => win.needsNoSetup(a)).map(a => a.id))
         p.addApp.connect(app => {
             // The tab that is a meeting side panel: a configurable one is
             // set up first (its own configuration page, not a chat-only
@@ -5293,6 +5377,8 @@ Window {
             // (In this meeting's install scope: a channel meeting's team, else
             // the meeting chat.)
             var mp = (win.appsTeam ? app.team_panel : app.chat_panel) || {}
+            if (win.needsNoSetup(app)) { win.openWithoutSetup(app, win.staticPanelTab(app, mp)); return }
+            win.forgetAppPick()
             var setup = mp.config_url || (!mp.url ? app.config_url : "")
             if (setup) {
                 win.pendingAppAdd = app.id
@@ -6150,7 +6236,7 @@ Window {
         || mismatchCard.visible || pptTakenAlert.visible || signAlert.visible || handAlert.visible
         || lowerHandAlert.visible || ledAlert.visible || breakoutCallAlert.visible || lobbyToast.visible
         || greenRoomAlert.visible || recordingConsent.noticeHeight > 0 || controlAlertCard.visible
-        || rosterPushNotice.visible
+        || rosterPushNotice.visible || annotationAlert.visible
     NoMicAlert {
         id: noMicCard
         th: theme
@@ -6283,6 +6369,18 @@ Window {
                 handAlert.visible = false; win.handAlertId = ""; win.handsBefore = []
             }
         }
+    }
+    // Teams' content-sharing error alert (its RendererInitFailed words).
+    CallAlert {
+        id: annotationAlert
+        visible: win.annotationFailedNotice
+        x: stage.x + (stage.width - width) / 2
+        y: win.belowBar + 10.7
+        z: 6
+        icon: "warning-20-filled"
+        title: qsTr("Can’t display content", "calling:kdqhvf1v2")
+        text: qsTr("There was a problem displaying the content.", "calling:k8vrojtc5")
+        onDismissed: win.annotationFailedNotice = false
     }
     CallAlert {
         id: ledAlert
@@ -6879,7 +6977,7 @@ Window {
                     anchors.centerIn: parent
                     text: qsTr("Copy code")
                     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                    color: theme.text
+                    color: theme.onFill(copyCode, theme.text)
                 }
                 HoverHandler { id: copyHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: Backends.core.copyText(win.parkCode) }
@@ -8041,7 +8139,7 @@ Window {
                     Text {
                         id: cLabel
                         anchors.centerIn: parent; textFormat: Text.PlainText; text: hcFillC.modelData.label
-                        color: !parent.usable ? theme.disabled : parent.modelData.primary ? theme.onFill(hcFillC, "white") : theme.text
+                        color: !parent.usable ? theme.disabled : theme.onFill(hcFillC, parent.modelData.primary ? "white" : theme.text)
                         font.family: theme.font; font.pixelSize: theme.base; font.weight: parent.modelData.primary ? Font.DemiBold : Font.Normal
                     }
                     TapHandler {
@@ -8582,9 +8680,10 @@ Window {
                 Accessible.role: Accessible.Heading; Accessible.name: text
             }
             Rectangle {
+                id: appCloseButton
                 x: parent.width - 13 - width; anchors.verticalCenter: parent.verticalCenter; width: 32; height: 32; radius: 4
                 color: appCloseHover.hovered ? ap.th.rowHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: appCloseHover.hovered ? "dismiss-20-filled" : "dismiss-20"; size: 20; color: ap.th.textStrong }
+                FluentIcon { anchors.centerIn: parent; name: appCloseHover.hovered ? "dismiss-20-filled" : "dismiss-20"; size: 20; color: ap.th.onFill(appCloseButton, ap.th.textStrong) }
                 HoverHandler { id: appCloseHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: ap.closeRequested() }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
@@ -8829,7 +8928,7 @@ Window {
                     visible: bb.premium
                     x: -4; y: -3; width: 14; height: 14; radius: 7
                     color: bb.skin.pick("#E8EBFA", "#3D3E66", "#000000")
-                    FluentIcon { anchors.centerIn: parent; name: "premium-16"; size: 10; color: bb.skin.onFill(hcFill15, bb.skin.brand) }
+                    FluentIcon { anchors.centerIn: parent; name: "premium-16"; size: 10; color: bb.skin.brand }
                 }
                 Text {
                     visible: bb.badge > 0 && !bb.badgeAlert

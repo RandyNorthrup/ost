@@ -158,29 +158,36 @@ QtObject {
         if (why) return why
         const c = root.chats
         // The first link's preview goes with the message (Teams'
-        // properties.links), shown or removed.
-        c.setNextUrlPreview(box.preview || "")
+        // properties.links), shown or removed. None where the chat takes
+        // none (`previewsAllowed`: Optional connected experiences off, the
+        // messaging policy, your notes to self), asked here for every
+        // message, the box's and New chat's beside it (TASK-1071): "fetch"
+        // makes the backend load the page. Not said is not allowed.
+        c.setNextUrlPreview(box.previewsAllowed ? box.preview || "" : "")
         c.setNextAppCard(box.appCard || "")
         c.setNextLoop(box.loopJson || "")
         if (p.path === "window") {
             // A chat window sends to its own chat, with its delivery option
             // (taken by the window's send).
             c.setNextImportance(box.importance || "")
+            // (Each says why when it can't send to this conversation, a
+            // channel's: nothing went, and the box keeps its text and files.)
+            let no = ""
             if (box.hasFiles) {
                 // (Its formatting, mentions, pictures and quote go too.)
                 if (root.filesAsHtml(box, String(box.text || "").trim().length > 0))
-                    c.sendChatWindowFilesHtml(box.chatId, box.fileLines, p.body, JSON.stringify(p.media), box.quoting ? JSON.stringify(box.quoting) : "")
-                else c.sendChatWindowFiles(box.chatId, box.fileLines, box.text)
+                    no = c.sendChatWindowFilesHtml(box.chatId, box.fileLines, p.body, JSON.stringify(p.media), box.quoting ? JSON.stringify(box.quoting) : "")
+                else no = c.sendChatWindowFiles(box.chatId, box.fileLines, box.text)
                 // (The file message can't carry it: a Loop component in
                 // the box goes after the files, on its own.)
-                if (box.loopJson) c.sendChatWindowMessage(box.chatId, "", "[]", "")
+                if (!no && box.loopJson) c.sendChatWindowMessage(box.chatId, "", "[]", "")
             } else if (p.body || box.loop || box.appCardFromApp) {
                 // (A Loop component or an app's card goes even with no
                 // text, as Teams'; 0.6.4 sent nothing for a card alone.)
-                c.sendChatWindowMessage(box.chatId, p.body, JSON.stringify(p.media), box.quoting ? JSON.stringify(box.quoting) : "")
+                no = c.sendChatWindowMessage(box.chatId, p.body, JSON.stringify(p.media), box.quoting ? JSON.stringify(box.quoting) : "")
             }
             root.clearNext()
-            return ""
+            return no || ""
         }
         c.setReplyQuoteFromBox(box.quoting ? JSON.stringify(box.quoting) : "")
         c.setNextImportance(box.importance || "")
@@ -189,6 +196,8 @@ QtObject {
         c.setNextSchedule(p.scheduleAt > 0 ? String(Math.round(p.scheduleAt)) : "")
         // A new channel post: Teams' subject, headline and banner colour.
         c.setNextPost(box.post || "")
+        // (Not its chat's box: the chat's own draft stays, TASK-1071.)
+        c.setNextKeepsDraft(!!box.keepsDraft)
         if (p.path === "clip") {
             // (Refused at its send after all, its time passed since the
             // check: nothing went, and the box keeps it.)
@@ -227,5 +236,6 @@ QtObject {
         c.setNextImportance("")
         c.setNextSchedule("")
         c.setNextPost("")
+        c.setNextKeepsDraft(false)
     }
 }

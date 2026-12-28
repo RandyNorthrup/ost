@@ -32,9 +32,9 @@ Item {
     }
     // (Main.qml's and CallWindow's, which the pane reads by id.)
     Ost.VideoEffectsState { id: videoEffects }
-    QtObject {
+    Ost.AvatarHost {
         id: avatarHost
-        property var app: ({ url: "" })
+        app: ({ url: "" })
     }
 
     TestCase {

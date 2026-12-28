@@ -122,7 +122,7 @@ Item {
         color: chevHover.hovered ? tile.th.menuHover : "transparent"
         FluentIcon { anchors.centerIn: parent; name: "chevron-down-16"; size: 14; color: tile.th.onFill(chev, tile.th.textStrong) }
         HoverHandler { id: chevHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: blurMenu.opened ? blurMenu.close() : blurMenu.open() }
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: blurMenu.opened ? blurMenu.close() : blurMenu.open() }
         Accessible.role: Accessible.ButtonMenu
         Accessible.name: qsTr("Blur options")
     }
@@ -154,7 +154,7 @@ Item {
         color: moreHover.hovered ? tile.th.menuHover : tile.th.surface
         FluentIcon { anchors.centerIn: parent; name: "more-horizontal-16"; size: 16; color: tile.th.onFill(more, tile.th.textStrong) }
         HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: removeMenu.opened ? removeMenu.close() : removeMenu.open() }
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: removeMenu.opened ? removeMenu.close() : removeMenu.open() }
         Accessible.role: Accessible.ButtonMenu
         Accessible.name: qsTr("More options")
     }

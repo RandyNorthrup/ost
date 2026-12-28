@@ -31,11 +31,9 @@ Item {
     }
     // (Main.qml's, which the panel reads by id.)
     Ost.VideoEffectsState { id: videoEffects }
-    QtObject {
+    Ost.AvatarHost {
         id: avatarHost
-        property var app: ({ name: "Avatars", appId: "a1", url: "https://example.invalid/avatars" })
-        property string thread: ""
-        function select(avatar, background) {}
+        app: ({ name: "Avatars", appId: "a1", url: "https://example.invalid/avatars" })
     }
 
     TestCase {

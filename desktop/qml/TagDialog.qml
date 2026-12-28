@@ -100,12 +100,12 @@ Popup {
     }
 
     anchors.centerIn: Overlay.overlay
-    modal: true; width: 600
+    modal: true; focus: true; width: 600
     height: mode === "delete" ? 164.7 : mode === "edit" ? 364.7 : 594.7
     topPadding: 27; leftPadding: 32; rightPadding: 32; bottomPadding: 32
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
-    Overlay.modal: Rectangle { color: dlg.th.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5)) }
+    Overlay.modal: Rectangle { color: dlg.th.dialogScrim }
 
     Item {
         anchors.fill: parent

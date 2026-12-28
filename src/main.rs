@@ -193,7 +193,9 @@ async fn main() -> Result<()> {
             )
             .init();
 
-        return tui::run(log_buffer).await;
+        let ended = tui::run(log_buffer).await;
+        auth::renewal_saved(RENEWAL_LIMIT).await;
+        return ended;
     }
 
     // CLI mode: log to stderr.
@@ -209,7 +211,17 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    match cli.command {
+    let ended = run(cli.command).await;
+    auth::renewal_saved(RENEWAL_LIMIT).await;
+    ended
+}
+
+/// A sign-in renewal still under way as the program ends has this long to
+/// reach its save (TASK-1192).
+const RENEWAL_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+async fn run(command: Commands) -> Result<()> {
+    match command {
         Commands::Login {
             force,
             device_code,

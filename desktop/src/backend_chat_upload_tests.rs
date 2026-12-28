@@ -120,7 +120,9 @@ async fn a_refused_connection_is_named_as_the_connection_not_the_file() {
         .local_addr()
         .unwrap()
         .port();
-    let err = reqwest::Client::new()
+    let err = teams_cli::test_support::loopback_client()
+        .build()
+        .unwrap()
         .get(format!("http://127.0.0.1:{port}/"))
         .send()
         .await

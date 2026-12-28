@@ -10,8 +10,11 @@ call, another app's ID) and, as the fixtures promise, a Camera call from a
 connection that hasn't registered OST's ID, while a registered connection
 gets the camera; and that GlobalShortcuts makes a session at the caller's
 path, binds what it's asked (or nothing, when the control interface says
-the bind is refused), keeps one connection out of another's session, and
-sends an activation to each session that bound the key. And that the
+the bind is refused), keeps one connection out of another's session, sends
+an activation to each session that bound the key (none for a key nobody
+assigned), says so when a key is assigned meanwhile, and has
+ConfigureShortcuts only from version 2 on; that the Secret portal hands
+over its 64 bytes. And that the
 test bus itself starts nothing of the machine's own: a name nobody owns is
 ServiceUnknown there (private-bus.conf). Needs dbus-daemon, python3-dbus and python3-gi.
 
@@ -19,6 +22,7 @@ ServiceUnknown there (private-bus.conf). Needs dbus-daemon, python3-dbus and pyt
 """
 
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -32,6 +36,7 @@ PATH = "/org/freedesktop/portal/desktop"
 CAMERA = "org.freedesktop.portal.Camera"
 REGISTRY = "org.freedesktop.host.portal.Registry"
 SHORTCUTS = "org.freedesktop.portal.GlobalShortcuts"
+SECRET = "org.freedesktop.portal.Secret"
 CONTROL = "io.github.RandyNorthrup.ost.MockPortal"
 APP_ID = "io.github.RandyNorthrup.ost"
 
@@ -97,6 +102,13 @@ def checks(address):
     if int(props.Get(SHORTCUTS, "version")) != 1:
         sys.exit("test_mock_portal: GlobalShortcuts version isn't 1")
 
+    ours, theirs = socket.socketpair()
+    dbus.Interface(bus.get_object(NAME, PATH), SECRET).RetrieveSecret(dbus.types.UnixFd(theirs), options)
+    theirs.close()
+    with ours.makefile("rb") as secret:
+        if secret.read() != bytes(range(64)):
+            sys.exit("test_mock_portal: not the Secret portal's 64 bytes")
+
     shortcuts_checks(bus, address)
 
 
@@ -148,6 +160,28 @@ def shortcuts_checks(bus, address):
     # Each session that bound the key hears it.
     if int(control.Activate("decline")) != 1 or int(control.Activate("join-from-toast")) != 0:
         sys.exit("test_mock_portal: Activate went to the wrong sessions")
+    # Nobody assigned Decline: it can't be pressed until somebody does.
+    control.ChangeTriggers(dbus.Dictionary({"decline": ""}, signature="ss"))
+    if int(control.Activate("decline")) != 0:
+        sys.exit("test_mock_portal: a key nobody assigned was pressed")
+    if int(control.ChangeTriggers(dbus.Dictionary({"decline": "F9"}, signature="ss"))) != 1:
+        sys.exit("test_mock_portal: ShortcutsChanged went to the wrong sessions")
+    if int(control.Activate("decline")) != 1:
+        sys.exit("test_mock_portal: the key assigned meanwhile wasn't pressed")
+    # ConfigureShortcuts came with version 2.
+    refused_with(
+        lambda: shortcuts.ConfigureShortcuts(dbus.ObjectPath(s1), "", opts()),
+        "org.freedesktop.DBus.Error.UnknownMethod",
+    )
+    control.SetVersion(dbus.UInt32(2))
+    shortcuts.ConfigureShortcuts(dbus.ObjectPath(s1), "", opts())
+    control.SetConfigureAnswer(dbus.UInt32(2), dbus.Dictionary({}, signature="ss"))
+    refused_with(
+        lambda: shortcuts.ConfigureShortcuts(dbus.ObjectPath(s1), "", opts()),
+        "org.freedesktop.portal.Error.Failed",
+    )
+    if int(control.Configured()) != 2:
+        sys.exit(f"test_mock_portal: ConfigureShortcuts counted {control.Configured()} times, wanted 2")
     # Another connection can't use this one's session.
     other = dbus.bus.BusConnection(address)
     dbus.Interface(other.get_object(NAME, PATH), REGISTRY).Register(APP_ID, dbus.Dictionary({}, signature="sv"))

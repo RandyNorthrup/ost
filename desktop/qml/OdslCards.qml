@@ -123,7 +123,7 @@ Column {
             }
         }
         HoverHandler { id: btnHover; enabled: btn.enabled_; cursorShape: Qt.PointingHandCursor }
-        TapHandler { enabled: btn.enabled_; onTapped: btn.clicked() }
+        TapHandler { enabled: btn.enabled_; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: btn.clicked() }
         Accessible.role: Accessible.Button; Accessible.name: btn.label || qsTr("More options")
     }
 
@@ -211,6 +211,7 @@ Column {
                                     y: 4; width: 16; height: 20
                                     FluentIcon { anchors.centerIn: parent; size: 12; name: plan.collapsed[taskRow.modelData.t.task_id] ? "chevron-right-12" : "chevron-down-12"; color: root.th.text }
                                     TapHandler {
+                                        gesturePolicy: TapHandler.ReleaseWithinBounds
                                         onTapped: { const o = Object.assign({}, plan.collapsed); o[taskRow.modelData.t.task_id] = !o[taskRow.modelData.t.task_id]; plan.collapsed = o }
                                     }
                                     HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -317,7 +318,7 @@ Column {
                             }
                         }
                         Accessible.role: Accessible.StaticText
-                        Accessible.name: qsTr("Task status {{status}}", "messaging:k1as6clxi").replace("{{status}}", tagRow.children[1].text)
+                        Accessible.name: qsTr("Task status %1", "messaging:k1as6clxi").arg(tagRow.children[1].text)
                     }
                     Text {
                         id: taskLink
@@ -332,7 +333,7 @@ Column {
                         font.underline: linkHover.hovered
                         color: root.th.text
                         HoverHandler { id: linkHover; enabled: !!taskCard.modelData.link; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { enabled: !!taskCard.modelData.link; onTapped: Backends.core.openExternal(taskCard.modelData.link) }
+                        Item { anchors.fill: parent; TapHandler { enabled: !!taskCard.modelData.link; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: Backends.core.openExternal(taskCard.modelData.link) } }
                         Accessible.role: Accessible.Link; Accessible.name: text
                     }
                     Row {

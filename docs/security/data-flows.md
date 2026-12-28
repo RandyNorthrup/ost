@@ -69,6 +69,7 @@ folder is made 0700 by whichever write gets there first.
 | `drafts.json` | Unsent drafts (HTML) per chat | 0600 (`desktop/src/backend.rs` `save_drafts`) | Until sent or cleared; deleted at sign-out (`desktop/src/backend.rs` `forget_signed_out_account_state`) |
 | `outbox.json` | Queued messages: conversation id, HTML, display name, sender id (`src/api/outbox.rs:32-49`) | 0600, atomic, saves in order (`src/api/outbox.rs` `save_and_notify`); an unreadable file is kept as `outbox.json.bad` | Delivered entries are dropped 10 minutes later, when the outbox next opens; failed ones are kept until sign-out, which empties it in memory and deletes the file (`src/api/outbox.rs` `clear`) |
 | `chat-requests.json` | Chat ids and the user's answers to chat requests | 0600 (`desktop/src/backend.rs` `remember_request_answer`) | Until sign-out |
+| `event-forms.json` | A webinar or town hall form not saved when a sign-in was refused: its title, description, times and the people picked or typed, with the account it is for | 0600 (`desktop/src/event_forms_kept.rs` `keep`) | Until that account signs in again (given back once); deleted at sign-out and when another account signs in |
 | `downloads.json` | Names and paths of files downloaded with OST | 0600 (`src/api/downloads.rs`) | The last 200 (`src/api/downloads.rs:32,65`) |
 
 The folder is made 0700 at start-up, before anything is written to it
@@ -187,7 +188,8 @@ model (TB1).
   - the account's `drafts.json`, `outbox.json` and `chat-requests.json`,
     and its kept timelines, also with `teams-cli logout`
     (`desktop/src/backend.rs` `forget_signed_out_account_state`,
-    `src/auth/oauth.rs` `remove_desktop_account_files`).
+    `src/auth/oauth.rs` `remove_desktop_account_files`);
+  - its `event-forms.json`, in the same two ways.
 - **Removing an added account** also deletes its profile folder, web
   storage and its own state files (`desktop/src/backend.rs:9031-9059`).
 - **Sign-out leaves:**

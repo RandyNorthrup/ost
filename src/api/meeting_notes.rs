@@ -389,11 +389,11 @@ async fn collab_send(
         .context("The collab object service")?;
     let status = resp.status();
     if !status.is_success() {
-        let text = resp.text().await.unwrap_or_default();
-        tracing::info!(
-            "collab object service: HTTP {status}: {}",
-            text.chars().take(400).collect::<String>()
-        );
+        // (Its answer's own words stay out of the log: they can name the
+        // meeting and people.)
+        let answer: Value = resp.json().await.unwrap_or_default();
+        let code = super::sharing::error_code(&answer).unwrap_or_default();
+        tracing::info!(code, "collab object service: HTTP {status}");
         anyhow::bail!("The collab object service answered {status}");
     }
     Ok(resp)

@@ -55,6 +55,22 @@ Item {
         name: "CalendarKeptWords"
         when: windowShown
 
+        function find(item, test, seen) {
+            seen = seen || []
+            if (!item || seen.indexOf(item) >= 0)
+                return null
+            seen.push(item)
+            if (test(item))
+                return item
+            const kids = item.data || item.children || []
+            for (let i = 0; i < kids.length; i++) {
+                const found = find(kids[i], test, seen)
+                if (found)
+                    return found
+            }
+            return item.contentItem ? find(item.contentItem, test, seen) : null
+        }
+
         readonly property var graph: ({
             pattern: { type: "relativeMonthly", interval: 1, daysOfWeek: ["monday"], index: "second" },
             range: { type: "numbered", startDate: "2027-01-11", numberOfOccurrences: 12 }
@@ -86,6 +102,188 @@ Item {
             form.recurrence = form.fromGraph(graph, form.startAt)
             compare(form.summary(form.recurrence), "Occurs on the second Monday of every month")
             compare(JSON.parse(backend.log.args).read, graph)
+            compare(JSON.parse(backend.log.args).middle_tier, false, "your own event: Outlook's path")
+        }
+
+        // One path for the save and its words (TASK-1038), savePath: no
+        // channel, Outlook's (the update without an iCalUId, Outlook's kept
+        // words); a channel meeting with its iCalUId, the middle tier's (the
+        // update with it, the middle tier's words); a channel meeting without
+        // one, the form's own rule (update_meeting): no kept words asked.
+        function test_the_save_path_decides_the_update_and_its_words() {
+            view.keptRepeatSource = backend
+            const team = { teamId: "19:team", teamName: "Team", channelId: "19:general", channelName: "General" }
+            const rows = [
+                { name: "own", channel: null, ical: "040000OWN", path: "outlook", asked: true, mt: false, sent: "" },
+                { name: "channel", channel: team, ical: "040000TEAM", path: "middleTier", asked: true, mt: true, sent: "040000TEAM" },
+                { name: "channel, no iCalUId", channel: team, ical: "", path: "form", asked: false, sent: "" },
+            ]
+            for (const row of rows) {
+                const form = view.needForm()
+                form.openEvent({ id: "AAMkSeries=", subject: "Plan", event_type: "seriesMaster", is_organizer: true, ical_uid: row.ical,
+                                 start_utc: "2027-01-11T17:00:00Z", end_utc: "2027-01-11T17:30:00Z", recurrence: graph }, true, "series")
+                form.channel = row.channel
+                // (Asked as it opened, before the channel was set: from here on.)
+                backend.log.args = ""
+                compare(form.savePath, row.path, row.name)
+                const said = form.summary(form.recurrence)
+                if (row.asked) {
+                    compare(said, "Occurs on the second Monday of every month", row.name)
+                    compare(JSON.parse(backend.log.args).middle_tier, row.mt, row.name)
+                } else {
+                    compare(backend.log.args, "", row.name + ": no kept words")
+                }
+                form.markDirty()
+                actions.clear()
+                form.primaryAction()
+                if (actions.count === 0)
+                    form.sendNow()
+                let update = null
+                for (let k = 0; k < actions.count; k++)
+                    if (actions.signalArguments[k][0] === "update")
+                        update = JSON.parse(actions.signalArguments[k][1])
+                verify(update, row.name + ": an update")
+                compare(update.icalUid, row.sent, row.name + ": the iCalUId the backend decides by")
+                form.channel = null
+                view.formOpen = false
+            }
+        }
+
+        // Edit series on a later occurrence of a channel meeting: the update
+        // names the series and carries the times of the occurrence it opened,
+        // which tell the backend whether they were changed (TASK-1121).
+        function test_edit_series_sends_the_opened_occurrences_times() {
+            const form = view.needForm()
+            form.openEvent({ id: "AAMkOcc=", subject: "Plan", event_type: "occurrence", series_master_id: "AAMkSeries=", is_organizer: true, ical_uid: "040000TEAM",
+                             start_utc: "2027-07-05T17:00:00Z", end_utc: "2027-07-05T17:45:00Z", recurrence: graph }, true)
+            form.channel = { teamId: "19:team", teamName: "Team", channelId: "19:general", channelName: "General" }
+            form.setScopeForTest("series")
+            form.markDirty()
+            actions.clear()
+            form.primaryAction()
+            if (actions.count === 0)
+                form.sendNow()
+            const sent = []
+            for (let k = 0; k < actions.count; k++)
+                if (actions.signalArguments[k][0] === "update")
+                    sent.push(JSON.parse(actions.signalArguments[k][1]))
+            form.channel = null
+            view.formOpen = false
+            compare(sent.length, 1, "one update")
+            compare(sent[0].form.scope, "series")
+            compare([sent[0].seriesMasterId, sent[0].startUtc, sent[0].endUtc], ["AAMkSeries=", "2027-07-05T17:00:00Z", "2027-07-05T17:45:00Z"])
+        }
+
+        // A sent meeting's channel can't be added (it would move its update
+        // to another path, savePath); a new one's can.
+        function test_a_sent_meetings_channel_cant_be_added() {
+            const form = view.needForm()
+            const input = it => find(form, x => x.Accessible !== undefined && x.Accessible.name === "Add channel" && x.selectByMouse !== undefined)
+            form.openEvent({ id: "AAMkOneOff=", subject: "Plan", event_type: "singleInstance", is_organizer: true, ical_uid: "040000OWN",
+                             start_utc: "2027-01-11T17:00:00Z", end_utc: "2027-01-11T17:30:00Z" }, true)
+            verify(input(form), "the channel field")
+            verify(!input(form).enabled, "not for a sent meeting")
+            view.formOpen = false
+            form.openNew(new Date(2027, 0, 11, 9, 0))
+            verify(input(form).enabled, "a new meeting's channel")
+            view.formOpen = false
+        }
+
+        // This and all following events (TASK-1039): the backend is asked
+        // for the meetings left from the occurrence's original start, where
+        // the series splits (T1 D2: from January 28), and the form's sentence
+        // and time line say them before saving: 11, once, or none left; a
+        // moved Start date leaves that day; the whole series isn't asked.
+        function test_this_and_following_says_the_meetings_left() {
+            const asked = []
+            let left = "11"
+            const counting = {
+                keptRepeatText: argsJson => {
+                    const a = JSON.parse(argsJson)
+                    asked.push(a)
+                    return a.count ? left : "Occurs every fourth Thursday"
+                }
+            }
+            view.keptRepeatSource = counting
+            const form = view.needForm()
+            const open = scope => form.openEvent({
+                id: "AAMkOccurrence=", subject: "Plan", event_type: "occurrence", is_organizer: true,
+                start_utc: "2027-01-28T21:00:00Z", end_utc: "2027-01-28T21:30:00Z", recurrence: fourthThursday,
+                original_start_utc: "2027-01-28T21:00:00Z"
+            }, true, scope)
+            open("following")
+            compare(form.scope, "following")
+            compare(form.summary(form.recurrence), "Occurs every fourth Thursday, 11 times")
+            const q = asked.filter(a => a.count)
+            verify(q.length > 0, "asked for the count")
+            compare(q[q.length - 1].original_start, "2027-01-28T21:00:00Z", "the occurrence's original start")
+            compare(q[q.length - 1].all_day, false)
+            compare(q[q.length - 1].read, fourthThursday)
+            verify(form.outlookEdit, "Outlook's form, its time line")
+            verify(form.timeLine().endsWith(", 11 times"), form.timeLine())
+            // Outlook's line for a rule by the week of the month: the
+            // backend's rule is asked for with where the series splits, so
+            // its last day is the new series' own.
+            const rules = []
+            view.keptRepeatSource = {
+                keptRepeatText: counting.keptRepeatText,
+                keptSeriesRule: argsJson => {
+                    const a = JSON.parse(argsJson)
+                    rules.push(a)
+                    return JSON.stringify({ pattern: a.read.pattern, range: { type: "numbered", startDate: "2027-01-28", numberOfOccurrences: 11 }, last: "2027-11-25" })
+                }
+            }
+            compare(form.timeLine(), "Occurs every fourth Thursday from %1 to %2 effective Thu 1/28/2027 until Thu 11/25/2027, 11 times"
+                                     .arg(form.fmtTime(form.startAt)).arg(form.fmtTime(form.endAt)))
+            compare([rules[rules.length - 1].original_start, rules[rules.length - 1].all_day], ["2027-01-28T21:00:00Z", false])
+            view.keptRepeatSource = counting
+            // Its Start date moved: still from the occurrence's original start.
+            form.setStart(new Date(2027, 1, 4, 13, 0))
+            asked.length = 0
+            form.summary(form.recurrence)
+            compare(asked.filter(a => a.count)[0].original_start, "2027-01-28T21:00:00Z", "still its original start after a move")
+            left = "1"
+            compare(form.summary(form.recurrence), "Occurs every fourth Thursday, once")
+            left = "0"
+            verify(form.summary(form.recurrence).indexOf("none of its meetings would be left") > 0, form.summary(form.recurrence))
+            // A series without a number of meetings: nothing added.
+            left = ""
+            compare(form.summary(form.recurrence), "Occurs every fourth Thursday")
+            // The whole series: not asked.
+            left = "11"
+            open("series")
+            asked.length = 0
+            compare(form.summary(form.recurrence), "Occurs every fourth Thursday")
+            compare(asked.filter(a => a.count).length, 0, "the whole series: no count")
+        }
+
+        // An occurrence that was moved (an exception) splits at its original
+        // start, as the save does (daily, 10 times, the 3rd moved to the
+        // 5th): the form hands that and whether it is all-day to the backend
+        // as they are (its day is the backend's, in the series' zone); without
+        // an original start nothing is asked and no number is shown.
+        function test_the_meetings_left_count_from_the_original_day() {
+            const asked = []
+            view.keptRepeatSource = {
+                keptRepeatText: argsJson => {
+                    const a = JSON.parse(argsJson)
+                    asked.push(a)
+                    return a.count ? "8" : "Occurs every day"
+                }
+            }
+            const daily = { pattern: { type: "daily", interval: 1 }, range: { type: "numbered", startDate: "2027-01-01", numberOfOccurrences: 10 } }
+            const form = view.needForm()
+            const open = ev => form.openEvent(Object.assign({ id: "AAMkException=", subject: "Plan", event_type: "exception",
+                                                              is_organizer: true, recurrence: daily }, ev), true, "following")
+            const handed = () => { asked.length = 0; form.summary(form.recurrence); const q = asked.filter(a => a.count); return q.length ? [q[0].original_start, q[0].all_day] : "not asked" }
+            open({ start_utc: "2027-01-05T18:00:00Z", end_utc: "2027-01-05T18:30:00Z", original_start_utc: "2027-01-03T18:00:00Z" })
+            compare(handed(), ["2027-01-03T18:00:00Z", false], "a moved one: its original start")
+            compare(form.summary(form.recurrence), "Occurs every day, 8 times")
+            open({ start_utc: "2027-01-03T00:00:00", end_utc: "2027-01-04T00:00:00", is_all_day: true, original_start_utc: "2027-01-03T00:00:00Z" })
+            compare(handed(), ["2027-01-03T00:00:00Z", true], "an all-day one: as it is, and all-day")
+            open({ start_utc: "2027-01-05T18:00:00Z", end_utc: "2027-01-05T18:30:00Z" })
+            compare(handed(), "not asked", "without an original start: no number")
+            compare(form.summary(form.recurrence), "Occurs every day")
         }
 
         // O1's series: the fourth Thursday, 12 times from Thu 2026-12-24.

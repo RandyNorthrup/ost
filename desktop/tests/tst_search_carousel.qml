@@ -19,7 +19,7 @@ Item {
     height: 600
 
     Ost.Theme { id: theme }
-    Backend { id: backend }   // what Avatar asks for pictures and names (a stand-in)
+    Backend { id: backend; Component.onCompleted: Backends.core = backend }   // what Avatar asks for pictures and names (a stand-in)
     QtObject {
         id: page
         property var th: theme

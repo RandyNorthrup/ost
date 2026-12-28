@@ -47,7 +47,7 @@ fn reqwest_error(listen: bool) -> anyhow::Error {
         .unwrap();
     let e = rt
         .block_on(async {
-            reqwest::Client::builder()
+            teams_cli::test_support::loopback_client()
                 .timeout(std::time::Duration::from_millis(300))
                 .build()
                 .unwrap()

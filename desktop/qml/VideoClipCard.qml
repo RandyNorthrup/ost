@@ -240,6 +240,7 @@ Item {
         // Clicking the video plays or pauses it (Teams' player).
         TapHandler {
             enabled: root.state_ === "playback"
+            gesturePolicy: TapHandler.ReleaseWithinBounds
             onTapped: { surface.forceActiveFocus(); root.player.playbackState === MediaPlayer.PlayingState ? root.player.pause() : root.player.play() }
         }
     }
@@ -253,7 +254,7 @@ Item {
         FluentIcon { visible: root.state_ === "preview"; anchors.centerIn: parent; anchors.horizontalCenterOffset: 1; name: "play-20-filled"; size: 22; color: "white" }
         BusyIndicator { visible: root.state_ === "loading"; anchors.centerIn: parent; width: 28; height: 28; running: visible; palette.dark: "white" }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
-        TapHandler { enabled: root.state_ === "preview"; onTapped: root.play() }
+        TapHandler { enabled: root.state_ === "preview"; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.play() }
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Play video. %1 long").arg(root.spokenLength(root.videoClip.duration || 0))
         Accessible.onPressAction: root.play()
@@ -335,7 +336,7 @@ Item {
         color: root.th.hc("#66000000", "#000000")
         FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: "white" }
         HoverHandler { id: optHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: clipMenu.popup(optionsBtn, optionsBtn.width - clipMenu.width, optionsBtn.height + 4) }
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: clipMenu.popup(optionsBtn, optionsBtn.width - clipMenu.width, optionsBtn.height + 4) }
         ToolTip.visible: optHover.hovered && !clipMenu.opened
         ToolTip.text: qsTr("More video clip options")
         Accessible.role: Accessible.Button
@@ -378,7 +379,7 @@ Item {
                 Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Play again"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill1, "white") }
             }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.play() }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.play() }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Play again")
         }
@@ -402,9 +403,9 @@ Item {
             x: 8; y: parent.height - 8 - 32 - 4 - 12
             width: parent.width - 16; height: 12
             readonly property real frac: root.player.duration > 0 ? root.player.position / root.player.duration : 0
-            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 4; radius: 2; color: root.th.hc("#66FFFFFF", "#000000") }
-            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * bar.frac; height: 4; radius: 2; color: root.th.hc("white", "#000000") }
-            Rectangle { x: parent.width * bar.frac - 6; width: 12; height: 12; radius: 6; color: root.th.hc("white", "#000000") }
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 4; radius: 2; color: root.th.hc("#66FFFFFF", "#FFFFFF") }
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * bar.frac; height: 4; radius: 2; color: root.th.hc("white", root.th.hcHighlight) }
+            Rectangle { x: parent.width * bar.frac - 6; width: 12; height: 12; radius: 6; color: root.th.hc("white", root.th.hcHighlight) }
             MouseArea {
                 anchors.fill: parent; anchors.topMargin: -4; anchors.bottomMargin: -4
                 cursorShape: Qt.PointingHandCursor
@@ -428,7 +429,7 @@ Item {
             FluentIcon { visible: !cb.text; anchors.centerIn: parent; name: cb.icon; size: 20; color: root.th.onFill(hcFill1, "white"); opacity: cb.enabledCtl ? 1 : 0.6 }
             Text { visible: !!cb.text; anchors.centerIn: parent; textFormat: Text.PlainText; text: cb.text; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill1, "white") }
             HoverHandler { id: cbHover; cursorShape: cb.enabledCtl ? Qt.PointingHandCursor : Qt.ArrowCursor }
-            TapHandler { onTapped: { surface.forceActiveFocus(); if (cb.enabledCtl) cb.clicked() } }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: { surface.forceActiveFocus(); if (cb.enabledCtl) cb.clicked() } }
             ToolTip.visible: cbHover.hovered
             ToolTip.delay: 300
             ToolTip.text: cb.label
@@ -583,7 +584,7 @@ Item {
             color: closeHover.hovered ? root.th.menuHover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill5, root.th.textStrong) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: { shortcuts.visible = false; surface.forceActiveFocus() } }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: { shortcuts.visible = false; surface.forceActiveFocus() } }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Close keyboard shortcuts modal")
         }

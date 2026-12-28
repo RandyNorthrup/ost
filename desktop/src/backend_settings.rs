@@ -237,26 +237,6 @@ impl cxx_qt::Constructor<()> for qobject::SettingsBackend {
     }
 }
 
-/// Your RSVP flags (api::rsvp_settings), each one `overrides` (JSON, for
-/// the harness) names replaced: chatNotifications, rsvpDropdowns, v2,
-/// v2Declined, v2FollowFallback.
-fn rsvp_flags(overrides: &str) -> api::RsvpSettings {
-    let mut s = api::rsvp_settings();
-    let o: serde_json::Value = serde_json::from_str(overrides).unwrap_or_default();
-    for (key, flag) in [
-        ("chatNotifications", &mut s.chat_notifications),
-        ("rsvpDropdowns", &mut s.rsvp_dropdowns),
-        ("v2", &mut s.v2),
-        ("v2Declined", &mut s.v2_declined),
-        ("v2FollowFallback", &mut s.v2_follow_fallback),
-    ] {
-        if let Some(b) = o[key].as_bool() {
-            *flag = b;
-        }
-    }
-    s
-}
-
 /// ECS loaded (or loaded again): Settings' RSVP flags as they now are, for
 /// the Meetings card (TASK-0931; Codex on #839).
 pub(crate) fn rsvp_flags_loaded() {
@@ -277,11 +257,20 @@ fn hand_over_meeting_chat_settings(settings_json: &str) {
     }
 }
 
+/// Saves your own read receipts switch. Whether that turned read receipts
+/// on or off: not where your messaging policy decides them, nor when the
+/// switch was there already (TASK-1263).
+pub(super) async fn save_read_receipts(client: &TeamsClient, on: bool) -> anyhow::Result<bool> {
+    let before = api::messages::receipts_on_as_known(client);
+    api::messages::set_read_receipts_enabled(client, on).await?;
+    Ok(api::messages::receipts_on_as_known(client) != before)
+}
+
 impl qobject::SettingsBackend {
     pub fn meeting_chat_card_json(&self, flags_json: &QString) -> QString {
         let all: serde_json::Value =
             serde_json::from_str(&self.settings_json().to_string()).unwrap_or_default();
-        let card = api::meeting_chat_card(&rsvp_flags(&flags_json.to_string()));
+        let card = api::meeting_chat_card(&settings_logic::rsvp_flags(&flags_json.to_string()));
         let v = api::meeting_chat_card_json(
             card,
             &all["props"]["userPersonalSettings"]["chatSettings"],
@@ -498,9 +487,7 @@ impl qobject::SettingsBackend {
             let Ok(client) = TeamsClient::new().await else {
                 return;
             };
-            let policy = api::custom_emoji::messaging_policy(&client)
-                .await
-                .unwrap_or_default();
+            let policy = super::messaging_policy(&client).await;
             let blocked = api::custom_emoji::find_bool(&policy, "allowUrlPreviews") == Some(false)
                 || !teams_cli::policy::current().connected_experiences_allowed();
             let _ = qt.queue(move |mut this| this.as_mut().set_url_previews_blocked(blocked));
@@ -644,8 +631,9 @@ impl qobject::SettingsBackend {
                     use api::app_notifications as an;
                     let custom = an::effective_customizations();
                     let url = format!("{}/v1/users/ME/conversations/48:notifications/messages?pageSize=200&view=msnp24Equivalent", client.chat_service_url());
-                    let feed: serde_json::Value = match client.chat_get(&url).await {
-                        Ok(r) => r.json().await.unwrap_or_default(),
+                    // (The page Activity reads at start too: TASK-0893.)
+                    let feed: serde_json::Value = match api::activity::feed_read::newest(&client, &url).await {
+                        Ok(text) => serde_json::from_str(&text).unwrap_or_default(),
                         Err(_) => json!({}),
                     };
                     let ids = an::app_ids(&feed["messages"], props.get("userGraphSettings").unwrap_or(&serde_json::Value::Null), &custom);
@@ -1010,7 +998,7 @@ impl qobject::SettingsBackend {
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
-                api::messages::set_read_receipts_enabled(&client, on).await
+                save_read_receipts(&client, on).await
             }
             .await;
             if let Err(e) = &result {
@@ -1020,6 +1008,10 @@ impl qobject::SettingsBackend {
             // Teams' settings app does, and settings_error names it as for
             // change_setting, TASK-1013.)
             let saved = result.is_ok();
+            // (Turned on or off by it: the open chat follows, TASK-1263.)
+            if result.is_ok_and(|turned| turned) {
+                CHAT.queue(|c| c.follow_receipts_policy());
+            }
             let _ = qt.queue(move |mut this| {
                 let show = (this.as_mut().rust_mut().read_receipts_saved).settled(n, on, saved);
                 if let Some(show) = show {

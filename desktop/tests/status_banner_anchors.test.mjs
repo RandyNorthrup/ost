@@ -34,3 +34,10 @@ test("the status line can be dismissed, through the backend", () => {
     assert.match(block, /\bdismissible:\s*true\b/);
     assert.match(block, /onDismissRequested:\s*backend\.dismissStatus\(\)/);
 });
+
+// TASK-1214: Teams' title for an error shows only while the text it came
+// with is the one shown (so another status drops it without clearing it).
+test("the status line's title belongs to its own text", () => {
+    const block = main.slice(main.indexOf("id: statusBar"), main.indexOf("id: statusBar") + 600);
+    assert.match(block, /\btitle:\s*backend\.statusTitleFor\s*===\s*backend\.statusText\s*\?\s*backend\.statusTitle\s*:\s*""/);
+});

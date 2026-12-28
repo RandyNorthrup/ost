@@ -847,6 +847,226 @@ async fn breakout_rooms_are_added_renamed_announced_and_set() {
     assert!(err.to_string().starts_with("We couldn't import this file."));
 }
 
+/// What changed something, oldest first: method, path after the
+/// breakout service's address, version and body.
+fn breakout_changes(
+    server: &MockServer,
+) -> Vec<(String, String, Option<String>, serde_json::Value)> {
+    server
+        .requests_to(BREAKOUT)
+        .into_iter()
+        .filter(|r| r.method != "GET")
+        .map(|r| {
+            let path = r.url[BREAKOUT.len()..]
+                .split('?')
+                .next()
+                .unwrap()
+                .to_string();
+            let body = if r.text().is_empty() {
+                serde_json::Value::Null
+            } else {
+                r.json()
+            };
+            (r.method.clone(), path, r.query("newVersion"), body)
+        })
+        .collect()
+}
+
+/// Rooms made, assigned, renamed and deleted: one change each, for the
+/// rooms it names, with its version.
+#[tokio::test]
+async fn breakout_rooms_are_created_assigned_renamed_and_deleted() {
+    let (server, main) = breakout_server();
+    let run = |action: &'static str, args: serde_json::Value| {
+        let main = main.clone();
+        async move { breakout_run_at(action, &args, &main, "me_v1").await }
+    };
+    let ann = json!({"mri": "8:orgid:ann"});
+    run(
+        "create",
+        json!({"rooms": [{"name": "Red", "participants": [ann]}, {"name": "Blue"}],
+               "settings": {"allow_select": true}}),
+    )
+    .await
+    .unwrap();
+    run(
+        "assign",
+        json!({"total": 5, "rooms": [{"thread": "19:meeting_BR2@thread.v2", "participants": [ann]}]}),
+    )
+    .await
+    .unwrap();
+    run(
+        "rename",
+        json!({"thread": "19:meeting_BR1@thread.v2", "name": "Green"}),
+    )
+    .await
+    .unwrap();
+    run("delete", json!({"thread": "19:meeting_BR2@thread.v2"}))
+        .await
+        .unwrap();
+    run("delete_all", json!({})).await.unwrap();
+
+    let sent = breakout_changes(&server);
+    let room = |n: u32| main.path().replace("BRMAIN", &format!("BR{n}"));
+    let what: Vec<(&str, &str)> = sent.iter().map(|c| (c.0.as_str(), c.1.as_str())).collect();
+    assert_eq!(
+        what,
+        [
+            ("POST", main.path().as_str()),
+            ("PUT", format!("bulk/v2/{}", main.path()).as_str()),
+            ("PUT", room(1).as_str()),
+            ("DELETE", room(2).as_str()),
+            ("DELETE", format!("rooms/all/{}", main.path()).as_str()),
+        ]
+    );
+    assert!(sent.iter().all(|c| c.2.as_deref() == Some("me_v1")));
+    let (create, assign, rename) = (&sent[0].3, &sent[1].3, &sent[2].3);
+    assert_eq!(create["breakoutRoomConfigurations"]["roomCount"], 2);
+    assert_eq!(create["preconfiguration"][0]["name"], "Red");
+    assert_eq!(create["preconfiguration"][0]["participants"], json!([ann]));
+    assert_eq!(create["settings"]["allowUsersToSelectBreakoutRoom"], true);
+    assert_eq!(assign["totalParticipantCount"], 5);
+    let rooms = assign["breakoutRooms"].as_array().unwrap();
+    assert_eq!(rooms.len(), 1, "only the room changed: {assign}");
+    assert_eq!(rooms[0]["participants"], json!([ann]));
+    assert_eq!(rename["name"], "Green");
+    assert_eq!(
+        rename["participants"],
+        json!([{"mri": "8:orgid:0"}]),
+        "its people stay"
+    );
+    assert_eq!(sent[4].3.as_array().unwrap().len(), 2, "both rooms");
+
+    // A room that isn't there: nothing sent.
+    for action in ["assign", "delete"] {
+        let gone = "19:meeting_NONE@thread.v2";
+        let err = run(action, json!({"thread": gone, "rooms": [{"thread": gone}]}))
+            .await
+            .unwrap_err();
+        assert_eq!(err.to_string(), "No such room", "{action}");
+    }
+    assert_eq!(breakout_changes(&server).len(), sent.len());
+}
+
+/// Import from CSV: the rooms already made are deleted first, as a change
+/// of its own, then the file's are created with the invitees it names; who
+/// isn't invited is warned of.
+#[tokio::test]
+async fn a_breakout_csv_replaces_the_rooms_with_its_own() {
+    let (server, main) = breakout_server();
+    server.json(
+        "GET",
+        &format!("{MT}/beta/meetings/v1/options/"),
+        200,
+        json!({"invitees": [{"upn": "ann@x.test", "mri": "8:orgid:ann", "objectId": "ann-oid"}]}),
+    );
+    let dir = std::env::temp_dir().join(format!("ost-breakout-csv-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("rooms.csv");
+    std::fs::write(
+        &file,
+        "Breakout Room Name,Participant Email\nRed,ann@x.test\nRed,who@x.test\n",
+    )
+    .unwrap();
+    let args = json!({ "path": format!("file://{}", file.display()) });
+    let v = breakout_run_at("import_csv", &args, &main, "me_v1").await;
+    let missing = json!({ "path": dir.join("gone.csv") });
+    let err = breakout_run_at("import_csv", &missing, &main, "me_v1").await;
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    assert_eq!(v.unwrap()["warnings"], json!(["UNMATCHED_PARTICIPANTS"]));
+    let sent = breakout_changes(&server);
+    assert_eq!(
+        sent.len(),
+        2,
+        "the unreadable file changed nothing: {sent:?}"
+    );
+    let (deleted, created) = (&sent[0], &sent[1]);
+    assert_eq!(deleted.0, "DELETE");
+    assert_eq!(deleted.1, format!("rooms/all/{}", main.path()));
+    let version = deleted.2.as_deref().unwrap();
+    assert!(
+        version.starts_with("me_") && version != "me_v1",
+        "{version}"
+    );
+    assert_eq!((created.0.as_str(), &created.1), ("POST", &main.path()));
+    assert_eq!(created.2.as_deref(), Some("me_v1"));
+    let rooms = created.3["preconfiguration"].as_array().unwrap();
+    assert_eq!(rooms.len(), 1);
+    assert_eq!(rooms[0]["name"], "Red");
+    assert_eq!(rooms[0]["participants"][0]["objectId"], "ann-oid");
+    assert_eq!(rooms[0]["participants"].as_array().unwrap().len(), 1);
+    assert!(
+        err.unwrap_err()
+            .to_string()
+            .starts_with("We couldn't import this file.")
+    );
+}
+
+/// With no rooms made yet an import deletes nothing: it only creates.
+#[tokio::test]
+async fn a_breakout_csv_with_no_rooms_yet_only_creates() {
+    let server = MockServer::start();
+    server.sign_in();
+    server.mint_tokens();
+    let tenant = teams_cli::test_support::TENANT;
+    server.json("GET", BREAKOUT, 200, json!({"breakoutRoomMeetings": []}));
+    server.json("POST", BREAKOUT, 200, json!({}));
+    server.json(
+        "GET",
+        &format!("{MT}/beta/meetings/v1/options/"),
+        200,
+        json!({"invitees": [{"upn": "ann@x.test", "mri": "8:orgid:ann", "objectId": "ann-oid"}]}),
+    );
+    let main = api::breakout_rooms::Coords::new(tenant, ME_OID, "19:meeting_BRNEW@thread.v2", "0")
+        .unwrap();
+    let file = std::env::temp_dir().join(format!("ost-breakout-new-{}.csv", std::process::id()));
+    std::fs::write(&file, "Red,ann@x.test\n").unwrap();
+    let v = breakout_run_at("import_csv", &json!({ "path": file }), &main, "").await;
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(v.unwrap()["warnings"], json!([]));
+    let sent = breakout_changes(&server);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!((sent[0].0.as_str(), &sent[0].1), ("POST", &main.path()));
+    assert_eq!(sent[0].2, None, "no version before the meeting");
+}
+
+/// Download CSV template: the file is in Downloads as Teams names it, a
+/// second one beside the first, both in the list of downloads.
+#[tokio::test]
+async fn the_breakout_csv_template_goes_to_downloads() {
+    let home = teams_cli::private_fs::test_home::TestHome::new("breakout-template");
+    let (server, main) = breakout_server();
+    for _ in 0..2 {
+        let v = breakout_run_at("csv_template", &json!({}), &main, "me_v1")
+            .await
+            .unwrap();
+        assert_eq!(v["loaded"], true);
+    }
+    let folder = home.path().join("Downloads");
+    let mut saved: Vec<_> = std::fs::read_dir(&folder)
+        .unwrap()
+        .map(|f| f.unwrap().path())
+        .collect();
+    saved.sort();
+    let first = folder.join(api::breakout_rooms::CSV_TEMPLATE_NAME);
+    assert_eq!(saved.len(), 2, "{saved:?}");
+    assert!(saved.contains(&first), "{saved:?}");
+    for f in &saved {
+        assert_eq!(
+            std::fs::read_to_string(f).unwrap(),
+            api::breakout_rooms::CSV_TEMPLATE
+        );
+    }
+    let mut listed: Vec<_> = api::downloads::list()
+        .into_iter()
+        .map(|d| std::path::PathBuf::from(d.download.path))
+        .collect();
+    listed.sort();
+    assert_eq!(listed, saved);
+    assert!(breakout_changes(&server).is_empty(), "the rooms stay");
+}
+
 /// The meeting options' people pickers name everyone they offer (the
 /// organizer too, with their sign-in name).
 #[tokio::test]
@@ -1297,8 +1517,9 @@ fn open_chat_mocks(server: &MockServer, seg: &str, chat: &str) -> String {
 /// read: as Teams (its query answers null from the next open on), the next
 /// open shows no Seen, not the earlier open's, and a pushed receipt brings
 /// none back; switched on again, the next open reads them and receipts move
-/// Seen again. (The chat left open keeps what it shows until then, as
-/// Teams' open query isn't asked again when the setting changes.)
+/// Seen again. (Teams asks a chat's query again when the chat is shown
+/// again, after its Settings page; the open chat here follows the switch
+/// where Settings saves it: the_open_chats_seen_follows_your_own_switch.)
 #[tokio::test]
 async fn an_old_seen_doesnt_outlive_read_receipts_switched_off() {
     use teams_cli::api::messages::SeenRule;
@@ -1335,7 +1556,7 @@ async fn an_old_seen_doesnt_outlive_read_receipts_switched_off() {
     api::messages::set_read_receipts_enabled(&client, false)
         .await
         .unwrap();
-    // (Left open: as it was, until the next open.)
+    // (Saved alone, with nothing told to follow it.)
     assert_eq!(api::messages::kept_seen_rule(chat), Some(Some(rule)));
     assert_eq!(open().await, None);
     assert_eq!(horizons_asked(), 1);
@@ -2025,7 +2246,7 @@ async fn a_chat_open_reads_its_thread_once() {
 /// open (the row's newest is another), or named by a push: read in full.
 /// The open tests' turn: they share the timelines' test folder and the
 /// opens' freshness (TASK-0917).
-static KEPT_OPEN_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(super) static KEPT_OPEN_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[tokio::test]
 async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
@@ -3159,7 +3380,7 @@ async fn a_rich_message_that_cant_upload_goes_back_to_its_own_chat() {
     chat.select_for_tests(b);
     // B's own box state stays B's.
     chat.next_importance = "urgent".into();
-    let back = chat.rich_back(send).unwrap();
+    let back = chat.rich_back(send);
     assert_eq!(back.chat, a);
     assert!(!back.open, "A isn't shown: it goes to A's kept draft");
     let d = back.draft;
@@ -3217,7 +3438,7 @@ async fn a_rich_message_that_cant_upload_goes_back_to_its_own_chat() {
     // Still shown when it comes back: to its box (QML's onComposeReturned).
     let mut shown = super::super::chat::ChatRust::showing_for_tests(a);
     let send = shown.rich_send("<p>x</p>".into(), Vec::new()).unwrap();
-    assert!(shown.rich_back(send).unwrap().open);
+    assert!(shown.rich_back(send).open);
 }
 
 /// 0.6.1 (S4): signed out, or in as another account, while a rich
@@ -3241,7 +3462,14 @@ async fn a_rich_message_doesnt_go_under_another_sign_in() {
         chat.next_ams_refs.is_empty(),
         "the upload's references aren't left for the next send"
     );
-    assert!(chat.rich_back(send).is_none());
+    // Back with its Send's session: under another sign-in it goes nowhere
+    // (back_goes; the state kept here isn't the window's account's).
+    let back = chat.rich_back(send);
+    assert_ne!(back.session, teams_cli::auth::session());
+    assert_eq!(
+        super::super::chat::back_goes(false, back.session == teams_cli::auth::session(), || false),
+        super::super::chat::BackGoes::Nowhere
+    );
     assert!(
         server
             .requests()
@@ -3887,6 +4115,36 @@ fn a_finished_rich_send_leaves_a_draft_written_since() {
     assert!(!chat.sent_draft_is_done(&send));
 }
 
+/// New chat's first message into a chat with a kept draft isn't that draft
+/// (the box said so, set_next_keeps_draft): its finished send leaves the
+/// draft, though nothing wrote it since Send; the next message is the box's
+/// again (TASK-1071).
+#[test]
+fn a_rich_send_that_isnt_the_chats_draft_leaves_it() {
+    let a = "19:keeps-a-net1071@unq.gbl.spaces";
+    let mut chat = super::super::chat::ChatRust::showing_for_tests(a);
+    chat.drafts = Some(std::collections::HashMap::from([(
+        a.to_string(),
+        Draft {
+            text: "kept".into(),
+            html: "<p>kept</p>".into(),
+            time: 5,
+            ..Default::default()
+        },
+    )]));
+    chat.next_keeps_draft = true;
+    let first = chat.rich_send("<p>hello</p>".into(), Vec::new()).unwrap();
+    assert!(first.compose.keeps_draft);
+    assert!(!chat.sent_draft_is_done(&first), "the draft stays");
+    assert!(!chat.next_keeps_draft, "taken with that message");
+    let own = chat.rich_send("<p>kept</p>".into(), Vec::new()).unwrap();
+    assert!(!own.compose.keeps_draft);
+    assert!(
+        chat.sent_draft_is_done(&own),
+        "the box's own is done with it"
+    );
+}
+
 /// 0.6.1: a rich message with a Loop component whose pictures can't upload
 /// comes back with the component's link after its text, on its own line
 /// (the box can't take the component back: it would make a new one), so
@@ -3902,7 +4160,7 @@ fn a_returned_messages_loop_component_comes_back_as_its_link() {
         card_client_id: "card-loopback-net061".into(),
     });
     let send = chat.rich_send(html.into(), vec![picture]).unwrap();
-    let back = chat.rich_back(send).unwrap();
+    let back = chat.rich_back(send);
     assert!(back.loop_as_link);
     assert_eq!(
         back.draft["html"],
@@ -3919,7 +4177,7 @@ fn a_returned_messages_loop_component_comes_back_as_its_link() {
     // Without one, the message as it was.
     let mut chat = super::super::chat::ChatRust::showing_for_tests(a);
     let send = chat.rich_send(html.into(), Vec::new()).unwrap();
-    let back = chat.rich_back(send).unwrap();
+    let back = chat.rich_back(send);
     assert!(!back.loop_as_link);
     assert_eq!(back.draft["html"], html);
 }
@@ -3994,7 +4252,7 @@ async fn a_post_whose_banner_cant_upload_posts_nothing_and_comes_back() {
     assert!(upload < submit, "posted only after the upload");
     // (Posted at once only when it has no banner picture to upload.)
     assert!(body.contains(
-        "if !needs_banner_upload(&o) {\n            let _rt = runtime().enter();\n            outbox().submit(o);\n            return;\n        }"
+        "if !needs_banner_upload(&o) {\n            self.as_mut().picture_told_over(&o.conversation_id);\n            let _rt = runtime().enter();\n            outbox().submit(o);\n            return;\n        }"
     ));
     let err = body.find("Err(e) => {").unwrap();
     assert!(body[err..].contains("back.is_some_and(|b| this.as_mut().give_back(b))"));
@@ -4131,7 +4389,7 @@ async fn a_channel_post_that_comes_back_keeps_its_post_fields() {
     chat.next_schedule_ms = Some(later);
     let html = "<html><body><p>see the plan</p></body></html>";
     let send = chat.rich_send(html.into(), Vec::new()).unwrap();
-    let back = chat.rich_back(send).unwrap();
+    let back = chat.rich_back(send);
     assert_eq!(back.draft["post"], fields, "rich_back's draft");
     let draft = returned_draft(back.draft, Draft::default());
     assert_eq!(draft.post, Some(fields.clone()));
@@ -4337,4 +4595,724 @@ fn a_message_that_couldnt_be_scheduled_comes_back_whole() {
     );
     assert_eq!(draft.schedule_ms, at);
     assert_eq!(draft.quote, None);
+}
+
+/// TASK-1177: the messaging policy comes after the first chat is open.
+/// "None" takes its Seen away with no reload and no request, and a chat
+/// opened from its kept copy, or loaded again, shows none; "Everyone", with
+/// the own switch off, reads the horizons once and shows it.
+#[tokio::test]
+async fn the_open_chats_seen_follows_a_messaging_policy_that_comes_later() {
+    let _turn = KEPT_OPEN_TURN.lock().await;
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    let chat = "19:policy-open-net1177@thread.v2";
+    let seg = "19%3Apolicy-open-net1177%40thread.v2";
+    let thread = open_chat_mocks(&server, seg, chat);
+    server.json(
+        "GET",
+        &format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}/messages"),
+        200,
+        json!({ "messages": [{ "id": "100", "messagetype": "RichText/Html", "content": "<p>mine</p>",
+                "from": format!("https://x/v1/users/ME/contacts/8:orgid:{ME_OID}"),
+                "imdisplayname": "Test User", "originalarrivaltime": "2026-12-20T10:00:00.000Z",
+                "version": "100" }], "_metadata": {} }),
+    );
+    let asked = || {
+        server
+            .requests_to(&format!("{thread}/consumptionhorizons"))
+            .len()
+    };
+    let policy = |value: &str| {
+        server.json(
+            "POST",
+            &format!("{MT}/beta/users/effectivePolicies"),
+            200,
+            json!({ "teamsMessagingPolicy": { "value": { "readReceiptsEnabledType": value } } }),
+        );
+    };
+    let seen_in = |timeline: Vec<api::messages::MessageView>| {
+        with_lies(chat, timeline)
+            .iter()
+            .any(|m| m.id == "100" && m.seen)
+    };
+    let shown = || seen_in(server_timelines().lock().unwrap()[chat].clone());
+    let load = || async {
+        let (json, ..) = load_messages(chat.into(), false, false, RowNow::default())
+            .await
+            .unwrap();
+        json.contains("\"seen\":true")
+    };
+    assert!(load().await, "Seen before the policy is known");
+    assert_eq!(asked(), 1);
+    let before = server_timelines().lock().unwrap()[chat].clone();
+
+    policy("None");
+    api::custom_emoji::messaging_policy(&client).await.unwrap();
+    assert!(api::receipts_policy::take_changed(&client));
+    chat::seen_after_policy(&client, chat).await;
+    assert!(chat::apply_kept_seen(chat), "the open chat didn't change");
+    assert!(!shown(), "Seen still shown under None");
+    assert!(!seen_in(before), "a copy from before still shows Seen");
+    assert!(!load().await, "a load under None shows Seen");
+    assert_eq!(asked(), 1, "read horizons asked under None");
+
+    // Your own switch off, then a policy for everyone.
+    let props = format!("{CHAT_SVC}/v1/users/ME/properties");
+    server.json("PUT", &props, 200, json!({}));
+    api::messages::set_read_receipts_enabled(&client, false)
+        .await
+        .unwrap();
+    policy("Everyone");
+    api::custom_emoji::messaging_policy(&client).await.unwrap();
+    assert!(api::receipts_policy::take_changed(&client));
+    chat::seen_after_policy(&client, chat).await;
+    assert!(chat::apply_kept_seen(chat), "the open chat didn't change");
+    assert!(shown(), "no Seen under Everyone");
+    assert_eq!(asked(), 2);
+    server_timelines().lock().unwrap().remove(chat);
+}
+
+/// TASK-1263: your own switch turned off takes the open chat's Seen away
+/// at once, and a kept copy's, with no request; on again, the horizons are
+/// read once and it's back. Where the policy decides for everyone the
+/// switch turns nothing on or off, and nothing follows it.
+#[tokio::test]
+async fn the_open_chats_seen_follows_your_own_switch() {
+    let _turn = KEPT_OPEN_TURN.lock().await;
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    let chat = "19:switch-open-net1263@thread.v2";
+    let seg = "19%3Aswitch-open-net1263%40thread.v2";
+    let thread = open_chat_mocks(&server, seg, chat);
+    server.json(
+        "GET",
+        &format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}/messages"),
+        200,
+        json!({ "messages": [{ "id": "100", "messagetype": "RichText/Html", "content": "<p>mine</p>",
+                "from": format!("https://x/v1/users/ME/contacts/8:orgid:{ME_OID}"),
+                "imdisplayname": "Test User", "originalarrivaltime": "2026-12-20T10:00:00.000Z",
+                "version": "100" }], "_metadata": {} }),
+    );
+    let props = format!("{CHAT_SVC}/v1/users/ME/properties");
+    server.json("PUT", &props, 200, json!({}));
+    let asked = || {
+        server
+            .requests_to(&format!("{thread}/consumptionhorizons"))
+            .len()
+    };
+    let seen_in = |timeline: Vec<api::messages::MessageView>| {
+        with_lies(chat, timeline)
+            .iter()
+            .any(|m| m.id == "100" && m.seen)
+    };
+    let shown = || seen_in(server_timelines().lock().unwrap()[chat].clone());
+    load_messages(chat.into(), false, false, RowNow::default())
+        .await
+        .unwrap();
+    assert!(shown(), "Seen with receipts on");
+    assert_eq!(asked(), 1);
+    let before = server_timelines().lock().unwrap()[chat].clone();
+
+    assert!(settings::save_read_receipts(&client, false).await.unwrap());
+    assert!(!seen_in(before), "a copy from before still shows Seen");
+    chat::seen_after_policy(&client, chat).await;
+    assert!(chat::apply_kept_seen(chat), "the open chat didn't change");
+    assert!(!shown(), "Seen still shown with receipts off");
+    assert!(
+        !settings::save_read_receipts(&client, false).await.unwrap(),
+        "off already"
+    );
+    assert_eq!(asked(), 1, "read horizons asked with receipts off");
+
+    assert!(settings::save_read_receipts(&client, true).await.unwrap());
+    chat::seen_after_policy(&client, chat).await;
+    assert!(chat::apply_kept_seen(chat), "the open chat didn't change");
+    assert!(shown(), "no Seen with receipts on again");
+    assert_eq!(asked(), 2);
+    server_timelines().lock().unwrap().remove(chat);
+
+    server.json(
+        "POST",
+        &format!("{MT}/beta/users/effectivePolicies"),
+        200,
+        json!({ "teamsMessagingPolicy": { "value": { "readReceiptsEnabledType": "Everyone" } } }),
+    );
+    api::custom_emoji::messaging_policy(&client).await.unwrap();
+    let turned = settings::save_read_receipts(&client, false).await.unwrap();
+    assert!(!turned, "on for everyone, whatever your switch says");
+    // Not saved: nothing is told, and the switch is as it was.
+    server.json("PUT", &props, 400, json!({}));
+    assert!(settings::save_read_receipts(&client, true).await.is_err());
+
+    // The switch in Settings saves this way, and the open chat follows.
+    let src = include_str!("backend_settings.rs");
+    let at = src.find("pub fn change_read_receipts(").unwrap();
+    let body = &src[at..at + src[at..].find("\n    }\n").unwrap()];
+    let saves = body.find("save_read_receipts(&client, on).await").unwrap();
+    let turned = body.find("if result.is_ok_and(|turned| turned) {").unwrap();
+    let follows = body.find("follow_receipts_policy()").unwrap();
+    assert!(saves < turned && turned < follows, "{body}");
+}
+
+/// TASK-0998 #3: a chat file opened in its desktop app is a copy on this
+/// device, and the toast says so, whether the message brought the file's
+/// item or only its link; one that can't be downloaded opens nothing and
+/// says why.
+#[tokio::test]
+async fn opening_a_document_in_its_app_says_it_is_a_copy() {
+    let home = teams_cli::private_fs::test_home::TestHome::new("open-copy");
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let link = "https://contoso-my.sharepoint.com/personal/a/Documents/Plan.docx";
+    let content = |id: &str| format!("{GRAPH}/drives/b!d998/items/{id}/content");
+    for id in ["01ITEM", "01LINK"] {
+        server.on("GET", &content(id), move |_| {
+            Reply::bytes(200, "application/octet-stream", id.as_bytes().to_vec())
+        });
+    }
+    server.on("GET", &content("01DENIED"), |_| Reply::text(403, "denied"));
+    server.json(
+        "GET",
+        &format!("{GRAPH}/shares/"),
+        200,
+        json!({ "id": "01LINK", "name": "Plan.docx", "webUrl": link, "file": {},
+                "parentReference": { "driveId": "b!d998" } }),
+    );
+    let item = |id: &str| api::drive::DriveItem {
+        id: id.into(),
+        drive_id: "b!d998".into(),
+        name: "Plan.docx".into(),
+        ..Default::default()
+    };
+    for (item, copy) in [
+        (Some(item("01ITEM")), Some("01ITEM")),
+        (None, Some("01LINK")),
+        (Some(item("01DENIED")), None),
+    ] {
+        let mut opened = None;
+        let (msg, intent) =
+            super::super::files::open_office_copy(link, "Plan.docx", item, |path| {
+                assert!(path.starts_with(home.path()), "{}", path.display());
+                opened = Some(std::fs::read_to_string(path).unwrap());
+            })
+            .await;
+        assert_eq!(opened.as_deref(), copy);
+        if copy.is_some() {
+            let says = "You're editing a copy. Changes you save don't go to Teams.";
+            assert_eq!((msg.as_str(), intent), (says, "success"));
+        } else {
+            assert!(msg.starts_with("Plan.docx didn't open: "), "{msg}");
+            assert_eq!(intent, "error");
+        }
+    }
+}
+
+/// TASK-1177: every reader of the messaging policy goes through the one
+/// that lets the open chat follow it, which tells it only after a change.
+#[test]
+fn every_messaging_policy_read_lets_the_open_chat_follow_it() {
+    let direct = "api::custom_emoji::messaging_policy(";
+    let through = "super::messaging_policy(&client).await";
+    for (name, src) in [
+        ("backend_chat.rs", include_str!("backend_chat.rs")),
+        ("backend_settings.rs", include_str!("backend_settings.rs")),
+    ] {
+        assert!(!src.contains(direct), "{name} reads the policy itself");
+        assert_eq!(src.matches(through).count(), 1, "{name}");
+    }
+    let src = include_str!("backend.rs");
+    assert_eq!(src.matches(direct).count(), 1);
+    let at = src.find("async fn messaging_policy(").unwrap();
+    let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+    assert!(body.contains("take_changed(client)") && body.contains("follow_receipts_policy()"));
+}
+
+/// An urgent message's reminders on the mock server, the clock stepped: the
+/// loop runs beside the test, which counts its reminders.
+struct Urgent {
+    reminded: std::rc::Rc<std::cell::RefCell<Vec<Option<bool>>>>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+/// An unread urgent message `id` in `chat` as the service has it.
+fn urgent_message(server: &MockServer, chat: &str, id: &str, props: serde_json::Value) {
+    let conv = format!(
+        "{CHAT_SVC}/v1/users/ME/conversations/{}",
+        api::path_segment(chat)
+    );
+    server.json(
+        "GET",
+        &format!("{conv}/messages/{id}"),
+        200,
+        json!({ "id": id, "messagetype": "RichText/Html", "content": "<p>now, please</p>",
+                "from": "https://x/v1/users/ME/contacts/8:orgid:pat", "imdisplayname": "Pat",
+                "originalarrivaltime": "2026-12-20T10:00:00.000Z", "properties": props }),
+    );
+}
+
+/// How far you've read `chat`, as the service has it.
+fn read_up_to(server: &MockServer, chat: &str, id: &str) {
+    let conv = format!(
+        "{CHAT_SVC}/v1/users/ME/conversations/{}",
+        api::path_segment(chat)
+    );
+    server.json(
+        "GET",
+        &format!("{conv}?"),
+        200,
+        json!({ "id": chat, "properties": { "consumptionhorizon": format!("{id};{id};c") } }),
+    );
+}
+
+/// The reminders of `id` in `chat` for the sign-in now, as the app runs them
+/// (a reminder goes out unless the service says it's read).
+fn urgent_reminders(chat: &str, id: &str) -> Urgent {
+    let reminded = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let (seen, chat, id) = (reminded.clone(), chat.to_string(), id.to_string());
+    let sign_in = teams_cli::auth::sign_in();
+    let task = tokio::task::spawn_local(async move {
+        chat::urgent_repeats(sign_in, &chat, &id, |read| {
+            let due = chat::urgent_reminder_due(read, false, false, false);
+            if due {
+                seen.borrow_mut().push(read);
+            }
+            std::future::ready(due)
+        })
+        .await;
+    });
+    Urgent { reminded, task }
+}
+
+impl Urgent {
+    fn count(&self) -> usize {
+        self.reminded.borrow().len()
+    }
+
+    /// The round begun is over: reminded `n` times in all, or it ended.
+    /// (The bound only ends a deadlock; it measures nothing.)
+    async fn until(&self, n: usize) {
+        let bound = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while self.count() < n && !self.task.is_finished() {
+            assert!(std::time::Instant::now() < bound, "the round never ended");
+            tokio::task::yield_now().await;
+        }
+    }
+}
+
+/// Step the clock by `by`: the reminders waiting are let to wait first, and
+/// the network then runs in real time.
+async fn step_clock(by: std::time::Duration) {
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    tokio::time::pause();
+    tokio::time::advance(by).await;
+    tokio::time::resume();
+}
+
+/// TASK-1069: an urgent message comes to one account; after a switch to
+/// another (in the same chat) before the next round, or a sign-out and in
+/// again of the same one, the reminders are over: nothing is asked under
+/// the sign-in there now, and nobody is notified.
+#[tokio::test]
+async fn urgent_reminders_end_with_the_sign_in_they_came_to() {
+    let local = tokio::task::LocalSet::new();
+    let test = async {
+        let server = MockServer::start();
+        let _first = server.sign_in();
+        let (chat, id) = ("19:urgent-switch-net1069@thread.v2", "1797800000500");
+        urgent_message(&server, chat, id, json!({ "importance": "urgent" }));
+        read_up_to(&server, chat, "1797800000100");
+        for same_account in [false, true] {
+            let _first = server.sign_in();
+            let reminders = urgent_reminders(chat, id);
+            step_clock(chat::URGENT_REPEAT_EVERY).await;
+            reminders.until(1).await;
+            assert_eq!(*reminders.reminded.borrow(), [Some(false)]);
+            let asked = server.requests().len();
+            server.sign_out();
+            let mut config = teams_cli::test_support::signed_in_config();
+            // (Lapsed: a client made for a round now would renew it.)
+            config.access_token = Some(teams_cli::auth::StoredToken::new("old".into(), Some(0)));
+            if !same_account {
+                config.set_identity(teams_cli::identity::AccountIdentity::work(
+                    "99999999-0000-0000-0000-000000001069",
+                    Some(teams_cli::test_support::TENANT.into()),
+                    Some("Other User".into()),
+                    Some("other.user@example.test".into()),
+                ));
+            }
+            server.sign_in_with(config);
+            step_clock(chat::URGENT_REPEAT_EVERY).await;
+            reminders.until(2).await;
+            let case = format!("the same account again: {same_account}");
+            assert_eq!(server.requests().len(), asked, "a read after it, {case}");
+            assert_eq!(reminders.count(), 1, "a reminder after it, {case}");
+            assert!(reminders.task.is_finished(), "{case}");
+        }
+    };
+    local.run_until(test).await;
+}
+
+/// TASK-1069: a sign-out while a round's own requests are on their way, at
+/// each of them in turn (the tokens' renewal, how far you've read, the
+/// message): the chat service is asked nothing after it and nobody is
+/// notified. Without one each of these rounds asks both and reminds.
+#[tokio::test]
+async fn a_switch_during_an_urgent_round_ends_it() {
+    let local = tokio::task::LocalSet::new();
+    let test = async {
+        let (chat, id) = ("19:urgent-during-net1069@thread.v2", "1797800000500");
+        let conv = format!(
+            "{CHAT_SVC}/v1/users/ME/conversations/{}",
+            api::path_segment(chat)
+        );
+        let token =
+            json!({ "token_type": "Bearer", "access_token": "renewed", "expires_in": 3600 });
+        let read = json!({ "id": chat, "properties": {
+            "consumptionhorizon": "1797800000100;1797800000100;c" } });
+        let message = json!({ "id": id, "messagetype": "RichText/Html",
+            "content": "<p>now, please</p>", "from": "https://x/v1/users/ME/contacts/8:orgid:pat",
+            "imdisplayname": "Pat", "originalarrivaltime": "2026-12-20T10:00:00.000Z",
+            "properties": { "importance": "urgent" } });
+        // Each request, its answer, and how many the chat service had by then.
+        let held = [
+            (
+                "POST",
+                "https://login.microsoftonline.com/".to_string(),
+                token,
+                0,
+            ),
+            ("GET", format!("{conv}?"), read, 1),
+            ("GET", format!("{conv}/messages/{id}"), message, 2),
+        ];
+        for (at, (_, held_at, _, asked_by_then)) in held.iter().enumerate() {
+            for signs_out in [false, true] {
+                let case = format!("at {held_at}, signed out: {signs_out}");
+                let server = MockServer::start();
+                let mut config = teams_cli::test_support::signed_in_config();
+                config.access_token =
+                    Some(teams_cli::auth::StoredToken::new("old".into(), Some(0)));
+                server.sign_in_with(config);
+                let (entered_tx, entered) = std::sync::mpsc::channel::<()>();
+                let (release, released) = std::sync::mpsc::channel::<()>();
+                let gate = std::sync::Mutex::new(Some((entered_tx, released)));
+                let gate = std::sync::Arc::new(gate);
+                for (i, (method, url, answer, _)) in held.iter().enumerate() {
+                    let (gate, answer) = (gate.clone(), answer.clone());
+                    server.on(method, url, move |_| {
+                        // (Its first request only.)
+                        let first = (i == at).then(|| gate.lock().unwrap().take()).flatten();
+                        if let Some((entered, released)) = first {
+                            let _ = entered.send(());
+                            let _ = released.recv();
+                        }
+                        Reply::json(200, answer.clone())
+                    });
+                }
+                let reminders = urgent_reminders(chat, id);
+                step_clock(chat::URGENT_REPEAT_EVERY).await;
+                while entered.try_recv().is_err() {
+                    assert!(!reminders.task.is_finished(), "{case}");
+                    tokio::task::yield_now().await;
+                }
+                if signs_out {
+                    server.sign_out();
+                }
+                release.send(()).unwrap();
+                reminders.until(1).await;
+                let asked = server.requests_to(CHAT_SVC).len();
+                if signs_out {
+                    assert_eq!(reminders.count(), 0, "a reminder after it, {case}");
+                    assert_eq!(asked, *asked_by_then, "asked after it, {case}");
+                    assert!(reminders.task.is_finished(), "{case}");
+                } else {
+                    assert_eq!((reminders.count(), asked), (1, 2), "{case}");
+                    reminders.task.abort();
+                }
+            }
+        }
+    };
+    local.run_until(test).await;
+}
+
+/// TASK-1262: an urgent message its sender deleted reminds no more, nor does
+/// one that is gone or whose chat you were taken out of. While it can't be
+/// read (offline, a token refused, the service failing) it may still be
+/// there: the reminders go on.
+#[tokio::test]
+async fn urgent_reminders_end_when_the_sender_deletes_the_message() {
+    let local = tokio::task::LocalSet::new();
+    let test = async {
+        let (chat, id) = ("19:urgent-deleted-net1262@thread.v2", "1797800000500");
+        let message = format!(
+            "{CHAT_SVC}/v1/users/ME/conversations/{}/messages/{id}",
+            api::path_segment(chat)
+        );
+        let unread = [
+            ("offline", Reply::hang_up()),
+            ("a token refused", Reply::json(401, json!({}))),
+            ("the service failing", Reply::json(500, json!({}))),
+        ];
+        // (Deleted: the service has it, with nothing left of it but when.)
+        let deleted = json!({ "id": id, "messagetype": "RichText/Html", "content": "",
+            "from": "https://x/v1/users/ME/contacts/8:orgid:pat", "imdisplayname": "Pat",
+            "originalarrivaltime": "2026-12-20T10:00:00.000Z",
+            "properties": { "deletetime": "1797800300000" } });
+        let gone = [
+            ("deleted", Reply::json(200, deleted)),
+            ("gone", Reply::json(404, json!({}))),
+            ("out of the chat", Reply::json(403, json!({}))),
+        ];
+        for ((why, answer), (what, last)) in unread.into_iter().zip(gone) {
+            let server = MockServer::start();
+            server.sign_in();
+            read_up_to(&server, chat, "1797800000100");
+            server.on("GET", &message, move |_| answer.clone());
+            let reminders = urgent_reminders(chat, id);
+            step_clock(chat::URGENT_REPEAT_EVERY).await;
+            reminders.until(1).await;
+            assert_eq!(reminders.count(), 1, "{why}");
+            assert!(!reminders.task.is_finished(), "{why}");
+
+            server.on("GET", &message, move |_| last.clone());
+            step_clock(chat::URGENT_REPEAT_EVERY).await;
+            reminders.until(2).await;
+            assert_eq!(reminders.count(), 1, "a reminder of a message {what}");
+            assert!(reminders.task.is_finished(), "{what}");
+        }
+    };
+    local.run_until(test).await;
+}
+
+/// TASK-1069: under the sign-in they came to, each urgent message's
+/// reminders go on as before, over its silent renewal too: two in one chat
+/// each their own, one read elsewhere (or answered, which reads it) and one
+/// no longer urgent stop, a PC that slept an hour gets one, not a burst, and
+/// ten are all.
+#[tokio::test]
+async fn urgent_reminders_go_on_until_read_or_withdrawn() {
+    let local = tokio::task::LocalSet::new();
+    let test = async {
+        let server = MockServer::start();
+        server.sign_in();
+        let chat = "19:urgent-two-net1069@thread.v2";
+        let (one, two) = ("1797800000500", "1797800000600");
+        let urgent = json!({ "importance": "urgent" });
+        urgent_message(&server, chat, one, urgent.clone());
+        urgent_message(&server, chat, two, urgent.clone());
+        read_up_to(&server, chat, "1797800000100");
+        let (first, second) = (urgent_reminders(chat, one), urgent_reminders(chat, two));
+        step_clock(std::time::Duration::from_secs(3600)).await;
+        first.until(1).await;
+        second.until(1).await;
+        // (Asleep for thirty rounds: one each, and no more until the next.)
+        step_clock(chat::URGENT_REPEAT_EVERY / 2).await;
+        for _ in 0..100 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!((first.count(), second.count()), (1, 1), "a burst");
+        // The sign-in renewed itself meanwhile: a new session, the same one.
+        let (session, sign_in) = (teams_cli::auth::session(), teams_cli::auth::sign_in());
+        server.renew_sign_in();
+        assert_ne!(teams_cli::auth::session(), session);
+        assert_eq!(teams_cli::auth::sign_in(), sign_in);
+        // The first read on another device.
+        read_up_to(&server, chat, one);
+        step_clock(chat::URGENT_REPEAT_EVERY).await;
+        first.until(2).await;
+        second.until(2).await;
+        assert_eq!((first.count(), second.count()), (1, 2));
+        assert!(first.task.is_finished() && !second.task.is_finished());
+        // The second edited: no longer urgent.
+        urgent_message(&server, chat, two, json!({ "importance": "" }));
+        step_clock(chat::URGENT_REPEAT_EVERY).await;
+        second.until(3).await;
+        assert_eq!(second.count(), 2);
+        assert!(second.task.is_finished());
+
+        // Never read: ten, then none.
+        let three = "1797800000800";
+        urgent_message(&server, chat, three, urgent);
+        let third = urgent_reminders(chat, three);
+        for n in 1..=chat::URGENT_REPEATS as usize {
+            step_clock(chat::URGENT_REPEAT_EVERY).await;
+            third.until(n).await;
+            assert_eq!(third.count(), n);
+        }
+        step_clock(chat::URGENT_REPEAT_EVERY).await;
+        third.until(11).await;
+        assert_eq!(third.count(), 10);
+    };
+    local.run_until(test).await;
+}
+
+/// A request held at the server, its first one only, until the test lets it
+/// go: what happens meanwhile happens while the app waits for the answer.
+struct Held {
+    come: std::sync::mpsc::Receiver<()>,
+    go: std::sync::mpsc::Sender<()>,
+}
+
+/// Holds the next `method` request to `url`, answered with `answer`.
+fn hold(server: &MockServer, method: &str, url: &str, answer: serde_json::Value) -> Held {
+    let (come_tx, come) = std::sync::mpsc::channel::<()>();
+    let (go, go_rx) = std::sync::mpsc::channel::<()>();
+    let gate = std::sync::Mutex::new(Some((come_tx, go_rx)));
+    server.on(method, url, move |_| {
+        let first = gate.lock().unwrap().take();
+        if let Some((come, go)) = first {
+            let _ = come.send(());
+            let _ = go.recv();
+        }
+        Reply::json(200, answer.clone())
+    });
+    Held { come, go }
+}
+
+/// What may happen to a sign-in while something asked in it is on its way,
+/// and whether the answer still counts.
+const MEANWHILE: [(&str, bool); 3] = [("nothing", true), ("renewed", true), ("signed out", false)];
+
+impl Held {
+    /// Once the request has come, `what` ([`MEANWHILE`]) happens, and it's
+    /// let go.
+    async fn meanwhile(&self, server: &MockServer, what: &str) {
+        while self.come.try_recv().is_err() {
+            tokio::task::yield_now().await;
+        }
+        match what {
+            "renewed" => server.renew_sign_in(),
+            "signed out" => server.sign_out(),
+            _ => {}
+        }
+        self.go.send(()).unwrap();
+    }
+}
+
+/// TASK-1264: the presence poll's answer is applied while the sign-in it
+/// was asked in goes on, over its silent renewal too, and not after a
+/// sign-out: it's about the chats of an account that is gone.
+#[tokio::test]
+async fn a_presence_answer_stays_with_the_sign_in_it_was_asked_in() {
+    for (what, applied) in MEANWHILE {
+        let server = MockServer::start();
+        server.sign_in();
+        server.mint_tokens();
+        let held = hold(
+            &server,
+            "POST",
+            &format!("{UPS}/v1/presence/getpresence/"),
+            json!([{"mri": "8:orgid:pat", "presence":
+                {"availability": "Busy", "activity": "InACall"}}]),
+        );
+        let http = teams_cli::auth::token_hosts::http_client();
+        let (sign_in, mris) = (teams_cli::auth::sign_in(), ["8:orgid:pat".to_string()]);
+        let mut got = Vec::new();
+        let round = chat::presence_round(&http, sign_in, &mris, |list| {
+            got.extend(list.into_iter().map(|p| (p.mri, p.availability)));
+        });
+        tokio::join!(round, held.meanwhile(&server, what));
+        let busy = [("8:orgid:pat".to_string(), "Busy".to_string())];
+        assert_eq!(got, if applied { &busy[..] } else { &[] }, "{what}");
+    }
+}
+
+/// TASK-1264: so do your priority access list and the people you're told
+/// about when they become available; after a sign-out neither is even asked
+/// for.
+#[tokio::test]
+async fn the_presence_lists_stay_with_the_sign_in_they_were_asked_in() {
+    for (what, counts) in MEANWHILE {
+        let server = MockServer::start();
+        server.sign_in();
+        server.mint_tokens();
+        server.json(
+            "GET",
+            &format!("{MT}/beta/userSettings/breakthroughlist"),
+            200,
+            json!({ "value": ["8:orgid:Boss"] }),
+        );
+        let held = hold(
+            &server,
+            "GET",
+            &format!("{MT}/beta/contactsv3/"),
+            json!({ "contacts": [{ "mri": "8:orgid:Pat", "id": "c1",
+                "systemTags": [{ "displayName": "Tagged" }] }] }),
+        );
+        let sign_in = teams_cli::auth::sign_in();
+        let (lists, ()) =
+            tokio::join!(chat::presence_lists(sign_in), held.meanwhile(&server, what));
+        let both = (
+            Some(vec!["8:orgid:boss".to_string()]),
+            Some(vec!["8:orgid:pat".to_string()]),
+        );
+        assert_eq!(lists, counts.then_some(both), "{what}");
+
+        server.sign_out();
+        let asked = server.requests().len();
+        assert_eq!(chat::presence_lists(sign_in).await, None);
+        assert_eq!(server.requests().len(), asked, "asked after a sign-out");
+    }
+}
+
+/// TASK-1264: a Premium trial being set up is asked about, and the licence
+/// renewed once it's active, for the sign-in it was started in: over its
+/// silent renewal too, and after a sign-out nothing more is asked, whether
+/// that comes before the trial is active or with it.
+#[tokio::test]
+async fn a_premium_trial_is_waited_for_in_its_own_sign_in_only() {
+    const TRIAL: &str = "https://teams.microsoft.com/api/authsvc/v1.0/lfts/TeamsPremium";
+    const AUTHZ: &str = "https://teams.microsoft.com/api/authsvc/v1.0/authz";
+    let trial = |state: i64| json!({ "lowFrictionEntityDetails": { "state": state } });
+    for held_at in ["acquire/", "entity"] {
+        for (what, goes_on) in MEANWHILE {
+            let case = format!("{what} during {held_at}");
+            let server = MockServer::start();
+            server.sign_in();
+            server.mint_tokens();
+            server.json("POST", &format!("{TRIAL}/acquire/"), 202, trial(0));
+            server.json("GET", &format!("{TRIAL}/entity"), 200, trial(1));
+            server.json(
+                "POST",
+                AUTHZ,
+                200,
+                json!({ "tokens": { "skypeToken": "s", "expiresIn": 3600 } }),
+            );
+            let (method, state) = if held_at == "entity" {
+                ("GET", 1)
+            } else {
+                ("POST", 0)
+            };
+            let held = hold(&server, method, &format!("{TRIAL}/{held_at}"), trial(state));
+            let http = teams_cli::auth::token_hosts::http_client();
+            let sign_in = teams_cli::auth::sign_in();
+            let (active, ()) = tokio::join!(
+                start_trial(&http, sign_in, std::time::Duration::ZERO),
+                held.meanwhile(&server, what)
+            );
+            assert_eq!(active.unwrap(), goes_on, "{case}");
+            let asked = |url: &str| server.requests_to(url).len();
+            assert_eq!(asked(AUTHZ), usize::from(goes_on), "licence, {case}");
+            let trials = usize::from(goes_on || held_at == "entity");
+            assert_eq!(asked(&format!("{TRIAL}/entity")), trials, "{case}");
+        }
+    }
+
+    // Another account signed in before anything was asked: no trial for it.
+    let server = MockServer::start();
+    server.sign_in();
+    server.mint_tokens();
+    server.json("POST", &format!("{TRIAL}/acquire/"), 202, trial(1));
+    let http = teams_cli::auth::token_hosts::http_client();
+    let sign_in = teams_cli::auth::sign_in();
+    server.sign_out();
+    server.sign_in();
+    let active = start_trial(&http, sign_in, std::time::Duration::ZERO).await;
+    let started = server.requests_to(TRIAL).len();
+    assert_eq!(started, 0, "a trial for the next account");
+    assert!(!active.unwrap());
 }

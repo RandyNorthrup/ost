@@ -368,3 +368,108 @@ async fn teams_to_join_are_suggested_found_and_joined() {
     let e = suggested(&client).await.unwrap_err();
     assert!(format!("{e:#}").starts_with("Teams for you: 503"), "{e:#}");
 }
+
+/// The team a private team's code opens Teams' join dialog for: looked up
+/// by its group id, which tells its owners nothing; only Join asks them.
+#[tokio::test]
+async fn a_private_team_is_looked_up_and_only_join_asks_its_owners() {
+    let server = MockServer::start();
+    let client = setup(&server);
+    let url = format!("{MT}/beta/teams/getTeamInfo");
+    let team = |access: &str, extra: serde_json::Value| {
+        let mut t = json!({"groupId": "g p", "displayName": "OST TEST private", "description": "Ask first",
+                           "accessType": access, "membersCount": 4});
+        t.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        json!({ "value": t })
+    };
+    server.json("GET", &url, 200, team("Private", json!({})));
+    let info = join_info(&client, " g p ").await.unwrap();
+    assert_eq!(
+        info,
+        JoinInfo {
+            group_id: "g p".into(),
+            name: "OST TEST private".into(),
+            description: "Ask first".into(),
+            private: true,
+            members: 4,
+            status: "NotJoined".into(),
+            dynamic: false,
+        }
+    );
+    let sent = server.requests_to(&url);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].query("groupId").as_deref(), Some("g p"));
+    assert!(has_bearer(&sent[0]));
+    let asked = || server.requests_to(&format!("{MT}/beta/teams/joinRequest/"));
+    assert!(asked().is_empty(), "nobody is asked before Join");
+
+    // Asked already, and a team whose members a rule decides.
+    server.json(
+        "GET",
+        &url,
+        200,
+        team(
+            "HiddenMembership",
+            json!({"joinStatus": "Pending", "isDynamic": true, "membersCount": null}),
+        ),
+    );
+    let info = join_info(&client, "g p").await.unwrap();
+    assert!(info.private && info.dynamic);
+    assert_eq!((info.status.as_str(), info.members), ("Pending", 0));
+    server.json(
+        "GET",
+        &url,
+        200,
+        team("Public", json!({"joinStatus": "Joined"})),
+    );
+    let info = join_info(&client, "g p").await.unwrap();
+    assert!(!info.private);
+    assert_eq!(info.status, "Joined");
+
+    // Join, and Join refused.
+    let join_url = format!("{MT}/beta/teams/joinRequest/g%20p");
+    server.json("POST", &join_url, 200, json!({}));
+    join(&client, "g p").await.unwrap();
+    assert_eq!(asked().len(), 1);
+    server.json("POST", &join_url, 403, json!({"errorCode": "AccessDenied"}));
+    let e = format!("{:#}", join(&client, "g p").await.unwrap_err());
+    assert!(
+        e.starts_with("Join team: 403") && e.contains("AccessDenied"),
+        "{e}"
+    );
+}
+
+/// No such team: the service's refusal, or an answer without one.
+#[tokio::test]
+async fn a_team_that_cant_be_looked_up_is_an_error() {
+    let server = MockServer::start();
+    let client = setup(&server);
+    let url = format!("{MT}/beta/teams/getTeamInfo");
+    server.json("GET", &url, 404, json!({"errorCode": "NotFound"}));
+    let e = format!("{:#}", join_info(&client, "g").await.unwrap_err());
+    assert!(e.starts_with("Team to join: 404"), "{e}");
+    for answer in [json!({}), json!({"value": null}), json!({"value": "g"})] {
+        server.json("GET", &url, 200, answer);
+        let e = format!("{:#}", join_info(&client, "g").await.unwrap_err());
+        assert!(e.contains("no team in the answer"), "{e}");
+    }
+}
+
+/// A blank group id, or one a path takes for itself (`joinRequest/..` is
+/// `beta/teams/`), is refused here: nothing is sent.
+#[tokio::test]
+async fn a_group_id_that_isnt_one_is_never_sent() {
+    let server = MockServer::start();
+    let client = setup(&server);
+    for id in ["", "   ", ".", " .. "] {
+        for e in [
+            join(&client, id).await.unwrap_err(),
+            join_info(&client, id).await.unwrap_err(),
+        ] {
+            assert_eq!(e.to_string(), "No group id for the team", "{id:?}");
+        }
+    }
+    assert!(server.requests_to(&format!("{MT}/beta/teams/")).is_empty());
+}

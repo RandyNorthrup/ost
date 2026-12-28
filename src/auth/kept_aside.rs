@@ -67,6 +67,44 @@ pub fn set_aside(mri: Option<&str>) {
     }
 }
 
+/// The same sign-in's end again (a refused sign-in dropped before its
+/// restart, `drop_refused_sign_in`): what an earlier end set aside stays,
+/// never replaced by nothing. The kept files written since are this
+/// account's and newer: they replace their aside copies. With nothing set
+/// aside yet, as [`set_aside`].
+pub fn set_aside_again(mri: Option<&str>) {
+    if let Some(dir) = dir() {
+        set_aside_again_in(&dir, mri, now_secs());
+        if read_tag(&dir).is_some() {
+            expire_later(dir, ASIDE_FOR);
+        }
+    }
+}
+
+fn set_aside_again_in(dir: &Path, mri: Option<&str>, now: u64) {
+    let Some(tag) = read_tag(dir) else {
+        set_aside_in(dir, mri, now);
+        return;
+    };
+    // (Another account's MRI: not this sign-in's end. As a new end.)
+    if mri.is_some_and(|m| !m.eq_ignore_ascii_case(&tag.mri)) {
+        set_aside_in(dir, mri, now);
+        return;
+    }
+    // (Its identity gone with the first end: whose the kept files written
+    // since are, nobody can tell. Deleted; what is aside stays.)
+    if mri.is_none() {
+        wipe_in(dir);
+        return;
+    }
+    for name in FILES {
+        let from = dir.join(name);
+        if from.exists() && std::fs::rename(&from, aside_path(dir, name)).is_err() {
+            let _ = std::fs::remove_file(&from);
+        }
+    }
+}
+
 /// Delete what is set aside once `after` has passed, unless it was
 /// claimed (or set aside anew) meanwhile: a thread that waits for it.
 fn expire_later(dir: PathBuf, after: std::time::Duration) {
@@ -175,9 +213,13 @@ fn expire_in(dir: &Path, now: u64) {
 /// An explicit sign-out: the kept files and anything set aside, deleted.
 pub fn sign_out() {
     if let Some(dir) = dir() {
-        wipe_in(&dir);
-        wipe_aside_in(&dir);
+        sign_out_in(&dir);
     }
+}
+
+fn sign_out_in(dir: &Path) {
+    wipe_in(dir);
+    wipe_aside_in(dir);
 }
 
 fn wipe_in(dir: &Path) {
@@ -290,14 +332,71 @@ mod tests {
         for name in FILES {
             std::fs::write(d.join(name), "written since").unwrap();
         }
-        wipe_in(&d);
-        wipe_aside_in(&d);
+        sign_out_in(&d);
         assert!(kept(&d).is_empty() && nothing_aside(&d));
         // No account to give them back to: deleted, not set aside.
         let d2 = folder();
         set_aside_in(&d2, None, T);
         assert!(kept(&d2).is_empty() && nothing_aside(&d2));
         for d in [d, d2] {
+            let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+
+    /// A refused sign-in's restart drops what is left of it (TASK-1188,
+    /// `drop_refused_sign_in`): what the refusal set aside stays for the
+    /// same account's sign-in within 15 minutes, never replaced by nothing
+    /// (Codex on #1074: a sign-out's wipe threw it away). Another account,
+    /// or an explicit sign-out after, still deletes it.
+    #[test]
+    fn a_refusals_restart_keeps_them_aside_for_the_same_accounts_sign_in() {
+        // An ended session: the refusal set them aside and the identity
+        // went with its tokens; the restart's end comes without an MRI.
+        let d = folder();
+        set_aside_in(&d, Some(ME), T);
+        set_aside_again_in(&d, None, T + 60);
+        signed_in_in(&d, Some(ME), T + 120);
+        assert_eq!(kept(&d).len(), FILES.len(), "back for the same account");
+        assert!(kept(&d).iter().all(|k| k.ends_with(ME)));
+        assert!(nothing_aside(&d));
+        // A renewal that needs the person: the tokens were still there,
+        // nothing aside yet; the restart's end sets them aside.
+        let d2 = folder();
+        set_aside_again_in(&d2, Some(ME), T);
+        assert!(kept(&d2).is_empty(), "moved, not left");
+        signed_in_in(&d2, Some(ME), T + 60);
+        assert_eq!(kept(&d2).len(), FILES.len());
+        // Written since by the same account: newer, they replace the
+        // aside copies.
+        let d3 = folder();
+        set_aside_in(&d3, Some(ME), T);
+        std::fs::write(d3.join(FILES[0]), "newer").unwrap();
+        set_aside_again_in(&d3, Some("8:orgid:AAAA"), T + 60);
+        signed_in_in(&d3, Some(ME), T + 120);
+        assert_eq!(std::fs::read_to_string(d3.join(FILES[0])).unwrap(), "newer");
+        assert_eq!(kept(&d3).len(), FILES.len());
+        // Another account signing in: gone.
+        let d4 = folder();
+        set_aside_in(&d4, Some(ME), T);
+        set_aside_again_in(&d4, None, T + 60);
+        signed_in_in(&d4, Some(OTHER), T + 120);
+        assert!(kept(&d4).is_empty() && nothing_aside(&d4));
+        // An explicit sign-out after: gone, as always.
+        let d5 = folder();
+        set_aside_in(&d5, Some(ME), T);
+        set_aside_again_in(&d5, None, T + 60);
+        sign_out_in(&d5);
+        assert!(kept(&d5).is_empty() && nothing_aside(&d5));
+        // The restart's drop is this end, never the sign-out's clearing.
+        let src = include_str!("oauth.rs");
+        let at = src.find("fn drop_refused_tokens()").unwrap();
+        let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        assert!(body.contains("clear_tokens()") && body.contains("kept_aside::set_aside_again("));
+        assert!(
+            !body.contains("clear_stored_sign_in"),
+            "not a sign-out: drop_refused_tokens clears the stored sign-in"
+        );
+        for d in [d, d2, d3, d4, d5] {
             let _ = std::fs::remove_dir_all(&d);
         }
     }

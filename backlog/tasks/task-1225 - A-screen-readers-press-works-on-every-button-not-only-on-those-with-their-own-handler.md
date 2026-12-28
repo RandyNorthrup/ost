@@ -3,10 +3,11 @@ id: TASK-1225
 title: >-
   A screen reader's press works on every button, not only on those with their
   own handler
-status: To Do
+status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-26T21:57:00Z'
+updated_date: '2026-12-27T14:45:00Z'
 labels:
   - accessibility
 dependencies: []
@@ -31,3 +32,12 @@ Idea to examine first: one central place. Chrome does this for Teams: an accessi
 - [ ] #4 qml_keyboard.py counts the button-like items that can't be pressed, as a baseline that may only shrink
 - [ ] #5 The account menu's Sign out is reachable by Tab, and Enter signs out
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far (#1123): a screen reader's press (AT-SPI's Press action) reaches the buttons, links, menu items, check boxes, tabs, drop-downs and list rows OST draws itself. desktop/src/a11ypress.cpp, installed from main.rs, wires a relay from each attached object's pressAction (toggleAction for what can be checked) to a real press; items that handle the press themselves are left alone.
+- A press is refused, and the reason logged once, for a hidden, disabled or switched-off item and for one covered by another item, a popup or a modal popup; menus that close on an outside press are closed first, as Qt closes them.
+- Tests: --a11y-press-test, 30 cases offscreen in CI, green at a9f8be2c0 in CI and in a cloud run; the drill that takes the popups' overlay for a click taker fails case_28 alone, as predicted; --a11y-press-test=off must fail at case_01, so the test can't go blind.
+- Open: #1, #2 and #3 are ticked once Orca has pressed the controls on a real desktop; #4 (the count in qml_keyboard.py) and #5 (Sign out by Tab and Enter) aren't in this pull request.
+<!-- SECTION:NOTES:END -->

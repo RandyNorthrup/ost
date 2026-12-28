@@ -244,6 +244,7 @@
   "method": "POST",
   "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/messages",
   "status": 201,
+  "location": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/messages/1797500000000",
   "json": {
    "OriginalArrivalTime": 1797500000000
   }

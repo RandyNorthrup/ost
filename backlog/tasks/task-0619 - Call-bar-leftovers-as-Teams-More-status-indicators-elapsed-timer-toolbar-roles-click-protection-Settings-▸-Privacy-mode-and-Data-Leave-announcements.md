@@ -3,11 +3,11 @@ id: TASK-0619
 title: >-
   Call bar leftovers as Teams: More status indicators, elapsed timer, toolbar
   roles, click protection, Settings ▸ Privacy mode and Data, Leave announcements
-status: In Progress
+status: Done
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-09T01:03:00Z'
-updated_date: '2026-12-25T22:28:00Z'
+updated_date: '2026-12-27T00:24:00Z'
 labels:
   - parity
   - desktop
@@ -35,9 +35,7 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - [x] #3 The bar exposes toolbar/group accessibility roles where a slot holds more than one control (checked with an accessibility inspector)
 - [x] #4 A click on the bar within 2000 ms of a layout shift under the pointer is swallowed
 - [x] #5 More ▸ Settings ▸ Privacy mode and Data appear where Teams shows them (verify live flags first), or the item is recorded as off in Teams
-- [ ] #6 Leaving announces "Leaving..." then "You have left the call" to screen readers, and Leave reads Unfollow / End monitoring in those modes, as Teams
-- [x] #7 Live side-by-side with Teams desktop on a running meeting joined late, and QML tests for timer format and click suppression
-- [ ] #8 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: Restart event, moderators treated as organizers for End meeting, and Leave in the menu only for organizers/moderators (CallWindow.qml:455, 4443-4446; no RestartEvent rule in src/calling/ubar.rs); the ▾ in 1:1 calls with only Leave on all my devices (split is meeting-only, CallWindow.qml:2449); the open-panel bar is the button's full width (CallWindow.qml:6535), not 66 % and 5 px below
+- [x] #6 Live side-by-side with Teams desktop on a running meeting joined late, and QML tests for timer format and click suppression
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -65,4 +63,20 @@ Built so far (2026-12-10, #330): the timer from conversationStartTime, padded MM
 - AC8 (2026-12-10): Restart event built: Leave ▾ ▸ Restart event when Teams' Mt holds (enableUbarRestartEventLeaveMenuButton and a town hall, or enableUbarRestartNonTownhallMeetings and a green room) for the organizer; Teams' confirmation ("Are you sure you want to restart the event?" / "All attendees will automatically rejoin as if joining the event for the first time." / Restart); then updateMeetingLiveState phase "restarting", as Teams' meetingRestartCall resolver (producer role, not an attendee endpoint; code 61 counts as done). Moderators for End meeting stay unproducible (no moderated meetings in the tenant).
 
 - AC8 live (2026-12-10, testpc1, a town hall organized by ost-test1): OST as the organizer joined the green room, started it, and Leave ▾ read Leave, End meeting, Restart event; Teams desktop as the same organizer showed the same three items in the same order. Restart sent updateMeetingLiveState phase "restarting"; the service ended everyone's call, and rejoining found the event back in its green room (Teams' Start meeting), as Teams' restart does. The town hall was cancelled afterwards.
+
+State check 2026-12-26 (main 169e81628): still open, both for want of a tenant that has them (the notes above): #6's Unfollow and End monitoring labels (meeting follow mode, a call queue with supervisors) and #8's moderators (a moderated meeting). The rest of #8 is built; Restart event and the organizer's Leave menu were seen live beside Teams on 2026-12-10. No slot can close them here; the coordinator decides.
+
+State check 2026-12-27 (main 56b5ee54d): #6 and #8 left this task for one of its own, "Calls: Leave's words and menu in follow mode, monitored calls and moderated meetings" (the coordinator's decision): Unfollow, End monitoring and moderators need a tenant that has them. What was #7 is #6 now.
+What was built for the two and seen: Restart event and the organizer's Leave menu, live beside Teams on 2026-12-10; the open-panel bar, measured on testpc1 on 2026-12-12. Built without a recorded check, so it went along to the new task: the announcements "Leaving..." and "You have left the call", and "Leave on all my devices" alone in a 1:1 call's menu.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The call bar's leftovers are as in Teams (#330 and after):
+- The timer counts from the meeting's start, zero-padded, with "Elapsed time" as tooltip and name; measured in Teams on testpc1, joining a running meeting.
+- The bar's slots are toolbars or groups for screen readers ("Calling indicators", "Meeting controls"), and a click within 2000 ms of a layout shift under the pointer is swallowed (desktop/tests/call_bar.test.mjs).
+- "More status indicators", Privacy mode and Data are off in Teams' live settings, so OST doesn't show them either.
+- Leave's menu holds what Teams' does, Restart event included.
+The cases our test tenant can't produce (follow mode, monitored calls, moderated meetings) have a task of their own.
+<!-- SECTION:FINAL_SUMMARY:END -->

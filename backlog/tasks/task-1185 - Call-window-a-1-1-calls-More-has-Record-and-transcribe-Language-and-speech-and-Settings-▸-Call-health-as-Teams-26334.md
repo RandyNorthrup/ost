@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-26T03:08:00Z'
-updated_date: '2026-12-26T11:04:00Z'
+updated_date: '2026-12-26T23:43:00Z'
 labels:
   - calls
 dependencies: []
@@ -47,4 +47,6 @@ First check (2026-12-26, OST main 5253c0934 and the Teams 26334 bundle): OST alr
 On main (#1026, merged 2026-12-26 08:27 UTC): Settings ▸ shows in a work 1:1 call (src/calling/ubar.rs), with Call health as its only row, as Teams 26334 (cb1226s leg A). Before, a 1:1 call's More had no Call health at all (a hidden Settings ▸ takes its rows with it). A 1:1 with a phone number, a test call, voicemail and a personal account's 1:1 (`centered` is the user's new-controls setting, not the account's kind) weren't read and stay as they were, with no Settings ▸ and no Call health in More. Test a_work_one_to_one_more_has_settings_with_call_health checks the work 1:1 and that the phone and personal 1:1 are unchanged: all 33 ubar tests green on bd2c1a93d (ghbuild run 51913301635); red drills: the 1:1 rule removed fails at "Settings ▸ in a work 1:1 call's More" (run 51906657555), only the personal exclusion removed fails at "a personal 1:1 keeps its More as it was" (run 51913302486). Nothing ticked: #1 still needs Record and transcribe ▸ and Language and speech ▸ in a work 1:1 (their captures start in the 2026-12-26 13:05 UTC slot), #2 their behaviour or Teams' way of showing them, #3 the unit test and drill for the whole 1:1 rule set.
 
 State check 2026-12-26 (main 574489ec3): #1026 is on main (Settings ▸ with Call health in a work 1:1's More). Nothing is ticked, and Done still needs all three criteria: #1 Record and transcribe ▸ and Language and speech ▸ shown in a work 1:1's More in Teams' order (Teams' captures of both are in the cb1226v slot, 2026-12-26 13:05 UTC; each is then built in its own task, or shown as Teams shows it and named here); #2 those rows doing what Teams' do, or shown as Teams shows them where OST can't; #3 the unit test and red drill for the whole 1:1 rule set, once the rows are in.
+
+State check 2026-12-26 (main 169e81628): still open as in the check above. One correction: since 69fa43c13 a 1:1 with a phone number has More, Settings, Call health too, so the note that phone calls stay as they were no longer holds.
 <!-- SECTION:NOTES:END -->

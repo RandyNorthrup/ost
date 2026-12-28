@@ -45,17 +45,28 @@ env:
   OST_QMLCACHEGEN_LIMIT_FAIL: "1"
 
 jobs:
-  # A push to a PR that only touches the backlog, docs or Markdown (an agent
-  # recording a task's status after its code passed) skips the jobs below,
-  # but only when every job it would skip
-  # completed successfully on the previous head: the code is what already passed. GitHub counts skipped
-  # required checks as passing; the coordinator's merge gate also requires the
-  # PR's last code commit to have passed. Pushes to main, new PRs and
-  # force-pushes (rebases) always run everything. The third-party notices'
-  # Markdown counts as code (the audit job checks it against Cargo.lock), and
-  # so do the Help articles in docs/help (build.rs compiles them in), README.md
-  # (the .deb and .rpm install it) and desktop/vendor/fluid-loader/PROVENANCE.md
-  # (a JavaScript test checks the Loop bundle against it).
+  # Which jobs below a pull request runs (TASK-1273): tools/ci/ci_paths.py
+  # classifies the pull request's whole diff against its base into five
+  # flags, and each job runs on its own: code (Lint, Format, JavaScript tests,
+  # the user-namespace check), rust (Clippy), audit (Dependency audit), app
+  # (the release build's check and the Ubuntu 26.10 package) and buildtest
+  # (Build and test). Backlog, docs and Markdown alone run none of them; QML
+  # skips Clippy and the audit; tools/lint skips all but Lint. The BASE's copy
+  # of the classifier decides, never the pull request's, and a change to
+  # .github/ or to the classifier, an unknown path, an empty list or any error
+  # runs everything. Files builds and tests read count as code (the notices,
+  # the help, the CBOM, the VEX, README.md and the others ci_paths.py names).
+  # Pushes (main, tags), dispatches and calls always run everything.
+  #
+  # And a push to a PR that only touches the backlog, docs or Markdown (an
+  # agent recording a task's status after its code passed) skips them all,
+  # but only when every job completed on the previous head as it should: the
+  # code is what already passed. A job counts when it succeeded, or when it
+  # was skipped and the base's classifier, given the previous head's diff,
+  # says it skips: a job skipped for any other reason (a failed `needs`)
+  # doesn't. GitHub counts skipped required checks as passing; the
+  # coordinator's merge gate applies the same rule with main's classifier.
+  # Force-pushes (rebases) and new PRs always run the classifier's set.
   changes:
     name: Changed files
     runs-on: ubuntu-latest
@@ -65,6 +76,10 @@ jobs:
       checks: read
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      rust: ${{ steps.diff.outputs.rust }}
+      audit: ${{ steps.diff.outputs.audit }}
+      app: ${{ steps.diff.outputs.app }}
+      buildtest: ${{ steps.diff.outputs.buildtest }}
       tidy: ${{ steps.tidy.outputs.files }}
       tls: ${{ steps.tls.outputs.tls }}
     steps:
@@ -81,30 +96,55 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          code=true
+          flags="code rust audit app buildtest"
+          every() { for f in $flags; do echo "$f=$1"; done; }
+          # classify <commit>: that commit's ci_paths.py on the NUL-separated paths on stdin;
+          # every flag when it has none, fails or answers anything but the five lines.
+          classify() {
+            if git show "$1:tools/ci/ci_paths.py" > "$RUNNER_TEMP/ci_paths.py" 2>/dev/null \
+               && out=$(python3 -I "$RUNNER_TEMP/ci_paths.py") \
+               && [ "$(printf '%s\n' "$out" | grep -cxE '(code|rust|audit|app|buildtest)=(true|false)')" = 5 ]; then
+              printf '%s\n' "$out"
+            else every true; fi
+          }
+          names() { git -c core.quotePath=false diff -z --no-renames --name-only "$@"; }
+          tested=false
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$ACTION" = synchronize ] \
              && git cat-file -e "$BEFORE^{commit}" 2>/dev/null && git merge-base --is-ancestor "$BEFORE" "$AFTER" \
-             && ! git diff --no-renames --name-only "$BEFORE" "$AFTER" \
-                  | sed -E -e 's#^(desktop/assets/NOTICE|desktop/THIRD-PARTY-NOTICES|THIRD-PARTY-NOTICES-teams-cli|desktop/vendor/fluid-loader/THIRD-PARTY-LICENSES)\.md$#&+notices#' \
-                         -e 's#^docs/help/.*#help:&+code#' \
-                         -e 's#^docs/(security/(cbom\.cdx\.json|policy\.example\.json|keys/.*|vex/.*\.json)|desktop\.md)$#built:&+code#' \
-                         -e 's#^(README|desktop/vendor/fluid-loader/PROVENANCE)\.md$#built:&+code#' \
-                  | grep -qvE '^(backlog|docs)/|\.md$'; then
-            # (Docs files that builds, tests or releases read count as code: the CBOM, the
-            # policy example, the release key, the VEX and its triage, docs/desktop.md,
-            # README.md and the Loop bundle's PROVENANCE.md.)
-            # Only skip when the previous head's required checks finished and succeeded (a run
-            # still going, failed or cancelled by this push's concurrency group runs everything).
-            ok=$(gh api "repos/$REPO/commits/$BEFORE/check-runs?per_page=100" \
-                   --jq '[.check_runs[]|select(.name as $n|["Dependency audit","Format","JavaScript tests","Lint (QML, C++, JavaScript, shell, Python)","Clippy","Build and test","Release build refuses test-harness flags","Ubuntu 26.10 package"]|index($n))
-                          |select(.status=="completed" and .conclusion=="success")|.name]|unique|length')
+             && [ "$(names "$BEFORE" "$AFTER" | classify "$BASE" | grep -c '=true$')" = 0 ]; then
+            # Only skip when every job of the previous head completed as it should (a run
+            # still going, failed or cancelled by this push's concurrency group runs them).
+            prev=$(names "$BASE...$BEFORE" | classify "$BASE")
+            runs=$(gh api "repos/$REPO/commits/$BEFORE/check-runs?per_page=100" \
+                     --jq '.check_runs[]|select(.status=="completed")|"\(.name)\t\(.conclusion)"')
+            has() { printf '%s\n' "$runs" | grep -qxF "$(printf '%s\t%s' "$1" "$2")"; }
+            ok=0
+            while IFS='|' read -r name flag; do
+              if has "$name" success; then ok=$((ok + 1))
+              elif has "$name" skipped && has "Changed files" success && printf '%s\n' "$prev" | grep -qx "$flag=false"; then ok=$((ok + 1))
+              fi
+            done <<'EOF'
+          Dependency audit|audit
+          Format|code
+          JavaScript tests|code
+          Lint (QML, C++, JavaScript, shell, Python)|code
+          Clippy|rust
+          Build and test|buildtest
+          Release build refuses test-harness flags|app
+          Ubuntu 26.10 package|app
+          EOF
             # CI tests the PR merged onto its base: the earlier run must have used the same base commit.
             prev_base=$(gh api "repos/$REPO/actions/runs?head_sha=$BEFORE&event=pull_request&per_page=20" \
                           --jq '[.workflow_runs[]|select(.path|startswith(".github/workflows/ci.yml"))|select(.conclusion=="success")][0].pull_requests[0].base.sha // ""')
-            if [ "$ok" = 8 ] && [ -n "$prev_base" ] && [ "$prev_base" = "$BASE" ]; then code=false
-            else echo "previous head ${BEFORE:0:8}: $ok/8 jobs passed, tested on base ${prev_base:0:8} vs now ${BASE:0:8}; running everything"; fi
+            if [ "$ok" = 8 ] && [ -n "$prev_base" ] && [ "$prev_base" = "$BASE" ]; then tested=true
+            else echo "previous head ${BEFORE:0:8}: $ok/8 jobs as they should be, tested on base ${prev_base:0:8} vs now ${BASE:0:8}; running the classifier's set"; fi
           fi
-          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+          if [ "$tested" = true ]; then every false
+          # (CI checks out the pull request merged onto its base: its first parent is the base.)
+          elif [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$(git rev-list --no-walk --parents HEAD | wc -w)" = 3 ]; then
+            names HEAD^1 HEAD | classify HEAD^1
+          else every true
+          fi | tee -a "$GITHUB_OUTPUT"
       # The .cpp files Lint's clang-tidy checks (tools/lint/lint.sh,
       # TIDY_FILES): on a pull request, those it adds or changes ("none" if
       # none), or all of them when it changes what every file is checked
@@ -172,6 +212,15 @@ jobs:
       # CI installs packages only through tools/ci/apt-install.sh (a time
       # limit per try, three tries, a report of what hung): here, as this
       # job runs for a workflow-only change too.
+      # A documents-only change (code=false: backlog, changelog.d, docs)
+      # runs none of the heavy jobs, Lint included, so the checks those
+      # files have in Lint run here: their SPDX headers (lint.sh spdx;
+      # python3 alone). The task files' check and the changelog
+      # fragments' check run in this job for every pull request already
+      # (the steps above).
+      - name: Documents' SPDX headers (a documents-only change)
+        if: steps.diff.outputs.code == 'false'
+        run: sh tools/lint/lint.sh spdx
       - name: Every apt install goes through tools/ci/apt-install.sh
         run: sh tools/lint/lint.sh apt
       # Every curl takes --retry-all-errors and writes to a file (a reset
@@ -189,7 +238,7 @@ jobs:
     # same check on main every day.
     name: Dependency audit
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.audit == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -250,6 +299,24 @@ jobs:
       # the base branch, its second the pull request's head.
       - name: Every new commit is signed off by its author
         run: sh tools/ci/check-dco.sh HEAD^1 HEAD^2
+
+  # TASK-1215: WebEngine's user-namespace check through glibc's fork
+  # (desktop/src/userns_check.c). The reproducer needs user namespaces,
+  # which a container's seccomp filter refuses, so it runs on the runner
+  # itself (pinned: 24.04 lets the clone succeed); "not tested" (exit 77)
+  # fails the job, it never passes.
+  userns-fork:
+    name: WebEngine's user-namespace check can't hang on malloc's lock
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The clone child hangs, OST's doesn't, a refusal reads the same
+        run: timeout 300 sh tools/ci/userns-fork-test.sh
 
   fmt:
     name: Format
@@ -347,7 +414,9 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          linters="clang-format clang-tidy shellcheck nodejs npm python3-venv python3-pil qml6-module-qttest"
+          # qt6-svg-plugins: Qt's SVG picture plugin, which the app's package
+          # requires and the QML tests of pages with SVG pictures draw with.
+          linters="clang-format clang-tidy shellcheck nodejs npm python3-venv python3-pil qml6-module-qttest qt6-svg-plugins"
           # (Small: two minutes a try, as in Format.)
           # shellcheck disable=SC2086  # one package per word
           OST_APT_TRY_LIMIT=120 sh tools/ci/apt-install.sh install -y -q --no-install-recommends $linters
@@ -423,7 +492,7 @@ jobs:
   clippy:
     name: Clippy
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     timeout-minutes: 120
@@ -476,7 +545,7 @@ jobs:
   build-test:
     name: Build and test
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.buildtest == 'true'
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     timeout-minutes: 120
@@ -556,6 +625,26 @@ jobs:
       # dragging and clicking (src/webengine.cpp).
       - name: The C++ glue's QML items work (offscreen)
         run: QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 120 target/debug/ost-desktop --glue-test
+      # A screen reader's press (AT-SPI DoAction, UIA Invoke) on hand-made
+      # buttons (qml: src/a11y_press_test.qml; src/a11ypress.cpp, TASK-1225):
+      # a TapHandler's, a MouseArea's, a holder's, a check box's, a list
+      # row's, ones made after loading, scrolled into view; refused when
+      # covered, switched off, disabled or under a modal popup. Then the red
+      # drill: without the factory it must fail, and for the right reason
+      # (the TapHandler's case fails, the Controls Button's, which Qt
+      # presses itself, passes).
+      - name: A screen reader's press reaches hand-made buttons (offscreen)
+        run: |
+          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 120 target/debug/ost-desktop --a11y-press-test
+          set +e
+          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 120 target/debug/ost-desktop --a11y-press-test=off > "$RUNNER_TEMP/a11y-off.log" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/a11y-off.log"
+          if [ "$status" != 1 ] || ! grep -q "A11Y FAIL case_01_" "$RUNNER_TEMP/a11y-off.log" || ! grep -q "A11Y ok case_03_" "$RUNNER_TEMP/a11y-off.log"; then
+            echo "::error::--a11y-press-test=off (no factory) must exit 1 with case_01 failing and case_03 passing (exit $status): the test no longer tells a working press from none"
+            exit 1
+          fi
       # Every harness mode file loads (TASK-0866): HarnessTimers.qml makes
       # each HarnessMode_*.qml HarnessModes.qml lists, as a run with its
       # flag would, and exits 1 naming any that doesn't load.
@@ -706,7 +795,7 @@ jobs:
   release-harness-off:
     name: Release build refuses test-harness flags
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     timeout-minutes: 120
@@ -789,6 +878,18 @@ jobs:
           if grep -qa 'OST_TROUTER_FORGET_SAVED' target/release/ost-desktop; then
             echo "::error::the release binary holds the harness's Trouter forget request"; exit 1
           fi
+          # The user-namespace check's comparison switch is harness-only, and
+          # the binary exports clone and nothing else of its own (TASK-1215).
+          if grep -qa 'OST_USERNS_CHECK' target/release/ost-desktop; then
+            echo "::error::the release binary holds the user-namespace check's switch"; exit 1
+          fi
+          sh tools/ci/userns-fork-test.sh --binary target/release/ost-desktop
+          # The rc command that ends the session as a refused refresh token
+          # does (TASK-1188) lives in HarnessTimers.qml only; its backend
+          # call does nothing without the test-harness feature.
+          if grep -qa 'refusesession' target/release/ost-desktop; then
+            echo "::error::the release binary holds the harness's refusesession command"; exit 1
+          fi
           echo "no harness QML in the release build"
       - name: Compiler cache statistics
         if: ${{ !cancelled() }}
@@ -807,7 +908,7 @@ jobs:
   deb-ubuntu-2610:
     name: Ubuntu 26.10 package
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     container: ubuntu:26.10
     timeout-minutes: 120

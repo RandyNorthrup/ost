@@ -38,6 +38,12 @@ Rust stable (edition 2024), Qt 6.9 or newer, FFmpeg, PipeWire, ALSA, Opus,
 D-Bus, OpenSSL, webrtc-audio-processing, clang, lld, CMake and NASM. CI builds on Ubuntu 26.04 with the packages listed in
 [desktop/packaging/debian/control](desktop/packaging/debian/control)
 (`sudo sh desktop/packaging/build-deb.sh --deps-only` installs them there).
+On another Linux with Docker, such as a cloud session,
+`sh tools/dev/cloud-setup.sh` (as root) sets up a container of that Ubuntu
+with those packages and the linters', and
+`sh tools/dev/cloud-setup.sh run <command>` runs a command in it, in this
+checkout. It isn't a sandbox: the checkout is writable in it, so read a
+stranger's change before you run it there.
 
 ```bash
 cargo build -p ost-desktop                  # the desktop app
@@ -93,7 +99,7 @@ files in [.github/workflows](.github/workflows) are the source of truth.
 
 | When | What runs | Workflow |
 |---|---|---|
-| Every pull request and every push to `main` | Format, Clippy, the build and the Rust unit tests, the JavaScript tests, the linters and the QML unit tests (qmltestrunner, offscreen, in the Lint job; failing when none is found), the dependency audit, the release-build checks and the Ubuntu 26.10 package; CodeQL | `ci.yml`, `codeql.yml` |
+| Every push to `main`, and every pull request whose changes they can be affected by (below) | Format, Clippy, the build and the Rust unit tests, the JavaScript tests, the linters and the QML unit tests (qmltestrunner, offscreen, in the Lint job; failing when none is found), the dependency audit, the release-build checks and the Ubuntu 26.10 package; CodeQL | `ci.yml`, `codeql.yml` |
 | A pull request that changes code a fuzz target reaches, and `main` after one merges | Each fuzz target's seeds and fixed crashes, replayed | `fuzz-replay.yml` |
 | A pull request that changes the packaging, the build settings or the dependencies, and every Monday | The release packages built twice and compared byte for byte | `reproducible.yml` |
 | Every push to `main` and every Monday | The unit tests under coverage, failing below the floor | `coverage.yml` |
@@ -101,6 +107,18 @@ files in [.github/workflows](.github/workflows) are the source of truth.
 | Every day | The dependency audit against the newest advisories | `advisories.yml` |
 | Every Sunday | Fuzzing with new inputs; ASan, UBSan and Miri | `fuzz.yml`, `sanitizers.yml` |
 | A release tag | The whole of `ci.yml` and fuzzing (every target, two minutes) on the tagged commit, before anything is published | `release.yml`, `fuzz.yml` |
+
+A pull request runs the jobs of `ci.yml` its changed files can affect
+(the "Changed files" job decides, with
+[tools/ci/ci_paths.py](tools/ci/ci_paths.py) as it is on the base
+branch): changes to the backlog, docs and Markdown alone run none of them
+(the documents' own checks, task references, changelog fragments and SPDX
+headers, run in "Changed files");
+QML skips Clippy and the dependency audit; the linters' own tools run only
+Lint. Docs that builds or tests read (the notices, the help, the CBOM,
+README.md and the others it lists) count as code, and a change to
+`.github/`, to the classifier, or to a path it doesn't know runs
+everything, as does every push to `main`. CodeQL always runs.
 
 Run them locally with the commands above before you open a pull request.
 
@@ -135,9 +153,13 @@ after fixing findings `just lint-qml-baseline` lowers it (with Ubuntu
 analysis qmllint cuts short fails too: Qt 6.10/6.11's qmllint silently stops
 at a `let` or `const` in a function nested in a QML function or binding (an
 arrow callback), so declare those with `var`, or move the function into a
-`.pragma library` .js/.mjs file. An Item made into a button with a
-TapHandler or a MouseArea, rather than a Control, must work by keyboard too:
-Tab focus (`activeFocusOnTab`), Enter and Space, and an `Accessible.role` and
+`.pragma library` .js/.mjs file. One qmllint takes 1.8 GB and more for
+the largest files, so outside CI the lint runs only as many at once as free
+memory has room for (2.5 GB each, at least one; it says how many and why);
+`QMLLINT_JOBS=<n>` or qmllint.py's `--jobs` sets the number. An Item made
+into a button with a TapHandler or a MouseArea, rather than a Control, must
+work by keyboard too: Tab focus (`activeFocusOnTab`), Enter and Space, and an
+`Accessible.role` and
 `Accessible.name` ([tools/lint/qml_keyboard.py](tools/lint/qml_keyboard.py);
 its [per-file baseline](tools/lint/qml-keyboard-baseline.json) may only
 shrink: a file above it fails, one below it gets a notice, and `--update`
@@ -146,8 +168,16 @@ each: the Row or Column that holds them becomes a
 [RovingRow](desktop/qml/RovingRow.qml) or a
 [RovingColumn](desktop/qml/RovingColumn.qml), one Tab stop with the arrow
 keys moving through its items, as Teams' toolbars are (they keep their role
-and name). A decorative or pointer-only one says so
-with `// keyboard: <why>` on or above its handler. CI also starts the app (offscreen, with a
+and name). A radio group with a Save takes the arrow keys as Fluent's does:
+they choose. In one whose choice is written at once the arrows only move, and
+Space or Enter chooses, so that passing over a choice writes nothing. A
+decorative or pointer-only one says so
+with `// keyboard: <why>` on or above its handler. An icon or a text on a fill
+that is light in High contrast (what is hovered, picked or checked, a primary
+button) takes its colour from `Theme.onFill(<the fill>, <its colour>)`, or it
+stays white there ([tools/lint/qml_ink.py](tools/lint/qml_ink.py), with a
+[per-file baseline](tools/lint/qml-ink-baseline.json) that may only shrink;
+`// ink: <why>` for one that can be read). CI also starts the app (offscreen, with a
 fresh profile) and fails on any Qt or QML warning or error at start-up that
 main doesn't have ([tools/perf/startup-warnings.txt](tools/perf/startup-warnings.txt),
 which may only shrink), so a type that won't load or an import cycle that

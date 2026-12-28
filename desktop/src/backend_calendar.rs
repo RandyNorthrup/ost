@@ -87,6 +87,8 @@ pub mod qobject {
         /// The event form's words for a series' kept repeat (TASK-1065):
         /// {read, recurrence, marks: [interval set, range set, start set],
         /// start} to Teams' sentence for the rule a save sends ("" for none).
+        /// With `count` and `original_start` (this and all following events,
+        /// TASK-1039): the number of meetings the save sends.
         #[qinvokable]
         fn kept_repeat_text(self: &CalendarBackend, args_json: &QString) -> QString;
         /// Outlook's time line for a series' kept repeat (TASK-1159): the
@@ -439,15 +441,15 @@ impl qobject::CalendarBackend {
             call_id.to_string(),
         );
         let qt = self.qt_thread();
+        // (Held from the click on: account_restart::download.)
+        let work = crate::account_restart::download(async move {
+            let client = TeamsClient::new().await?;
+            let (name, bytes) = api::attendance::file(&client, &thread, &call, &organizer).await?;
+            let name = name.unwrap_or_else(|| "Attendance report.csv".to_string());
+            api::files::save_unique(&dir, &name, &bytes)
+        });
         runtime().spawn(async move {
-            let result = async {
-                let client = TeamsClient::new().await?;
-                let (name, bytes) =
-                    api::attendance::file(&client, &thread, &call, &organizer).await?;
-                let name = name.unwrap_or_else(|| "Attendance report.csv".to_string());
-                api::files::save_unique(&dir, &name, &bytes)
-            }
-            .await;
+            let result = work.await;
             let msg = match result {
                 Ok(_) => {
                     tracing::info!("attendance report saved");
@@ -630,7 +632,10 @@ impl qobject::CalendarBackend {
     }
 
     pub fn kept_series_rule(&self, args_json: &QString) -> QString {
-        QString::from(calendar_logic::kept_series_rule(&args_json.to_string()))
+        QString::from(calendar_logic::kept_series_rule(
+            &args_json.to_string(),
+            &teams_cli::clock::local_zone(),
+        ))
     }
 
     pub fn close_calendar_window(mut self: Pin<&mut Self>, key: &QString) {
@@ -727,6 +732,8 @@ impl qobject::CalendarBackend {
         let failed = calendar_logic::failed_answer(&op, &args);
         // (A refused write's words: TASK-1174.)
         let refused = calendar_logic::refused_words(&op, &args);
+        // (A new meeting's create that can be tried again: TASK-1213.)
+        let retry_safe = calendar_logic::retry_safe(&op, &args);
         runtime().spawn(async move {
             let s = |k: &str| args[k].as_str().unwrap_or_default().to_string();
             let result: anyhow::Result<serde_json::Value> = async {
@@ -914,24 +921,36 @@ impl qobject::CalendarBackend {
                         if !download && !crate::link_gate::previewable_locally(&s("name")) {
                             anyhow::bail!(tr("This file can't be previewed. Download it to open it."));
                         }
-                        let bytes = api::event_form::attachment_bytes(&client, &s("id"), &s("attachmentId")).await?;
-                        let dir = if download {
-                            download_dir().ok_or_else(|| anyhow::anyhow!("No Downloads folder"))?
-                        } else {
-                            // Opened in its app: kept in OST's cache, one of the
-                            // folders open_local_path opens.
-                            // (This profile's own folder, gone at sign-out:
-                            // TASK-0996.)
-                            teams_cli::private_fs::account_dir("attachments")?
-                        };
-                        let path = teams_cli::api::files::save_unique(&dir, &s("name"), &bytes)?;
+                        // (One hold over its bytes and its file.)
+                        let (dir, path) = crate::account_restart::download(async {
+                            let bytes = api::event_form::attachment_bytes(&client, &s("id"), &s("attachmentId")).await?;
+                            let dir = if download {
+                                download_dir().ok_or_else(|| anyhow::anyhow!("No Downloads folder"))?
+                            } else {
+                                // Opened in its app: kept in OST's cache, one of the
+                                // folders open_local_path opens.
+                                // (This profile's own folder, gone at sign-out:
+                                // TASK-0996.)
+                                teams_cli::private_fs::account_dir("attachments")?
+                            };
+                            // (OST's own copy is its owner's alone, TASK-0996; a
+                            // download gets the folder's usual rights.)
+                            let path = if download {
+                                teams_cli::api::files::save_unique(&dir, &s("name"), &bytes)?
+                            } else {
+                                teams_cli::api::files::save_unique_private(&dir, &s("name"), &bytes)?
+                            };
+                            anyhow::Ok((dir, path))
+                        })
+                        .await?;
                         // (Opened in its app: what OST wrote is recorded, so
                         // one saved there since is kept at sign-out:
                         // TASK-0998.)
                         if !download && let Some(n) = path.file_name().and_then(|n| n.to_str()) {
                             teams_cli::api::drive::record_copy(&dir, n);
                         }
-                        Ok(json!({ "path": path.display().to_string(), "download": download }))
+                        let editable = crate::link_gate::edited_locally(&s("name"));
+                        Ok(json!({ "path": path.display().to_string(), "download": download, "editable": editable }))
                     }
                     // Tracking's Download as CSV (Outlook's event form): the
                     // rows as a CSV file in Downloads.
@@ -943,7 +962,7 @@ impl qobject::CalendarBackend {
                             .collect::<Vec<_>>()
                             .join("\r\n");
                         let dir = download_dir().ok_or_else(|| anyhow::anyhow!("No Downloads folder"))?;
-                        let path = teams_cli::api::files::save_unique(&dir, &s("name"), csv.as_bytes())?;
+                        let path = crate::account_restart::download_now(|| teams_cli::api::files::save_unique(&dir, &s("name"), csv.as_bytes()))?;
                         Ok(json!({ "path": path.display().to_string() }))
                     }
                     // Teams' calendar settings: Time scale, the day count,
@@ -1258,29 +1277,7 @@ impl qobject::CalendarBackend {
                         // Teams' form sends a team event's update.)
                         match &form.channel {
                             None => api::calendar::send_event_update(&client, &s("id"), &form).await?,
-                            Some(c) if !s("icalUid").is_empty() => {
-                                let mut team_event = api::calendar::TeamEventRef {
-                                    team_id: c.team_id.clone(),
-                                    ical_uid: s("icalUid"),
-                                    start_utc: s("startUtc"),
-                                    event_type: s("eventType"),
-                                };
-                                // (Teams' team events edit one event or the series.)
-                                if form.scope == "following" {
-                                    return Err(api::calendar::for_the_person("A channel meeting's series is edited as a whole or one event at a time"));
-                                }
-                                // Edit series: the series master (its iCalUId and start; in its
-                                // team's calendar for a page read from there).
-                                if form.scope == "series"
-                                    && let Some(master) = args["seriesMasterId"].as_str().filter(|m| !m.is_empty() && !m.contains(['/', '?', '#']))
-                                {
-                                    let v: serde_json::Value = client.graph_get(&format!("{}?$select=iCalUId,start", api::calendar::event_path_in(&s("calendar"), master)?)).await?.json().await?;
-                                    team_event.ical_uid = v["iCalUId"].as_str().unwrap_or_default().to_string();
-                                    team_event.start_utc = v.pointer("/start/dateTime").and_then(|t| t.as_str()).map(|t| format!("{}Z", t.split('.').next().unwrap_or(t))).unwrap_or_default();
-                                    team_event.event_type = "seriesMaster".into();
-                                }
-                                api::calendar::update_team_meeting(&client, &team_event, &form, &me).await?
-                            }
+                            Some(c) if !s("icalUid").is_empty() => calendar_logic::update_channel_meeting(&client, &args, &c.team_id, &form, &me).await?,
                             Some(_) => api::calendar::update_meeting(&client, &s("id"), &form, &me, &s("joinUrl"), &s("eventType")).await?,
                         }
                         Ok(json!({}))
@@ -1333,6 +1330,9 @@ impl qobject::CalendarBackend {
             }
             .await;
             let _ = qt.queue(move |mut this| {
+                // (Teams' title for a refusal's code, where Teams gives one:
+                // TASK-1214.)
+                let mut title = String::new();
                 let (text, error) = match result {
                     Ok(v) => (v.to_string(), String::new()),
                     // A refused write says so in words; its status code
@@ -1341,8 +1341,49 @@ impl qobject::CalendarBackend {
                     // sent) keeps today's words and is logged as such.
                     Err(e) if !refused.is_empty() => {
                         let detail = calendar_logic::refusal_detail(&e);
-                        let (words, open) = calendar_logic::failed_write_shown(&e, refused);
-                        if open {
+                        let (words, open) = calendar_logic::failed_write_shown(&e, refused, retry_safe);
+                        if !open {
+                            title = calendar_logic::refusal_title(&e).unwrap_or_default();
+                        }
+                        // (A meeting that may exist, not read back: the
+                        // form's next Save is a new create, TASK-1213.)
+                        let failed = if op2 == "schedule" && api::calendar::may_exist(&e) {
+                            json!({ "renewTransactionId": true }).to_string()
+                        } else if op2 == "schedule" && api::calendar::update_taken(&e) {
+                            // (Its update went through, its patch didn't: the
+                            // form's next Save compares with what this one
+                            // sent, Codex on #1080.)
+                            json!({ "updateTaken": true }).to_string()
+                        } else if op2 == "schedule" && api::calendar::create_refused(&e) {
+                            // (A definite no to its create: nothing made, so
+                            // the form's next Save is its first try again,
+                            // Codex on #1080.)
+                            json!({ "createRefused": true }).to_string()
+                        } else if op2 == "schedule" && api::calendar::update_maybe_taken(&e) {
+                            // (Its update had no clear answer: the form's
+                            // next Save compares with what this one sent
+                            // too, TASK-1214.)
+                            json!({ "updateMaybeTaken": true }).to_string()
+                        } else {
+                            failed
+                        };
+                        // (A recovery found the meeting: the form keeps its
+                        // id, and its next Save updates that meeting by it,
+                        // never looking for it by time again. Codex on #1080.)
+                        let failed = match api::calendar::found_event(&e).filter(|_| op2 == "schedule") {
+                            Some(id) => {
+                                let mut v = serde_json::from_str::<serde_json::Value>(&failed)
+                                    .ok()
+                                    .filter(|v| v.is_object())
+                                    .unwrap_or_else(|| json!({}));
+                                v["foundId"] = json!(id);
+                                v.to_string()
+                            }
+                            None => failed,
+                        };
+                        if open && retry_safe {
+                            tracing::warn!(op = %op2, %detail, "calendar write failed, outcome open, safe to try again");
+                        } else if open {
                             tracing::warn!(op = %op2, %detail, "calendar write failed, outcome open");
                         } else {
                             tracing::warn!(op = %op2, %detail, "calendar write refused");
@@ -1355,7 +1396,7 @@ impl qobject::CalendarBackend {
                     }
                 };
                 if calendar_logic::changes_events(&op2) {
-                    set_status(&error);
+                    set_status_titled(&error, &title);
                     if error.is_empty() {
                         // (Teams 26334 reads only the new item after its
                         // create, not the range: shown from the answer, the

@@ -37,6 +37,7 @@ fn main() {
         "qml/MessagesLoadError.qml",
         "qml/Avatar.qml",
         "qml/StatusBanner.qml",
+        "qml/CallRinger.qml",
         "qml/AvailabilityBox.qml",
         "qml/SignIn.qml",
         "qml/SignInWeb.qml",
@@ -56,6 +57,7 @@ fn main() {
         "qml/call_after_open.js",
         "qml/meet_now.js",
         "qml/CallInOneOnOne.qml",
+        "qml/NewTeamJump.qml",
         "qml/NewChatFirstMessages.qml",
         "qml/QuickMessageSender.qml",
         "qml/MeetNowTitle.qml",
@@ -68,6 +70,7 @@ fn main() {
         "qml/MeetingForm.qml",
         "qml/InviteNotes.qml",
         "qml/PopupCloseButton.qml",
+        "qml/PopupStart.qml",
         "qml/OutlookFormPane.qml",
         "qml/OutlookUploadTo.qml",
         "qml/OutlookAcceptableTimes.qml",
@@ -117,6 +120,9 @@ fn main() {
         "qml/MenuPopup.qml",
         "qml/RovingRow.qml",
         "qml/RovingColumn.qml",
+        "qml/RovingGrid.qml",
+        "qml/FocusFollow.qml",
+        "qml/TextLinks.qml",
         "qml/FluentSurface.qml",
         "qml/Emoticon.qml",
         "qml/QuoteCard.qml",
@@ -129,6 +135,7 @@ fn main() {
         "qml/PeopleTagPicker.qml",
         "qml/AddPeopleDialog.qml",
         "qml/EmojiPanel.qml",
+        "qml/EmojiCategoryIcon.qml",
         "qml/FunAnimation.qml",
         "qml/FunPicker.qml",
         "qml/CustomEmojiAdd.qml",
@@ -193,6 +200,8 @@ fn main() {
         "qml/TransferDialog.qml",
         "qml/PersonalRefusedDialog.qml",
         "qml/SignOutDialog.qml",
+        "qml/NavHistory.qml",
+        "qml/JoinTeamDialog.qml",
         "qml/MeetingFileShareDialog.qml",
         "qml/LiveMeetingsDialog.qml",
         "qml/AudioFlyout.qml",
@@ -256,6 +265,10 @@ fn main() {
         "qml/ImmersiveReader.qml",
         "qml/ImmersiveReaderWeb.qml",
         "qml/EventsView.qml",
+        "qml/EventButton.qml",
+        "qml/EventFormWindow.qml",
+        "qml/EventFormWindows.qml",
+        "qml/UnsavedChangesDialog.qml",
         "qml/EventPeoplePicker.qml",
         "qml/EventStagePreview.qml",
         "qml/MeetingRecapsView.qml",
@@ -389,6 +402,7 @@ fn main() {
         "qml/CallHealthPane.qml",
         "qml/RoomRemotePane.qml",
         "qml/TimerSpin.qml",
+        "qml/ToastTimer.qml",
         "qml/NotificationBanners.qml",
         "qml/EnrollmentDone.qml",
         "qml/FaceCaptureDialog.qml",
@@ -409,6 +423,7 @@ fn main() {
         "qml/SeeMoreRules.qml",
         "qml/SeeMoreLink.qml",
         "qml/UndoDeleteButton.qml",
+        "qml/DeleteFailedNotice.qml",
         "qml/JumpButton.qml",
         "qml/ChannelCard.qml",
         "qml/ChatNotifyFlyout.qml",
@@ -709,6 +724,7 @@ fn main() {
         .file("src/rich_text.rs")
         .file("src/clip_frames.rs")
         .file("src/clip_mask.rs")
+        .file("src/pdf_pages.rs")
         .file("src/camera_feed.rs")
         .file("src/web_sso.rs")
         .qt_module("Quick")
@@ -734,7 +750,10 @@ fn main() {
                 cc.define("OST_TEST_HARNESS", None);
             }
             cc.file("src/webengine.cpp");
+            cc.file("src/web_gpu_probe.cpp");
             cc.file("src/native.cpp");
+            cc.file("src/pdfpages.cpp");
+            cc.file("src/a11ypress.cpp");
             cc.file("src/netguard.cpp");
             cc.file("src/i18n.cpp");
             cc.file("src/richtext.cpp");
@@ -751,7 +770,10 @@ fn main() {
         })
     };
     println!("cargo::rerun-if-changed=src/webengine.cpp");
+    println!("cargo::rerun-if-changed=src/web_gpu_probe.cpp");
     println!("cargo::rerun-if-changed=src/native.cpp");
+    println!("cargo::rerun-if-changed=src/pdfpages.cpp");
+    println!("cargo::rerun-if-changed=src/a11ypress.cpp");
     println!("cargo::rerun-if-changed=src/netguard.cpp");
     println!("cargo::rerun-if-changed=src/i18n.cpp");
     println!("cargo::rerun-if-changed=src/richtext.cpp");
@@ -776,6 +798,26 @@ fn main() {
         && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
     {
         println!("cargo::rustc-link-arg=-Wl,-z,pack-relative-relocs");
+    }
+    // WebEngine's user-namespace check through glibc's fork
+    // (src/userns_check.c, TASK-1215): the binary defines clone and exports
+    // that one symbol, so libQt6WebEngineCore's clone reaches it first.
+    // Only the binary: tests keep libc's clone. The comparison switch
+    // (OST_USERNS_CHECK=clone) exists in test-harness builds only.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
+        && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
+    {
+        let mut c = cc::Build::new();
+        c.file("src/userns_check.c")
+            .warnings(true)
+            .extra_warnings(true);
+        if harness {
+            c.define("OST_USERNS_CHECK_SWITCH", None);
+        }
+        c.compile("ost_userns_check");
+        println!("cargo::rerun-if-changed=src/userns_check.c");
+        println!("cargo::rustc-link-arg-bin=ost-desktop=-Wl,--undefined=clone");
+        println!("cargo::rustc-link-arg-bin=ost-desktop=-Wl,--export-dynamic-symbol=clone");
     }
     // The functions OST runs once it's idle after the away trim, then those
     // of its start-up, laid out first and together in .text

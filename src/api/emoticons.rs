@@ -474,23 +474,20 @@ pub fn note_recent(list: &[String], key: &str) -> Vec<String> {
     out
 }
 
-/// Roam the Recent list, as Teams writes it.
-pub async fn set_recent_reactions(
+/// Put `key` first in the roamed Recent list, as Teams writes it: from the
+/// list as a fresh read gives it, which another device may have changed.
+/// The list saved; nothing is written when that read fails.
+pub async fn add_recent_reaction(
     client: &super::client::TeamsClient,
-    list: &[String],
-) -> Result<()> {
-    let url = format!(
-        "{}/v1/users/ME/properties?name=recentReactions",
-        client.chat_service_url()
-    );
-    client
-        .chat_request(
-            reqwest::Method::PUT,
-            &url,
-            &serde_json::json!({ "recentReactions": serde_json::to_string(list)? }),
-        )
-        .await?;
-    Ok(())
+    key: &str,
+) -> Result<Vec<String>> {
+    let mut saved = Vec::new();
+    super::user_props::change(client, "recentReactions", |now| {
+        saved = note_recent(&ReactionPrefs::from_properties(now).recent, key);
+        Ok(serde_json::json!({ "recentReactions": serde_json::to_string(&saved)? }))
+    })
+    .await?;
+    Ok(saved)
 }
 
 /// Save the quick reactions (Teams' Customize: `updateUserPreferences`
@@ -1739,7 +1736,7 @@ mod tests {
     /// themselves, so the fetch helpers are driven directly).
     #[tokio::test]
     async fn remote_pictures_are_capped_and_timed() {
-        use crate::net::mock::{chunk, serve};
+        use crate::net::mock::{chunk, client, serve};
         let ms = std::time::Duration::from_millis(1);
         let piece = vec![0u8; 64 * 1024];
         let url = serve(
@@ -1748,7 +1745,7 @@ mod tests {
             ms,
         )
         .await;
-        let http = reqwest::Client::new();
+        let http = client();
         let e = fetch_capped(&http, &url, 1024 * 1024).await.unwrap_err();
         assert!(e.to_string().contains("larger than"), "{e}");
         // A server that trickles its body forever is cut off by the timeout.

@@ -220,6 +220,23 @@ impl ScreenCapture {
         )
     }
 
+    /// A capture of nothing, with no portal (for tests), and the flag its
+    /// end sets.
+    #[cfg(any(test, feature = "test-support"))]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub fn for_tests() -> (Self, mpsc::Receiver<YuvFrame>, Arc<AtomicBool>) {
+        let stop = Arc::new(AtomicBool::new(false));
+        let capture = Self {
+            stop: stop.clone(),
+            session: None,
+            runtime: None,
+            _camera: None,
+            _content: None,
+            forget: None,
+        };
+        (capture, mpsc::channel().1, stop)
+    }
+
     /// Whether the capture has stopped (the shared window closed, or the
     /// person ended it from the desktop).
     pub fn ended(&self) -> bool {

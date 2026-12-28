@@ -38,7 +38,7 @@ Popup {
     modal: true
     focus: true
     closePolicy: Popup.CloseOnEscape
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    Overlay.modal: Rectangle { color: root.th.dialogScrim }
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
 
     /// "speaker", "mic" or "summary".
@@ -69,9 +69,37 @@ Popup {
         open()
         Backends.call.audioTestTone(true)
     }
+    // The list as the sound server gives it while the dialog is open: a
+    // device picked here stays while it's there (TASK-1211).
+    Connections {
+        target: Backends.call
+        enabled: root.opened
+        function onAudioDevicesRevChanged() {
+            const first = root.unknown, speaker = root.speaker, mic = root.mic
+            root.devices = JSON.parse(Backends.call.audioDevices())
+            if (root.unknown) return
+            if ((root.devices.outputs || []).indexOf(speaker) < 0) root.speaker = root.chosen("speakerDevice", root.devices.outputs || [], root.devices.defaultOutput)
+            if ((root.devices.inputs || []).indexOf(mic) < 0) root.mic = root.chosen("micDevice", root.devices.inputs || [], root.devices.defaultInput)
+            if (!first) return
+            root.testedSpeakers = root.renamed(root.testedSpeakers, speaker, root.speaker, root.devices.defaultOutput)
+            root.testedMics = root.renamed(root.testedMics, mic, root.mic, root.devices.defaultInput)
+        }
+    }
+    // The results once the devices are known: a device heard before under a
+    // name the list doesn't have ("" or a saved one that isn't there) was the
+    // system's default, which the sound falls back to.
+    function renamed(tested, was, now, dflt) {
+        if (was === now) return tested
+        const t = Object.assign({}, tested), heard = t[was] === true
+        delete t[was]
+        if (heard && now === dflt) t[now] = true
+        return t
+    }
+    /// The devices aren't known yet, which isn't "none".
+    readonly property bool unknown: devices.known === false
     function chosen(setting, list, dflt) {
         const v = Backends.settings.setting(setting)
-        if (v && v !== "default" && list.indexOf(v) >= 0) return v
+        if (v && v !== "default" && (unknown || list.indexOf(v) >= 0)) return v
         if (dflt && list.indexOf(dflt) >= 0) return dflt
         return list.length ? list[0] : ""
     }
@@ -86,6 +114,7 @@ Popup {
     // Teams' remaining-devices state (aN): no devices, the last untested
     // one, none untested, or more.
     function remaining(list, tested) {
+        if (unknown) return "last"
         if (!list || list.length === 0) return "error"
         const left = list.filter(d => tested[d] === undefined).length
         return left === 1 ? "last" : left === 0 ? "none" : "available"
@@ -99,7 +128,7 @@ Popup {
     // Each device's result (Teams' exception): heard, not heard, untested.
     function result(kind) {
         const list = kind === "speaker" ? devices.outputs || [] : devices.inputs || []
-        if (list.length === 0) return "none"
+        if (list.length === 0 && !unknown) return "none"
         if (kind === "speaker" && toneError) return "untested"
         const t = (kind === "speaker" ? testedSpeakers : testedMics)[kind === "speaker" ? speaker : mic]
         return t === true ? "ok" : t === false ? "failed" : "untested"
@@ -182,9 +211,10 @@ Popup {
             }
             // Close (20 from the top and the end).
             Rectangle {
+                id: closeButton
                 x: root.width - 20 - 32; y: 20; width: 32; height: 32; radius: 4
                 color: closeHover.hovered ? root.th.menuHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.textStrong }
+                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(closeButton, root.th.textStrong) }
                 HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.close() }
                 Accessible.role: Accessible.Button
@@ -202,7 +232,7 @@ Popup {
                 visible: root.micLoading
                 width: parent.width; height: 4
                 clip: true
-                Rectangle { anchors.fill: parent; color: root.th.pick("#E6E6E6", "#3D3D3D", "#FFFFFF") }
+                Rectangle { anchors.fill: parent; color: root.th.pick("#E6E6E6", "#3D3D3D", "#000000") }
                 Rectangle {
                     id: bar; height: 4; width: parent.width * 0.33; radius: 2
                     gradient: Gradient {
@@ -245,7 +275,7 @@ Popup {
                 visible: root.page !== "summary"
                 width: parent.width; height: 40
                 readonly property var list: root.page === "speaker" ? root.devices.outputs || [] : root.devices.inputs || []
-                options: list.length ? list.map(n => ({ label: n })) : [{ label: root.page === "speaker" ? qsTr("No speakers are available") : qsTr("No microphones are available"), disabled: true }]
+                options: list.length ? list.map(n => ({ label: n })) : [{ label: root.unknown ? (root.page === "speaker" ? root.speaker : root.mic) : root.page === "speaker" ? qsTr("No speakers are available") : qsTr("No microphones are available"), disabled: true }]
                 current: Math.max(0, list.indexOf(root.page === "speaker" ? root.speaker : root.mic))
                 enabled: list.length > 0
                 accessibleName: root.page === "speaker" ? qsTr("Choose your preferred speaker") : qsTr("Choose your preferred microphone")
@@ -406,7 +436,7 @@ Popup {
             textFormat: Text.PlainText
             text: nb.text
             font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: !nb.enabled ? root.th.disabled : nb.primary ? "white" : root.th.text
+            color: root.th.onFill(nb, !nb.enabled ? root.th.disabled : nb.primary ? "white" : root.th.text)
         }
         HoverHandler { id: nbHover; enabled: nb.enabled; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: nb.enabled; onTapped: nb.clicked() }

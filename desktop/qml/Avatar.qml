@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Window
+import com.ost.desktop
 
 // Profile picture, or initials in Teams' muted per-person colour when
 // there is none.
@@ -50,12 +51,12 @@ Rectangle {
     // once the bindings have settled and the avatar is still unnamed: a
     // profile card's avatar gets its id a moment before its name.)
     function lookUpName() {
-        lookedUpName = !named && photoId.length > 0 && !phone ? backend.knownPersonName(photoId) : ""
+        lookedUpName = !named && photoId.length > 0 && !phone ? Backends.core.knownPersonName(photoId) : ""
         if (!named && photoId.length > 0 && !phone && !lookedUpName) Qt.callLater(root.lookUpLater)
     }
-    function lookUpLater() { if (!named && photoId.length > 0 && !phone && !lookedUpName) lookedUpName = backend.personName(photoId) }
+    function lookUpLater() { if (!named && photoId.length > 0 && !phone && !lookedUpName) lookedUpName = Backends.core.personName(photoId) }
     Connections {
-        target: backend
+        target: Backends.core
         enabled: !root.named && root.photoId.length > 0 && root.lookedUpName.length === 0
         function onPersonNameReady(id, n) { if (id === root.photoId) root.lookedUpName = n }
     }
@@ -74,8 +75,8 @@ Rectangle {
         // (A picture its caller gives without an id, as Group picture's
         // preview does, is theirs: never asked for nor cleared here.)
         if (!canAsk && photoOwner.length === 0) return
-        const u = canAsk ? backend.photoFor(photoId, knownName) : ""
-        if (!u && canAsk && photoOwner === photoId && photo.length > 0 && !backend.photoAbsent(photoId, knownName)) return
+        const u = canAsk ? Backends.core.photoFor(photoId, knownName) : ""
+        if (!u && canAsk && photoOwner === photoId && photo.length > 0 && !Backends.core.photoAbsent(photoId, knownName)) return
         photo = u; photoOwner = photoId
     }
     Component.onCompleted: { lookUpName(); ask() }
@@ -87,9 +88,9 @@ Rectangle {
     // one; a group chat's members changed; your own picture was changed
     // from OST): its URL carries the file's version, so the new one decodes
     // fresh and replaces the old in the same frame, with no initials between.
-    readonly property bool isSelf: photoId.length > 0 && (photoId === backend.userMri || photoId === "me")
+    readonly property bool isSelf: photoId.length > 0 && (photoId === Backends.core.userMri || photoId === "me")
     Connections {
-        target: backend
+        target: Backends.core
         enabled: root.canAsk
         function onPhotoReady(id) { if (id === root.photoId) root.ask() }
     }
@@ -109,12 +110,12 @@ Rectangle {
     // their picture) at once.
     HoverHandler {
         enabled: root.opensProfile && root.photoId.indexOf("8:orgid:") === 0; cursorShape: Qt.PointingHandCursor
-        onHoveredChanged: if (root.th.hoverCard) { if (hovered) { backend.rememberPersonName(root.photoId, root.knownName); root.th.hoverCard.hoverEnter(root.photoId, root, root.knownName, root.presence) } else root.th.hoverCard.hoverLeave() }
+        onHoveredChanged: if (root.th.hoverCard) { if (hovered) { Backends.core.rememberPersonName(root.photoId, root.knownName); root.th.hoverCard.hoverEnter(root.photoId, root, root.knownName, root.presence) } else root.th.hoverCard.hoverLeave() }
     }
     TapHandler {
         gesturePolicy: TapHandler.ReleaseWithinBounds
         enabled: root.opensProfile && root.photoId.indexOf("8:orgid:") === 0
-        onTapped: { if (root.th.hoverCard) root.th.hoverCard.close(); backend.requestProfile(root.photoId, root.knownName, root.presence) }
+        onTapped: { if (root.th.hoverCard) root.th.hoverCard.close(); Backends.core.requestProfile(root.photoId, root.knownName, root.presence) }
     }
     width: size
     height: size
@@ -176,14 +177,18 @@ Rectangle {
         // (No word at all: no initials, the no-name glyph; never "?".)
         if (words.length === 0) return ""
         if (words.length === 1) return words[0].substring(0, 2).toUpperCase()
-        return (words[0][0] + words[words.length - 1][0]).toUpperCase()
+        return words[0].charAt(0).toUpperCase() + words[words.length - 1].charAt(0).toUpperCase()
+    }
+
+    component AvatarPic: Item {
+        property string phase: ""
     }
 
     // (Made only for an avatar with a picture: TASK-0484.)
     // The picture's phase: "shown", "settling" (a cached picture decoding
     // or being painted, a frame at most: neither initials nor their colour
     // show meanwhile) or "" (none, or it failed).
-    readonly property string photoPhase: photoLoader.item ? photoLoader.item.phase : ""
+    readonly property string photoPhase: photoLoader.item ? (photoLoader.item as AvatarPic).phase : ""
     readonly property bool picShown: photoPhase === "shown"
     readonly property bool photoSettling: photoPhase === "settling"
     Loader {
@@ -203,8 +208,8 @@ Rectangle {
     readonly property string canvasPhoto: square ? String(photo).replace(/\.round\.png(#|$)/, ".jpg$1") : photo
     Component {
         id: roundPic
-        Item {
-            readonly property string phase: img.status === Image.Ready && img.visible ? "shown" : ""
+        AvatarPic {
+            phase: img.status === Image.Ready && img.visible ? "shown" : ""
             Image {
                 id: img
                 x: root.hcInset; y: root.hcInset
@@ -223,8 +228,9 @@ Rectangle {
     }
     Component {
         id: canvasPic
-        Item {
-            readonly property string phase: pic.shown ? "shown" : src.status !== Image.Error && src.status !== Image.Null && local ? "settling" : ""
+        AvatarPic {
+            id: canvasRoot
+            phase: pic.shown ? "shown" : src.status !== Image.Error && src.status !== Image.Null && local ? "settling" : ""
             // The picture: loaded by a hidden Image, then drawn clipped to the
             // avatar's shape on a canvas (no shaders, so it looks the same on
             // every renderer).
@@ -237,7 +243,7 @@ Rectangle {
                 id: src
                 visible: false
                 source: root.canvasPhoto
-                asynchronous: !parent.local
+                asynchronous: !canvasRoot.local
                 // Decode at the canvas' resolution (sharp, and no full-size copies kept).
                 sourceSize.width: Math.ceil(pic.width * Math.max(1, Screen.devicePixelRatio))
                 sourceSize.height: Math.ceil(pic.height * Math.max(1, Screen.devicePixelRatio))

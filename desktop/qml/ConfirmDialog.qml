@@ -36,7 +36,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: root.fluentTheme.surface }
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    Overlay.modal: Rectangle { color: root.fluentTheme.dialogScrim }
     property string title: qsTr("End the meeting?")
     property string body: qsTr("You'll end the meeting for everyone.")
     property string confirmText: qsTr("End")
@@ -88,8 +88,8 @@ Popup {
                     y: buttons.y
                     color: leadHover.hovered ? root.fluentTheme.menuHover : "transparent"
                     Row { id: leadRow; x: 5; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                        FluentIcon { visible: root.leadingIcon.length > 0; name: root.leadingIcon; size: 16; color: root.fluentTheme.textStrong; anchors.verticalCenter: parent.verticalCenter }
-                        Text { textFormat: Text.PlainText; text: root.leadingText; font.family: root.fluentTheme.font; font.pixelSize: 12; color: root.fluentTheme.text; anchors.verticalCenter: parent.verticalCenter } }
+                        FluentIcon { visible: root.leadingIcon.length > 0; name: root.leadingIcon; size: 16; color: root.fluentTheme.onFill(leadBtn, root.fluentTheme.textStrong); anchors.verticalCenter: parent.verticalCenter }
+                        Text { textFormat: Text.PlainText; text: root.leadingText; font.family: root.fluentTheme.font; font.pixelSize: 12; color: root.fluentTheme.onFill(leadBtn, root.fluentTheme.text); anchors.verticalCenter: parent.verticalCenter } }
                     HoverHandler { id: leadHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.leading() }
                     Accessible.role: Accessible.Button

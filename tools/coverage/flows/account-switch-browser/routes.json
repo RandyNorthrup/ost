@@ -1,0 +1,36 @@
+[
+ {
+  "method": "POST",
+  "prefix": "https://login.microsoftonline.com/organizations/oauth2/v2.0/token",
+  "status": 200,
+  "json": {
+   "token_type": "Bearer",
+   "access_token": "ostmock.eyJvaWQiOiIxMTExMTExMS0yMjIyLTMzMzMtNDQ0NC01NTU1NTU1NTU1NTUiLCJ0aWQiOiIyMjIyMjIyMi0zMzMzLTQ0NDQtNTU1NS02NjY2NjY2NjY2NjYiLCJuYW1lIjoiVGVzdCBVc2VyIiwidXBuIjoidGVzdC51c2VyQGV4YW1wbGUudGVzdCJ9.ostmock",
+   "refresh_token": "ost-mock-refresh-token-b-not-a-real-token",
+   "expires_in": 3600,
+   "ext_expires_in": 3600
+  }
+ },
+ {
+  "method": "POST",
+  "prefix": "https://teams.microsoft.com/api/authsvc/v1.0/authz",
+  "status": 200,
+  "json": {
+   "tokens": {
+    "skypeToken": "ost-mock-skype-token-b-not-a-real-token",
+    "expiresIn": 86400
+   },
+   "regionGtms": {
+    "chatService": "https://amer.ng.msg.teams.microsoft.com",
+    "chatServiceAggregator": "https://chatsvcagg.teams.microsoft.com",
+    "middleTier": "https://teams.microsoft.com/api/mt/amer",
+    "ams": "https://us-api.asm.skype.com",
+    "search": "https://msgsearch.skype.com",
+    "unifiedPresence": "https://presence.teams.microsoft.com"
+   },
+   "licenseDetails": {
+    "isFreemium": false
+   }
+  }
+ }
+]

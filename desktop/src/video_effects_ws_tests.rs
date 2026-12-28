@@ -14,6 +14,7 @@ const APP: &str = "https://filters.example";
 
 #[tokio::test]
 async fn only_the_secret_path_is_served() {
+    let _ws = test_roots::ws_lock().await;
     let url = filter_socket();
     assert!(url.starts_with("ws://127.0.0.1:"), "{url}");
     let (base, _) = url.rsplit_once('/').unwrap();
@@ -31,6 +32,7 @@ async fn only_the_secret_path_is_served() {
 /// sequence; the page's answer replaces the next camera frame.
 #[tokio::test]
 async fn frames_go_to_the_page_and_come_back_processed() {
+    let _ws = test_roots::ws_lock().await;
     // (A size no other test uses: the filter path is the process's.)
     let (w, h) = (6u32, 4u32);
     let n = ost_vfx::yuv420_len(w, h).unwrap();
@@ -96,4 +98,36 @@ async fn frames_go_to_the_page_and_come_back_processed() {
     assert_eq!(out, camera(9, 1, 2));
     ost_vfx::filter::set_active(false);
     let _ = ws.close(None).await;
+}
+
+/// A page that goes while no frame comes frees the socket, with the filter
+/// on or off: the app's page connects again half a second after it lost its
+/// connection, and there is only one.
+#[tokio::test]
+async fn a_page_gone_between_frames_frees_the_socket() {
+    let _ws = test_roots::ws_lock().await;
+    let url = filter_socket_for(APP);
+    let connect = async |what: &str| {
+        let end = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            match crate::loopback_ws::connect_as(&url, APP).await {
+                Ok(ws) => break ws,
+                Err(Error::Http(r)) if r.status() == 409 => {
+                    assert!(std::time::Instant::now() < end, "{what}: still taken");
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                Err(e) => panic!("{what}: {e}"),
+            }
+        }
+    };
+    for on in [true, false] {
+        ost_vfx::filter::set_active(on);
+        let mut ws = connect(&format!("first, filter {on}")).await;
+        assert_eq!(crate::loopback_ws::refused_with(&url, APP).await, 409);
+        ws.close(None).await.unwrap();
+        drop(ws);
+        let mut again = connect(&format!("again, filter {on}")).await;
+        let _ = again.close(None).await;
+    }
+    ost_vfx::filter::set_active(false);
 }

@@ -1,0 +1,517 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+//! A call that goes over to another one, another leg or someone else
+//! (call_handover_logic.rs, TASK-0943.06), on calls with no media over the
+//! engine's local test server.
+
+use super::*;
+use serde_json::json;
+use teams_cli::calling::outgoing::test_call;
+use teams_cli::test_support::MockServer;
+
+/// An answered call, with the caller "8:orgid:abc".
+fn answered() -> ActiveCall {
+    ActiveCall::answered_for_tests(json!({}))
+}
+
+/// The invitation of a `call/replacement/` event.
+fn replacement(id: &str, who: &str, name: &str) -> IncomingCall {
+    let event = json!({
+        "callAgentPath": "call/replacement/",
+        "body": {
+            "callNotification": {
+                "from": { "id": who, "displayName": name },
+                "links": { "attach": "https://x" },
+            },
+            "debugContent": { "callId": id },
+        },
+    });
+    teams_cli::calling::incoming::replacement_invitation(&event.to_string())
+        .expect("a replacement invitation")
+}
+
+/// on_call_event's replacement, without its effects: what it leaves and
+/// what the window shows.
+fn replace(slot: &mut CallSlot, call: IncomingCall) -> (Dropped, Ringing) {
+    let replaced = take_replaced(slot);
+    carry_over(slot, &replaced, &call);
+    (replaced, ring_replacement(slot, call))
+}
+
+fn ringing_id(slot: &CallSlot) -> Option<String> {
+    slot.ringing.as_ref().and_then(|c| c.call_id())
+}
+
+#[test]
+fn a_replacement_takes_the_answered_calls_place() {
+    let _server = MockServer::start();
+    let mut slot = CallSlot {
+        active: Some(answered()),
+        // (An earlier transfer's note: this call's end is ours.)
+        superseded_untagged: true,
+        ..Default::default()
+    };
+    let (left, shown) = replace(&mut slot, replacement("r-1", "8:orgid:bob", "Bob"));
+    // The old call is out of the slot, to be hung up, its share over.
+    assert!(replaces_a_call(&left));
+    assert!(left.active.is_some() && left.outgoing.is_none());
+    assert!(slot.active.is_none());
+    // Its ends, which name its person, aren't the new call's.
+    assert_eq!(slot.replaced_peer.as_deref(), Some("8:orgid:abc"));
+    assert!(!slot.superseded_untagged, "the new call's end is ours");
+    // The new one rings in its place.
+    assert_eq!(ringing_id(&slot).as_deref(), Some("r-1"));
+    assert_eq!(
+        shown,
+        Ringing {
+            start_muted: false,
+            peer: "Bob".into(),
+            peer_id: "8:orgid:bob".into(),
+        }
+    );
+}
+
+/// The new call starts as muted as the one it replaces, the answered call
+/// before a placed one, and the mute is for that very invitation. (By the
+/// calls' own answers: one without media has no mic to be shut.)
+#[test]
+fn a_replacement_starts_as_muted_as_the_call_it_replaces() {
+    for (active, outgoing, muted) in [
+        (Some(true), None, true),
+        (Some(false), None, false),
+        (None, Some(true), true),
+        (None, Some(false), false),
+        (Some(false), Some(true), false),
+    ] {
+        let mut slot = CallSlot::default();
+        let call = replacement("r-1", "8:orgid:bob", "Bob");
+        carry_mute(&mut slot, active, outgoing, &call);
+        let key = (Some("r-1".to_string()), Some("8:orgid:bob".to_string()));
+        assert_eq!(slot.replacement_muted, muted.then_some(key));
+        let shown = ring_replacement(&mut slot, call);
+        assert_eq!(shown.start_muted, muted, "{active:?} {outgoing:?}");
+    }
+}
+
+/// The replaced call's end is told by its id as well as by its person; a
+/// call without either (an old invitation) forgets the last one's person.
+#[test]
+fn the_replaced_calls_id_and_person_are_kept_apart() {
+    let mut slot = CallSlot::default();
+    note_replaced(&mut slot, Some("8:orgid:ann".into()), Some("call-1".into()));
+    assert_eq!(slot.replaced_peer.as_deref(), Some("8:orgid:ann"));
+    assert_eq!(slot.left_calls, ["call-1"]);
+    note_replaced(&mut slot, None, None);
+    assert_eq!(slot.replaced_peer, None);
+    assert_eq!(slot.left_calls, ["call-1"], "a call left stays left");
+}
+
+/// A placed call is replaced too: its events are told by its tag, so no
+/// person is noted.
+#[test]
+fn a_replaced_placed_calls_events_are_left_behind_by_its_tag() {
+    let _server = MockServer::start();
+    let mut slot = CallSlot {
+        outgoing: Some(test_call::call()),
+        ..Default::default()
+    };
+    let (left, shown) = replace(&mut slot, replacement("r-1", "8:orgid:bob", "Bob"));
+    assert!(replaces_a_call(&left));
+    assert!(left.outgoing.is_some() && slot.outgoing.is_none());
+    assert!(slot.is_left_call_event(Some("1234")));
+    assert_eq!(slot.replaced_peer, None);
+    assert!(!shown.start_muted);
+}
+
+/// The call ended while its replacement was on its way: nothing to leave
+/// or to stop sharing in, no mute to carry; the replacement rings all the
+/// same.
+#[test]
+fn a_replacement_for_a_call_that_ended_meanwhile_still_rings() {
+    let mut slot = CallSlot::default();
+    let (left, shown) = replace(&mut slot, replacement("r-1", "8:orgid:bob", "Bob"));
+    assert!(!replaces_a_call(&left));
+    assert_eq!(slot.replaced_peer, None);
+    assert!(slot.left_calls.is_empty() && slot.left_tags.is_empty());
+    assert!(!shown.start_muted);
+    assert_eq!(ringing_id(&slot).as_deref(), Some("r-1"));
+}
+
+/// The event names no call it replaces: whichever is shown is the one,
+/// also when the replacement comes from someone else. A held call isn't.
+#[test]
+fn a_replacement_replaces_the_call_shown_and_no_held_one() {
+    let _server = MockServer::start();
+    let mut slot = CallSlot {
+        active: Some(answered()),
+        held_main: Some((test_call::call(), QString::default(), QString::default())),
+        ..Default::default()
+    };
+    let (left, shown) = replace(&mut slot, replacement("r-9", "8:orgid:eve", "Eve"));
+    assert!(left.active.is_some() && left.outgoing.is_none());
+    assert!(slot.held_main.is_some(), "the held meeting stays");
+    assert!(slot.left_tags.is_empty(), "its events are still its own");
+    assert_eq!(slot.replaced_peer.as_deref(), Some("8:orgid:abc"));
+    assert_eq!(shown.peer_id, "8:orgid:eve");
+}
+
+/// Two in a row, the first answered in between: the second replaces the
+/// first.
+#[test]
+fn a_second_replacement_replaces_the_first() {
+    let _server = MockServer::start();
+    let mut slot = CallSlot {
+        active: Some(answered()),
+        ..Default::default()
+    };
+    let (shown_before, _) = replace(&mut slot, replacement("r-1", "8:orgid:bob", "Bob"));
+    assert!(shown_before.active.is_some());
+    // Answered, as accept_call has it.
+    slot.ringing = None;
+    slot.active = Some(answered());
+    let (left, second) = replace(&mut slot, replacement("r-2", "8:orgid:cat", "Cat"));
+    assert!(left.active.is_some(), "the first is left");
+    assert!(slot.active.is_none());
+    assert_eq!(second.peer, "Cat");
+    assert_eq!(ringing_id(&slot).as_deref(), Some("r-2"));
+}
+
+/// Two in a row, the first not answered yet: only the second rings.
+#[test]
+fn a_second_replacement_takes_the_ringing_ones_place() {
+    let mut slot = CallSlot::default();
+    let (none, _) = replace(&mut slot, replacement("r-1", "8:orgid:bob", "Bob"));
+    assert!(!replaces_a_call(&none));
+    let (left, second) = replace(&mut slot, replacement("r-2", "8:orgid:cat", "Cat"));
+    assert!(!replaces_a_call(&left), "no call is on yet to hang up");
+    assert_eq!(ringing_id(&slot).as_deref(), Some("r-2"));
+    assert_eq!(second.peer, "Cat");
+}
+
+/// A caller without a name or id: Teams' "Unknown caller", no person.
+#[test]
+fn a_replacement_without_a_name_is_an_unknown_caller() {
+    let mut slot = CallSlot::default();
+    let event = json!({
+        "callAgentPath": "call/replacement/",
+        "body": { "callNotification": { "links": { "attach": "https://x" } } },
+    });
+    let call = teams_cli::calling::incoming::replacement_invitation(&event.to_string()).unwrap();
+    let unknown = call.caller_name();
+    let (_, shown) = replace(&mut slot, call);
+    assert!(!unknown.is_empty());
+    assert_eq!((shown.peer, shown.peer_id), (unknown, String::new()));
+}
+
+/// A `call/mediaAcknowledgement/` moved our leg to `leg`: the call tagged
+/// `tag`'s, when it says so.
+fn leg_moves<'a>(
+    slot: &'a mut CallSlot,
+    leg: &str,
+    tag: Option<&str>,
+) -> Option<(&'a mut OutgoingCall, Sending)> {
+    let event = json!({
+        "callAgentPath": "call/mediaAcknowledgement/",
+        "callTag": tag,
+        "body": { "links": {
+            "callLeg": test_call::leg(leg),
+            "updateMediaDescriptions": test_call::leg("descriptions2"),
+        } },
+    })
+    .to_string();
+    let links = teams_cli::calling::outgoing::leg_retarget(&event).expect("a moved leg");
+    leg_moved(slot, links, &event)
+}
+
+/// Hung up while the leg moved: there is no call to give the links to. An
+/// answered call has nothing to describe to its new leg.
+#[tokio::test]
+async fn a_leg_that_moves_after_the_hang_up_changes_nothing() {
+    let _server = MockServer::start();
+    let mut slot = CallSlot::default();
+    assert!(leg_moves(&mut slot, "callLeg2", None).is_none());
+    slot.active = Some(answered());
+    assert!(leg_moves(&mut slot, "callLeg2", None).is_none());
+    assert!(slot.active.is_some());
+}
+
+/// An answered call follows its leg (TASK-1042): what is said to the leg
+/// goes to the new one from then on. An event of another call moves it
+/// nowhere.
+#[tokio::test]
+async fn an_answered_call_follows_its_own_leg_alone() {
+    let server = MockServer::start();
+    server.sign_in();
+    let (first, second) = (test_call::leg("answered1"), test_call::leg("answered2"));
+    server.json("POST", &first, 200, json!({}));
+    server.json("POST", &second, 200, json!({}));
+    let call = answered();
+    let tag = call.call_tag().expect("its tag").to_string();
+    let mut slot = CallSlot {
+        active: Some(call),
+        ..Default::default()
+    };
+    // Each new push address is something its leg is told.
+    let session = "https://pub-ent-usea-02-t.trouter.teams.microsoft.com/v4/f/def/";
+    let mut told = Vec::new();
+    for (leg, whose, epid) in [
+        ("answered1", tag.as_str(), "ep-2"),
+        ("answered2", "another", "ep-3"),
+        ("answered2", tag.as_str(), "ep-4"),
+    ] {
+        assert!(leg_moves(&mut slot, leg, Some(whose)).is_none());
+        let moves = links_moves::take(&mut slot, session, epid);
+        moves.send_rest(|| true).await;
+        told.push([&first, &second].map(|l| server.requests_to(l).len()));
+    }
+    assert_eq!(told, [[1, 0], [2, 0], [2, 1]]);
+}
+
+/// Let in from the lobby, a description the old leg refused is owed to the
+/// new one: it's sent there. A move to the leg we're already on (the same
+/// event again) owes nothing more, but the call still has its links.
+#[tokio::test]
+async fn a_moved_leg_is_described_once_and_the_same_leg_not_again() {
+    let server = MockServer::start();
+    server.sign_in();
+    let (old, new) = (
+        test_call::l("updateMediaDescriptions"),
+        test_call::leg("descriptions2"),
+    );
+    server.json("POST", &old, 406, json!({}));
+    server.json("POST", &new, 200, json!({}));
+    let mut call = test_call::call();
+    call.admit_from_lobby(&json!({ "links": {} }));
+    call.describe_media_request(false, false)
+        .await
+        .expect("owed to the new leg");
+    assert_eq!(server.requests_to(&old).len(), 1);
+    let mut slot = CallSlot {
+        outgoing: Some(call),
+        ..Default::default()
+    };
+    let (call, sent) = leg_moves(&mut slot, "callLeg2", None).expect("owed");
+    // Neither camera nor share is on: that is what the new leg is told.
+    assert_eq!(sent, Sending::default());
+    call.describe_media_request(sent.camera, sent.sharing)
+        .await
+        .unwrap();
+    assert_eq!(server.requests_to(&new).len(), 1, "told on the new leg");
+
+    assert!(
+        leg_moves(&mut slot, "callLeg2", None).is_none(),
+        "the leg we're already on isn't told again"
+    );
+    let call = slot.outgoing.as_ref().expect("the call goes on");
+    call.describe_media_request(false, false).await.unwrap();
+    assert_eq!(server.requests_to(&new).len(), 2, "still on the new leg");
+    assert_eq!(server.requests_to(&old).len(), 1);
+}
+
+const ASKED: Turns = Turns {
+    camera: 4,
+    share: 7,
+};
+const BOTH: Sending = Sending {
+    camera: true,
+    sharing: true,
+};
+
+/// The new leg wasn't told: what we sent then stops, but not a camera or
+/// share switched since.
+#[test]
+fn a_failed_description_stops_only_what_it_was_of() {
+    let newer_camera = Turns { camera: 5, ..ASKED };
+    let newer_share = Turns { share: 8, ..ASKED };
+    let camera = Sending {
+        camera: true,
+        sharing: false,
+    };
+    let sharing = Sending {
+        camera: false,
+        sharing: true,
+    };
+    for (sent, now, off) in [
+        (BOTH, ASKED, BOTH),
+        (BOTH, newer_camera, sharing),
+        (BOTH, newer_share, camera),
+        (camera, newer_share, camera),
+        (camera, newer_camera, Sending::default()),
+        (sharing, newer_share, Sending::default()),
+        // What wasn't on isn't stopped.
+        (Sending::default(), ASKED, Sending::default()),
+    ] {
+        assert_eq!(sent.unless_newer(ASKED, now), off, "{sent:?} {now:?}");
+        assert_eq!(sent.shown_off(true, ASKED, now), off, "{sent:?} {now:?}");
+        // Hung up, or another call shown: the window is that one's.
+        assert_eq!(sent.shown_off(false, ASKED, now), Sending::default());
+    }
+}
+
+/// The turns are the camera's and the share's, each its own.
+#[test]
+fn the_turns_are_read_each_from_its_own_count() {
+    // (Other tests may take turns meanwhile: they only grow.)
+    let before = Turns::now();
+    CAMERA_TURNS.fetch_add(1_000, Ordering::SeqCst);
+    let camera = Turns::now();
+    assert!(camera.camera >= before.camera + 1_000);
+    assert!(camera.share < before.share + 1_000);
+    SHARE_TURNS.fetch_add(1_000, Ordering::SeqCst);
+    let both = Turns::now();
+    assert!(both.share >= before.share + 1_000);
+    assert!(both.camera < camera.camera + 1_000);
+}
+
+#[test]
+fn the_status_line_says_the_share_before_the_camera() {
+    let text = |camera, sharing| Sending { camera, sharing }.failure_text();
+    let share = Some(tr("Couldn't share your content"));
+    assert_eq!(text(true, true), share);
+    assert_eq!(text(false, true), share);
+    assert_eq!(text(true, false), Some(tr("Your camera failed")));
+    assert_eq!(text(false, false), None);
+}
+
+fn completion(v: serde_json::Value) -> Option<TransferEvent> {
+    TransferEvent::read(
+        &json!({
+            "callAgentPath": "call/transferCompletion/",
+            "body": { "transferCompletion": v },
+        })
+        .to_string(),
+    )
+}
+
+fn failed(phrase: &str) -> Option<TransferEvent> {
+    Some(TransferEvent::Outcome(Err(phrase.into())))
+}
+
+const TAKEN: Option<TransferEvent> = Some(TransferEvent::Outcome(Ok(())));
+
+/// The completion's code says whether they took the call; its phrase, why
+/// not, whatever the code.
+#[test]
+fn a_transfers_outcome_is_its_completions_code_and_phrase() {
+    assert_eq!(completion(json!({ "code": 0 })), TAKEN);
+    assert_eq!(completion(json!({ "code": 200, "phrase": "OK" })), TAKEN);
+    // No code: nothing says it failed.
+    assert_eq!(completion(json!({})), TAKEN);
+    assert_eq!(
+        completion(json!({ "code": 486, "phrase": "Busy" })),
+        failed("Busy")
+    );
+    // Failed without a reason: a phrase of our own.
+    assert_eq!(
+        completion(json!({ "code": 486 })),
+        failed("Transfer failed")
+    );
+    // A code nobody knows is a failure like the others.
+    assert_eq!(
+        completion(json!({ "code": 300 })),
+        failed("Transfer failed")
+    );
+    assert_eq!(
+        completion(json!({ "code": 987_654, "phrase": "New one" })),
+        failed("New one")
+    );
+}
+
+#[test]
+fn an_acceptance_is_told_from_the_outcome_and_other_events() {
+    let read = |v: serde_json::Value| TransferEvent::read(&v.to_string());
+    let acceptance = json!({
+        "callAgentPath": "call/transferAcceptance/",
+        "body": { "transferAcceptance": {} },
+    });
+    assert_eq!(read(acceptance), Some(TransferEvent::Accepted));
+    // Both in one: the outcome counts.
+    let both = json!({ "transferAcceptance": {}, "transferCompletion": { "code": 0 } });
+    assert_eq!(read(both), TAKEN);
+    let end = json!({ "callAgentPath": "call/end/", "body": { "callEnd": { "code": 0 } } });
+    assert_eq!(read(end), None);
+    assert_eq!(TransferEvent::read("not JSON"), None);
+}
+
+/// Only a blind transfer that is out ends with its acceptance; a consult's
+/// or voicemail's waits for the completion, and a failed one's comes too
+/// late.
+#[test]
+fn an_acceptance_ends_only_a_blind_transfer_that_is_out() {
+    let mut slot = CallSlot::default();
+    assert!(!acceptance_ends(&slot));
+    slot.blind_transfer_out = true;
+    assert!(acceptance_ends(&slot));
+    transfer_failed(&mut slot);
+    assert!(!acceptance_ends(&slot), "it failed: no longer out");
+}
+
+fn target() -> teams_cli::calling::consult::Person {
+    teams_cli::calling::consult::Person {
+        mri: "8:orgid:ann".into(),
+        name: "Ann".into(),
+    }
+}
+
+/// They took the call: the consult call it replaced is over with it and is
+/// left.
+#[test]
+fn a_transfer_taken_ends_the_consult_call() {
+    use teams_cli::calling::consult::Consult;
+    let _server = MockServer::start();
+    let mut slot = CallSlot {
+        consult: Some(test_call::call()),
+        consult_tag: Some("1234".into()),
+        consult_state: Consult::Transferring { target: target() },
+        ..Default::default()
+    };
+    let left = consult_replaced(&mut slot).expect("the consult call, to be hung up");
+    assert_eq!(left.call_tag(), "1234");
+    assert!(slot.consult.is_none());
+    assert_eq!(slot.consult_tag, None);
+    assert_eq!(slot.consult_state, Consult::Idle);
+}
+
+/// The consult call goes on when its transfer (or merge) failed; one that
+/// still rings goes on ringing (a failure that comes before the answer).
+#[test]
+fn a_failed_transfer_leaves_the_consult_call_as_it_can() {
+    use teams_cli::calling::consult::Consult;
+    let connected = || Consult::Connected { target: target() };
+    let placing = || Consult::Placing { target: target() };
+    for (state, then) in [
+        (Consult::Transferring { target: target() }, connected()),
+        (Consult::Merging { target: target() }, connected()),
+        (connected(), connected()),
+        (placing(), placing()),
+        (Consult::Idle, Consult::Idle),
+    ] {
+        let mut slot = CallSlot {
+            consult_tag: Some("1234".into()),
+            consult_state: state,
+            blind_transfer_out: true,
+            ..Default::default()
+        };
+        transfer_failed(&mut slot);
+        assert_eq!(slot.consult_state, then);
+        assert_eq!(slot.consult_tag.as_deref(), Some("1234"));
+        assert!(!slot.blind_transfer_out);
+    }
+}
+
+/// An outcome after the call's end: no call or consult is left to end, and
+/// a failure isn't said over a window that shows no transfer.
+#[test]
+fn an_outcome_after_the_end_finds_nothing_to_leave() {
+    let mut slot = CallSlot::default();
+    let dropped = slot.drop_shown();
+    assert!(dropped.active.is_none() && dropped.outgoing.is_none());
+    assert!(consult_replaced(&mut slot).is_none());
+    assert!(slot.left_tags.is_empty());
+
+    assert!(failure_shows("transferring"));
+    for shown in ["", "failed"] {
+        assert!(!failure_shows(shown), "{shown:?}");
+    }
+}

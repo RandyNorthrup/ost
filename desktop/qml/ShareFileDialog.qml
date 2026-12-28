@@ -18,6 +18,8 @@ import com.ost.desktop
 //   32 px picture at 12, the name (14/20 #424242, the match bold) and
 //   Teams' second line (12/16 #616161). Picks become white 25.33 px pills
 //   (24 px picture, the name 14 px, a 12 px dismiss).
+// - Under the picker, OST's own line when all the search finds can't join
+//   the picks (Teams' picker leaves it out without a word).
 // - "Message preview" over a #F5F5F5 box (0.67 #E0E0E0, radius 6, 534.67
 //   x 329.33): "Add a message (optional)" (14/20, padding 10 16 8 12), the
 //   file card (320 x 236 at 13.67, 42.67: a #FAFAFA head 56.67 tall with the
@@ -28,6 +30,10 @@ import com.ost.desktop
 //   item" (10 px) and Give access (10 px, white, a #D1D1D1 edge, radius 4).
 // - Copy link (outline) and Share (brand; #F0F0F0 / #BDBDBD until someone
 //   is picked), 96 x 31.33, at the bottom right.
+// - A picked chat or channel: its members are asked about once (Teams asks
+//   on the card it posts, OST before posting; TASK-1082), and the same bar
+//   says that some can't open the file, with a Give access that gives it to
+//   them there and then.
 // Share posts the message with the file to the picked chat or channel (or
 // the people's chat), with the link chosen in Link settings; "People
 // currently in this chat" makes a specific-people link the chat service
@@ -46,7 +52,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    Overlay.modal: Rectangle { color: root.th.dialogScrim }
 
     /// The file: {site, list, item}, its name, type and address.
     property var item: null
@@ -56,7 +62,10 @@ Popup {
     property var info: null
     property var picked: []
     property string query: ""
-    property var suggestions: []
+    /// What the picker's service found for `query`, and what of it can be
+    /// picked now.
+    property var found: []
+    readonly property var suggestions: found.filter(s => !picked.some(p => same(p, s)) && canPick(s))
     // The link: scope (3 existing access, 0 anyone, 1 organisation, 4 this
     // chat, 2 people you choose), edit, expiry and password.
     property int scope: 3
@@ -66,6 +75,16 @@ Popup {
     property var noAccess: []
     property bool sharing: false
     property string error: ""
+    /// What a screen reader was told last.
+    property string spoken: ""
+    function speak(text) { spoken = text; contentItem.Accessible.announce(text) }
+    /// The share didn't go: Teams' words for it, seen and heard. (What
+    /// SharePoint or the chat service said is in the log, without names.)
+    function shareFailed() {
+        sharing = false
+        error = qsTr("Quick Share Failed")
+        speak(qsTr("Failed to share the file", "files:k2ko4yukq"))
+    }
     property string thumb: ""
     /// Format on: Teams' formatting bar over the message (the box 20.67
     /// taller), and the message sent as formatted HTML.
@@ -74,8 +93,9 @@ Popup {
 
     function openFor(itemRef, name, type, url) {
         item = itemRef; fileName = name || ""; fileType = type || ""; objectUrl = url || ""
-        info = null; picked = []; query = ""; suggestions = []; scope = 3; edit = true; expiration = ""; password = ""
-        noAccess = []; sharing = false; error = ""; formatting = false
+        info = null; picked = []; query = ""; found = []; scope = 3; edit = true; expiration = ""; password = ""
+        noAccess = []; sharing = false; error = ""; spoken = ""; formatting = false
+        forgetMembers()
         thumb = Backends.core.fileThumbnail(objectUrl)
         linkTouched = false
         // Teams starts from the file's default link (its driveItem/commands
@@ -96,18 +116,24 @@ Popup {
         function onShareDone(op, result, error) {
             if (!root.opened || op.indexOf("sf:") !== 0) return
             const v = result ? JSON.parse(result) : null
-            if (op === "sf:info") { if (!error) root.info = v }
-            else if (op === "sf:recipients") { if (v && v.query === root.query.trim()) root.suggestions = v.items.filter(s => !root.picked.some(p => root.same(p, s)) && root.canPick(s)) }
+            if (op === root.memberTag + "members") {
+                // (A check that failed says nothing: nobody is known to be
+                // without access.)
+                root.checkingMembers = false
+                if (!error && v) root.members = v
+            } else if (op === root.memberTag + "grant") root.grantDone(!error)
+            else if (op === "sf:info") { if (!error) root.info = v }
+            else if (op === "sf:recipients") { if (v && v.query === root.query.trim()) root.found = v.items }
             else if (op === "sf:access") { if (v) root.noAccess = v.filter(a => !a.ok).map(a => a.upn.toLowerCase()) }
             else if (op === "sf:copy") {
-                if (error) { root.error = error; return }
+                if (error) { root.error = qsTr("Couldn't copy link.", "files:k1c5pr96z") + " " + qsTr("Try again later.", "files:kci7ky0l2"); return }
                 Backends.core.copyText(v.url); Backends.core.statusText = qsTr("Link copied")
             } else if (op === "sf:link") {
-                if (error) { root.error = error; root.sharing = false; return }
+                if (error) { root.shareFailed(); return }
                 root.post(v.url, v.share_id)
             } else if (op === "sf:post") {
+                if (error) { root.shareFailed(); return }
                 root.sharing = false
-                if (error) { root.error = error; return }
                 root.close()
             }
         }
@@ -137,19 +163,78 @@ Popup {
     // nothing is picked; people add up and go together to their chat.
     readonly property bool single: picked.some(p => p.kind === "chat")
     function canPick(s) { return !single && (s.kind !== "chat" || picked.length === 0) }
+    // All that was found can't join the picks: said, or it looks as if there
+    // were no such chat or person (the backend refuses such a mix too).
+    // Not while something is offered: people are searched for by names that
+    // are in chats' names too.
+    readonly property bool leftOut: !suggestions.length && found.some(s => !picked.some(p => same(p, s)) && !canPick(s))
+    readonly property string leftOutLine: leftOut ? qsTr("A chat or channel can only be shared to by itself") : ""
+    onLeftOutLineChanged: if (opened && leftOutLine) speak(leftOutLine)
     function pick(s) {
         if (!canPick(s)) return
-        picked = picked.concat([s]); query = ""; suggestions = []; pickerInput.text = ""
+        picked = picked.concat([s]); query = ""; found = []; pickerInput.text = ""
         pickerInput.forceActiveFocus()
         checkAccess()
+        checkMembers()
     }
-    function unpick(i) { const a = picked.slice(); a.splice(i, 1); picked = a; checkAccess() }
+    function unpick(i) { const a = picked.slice(); a.splice(i, 1); picked = a; checkAccess(); forgetMembers() }
     function checkAccess() {
         const upns = picked.filter(p => p.kind === "person" && p.upn).map(p => p.upn)
         if (!upns.length) { noAccess = []; return }
         Backends.files.shareAction("sf:access", JSON.stringify(item), JSON.stringify({ upns: upns }))
     }
     readonly property bool blocked: picked.some(p => p.kind === "person" && p.upn && noAccess.indexOf(p.upn.toLowerCase()) >= 0)
+    // The picked chat's or channel's members: asked about once a pick, and
+    // only while the link chosen may not let them in. Each pick has a tag of
+    // its own, so an answer for an earlier one (or an earlier file) is left.
+    property int memberRun: 0
+    readonly property string memberTag: "sf:" + memberRun + ":"
+    property bool membersAsked: false
+    property bool checkingMembers: false
+    /// {no_access: [{oid, guest}], limit: how many of a bigger chat's people
+    /// get access, or 0}; null until the check answers.
+    property var members: null
+    property bool granting: false
+    /// Who the Give access on its way is for.
+    property var grantedTo: []
+    property bool grantFailed: false
+    /// Give access went to the first this many people only (0: to all).
+    property int grantLimit: 0
+    readonly property bool channelPicked: single && (picked[0].thread_type === "channel" || picked[0].thread_type === "team")
+    /// Whether the link chosen opens the file for a member without access:
+    /// anyone's does, the organization's for all but guests, and "People
+    /// currently in this chat" for a chat's.
+    function linkOpensFor(m) { return scope === 0 || (scope === 1 && !m.guest) || (scope === 4 && !channelPicked) }
+    readonly property var shutOut: single && members ? members.no_access.filter(m => !linkOpensFor(m)) : []
+    readonly property string membersLine: checkingMembers && !linkOpensFor({ guest: true }) ? qsTr("Checking permissions ...", "files:kaglmd94z")
+        : shutOut.length ? (grantFailed ? qsTr("Permissions not granted", "files:k8zccvpny") : qsTr("Some people can't access this item.", "files:kb113w2zk"))
+        : grantLimit && !linkOpensFor({ guest: false }) ? qsTr("Only %1 people in this chat will get access. Others will have to request access.", "files:k3bgguktc").arg(grantLimit) : ""
+    onMembersLineChanged: if (opened && membersLine) speak(membersLine)
+    onScopeChanged: checkMembers()
+    function forgetMembers() { memberRun++; membersAsked = false; checkingMembers = false; members = null; granting = false; grantFailed = false; grantLimit = 0 }
+    function checkMembers() {
+        if (!single || membersAsked || linkOpensFor({ guest: true })) return
+        membersAsked = true; checkingMembers = true
+        Backends.files.shareAction(memberTag + "members", JSON.stringify(item), JSON.stringify({ target: picked[0] }))
+    }
+    /// Give access: a chat's or channel's members can view the file from now
+    /// on (no more than that, whatever the link lets people do); for picked
+    /// people it opens Link settings.
+    function giveAccess() {
+        if (granting) return
+        if (!single) { outside.openLinkSettings(item, fileName, fileType, scope, edit, expiration, password); return }
+        if (!shutOut.length) return
+        granting = true; grantFailed = false; grantedTo = shutOut
+        Backends.files.shareAction(memberTag + "grant", JSON.stringify(item), JSON.stringify({ people: grantedTo }))
+    }
+    function grantDone(ok) {
+        granting = false
+        if (!ok) { grantFailed = true; return }
+        // (The button goes: the focus moves on to the message.)
+        if (giveBtn.activeFocus) note.forceActiveFocus()
+        grantLimit = members.limit
+        members = { no_access: members.no_access.filter(m => !grantedTo.some(g => g.oid === m.oid)), limit: members.limit }
+    }
     function org() { return info ? info.tenant : qsTr("your organization") }
     function linkLine() {
         return scope === 3 ? qsTr("People with existing access can use the link")
@@ -163,7 +248,7 @@ Popup {
         Backends.files.shareAction("sf:copy", JSON.stringify(item), JSON.stringify({ scope: scope, edit: edit, expiration: expiration, password: password }))
     }
     function share() {
-        if (!picked.length || sharing) return
+        if (!picked.length || sharing || granting) return
         error = ""; sharing = true
         if (scope === 3) post(info ? info.direct_url : objectUrl, "")
         else Backends.files.shareAction("sf:link", JSON.stringify(item), JSON.stringify({ scope: scope, edit: edit, expiration: expiration, password: password }))
@@ -261,8 +346,6 @@ Popup {
             }
             TextInput {
                 id: pickerInput
-                // (Nothing more once a chat or channel is picked.)
-                readOnly: root.single
                 width: Math.max(120, pillFlow.width - (root.picked.length ? 140 : 0)); height: root.picked.length ? 25.33 : 21.33
                 verticalAlignment: TextInput.AlignVCenter
                 font.family: root.th.font; font.pixelSize: 14; color: root.th.text
@@ -270,7 +353,7 @@ Popup {
                 onTextChanged: {
                     root.query = text
                     if (text.trim().length) Backends.files.shareAction("sf:recipients", "{}", JSON.stringify({ query: text.trim() }))
-                    else root.suggestions = []
+                    else root.found = []
                 }
                 Keys.onReturnPressed: if (root.suggestions.length) root.pick(root.suggestions[0])
                 Keys.onPressed: e => { if (e.key === Qt.Key_Backspace && !text && root.picked.length) { root.unpick(root.picked.length - 1); e.accepted = true } }
@@ -281,6 +364,18 @@ Popup {
         }
         Rectangle { visible: pickerInput.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: root.th.brand }
         TapHandler { onTapped: pickerInput.forceActiveFocus() }
+    }
+
+    // (In the gap above "Message preview": nothing moves when it shows.)
+    Text {
+        id: leftOutText
+        objectName: "leftOutLine"
+        visible: !!text
+        x: picker.x; y: picker.y + picker.height + 4; width: picker.width
+        wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText
+        text: root.leftOutLine; font.family: root.th.font; font.pixelSize: 12; color: root.th.text
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: text
     }
 
     // The message, and the file.
@@ -343,26 +438,44 @@ Popup {
                 Accessible.name: text
             }
             Rectangle { y: 56.67; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
-            // A recipient can't open it.
+            // A recipient, or some of the chat's members, can't open it.
             Rectangle {
                 id: warn
-                visible: root.blocked
-                y: 57.33; width: parent.width; height: 32; color: root.th.pick("#FDF3F4", "#3F1011", "#000000")
-                Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: qsTr("The recipient can’t access this item"); font.family: root.th.font; font.pixelSize: 10; color: root.th.text }
+                readonly property bool alarm: root.blocked || root.shutOut.length > 0
+                visible: root.blocked || !!root.membersLine
+                y: 57.33; width: parent.width; height: Math.max(32, warnText.implicitHeight + 8)
+                color: alarm ? root.th.pick("#FDF3F4", "#3F1011", "#000000") : root.th.pick("#F0F0F0", "#1F1F1F", "#000000")
+                Text {
+                    id: warnText
+                    x: 8; width: parent.width - 16 - (giveBtn.visible ? giveBtn.width + 8 : 0); anchors.verticalCenter: parent.verticalCenter
+                    wrapMode: Text.Wrap; textFormat: Text.PlainText
+                    text: root.blocked ? qsTr("The recipient can’t access this item") : root.membersLine
+                    font.family: root.th.font; font.pixelSize: 10; color: root.th.text
+                    // (Spoken by onMembersLineChanged: its text changes in place.)
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
+                }
                 Rectangle {
-                    id: hcFill2
+                    id: giveBtn
+                    visible: warn.alarm
                     anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
                     width: gaText.implicitWidth + 16; height: 21.33; radius: 4
-                    color: gah.hovered ? root.th.hover : root.th.surface; border.width: 0.67; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
-                    Text { id: gaText; anchors.centerIn: parent; text: qsTr("Give access"); font.family: root.th.font; font.pixelSize: 10; color: root.th.onFill(hcFill2, root.th.text) }
+                    color: gah.hovered ? root.th.hover : root.th.surface
+                    border.width: activeFocus ? 2 : 0.67; border.color: activeFocus ? root.th.text : root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
+                    Text { id: gaText; anchors.centerIn: parent; text: qsTr("Give access"); font.family: root.th.font; font.pixelSize: 10; color: root.granting ? root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : root.th.onFill(giveBtn, root.th.text) }
                     HoverHandler { id: gah; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: outside.openLinkSettings(root.item, root.fileName, root.fileType, root.scope, root.edit, root.expiration, root.password) }
+                    TapHandler { onTapped: root.giveAccess() }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: root.giveAccess()
+                    Keys.onEnterPressed: root.giveAccess()
+                    Keys.onSpacePressed: root.giveAccess()
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Give access")
+                    Accessible.onPressAction: root.giveAccess()
                 }
             }
             Rectangle {
-                y: warn.visible ? 89.33 : 57.33; width: parent.width; height: parent.height - y
+                y: 57.33 + (warn.visible ? warn.height : 0); width: parent.width; height: parent.height - y
                 color: root.th.pick("#F5F5F5", "#2E2E2E", "#000000")
                 clip: true
                 Image { id: pimg; width: parent.width; height: parent.height; fillMode: Image.PreserveAspectCrop; verticalAlignment: Image.AlignTop; asynchronous: true; source: root.thumb }
@@ -416,7 +529,7 @@ Popup {
         }
         Rectangle {
             id: hcFill6
-            readonly property bool on: root.picked.length > 0 && !root.sharing
+            readonly property bool on: root.picked.length > 0 && !root.sharing && !root.granting
             width: 96; height: 31.33; radius: 4
             color: !on ? root.th.pick("#F0F0F0", "#2E2E2E", "#000000") : shh.hovered ? root.th.brandHover : root.th.checkedFill
             Text { anchors.centerIn: parent; text: qsTr("Share"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill6, parent.on ? "white" : root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
@@ -429,6 +542,7 @@ Popup {
 
     // The suggestions, over everything under the picker.
     Rectangle {
+        objectName: "suggestionList"
         visible: root.suggestions.length > 0 && pickerInput.activeFocus
         x: picker.x; y: picker.y + picker.height + 4; width: picker.width
         height: Math.min(225, root.suggestions.length * 52 + 4)
@@ -473,6 +587,7 @@ Popup {
     function pickForTest(name) { const s = suggestions.find(x => x.name === name); if (s) pick(s); return !!s }
     function noteForTest(t) { note.text = t }
     function noteHtmlForTest() { return rich.exportHtml() }
+    function giveForTest() { return giveBtn }
     function linkForTest(s, e) { scope = s; edit = e }
-    function stateForTest() { return { picked: picked.map(p => p.name), suggestions: suggestions.map(s => s.name + " | " + s.sub), blocked: blocked, scope: scope, line: linkLine(), error: error, sharing: sharing } }
+    function stateForTest() { return { picked: picked.map(p => p.name), suggestions: suggestions.map(s => s.name + " | " + s.sub), blocked: blocked, scope: scope, line: linkLine(), error: error, spoken: spoken, sharing: sharing, bar: warn.visible ? warnText.text : "", give: giveBtn.visible } }
 }

@@ -89,7 +89,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-    Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
+    Overlay.modal: Rectangle { color: root.th.dialogScrim }
 
     readonly property var info: { const r = Backends.appHost.appDetailsJson ? JSON.parse(Backends.appHost.appDetailsJson) : null; return r && app && r.app === app.id ? r : null }
     readonly property var d: info && info.details ? info.details : null
@@ -407,8 +407,8 @@ Popup {
         Rectangle {
             x: 20; y: 20; width: 16; height: 16; radius: 8
             color: "transparent"; border.width: 1
-            border.color: pr.off ? root.th.pick("#F0F0F0", "#424242", "#3FF23F") : pr.on ? root.th.brand : root.th.onFill(hcRow, root.th.pick("#616161", "#D6D6D6", "#FFFFFF"))
-            Rectangle { visible: pr.on; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: root.th.brand }
+            border.color: pr.off ? root.th.pick("#F0F0F0", "#424242", "#3FF23F") : root.th.onFill(hcRow, pr.on ? root.th.brand : root.th.pick("#616161", "#D6D6D6", "#FFFFFF"))
+            Rectangle { visible: pr.on; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: root.th.onFill(hcRow, root.th.brand) }
         }
         Avatar {
             x: 56; y: 12; size: 32
@@ -445,7 +445,7 @@ Popup {
         FluentIcon {
             visible: pr.off
             x: 418; y: 21
-            name: "info-16-regular"; size: 16; color: root.th.text
+            name: "info-16-regular"; size: 16; color: root.th.onFill(hcRow, root.th.text)
             HoverHandler { id: whyHover }
             ArrowTip { tipText: pr.place.why || ""; visible: whyHover.hovered && pr.off }
             Accessible.role: Accessible.Graphic
@@ -672,9 +672,10 @@ Popup {
     }
     // Close.
     Rectangle {
+        id: hcFill1
         x: parent.width - 88; y: 24; width: 32; height: 32; radius: 4
         color: closeHover.hovered ? root.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.icon }
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.icon) }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.close() }
         Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")

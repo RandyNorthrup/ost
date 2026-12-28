@@ -27,8 +27,11 @@ mod cargo_profile_dir;
 mod clip_edit;
 mod clip_frames;
 mod clip_mask;
+mod compose_pictures;
 mod desktop_dnd;
+mod device_lists;
 mod edit_drafts;
+mod event_forms_kept;
 mod failed_actions;
 mod ffi;
 #[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
@@ -41,6 +44,7 @@ mod ka_sandbox;
 mod key_typer;
 mod launcher_badge;
 mod link_gate;
+mod load_failure;
 mod lock_watch;
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
@@ -53,12 +57,17 @@ mod net_guard_test;
 mod net_state;
 mod notify_bus;
 mod open_timing;
+mod pdf_child;
+mod pdf_pages;
+mod pdf_protocol;
+mod player_proxy;
 mod presence_watch;
 #[cfg(test)]
 mod qml_cache_key;
 #[cfg(test)]
 mod qml_list;
 mod qt_env;
+mod report_files;
 mod rich_text;
 mod room_ble;
 mod room_host;
@@ -77,16 +86,21 @@ mod video_item;
 #[cfg(feature = "test-harness")]
 mod video_item_test;
 mod video_pace;
+mod web_gpu;
 mod web_sso;
 #[cfg(feature = "test-harness")]
 mod websso_redirect_test;
 mod window_tool;
+mod work_area;
 mod work_location;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 use tracing_subscriber::EnvFilter;
 
 unsafe extern "C" {
+    /// Answer a screen reader's press on items made into buttons by hand
+    /// (src/a11ypress.cpp, TASK-1225).
+    fn ost_install_a11y_press();
     /// The graphics API Qt WebEngine needs, as QtWebEngineQuick::initialize()
     /// sets it (src/webengine.cpp; Qt WebEngine itself is loaded when a web
     /// page is first shown).
@@ -135,13 +149,14 @@ unsafe extern "C" {
     /// (src/native.cpp).
     #[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
     fn ost_install_crash_trace(engine: *mut core::ffi::c_void);
-    /// Test-harness builds: a top-level QML file that doesn't load quits
-    /// the event loop at once with LOAD_FAILED_STATUS (src/native.cpp,
-    /// TASK-1136).
-    #[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
+    /// A top-level QML file that doesn't load is reported to
+    /// `load_failure::ost_load_failed` and quits the event loop at once with
+    /// [`load_failure::STATUS`] (src/native.cpp, TASK-1136, TASK-1137).
     fn ost_quit_on_load_failure(engine: *mut core::ffi::c_void);
     /// FluentIcon's pictures, "image://fluent/…" (src/native.cpp).
     fn ost_add_icon_provider(engine: *mut core::ffi::c_void);
+    /// A PDF's pages, "image://pdfpage/…" (src/pdfpages.cpp).
+    fn ost_add_pdf_provider(engine: *mut core::ffi::c_void);
     /// Drop QQmlApplicationEngine's file selector, whose URL interceptor
     /// checks every QML file for "+selector" variants (src/native.cpp).
     fn ost_drop_file_selector(engine: *mut core::ffi::c_void);
@@ -727,7 +742,13 @@ mod qt_env_tests {
             .map(OsString::from)
             .to_vec();
         let start = super::audio_start::Start::for_tests(1);
-        for restarted in [true, false] {
+        // (A refused sign-in's restart, its window hidden: the whole value
+        // goes on, the window part too.)
+        let refused = super::account_restart::Restart {
+            reason: super::account_restart::Reason::NeedsUser { personal: false },
+            window: super::account_restart::Window::Hidden,
+        };
+        for restarted in [Some(refused), None] {
             let cmd = super::audio_restart_command(
                 "/opt/ost/ost".into(),
                 &start_args,
@@ -749,10 +770,14 @@ mod qt_env_tests {
                 envs[OsStr::new("QT_PLUGIN_PATH")],
                 Some(OsStr::new("/usr/lib/qt6/plugins"))
             );
+            let value = restarted.map(|r| r.env_value());
             assert_eq!(
-                envs.get(OsStr::new(super::account_restart::RESTARTED_ENV)),
-                restarted.then_some(&Some(OsStr::new("1"))),
-                "restarted: {restarted}"
+                envs.get(OsStr::new(super::account_restart::RESTART_ENV)),
+                value
+                    .as_ref()
+                    .map(|v| Some(OsStr::new(v.as_str())))
+                    .as_ref(),
+                "restarted: {restarted:?}"
             );
             assert!(!envs.contains_key(OsStr::new(super::audio_start::HANDED_OVER)));
         }
@@ -1132,8 +1157,9 @@ fn pass_on_handed_over(lines: &[String]) {
 }
 
 /// When OST is already running: ask it to show its window (and open
-/// `link`, a Teams link), and return true. Otherwise listen for later
-/// launches and return false.
+/// `link`, a Teams link), and return true. Otherwise return false, with the
+/// socket for later launches open: they wait in it until
+/// [`serve_waiting_instance`].
 ///
 /// The protocol is one line per connection: `activate`, `open\t<thread>\t<name>`
 /// (another account's hub) or `link\t<Teams link>` (TASK-0369). Only this
@@ -1158,8 +1184,19 @@ fn hand_over_to_running_instance(link: Option<&str>) -> bool {
             listener
         }
     };
-    serve_instance(listener);
+    if let Ok(mut l) = INSTANCE_LISTENER.lock() {
+        *l = Some(listener);
+    }
     false
+}
+
+/// Takes later launches from now on, where this start holds the instance
+/// socket ([`hand_over_to_running_instance`]).
+fn serve_waiting_instance() {
+    let listener = INSTANCE_LISTENER.lock().ok().and_then(|mut l| l.take());
+    if let Some(listener) = listener {
+        serve_instance(listener);
+    }
 }
 
 /// Lines other launches handed over before the backend started
@@ -1419,11 +1456,11 @@ fn first_audio_devices(
                 args
             );
             eprintln!(
-                "audio-start-test: attempt {}, restarted for another account: {}, handed-over variable in environment: {}, account mark in environment: {}",
+                "audio-start-test: attempt {}, account restart: {}, handed-over variable in environment: {}, account mark in environment: {}",
                 start.attempt,
-                if account_restart::restarted_for_another_account() { "yes" } else { "no" },
+                account_restart::restarted().map_or_else(|| "none".to_string(), |r| r.env_value()),
                 if std::env::var_os(audio_start::HANDED_OVER).is_some() { "yes" } else { "no" },
-                if std::env::var_os(account_restart::RESTARTED_ENV).is_some() { "yes" } else { "no" },
+                if std::env::var_os(account_restart::RESTART_ENV).is_some() { "yes" } else { "no" },
             );
             stalls.then(|| std::time::Duration::from_secs(secs.parse().unwrap_or(20)))
         });
@@ -1452,7 +1489,7 @@ fn first_audio_devices(
                 start_args,
                 start,
                 qt_env::kept(),
-                account_restart::restarted_for_another_account(),
+                account_restart::restarted(),
             )
         });
         move || -> std::io::Error {
@@ -1533,10 +1570,10 @@ fn first_audio_devices(
         || unsafe { ost_quit_signal_seen() },
         restart,
         || {
-            notify_bus::show_now(notify_bus::Toast::new(
-                audio_start::NOTICE_SUMMARY,
-                audio_start::NOTICE_BODY,
-            ))
+            notify_bus::show_now(
+                notify_bus::Toast::new(audio_start::NOTICE_SUMMARY, audio_start::NOTICE_BODY),
+                std::time::Duration::from_secs(5),
+            )
         },
         notify_bus::withdraw_now,
     );
@@ -1810,10 +1847,12 @@ fn video_filter_in_use(settings: &serde_json::Map<String, serde_json::Value>) ->
 /// What the audio start guard's restart execs (TASK-1202): this start's
 /// own arguments, all of them (its link not opened yet, --autostart kept),
 /// the user's Qt variables put back, the next attempt's marker and the
-/// activation tokens; and, when this start is itself the restart for
-/// another account (`restarted`, TASK-1153), that mark again: it was taken
-/// out of the environment first thing, and the start after would otherwise
-/// not say why it asks for the sign-in again. Nothing else of the account
+/// activation tokens; and, when this start is itself an account's restart
+/// (`restarted`: for another account, TASK-1153, or a refused sign-in,
+/// TASK-1188), its whole value again, the window part too: it was taken out
+/// of the environment first thing, and the start after would otherwise not
+/// say why it asks for the sign-in, nor bring the window back as it was, nor
+/// hold a refusal's restart from restarting again before a load. Nothing else of the account
 /// restart's or of an earlier attempt's: their variables are out of this
 /// process's environment by now.
 fn audio_restart_command(
@@ -1821,13 +1860,13 @@ fn audio_restart_command(
     start_args: &[std::ffi::OsString],
     start: &audio_start::Start,
     kept: &[(&'static str, std::ffi::OsString)],
-    restarted: bool,
+    restarted: Option<account_restart::Restart>,
 ) -> std::process::Command {
     let mut cmd = std::process::Command::new(exe);
     cmd.args(start_args);
     qt_env::restore(&mut cmd, kept);
-    if restarted {
-        cmd.env(account_restart::RESTARTED_ENV, "1");
+    if let Some(restart) = restarted {
+        cmd.env(account_restart::RESTART_ENV, restart.env_value());
     }
     start.restart(cmd)
 }
@@ -1849,9 +1888,11 @@ fn restart_command(
             .filter(|a| Some(a.as_str()) != link && a.as_str() != AUTOSTART_FLAG),
     );
     qt_env::restore(&mut cmd, kept);
-    // The restart for another account (TASK-1153) tells its sign-in screen.
-    if account_restart::restarting() {
-        cmd.env(account_restart::RESTARTED_ENV, "1");
+    // The restart for another account (TASK-1153) or for a refused sign-in
+    // (TASK-1188) tells the new process why, and how the window was: codes
+    // only.
+    if let Some(restart) = account_restart::decided() {
+        cmd.env(account_restart::RESTART_ENV, restart.env_value());
     }
     cmd
 }
@@ -1862,10 +1903,17 @@ fn main() {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(ka_sandbox::CHILD_FLAG)) {
         ka_sandbox::child_main();
     }
+    // The process a PDF preview's pages are drawn in, likewise (TASK-1284).
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(pdf_child::CHILD_FLAG)) {
+        pdf_child::child_main();
+    }
     // The bundled Qt (AppImage, tarball, ost-bin): no variable may point it
     // at the system's Qt, which crashed it at start; their values go back
     // to the programs OST starts. Before any thread exists (qt_env.rs).
     qt_env::shield();
+    // The player reads OST's own loopback server itself, not through the
+    // user's proxy; before any thread too (player_proxy.rs).
+    player_proxy::except_loopback();
     // (The restart for another account, TASK-1153: its one-shot mark.)
     account_restart::take_restarted_env();
     // The allocator's limits, before any thread exists (TASK-0492).
@@ -2001,14 +2049,8 @@ fn main() {
                 }
             }
         }
-        // SAFETY: as above, while main is the only thread.
-        unsafe {
-            if flags.is_empty() {
-                std::env::remove_var("QTWEBENGINE_CHROMIUM_FLAGS");
-            } else {
-                std::env::set_var("QTWEBENGINE_CHROMIUM_FLAGS", flags);
-            }
-        }
+        // (Still the only thread. Theirs goes on to what OST starts.)
+        qt_env::set_web_flags(&flags);
     }
     let link = link_argument(&args).map(str::to_string);
     let single = single_instance(&args);
@@ -2018,6 +2060,13 @@ fn main() {
         pass_on_handed_over(&audio_start.handed_over);
         return;
     }
+    // Web views that would stay blank with this graphics driver get the
+    // flag that draws them (TASK-0970): decided only now that this start
+    // opens a window, and before the first other thread (the instance
+    // socket's, right below), as the flag goes into the environment. Logged
+    // once the log is open.
+    let (web_gpu_line, web_gpu_took) = web_gpu::choose(&args);
+    serve_waiting_instance();
     // Opened once the window is up and signed in.
     if let Some(l) = link.clone() {
         backend::request_open_link(l);
@@ -2121,6 +2170,18 @@ fn main() {
     }
     for what in ignored_env {
         tracing::warn!("ignored {what} (test-harness builds only)");
+    }
+    tracing::info!(
+        ms = web_gpu_took.as_millis() as u64,
+        "web views' graphics: {web_gpu_line}"
+    );
+    // (What Qt WebEngine will read, for a run with a made-up driver.)
+    #[cfg(feature = "test-harness")]
+    if args.iter().any(|a| a.starts_with(web_gpu::TEST_FLAG)) {
+        eprintln!(
+            "web-gpu-test: QTWEBENGINE_CHROMIUM_FLAGS={:?}",
+            std::env::var_os("QTWEBENGINE_CHROMIUM_FLAGS")
+        );
     }
     teams_cli::policy::log_in_force();
     // The TLS library and the key exchange it offers (post-quantum hybrid
@@ -2237,6 +2298,7 @@ fn main() {
             || a.starts_with("--video-item-")
             || a.starts_with("--net-guard-test")
             || a == "--glue-test"
+            || a.starts_with("--a11y-press-test")
             || a == "--quit-signal-test"
             || a == CHECK_WEB_FLAG
     }) {
@@ -2260,6 +2322,15 @@ fn main() {
     // --glue-test: the C++ glue QML calls, on their own (TASK-0591).
     #[cfg(feature = "test-harness")]
     let glue_test = args.iter().any(|a| a == "--glue-test");
+    // --a11y-press-test: a screen reader's press on hand-made buttons
+    // (TASK-1225); `=off` runs it without src/a11ypress.cpp's factory, the
+    // red drill, which must fail. Some(true): with the factory.
+    #[cfg(feature = "test-harness")]
+    let a11y_press_test = args
+        .iter()
+        .map(String::as_str)
+        .find(|a| *a == "--a11y-press-test" || *a == "--a11y-press-test=off")
+        .map(|a| a == "--a11y-press-test");
     // --quit-signal-test: --check-web's page, staying open, so a SIGTERM
     // can be checked to quit through the teardown below (TASK-0864).
     #[cfg(feature = "test-harness")]
@@ -2339,6 +2410,13 @@ fn main() {
                     as *mut core::ffi::c_void,
             )
         };
+        // SAFETY: as above, for pdfpages.cpp's provider.
+        unsafe {
+            ost_add_pdf_provider(
+                engine.as_mut().get_unchecked_mut() as *mut QQmlApplicationEngine
+                    as *mut core::ffi::c_void,
+            )
+        };
         // Harness runs: a crash leaves its stacks in the log (TASK-0518).
         // SAFETY: the engine as above, alive until the process ends (its
         // JavaScript engine pointer is only read by the crash handler).
@@ -2348,16 +2426,39 @@ fn main() {
                 as *mut QQmlApplicationEngine
                 as *mut core::ffi::c_void)
         };
-        // A top-level QML file that doesn't load ends a harness run at once,
-        // after Qt's own error text, instead of at its time limit (TASK-1136).
-        // SAFETY: the engine as above; native.cpp connects a lambda to the
-        // engine's objectCreationFailed signal, owned by the engine.
-        #[cfg(feature = "test-harness")]
+        // A top-level QML file that doesn't load ends the run at once, after
+        // Qt's own error text: a harness run at its start, not its time limit
+        // (TASK-1136), and a damaged install's OST instead of running on with
+        // no window (TASK-1137, handled where the event loop ends).
+        // SAFETY: the engine as above; native.cpp connects lambdas to the
+        // engine's signals, owned by a child of the engine.
         unsafe {
             ost_quit_on_load_failure(engine.as_mut().get_unchecked_mut()
                 as *mut QQmlApplicationEngine
                 as *mut core::ffi::c_void)
         };
+        // A screen reader's press on every button (src/a11ypress.cpp,
+        // TASK-1225): before the first QML file loads, as Qt looks up each
+        // item's accessible interface when the item is made, and again
+        // after it (below).
+        #[cfg(feature = "test-harness")]
+        if a11y_press_test.is_some() {
+            unsafe extern "C" {
+                /// Look up every object made, as a screen reader's bridge
+                /// does (src/a11ypress.cpp, test-harness builds).
+                fn ost_a11y_press_test_prepare();
+            }
+            // SAFETY: the GUI thread, before any QML; it keeps nothing.
+            unsafe { ost_a11y_press_test_prepare() };
+        }
+        #[cfg(feature = "test-harness")]
+        let a11y_press = a11y_press_test != Some(false);
+        #[cfg(not(feature = "test-harness"))]
+        let a11y_press = true;
+        if a11y_press {
+            // SAFETY: the GUI thread, before the event loop; it takes nothing.
+            unsafe { ost_install_a11y_press() };
+        }
         // --net-guard-test: rich text against the guards above;
         // --video-item-test / --video-item-bench: VideoFrame on its own;
         // --glue-test: the C++ glue's QML items.
@@ -2376,6 +2477,18 @@ fn main() {
                 &cxx_qt_lib::QByteArray::from(include_str!("glue_test.qml")),
                 &QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/GlueTest.qml"),
             );
+        } else if a11y_press_test.is_some() {
+            engine.load_data(
+                &cxx_qt_lib::QByteArray::from(include_str!("a11y_press_test.qml")),
+                &QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/A11yPressTest.qml"),
+            );
+            unsafe extern "C" {
+                /// Run the cases once the window shows, then quit with
+                /// their status (src/a11ypress.cpp, test-harness builds).
+                fn ost_a11y_press_test_start();
+            }
+            // SAFETY: the GUI thread, the QML loaded; it keeps nothing.
+            unsafe { ost_a11y_press_test_start() };
         } else if check_web || quit_signal_test {
             load_check_web(engine.as_mut());
         } else {
@@ -2388,9 +2501,27 @@ fn main() {
             engine.load(&QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/Main.qml"));
         }
     }
+    // The press factory again, newest: the first QML file installed Qt
+    // Quick Templates' factory, which Qt would ask first (src/a11ypress.cpp).
+    #[cfg(feature = "test-harness")]
+    let a11y_press = a11y_press_test != Some(false);
+    #[cfg(not(feature = "test-harness"))]
+    let a11y_press = true;
+    if a11y_press {
+        // SAFETY: the GUI thread, before the event loop; it takes nothing.
+        unsafe { ost_install_a11y_press() };
+    }
     // (The harness tests' QML ends with its own status.)
     remove_other_qml_caches();
     let _qml_status = app.as_mut().map(|app| app.exec()).unwrap_or(0);
+    // Main.qml didn't load (a damaged install, TASK-1137): from here on
+    // another launch starts by itself, as this one has no window to show. It
+    // waits for this process's instance lock, so the rest of the way out
+    // stays well under HANDOVER_WAIT.
+    let load_failed = load_failure::happened();
+    if load_failed && single {
+        load_failure::give_up_instance_socket();
+    }
     // --quit-signal-slow-test (with --quit-signal-test): a quit that takes
     // 12 s after the event loop took it (a hang-up, held cancels, drafts on
     // their way), which the stuck-quit guard must not cut off (TASK-1202).
@@ -2399,17 +2530,19 @@ fn main() {
         eprintln!("quit-signal-slow-test: the quit takes 12 s");
         std::thread::sleep(std::time::Duration::from_secs(12));
     }
-    // A harness run whose QML didn't load (its top-level file, or its own
-    // mode file: HarnessTimers.qml's loadModes) is the run's exit status,
-    // whichever way it ends below (TASK-1136).
-    #[cfg(feature = "test-harness")]
-    if _qml_status == LOAD_FAILED_STATUS {
-        EXIT_OVERRIDE.store(LOAD_FAILED_STATUS, std::sync::atomic::Ordering::SeqCst);
+    // The run's exit status, whichever way it ends below. 7 where the
+    // top-level QML file didn't load, in every build (TASK-1137): it wins, as
+    // nothing of the run's own QML was there to end it with another. Else, in
+    // a harness run, the one its QML ended it with: 7 where its own mode file
+    // didn't load (TASK-1136; the log's "HARNESS-MODES FAILED" line, where
+    // the first 7 has "didn't load; quitting"), 3 where the picture timer cut
+    // a mode short (TASK-1046), 1 where --harness-modes-check or
+    // --banner-screen-test found a fault.
+    if load_failed {
+        EXIT_OVERRIDE.store(load_failure::STATUS, std::sync::atomic::Ordering::SeqCst);
     }
-    // --harness-modes-check's own status (1: a mode file didn't load) is the
-    // run's exit status too, not only its FAILED line (TASK-1136).
     #[cfg(feature = "test-harness")]
-    if _qml_status != 0 && args.iter().any(|a| a == "--harness-modes-check") {
+    if !load_failed && _qml_status != 0 {
         EXIT_OVERRIDE.store(_qml_status, std::sync::atomic::Ordering::SeqCst);
     }
     // A harness run that changed the device's config fails (TASK-1047); one
@@ -2426,8 +2559,20 @@ fn main() {
     // The launcher's "Up next" meetings that are over by now come out
     // (TASK-0995).
     launcher_badge::up_next_at_quit();
+    // A problem report still open was never sent: what it made goes.
+    report_files::at_quit();
     // The desktop's notifications OST still shows go with it.
     notify_bus::close_all_at_quit();
+    // The meetings' name masking still being written goes to disk before
+    // the process ends or restarts (at most about 2 s; TASK-0901).
+    if !backend::identity_mask::flush_kept(Some(std::time::Duration::from_secs(2))) {
+        tracing::warn!("the meetings' name masking wasn't all kept in time");
+    }
+    // A sign-in renewal under way reaches its save too: a personal account's
+    // refresh token is spent once Microsoft answered (TASK-1192).
+    backend::runtime().block_on(teams_cli::auth::renewal_saved(
+        std::time::Duration::from_secs(3),
+    ));
     // --check-web: its page's verdict is the exit status.
     if check_web {
         drop(engine);
@@ -2447,7 +2592,7 @@ fn main() {
         unsafe { libc::_exit(exit_status(status)) };
     }
     #[cfg(feature = "test-harness")]
-    if glue_test {
+    if glue_test || a11y_press_test.is_some() {
         drop(engine);
         drop(app);
         let _ = std::io::Write::flush(&mut std::io::stdout());
@@ -2464,6 +2609,12 @@ fn main() {
         write_coverage_profile();
         // SAFETY: as exit_without_static_teardown, with the run's status.
         unsafe { libc::_exit(exit_status(status)) };
+    }
+    // Main.qml didn't load: tell the user, now that the notifications of
+    // before are closed. (Not in test runs, nor for --check-web, which has
+    // ended above: whoever started them reads the log and the exit status.)
+    if load_failed && !teams_cli::api::harness_guard::harness_run() {
+        load_failure::tell(&log_path());
     }
     // Teams' Save and restart (and Sign out, which restarts to clear the
     // web storage): start again with the same arguments, straight away.
@@ -2562,13 +2713,9 @@ fn exit_without_static_teardown() -> ! {
 }
 
 /// A status the run's end set instead of `status` (a harness run that
-/// changed the device's config, TASK-1047), else `status`.
+/// changed the device's config, TASK-1047; QML that didn't load,
+/// [`load_failure::STATUS`]), else `status`.
 static EXIT_OVERRIDE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
-/// A harness run whose top-level QML or own mode file didn't load: its
-/// exit status (TASK-1136; native.cpp's ost_quit_on_load_failure and
-/// HarnessTimers.qml's loadModes quit with it).
-#[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
-const LOAD_FAILED_STATUS: i32 = 7;
 fn exit_status(status: i32) -> i32 {
     match EXIT_OVERRIDE.load(std::sync::atomic::Ordering::SeqCst) {
         0 => status,
@@ -3024,3 +3171,6 @@ mod tests {
 #[cfg(test)]
 #[path = "main_more_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+mod private_cache_tests;

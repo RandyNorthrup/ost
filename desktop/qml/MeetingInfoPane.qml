@@ -3,6 +3,8 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
 import QtQuick.Controls
 import com.ost.desktop
 
@@ -28,6 +30,42 @@ Rectangle {
     signal copyJoinInfo()
     color: root.th.pane
 
+    // Closed from the keyboard, the focus is back on what had it before the
+    // pane (as MeetingAppsPane's), not on whatever stop comes before it: in
+    // a call that may be one to leave with.
+    property Item before: null
+    Component.onCompleted: if (visible) before = root.Window.activeFocusItem
+    onVisibleChanged: {
+        const now = root.Window.activeFocusItem
+        if (visible) before = now
+        else if (FocusWithin.within(now, root))
+            (before && before.visible ? before : root.Window.contentItem).forceActiveFocus(Qt.OtherFocusReason)
+    }
+    // Fluent's keyboard outline (strokeFocus2, 2 px), round what has the
+    // focus: only the keyboard gives it to a button or a link here. What
+    // gets it is scrolled into view.
+    component Ring: Rectangle {
+        property real corner: 4
+        property real out: 0
+        /// What it is drawn on (Theme.focusRing): its item, or the page
+        /// round it.
+        property var over: out > 0 ? null : parent
+        visible: parent.activeFocus
+        onVisibleChanged: if (visible) root.reveal(parent)
+        anchors.fill: parent; anchors.margins: -out
+        radius: corner; color: "transparent"
+        border.width: 2; border.color: root.th.focusRing(over)
+    }
+    function reveal(it: Item) {
+        let p = it
+        while (p && p !== col) p = p.parent
+        if (!p) return
+        const y = it.mapToItem(flick.contentItem, 0, 0).y
+        if (y - 4 < flick.contentY) flick.contentY = Math.max(0, y - 4)
+        else if (y + it.height + 4 > flick.contentY + flick.height) flick.contentY = y + it.height + 4 - flick.height
+    }
+    function copyInfo() { root.copyJoinInfo(); root.copied = true; copiedTimer.restart() }
+
     property bool copied: false
     Timer { id: copiedTimer; interval: 2000; onTriggered: root.copied = false }
 
@@ -50,7 +88,13 @@ Rectangle {
             FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(hcFill1, root.th.textStrong) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.closed() }
-            ToolTip.visible: closeHover.hovered
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.closed() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.closed() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.closed() }
+            Accessible.onPressAction: root.closed()
+            Ring {}
+            ToolTip.visible: closeHover.hovered || hcFill1.activeFocus
             ToolTip.delay: 250
             ToolTip.text: qsTr("Hide meeting info pane")
             Accessible.role: Accessible.Button
@@ -125,6 +169,12 @@ Rectangle {
                         color: root.th.brandLink
                         HoverHandler { id: localHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: Backends.core.openExternal(dialBlock.dial.localNumbersUrl) }
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) Backends.core.openExternal(dialBlock.dial.localNumbersUrl) }
+                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) Backends.core.openExternal(dialBlock.dial.localNumbersUrl) }
+                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) Backends.core.openExternal(dialBlock.dial.localNumbersUrl) }
+                        Accessible.onPressAction: Backends.core.openExternal(dialBlock.dial.localNumbersUrl)
+                        Ring { corner: 2; out: 2 }
                         Accessible.role: Accessible.Link
                         Accessible.name: text
                     }
@@ -156,13 +206,13 @@ Rectangle {
                         color: root.th.onFill(hcFill2, root.th.text)
                     }
                     HoverHandler { id: copyHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler {
-                        onTapped: {
-                            root.copyJoinInfo()
-                            root.copied = true
-                            copiedTimer.restart()
-                        }
-                    }
+                    TapHandler { onTapped: root.copyInfo() }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.copyInfo() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.copyInfo() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.copyInfo() }
+                    Accessible.onPressAction: root.copyInfo()
+                    Ring {}
                     Accessible.role: Accessible.Button
                     Accessible.name: root.copied ? qsTr("Copied to clipboard") : qsTr("Copy join info")
                 }
@@ -202,6 +252,12 @@ Rectangle {
             color: root.th.brandLink
             HoverHandler { id: numberHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: Backends.core.openExternal("tel:" + dialLink.number) }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) Backends.core.openExternal("tel:" + dialLink.number) }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) Backends.core.openExternal("tel:" + dialLink.number) }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) Backends.core.openExternal("tel:" + dialLink.number) }
+            Accessible.onPressAction: Backends.core.openExternal("tel:" + dialLink.number)
+            Ring { corner: 2; out: 2 }
             Accessible.role: Accessible.Link
             Accessible.name: parent.aria
         }

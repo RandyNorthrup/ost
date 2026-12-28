@@ -27,10 +27,12 @@ pub mod qobject {
         /// main window's).
         #[qproperty(QString, meeting_tabs_json)]
         /// The last tab change's outcome: {op, tab, ok} (its dialog shows
-        /// Teams' failure text, or closes).
+        /// Teams' failure text, or closes). `count` is another one each
+        /// time, so the same outcome again signals too.
         #[qproperty(QString, channel_tab_result)]
         /// A pasted Loop link for Add an existing page: {link, page:
-        /// {name, edited_by, web_url, …}} or {link, error}.
+        /// {name, edited_by, web_url, …}} or {link, error}; `count` as
+        /// above.
         #[qproperty(QString, page_link_json)]
         /// About this tab: {app, about} once loaded.
         #[qproperty(QString, app_about_json)]
@@ -331,6 +333,21 @@ pub mod qobject {
             settings: &QString,
             post: bool,
         );
+        /// A meeting app picked in a call's chat that needs no setup: the
+        /// tab it has there, or one added as Teams adds it
+        /// (api::tab_add::open_app_tab). The outcome goes to
+        /// channelTabResult as op "meetingApp" ({conversation, app, name,
+        /// ok, open, tab, blocked, error}: `open` false when there's no tab
+        /// to open, and none to complain of either; `blocked` when the
+        /// organization blocks the app), and the tabs reload. A second pick
+        /// while the first is on its way has no outcome of its own.
+        #[qinvokable]
+        fn open_meeting_app_tab(
+            self: Pin<&mut AppHostBackend>,
+            conversation_id: &QString,
+            app_id: &QString,
+            app_name: &QString,
+        );
         /// A channel's New list (`existing` false) or Existing list tab.
         #[qinvokable]
         fn add_list_tab(
@@ -421,98 +438,96 @@ pub mod qobject {
     impl cxx_qt::Constructor<()> for AppHostBackend {}
 }
 
+use super::app_host_logic::{TabAnswer, TabAnswers, TabSlot};
 use super::*;
 
 domain::domain_slot!(APP_HOST, qobject::AppHostBackend);
 
-/// Where a conversation's tabs are answered: the conversation's strip
-/// (channel_tabs_json) or the call window's (meeting_tabs_json).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum TabSlot {
-    Conversation = 0,
-    Meeting = 1,
-}
-
-/// The latest load asked for in each tab slot (TASK-1092): an answer to an
-/// earlier one, which comes after a later one's (a meeting chat's middle
-/// tier is slow), mustn't replace it. And the account and conversation each
-/// slot last had a whole answer for: a refresh of it gets no early
-/// (thread-only) answer, which would take its middle-tier tabs away, and an
-/// open app's page with them, until the whole one comes.
-#[derive(Default, Debug)]
-pub(crate) struct TabAnswers {
-    asked: [u64; 2],
-    whole: [(String, String); 2],
-    /// The last whole answer's text in each slot (for `whole`'s
-    /// conversation): a refresh whose read fails shows it again, with the
-    /// error (TASK-1119).
-    shown: [String; 2],
-}
-
-/// One answer for a tab slot: the account and conversation it's for,
-/// whether it's the early one (the thread's tabs before the middle tier's)
-/// or an error, and its JSON.
-pub(crate) struct TabAnswer {
-    pub(crate) account: String,
-    pub(crate) conversation: String,
-    pub(crate) early: bool,
-    pub(crate) failed: bool,
-    pub(crate) text: String,
-}
-
-impl TabAnswers {
-    /// A new load into `slot`: its ticket.
-    pub(crate) fn ask(&mut self, slot: TabSlot) -> u64 {
-        self.asked[slot as usize] += 1;
-        self.asked[slot as usize]
+/// A chat's tabs as an answer's text; `early`, the thread's own before the
+/// middle tier's (a tab just added isn't among them: the call window goes
+/// on waiting for it).
+pub(crate) fn chat_tabs_text(chat: &str, tabs: Vec<api::tabs::Tab>, early: bool) -> String {
+    let mut v = json!({ "channel": chat, "kind": "chat", "tabs": allowed_tabs(tabs) });
+    if early {
+        v["early"] = true.into();
     }
-    /// `ticket`'s answer's text, if it goes into `slot`: not when a later
-    /// load's answer is there or coming, nor an early one for the account's
-    /// conversation the slot already has a whole answer for. An error for
-    /// that conversation (a refresh whose read failed) keeps the tabs it
-    /// shows, with the error added; a first load's error shows no tabs.
-    pub(crate) fn take(&mut self, slot: TabSlot, ticket: u64, answer: TabAnswer) -> Option<String> {
-        let i = slot as usize;
-        if self.asked[i] != ticket {
-            return None;
-        }
-        let whose = (answer.account, answer.conversation);
-        if answer.early {
-            if self.whole[i] == whose {
-                return None;
-            }
-        } else if answer.failed {
-            if self.whole[i] == whose
-                && let Some(kept) = with_error(&self.shown[i], &answer.text)
-            {
-                return Some(kept);
-            }
-            // (No tabs shown: the next load's early answer goes in.)
-            self.whole[i] = Default::default();
-            self.shown[i].clear();
-        } else {
-            self.whole[i] = whose;
-            self.shown[i] = answer.text.clone();
-        }
-        Some(answer.text)
-    }
-    /// `slot` shows no tabs any more: its next load is a first one.
-    pub(crate) fn forget(&mut self, slot: TabSlot) {
-        self.whole[slot as usize] = Default::default();
-        self.shown[slot as usize].clear();
+    v.to_string()
+}
+
+/// A picked app the organization blocks: nothing was sent for it.
+#[derive(Debug)]
+struct AppBlocked;
+
+impl std::fmt::Display for AppBlocked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&tr("This app is blocked by your organization."))
     }
 }
 
-/// The tabs answer `shown` with `failed`'s error added (its "error", else
-/// "failed"); None when `shown` isn't an answer object.
-fn with_error(shown: &str, failed: &str) -> Option<String> {
-    let mut kept: serde_json::Value = serde_json::from_str(shown).ok()?;
-    let error = serde_json::from_str::<serde_json::Value>(failed)
-        .ok()
-        .and_then(|v| v.get("error").cloned())
-        .unwrap_or_else(|| json!("failed"));
-    kept.as_object_mut()?.insert("error".into(), error);
-    Some(kept.to_string())
+impl std::error::Error for AppBlocked {}
+
+/// A meeting app picked without setup (`open_meeting_app_tab`), under
+/// `policy` and in the sign-in it was picked in. None when there's nothing
+/// to say: the same app is on its way already, or the sign-in changed
+/// meanwhile (nothing of it goes to the new account).
+pub(crate) async fn picked_meeting_app(
+    policy: &teams_cli::policy::Policy,
+    session: u64,
+    chat: &str,
+    app: &str,
+    name: &str,
+) -> Option<anyhow::Result<api::tab_add::AppPick>> {
+    use api::tab_add::AppPick;
+    if !policy.app_allowed(app, false) {
+        return Some(Err(AppBlocked.into()));
+    }
+    if teams_cli::auth::session() != session {
+        return None;
+    }
+    let result = async {
+        let client = TeamsClient::new().await?;
+        api::tab_add::open_app_tab(&client, session, chat, app, name).await
+    }
+    .await;
+    if teams_cli::auth::session() != session || matches!(result, Ok(AppPick::OnItsWay)) {
+        return None;
+    }
+    Some(result)
+}
+
+/// An `outcome` a dialog waits for (channelTabResult, pageLinkJson), with a
+/// number of its own: the same failure twice is two answers, and a property
+/// given the text it has doesn't signal, so the dialog would wait on
+/// (TASK-1329).
+fn numbered(mut outcome: serde_json::Value) -> String {
+    static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    outcome["count"] = json!(COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    outcome.to_string()
+}
+
+/// A pick's outcome for channelTabResult. `blocked`: the organization
+/// blocks the app, `error` says so.
+pub(crate) fn meeting_app_outcome(
+    chat: &str,
+    app: &str,
+    name: &str,
+    result: &anyhow::Result<api::tab_add::AppPick>,
+) -> serde_json::Value {
+    let tab = match result {
+        Ok(api::tab_add::AppPick::Tab(id)) => Some(id.as_str()),
+        _ => None,
+    };
+    json!({
+        "op": "meetingApp",
+        "conversation": chat,
+        "app": app,
+        "name": name,
+        "ok": result.is_ok(),
+        "open": tab.is_some(),
+        "tab": tab.unwrap_or_default(),
+        "blocked": result.as_ref().is_err_and(|e| e.is::<AppBlocked>()),
+        "error": result.as_ref().err().map(short_error).unwrap_or_default(),
+    })
 }
 
 /// The signed-in account, as teams-cli names it for a chat's tabs.
@@ -986,7 +1001,7 @@ impl qobject::AppHostBackend {
         // Only a channel has a channel's tabs (Posts, Shared, its own): a
         // load asked for a chat (the conversation switching from a channel
         // to a chat) would give the chat those.
-        if !(channel.ends_with("@thread.tacv2") || channel.ends_with("@thread.skype")) {
+        if !api::is_channel_thread(&channel) {
             return;
         }
         self.as_mut().rust_mut().channel_tabs_name = name.clone();
@@ -1980,6 +1995,7 @@ impl qobject::AppHostBackend {
             creator: String::new(),
             lie: false,
             meeting_side_panel: false,
+            set_up: false,
         };
         let tenant = teams_cli::config::Config::load()
             .ok()
@@ -2075,10 +2091,9 @@ impl qobject::AppHostBackend {
                     tracing::warn!("tab {op} failed: {e:#}");
                 }
                 let root = result.as_ref().map(|r| r.clone()).unwrap_or_default();
-                let outcome =
-                    json!({ "op": op, "tab": tab, "ok": result.is_ok(), "root": root }).to_string();
-                this.as_mut()
-                    .set_channel_tab_result(QString::from(outcome.as_str()));
+                this.as_mut().tell_tab_outcome(
+                    json!({ "op": op, "tab": tab, "ok": result.is_ok(), "root": root }),
+                );
                 this.as_mut().reload_tabs(&team, &channel);
             });
         });
@@ -2136,6 +2151,9 @@ impl qobject::AppHostBackend {
     /// Every tabs answer is written here: into its slot's property, only if
     /// its load is still that slot's latest (TabAnswers::take).
     fn put_tabs(mut self: Pin<&mut Self>, slot: TabSlot, ticket: u64, answer: TabAnswer) {
+        if !answer.is_for(&tab_account()) {
+            return;
+        }
         let Some(text) = self
             .as_mut()
             .rust_mut()
@@ -2156,9 +2174,18 @@ impl qobject::AppHostBackend {
 
     fn tabs_load_into(mut self: Pin<&mut Self>, chat_id: &QString, meeting: bool) {
         let chat = chat_id.to_string();
+        // (The call window asks here for a legacy channel's meeting too: its
+        // post isn't known there, so its thread's tabs are all it gets.)
+        let is_chat = if meeting {
+            !chat.ends_with("@thread.tacv2")
+        } else {
+            !chat_logic::is_channel_conversation(&chat, || {
+                serde_json::from_str(&chat::teams_json().to_string()).unwrap_or_default()
+            })
+        };
         // (The call window's answer changes with each load, the same tabs
         // again too: it shows them only once their answer comes.)
-        if meeting && !chat.ends_with("@thread.tacv2") {
+        if meeting && is_chat {
             self.as_mut().set_meeting_tabs_json(QString::from(
                 json!({ "channel": chat, "kind": "chat", "loading": true })
                     .to_string()
@@ -2168,7 +2195,7 @@ impl qobject::AppHostBackend {
         // A channel's tabs come from channel_tabs_load (with their moves and
         // conversations); a chat load racing it while the conversation
         // isn't yet known to be a channel must not replace them.
-        if chat.ends_with("@thread.tacv2") {
+        if !is_chat {
             return;
         }
         let slot = if meeting {
@@ -2185,7 +2212,7 @@ impl qobject::AppHostBackend {
             let early = {
                 let (qt, account, chat) = (qt.clone(), account.clone(), chat.clone());
                 move |tabs: Vec<api::tabs::Tab>| {
-                    let text = json!({ "channel": chat, "kind": "chat", "tabs": allowed_tabs(tabs) }).to_string();
+                    let text = chat_tabs_text(&chat, tabs, true);
                     let answer = TabAnswer {
                         account,
                         conversation: chat,
@@ -2200,7 +2227,7 @@ impl qobject::AppHostBackend {
             let _ = qt.queue(move |this| {
                 let failed = result.is_err();
                 let text = match result {
-                    Ok(tabs) => json!({ "channel": chat, "kind": "chat", "tabs": allowed_tabs(tabs) }).to_string(),
+                    Ok(tabs) => chat_tabs_text(&chat, tabs, false),
                     Err(e) => json!({ "channel": chat, "kind": "chat", "tabs": [], "error": short_error(&e) }).to_string(),
                 };
                 this.put_tabs(
@@ -2339,6 +2366,42 @@ impl qobject::AppHostBackend {
             }
             .await;
             let _ = qt.queue(move |mut this| this.as_mut().tab_added(&team, &conv, result));
+        });
+    }
+
+    pub fn open_meeting_app_tab(
+        self: Pin<&mut Self>,
+        conversation_id: &QString,
+        app_id: &QString,
+        app_name: &QString,
+    ) {
+        let (conv, app, name) = (
+            conversation_id.to_string(),
+            app_id.to_string(),
+            app_name.to_string(),
+        );
+        let session = teams_cli::auth::session();
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let policy = teams_cli::policy::current();
+            let Some(result) = picked_meeting_app(policy, session, &conv, &app, &name).await else {
+                return;
+            };
+            let _ = qt.queue(move |mut this| {
+                if teams_cli::auth::session() != session {
+                    return;
+                }
+                if let Err(e) = &result {
+                    // (A 1:1 call's chat id names both people: not in the log.)
+                    tracing::warn!(
+                        "open meeting app failed: {}",
+                        api::client::error_detail(e, 400)
+                    );
+                }
+                this.as_mut()
+                    .tell_tab_outcome(meeting_app_outcome(&conv, &app, &name, &result));
+                this.as_mut().reload_tabs("", &conv);
+            });
         });
     }
 
@@ -2550,7 +2613,7 @@ impl qobject::AppHostBackend {
                     match r {
                         Ok((url, share)) => json!({ "componentUrl": url, "shareId": share }).to_string(),
                         Err(e) => {
-                            tracing::warn!("changing the Loop component's link failed: {}", short_error(&e));
+                            tracing::warn!("changing the Loop component's link failed: {}", api::client::log_error(&e, 200));
                             json!({ "error": short_error(&e) }).to_string()
                         }
                     }
@@ -2678,7 +2741,7 @@ impl qobject::AppHostBackend {
                     Err(e) => json!({ "link": link, "error": short_error(&e) }),
                 };
                 this.as_mut()
-                    .set_page_link_json(QString::from(v.to_string().as_str()));
+                    .set_page_link_json(QString::from(numbered(v).as_str()));
             });
         });
     }
@@ -2704,6 +2767,11 @@ impl qobject::AppHostBackend {
         });
     }
 
+    /// Every outcome of a tab change goes to channelTabResult through here.
+    fn tell_tab_outcome(self: Pin<&mut Self>, outcome: serde_json::Value) {
+        self.set_channel_tab_result(QString::from(numbered(outcome).as_str()));
+    }
+
     /// A tab was added (another app's, a list or a page): the outcome to
     /// channelTabResult as op "add", and the tabs reload.
     pub(super) fn tab_added(
@@ -2715,16 +2783,13 @@ impl qobject::AppHostBackend {
         if let Err(e) = &result {
             tracing::warn!("add tab failed: {e:#}");
         }
-        let outcome = json!({
+        self.as_mut().tell_tab_outcome(json!({
             "op": "add",
             "conversation": conv,
             "tab": result.as_ref().map(|t| t.clone()).unwrap_or_default(),
             "ok": result.is_ok(),
             "error": result.as_ref().err().map(short_error).unwrap_or_default(),
-        })
-        .to_string();
-        self.as_mut()
-            .set_channel_tab_result(QString::from(outcome.as_str()));
+        }));
         self.as_mut().reload_tabs(team, conv);
     }
 
@@ -2753,16 +2818,13 @@ impl qobject::AppHostBackend {
                 if let Err(e) = &result {
                     tracing::warn!("add tab failed: {e:#}");
                 }
-                let outcome = json!({
+                this.as_mut().tell_tab_outcome(json!({
                     "op": "add",
                     "conversation": conv,
                     "tab": result.as_ref().map(|t| t.clone()).unwrap_or_default(),
                     "name": name.trim(),
                     "ok": result.is_ok(),
-                })
-                .to_string();
-                this.as_mut()
-                    .set_channel_tab_result(QString::from(outcome.as_str()));
+                }));
                 this.as_mut().reload_tabs(&team, &conv);
             });
         });
@@ -2777,5 +2839,134 @@ impl qobject::AppHostBackend {
             "channelMeetingPanel" => api::store_content::IcKind::TabChannelMeetingPanel,
             _ => api::store_content::IcKind::TabChat,
         }
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod tests {
+    use super::*;
+    use api::tab_add::AppPick;
+    use teams_cli::policy::Policy;
+    use teams_cli::test_support::MockServer;
+
+    const CHAT_SVC: &str = "https://amer.ng.msg.teams.microsoft.com";
+    const MT: &str = "https://teams.microsoft.com/api/mt/amer";
+
+    /// A meeting's chat without tabs, that takes one.
+    fn serve_chat(server: &MockServer, chat: &str) {
+        server.mint_tokens();
+        let seg = api::path_segment(chat);
+        server.json(
+            "GET",
+            &format!("{CHAT_SVC}/v1/threads/{seg}"),
+            200,
+            json!({"id": chat, "properties": {"threadType": "meeting"}}),
+        );
+        let url = format!("{MT}/beta/chats/{seg}/tabs");
+        server.json("GET", &url, 200, json!({"value": []}));
+        server.json("POST", &url, 201, json!({"value": {"id": "t-new"}}));
+    }
+
+    #[tokio::test]
+    async fn a_blocked_meeting_app_or_another_sign_in_sends_nothing() {
+        let server = MockServer::start();
+        let _client = server.sign_in();
+        let chat = "19:meeting_deskpick@thread.v2";
+        serve_chat(&server, chat);
+        let session = teams_cli::auth::session();
+        let blocked = Policy {
+            blocked_apps: Some(vec!["blocked-app-1092".into()]),
+            ..Default::default()
+        };
+        let answer = picked_meeting_app(&blocked, session, chat, "Blocked-App-1092", "B")
+            .await
+            .expect("says so");
+        assert!(answer.is_err());
+        assert!(server.requests().is_empty());
+        // (Known from a failed add by its outcome: its words are shown.)
+        let said = meeting_app_outcome(chat, "a", "A", &answer);
+        assert_eq!(said["blocked"], true);
+        assert_eq!(said["error"], "This app is blocked by your organization.");
+        // Picked in another sign-in: nothing sent, nothing said.
+        let old = session.wrapping_add(1);
+        assert!(
+            picked_meeting_app(&blocked, old, chat, "fine-app-1092", "F")
+                .await
+                .is_none()
+        );
+        assert!(server.requests().is_empty());
+        // The same app and policy otherwise: added, and a second pick
+        // meanwhile has no answer of its own.
+        let (first, second) = tokio::join!(
+            picked_meeting_app(&blocked, session, chat, "fine-app-1092", "F"),
+            picked_meeting_app(&blocked, session, chat, "fine-app-1092", "F"),
+        );
+        assert_eq!(first.unwrap().unwrap(), AppPick::Tab("t-new".into()));
+        assert!(second.is_none());
+    }
+
+    #[test]
+    fn a_picks_outcome_says_whether_there_is_a_tab_to_open() {
+        let out = |r| meeting_app_outcome("c", "a", "A", &r);
+        assert_eq!(
+            out(Ok(AppPick::Tab("t".into()))),
+            json!({"op": "meetingApp", "conversation": "c", "app": "a", "name": "A",
+                   "ok": true, "open": true, "tab": "t", "blocked": false, "error": ""})
+        );
+        // Taken without an id: it opens all the same.
+        assert_eq!(out(Ok(AppPick::Tab(String::new())))["open"], true);
+        let nothing = out(Ok(AppPick::Nothing));
+        assert_eq!(
+            (&nothing["ok"], &nothing["open"]),
+            (&json!(true), &json!(false))
+        );
+        let f = out(Err(anyhow::anyhow!("no")));
+        assert_eq!(
+            (&f["ok"], &f["open"], &f["blocked"], &f["error"]),
+            (&json!(false), &json!(false), &json!(false), &json!("no"))
+        );
+    }
+
+    // Its dialog waits for channelTabResult to change: the same failure
+    // twice left it saving until it was closed (TASK-1329).
+    #[test]
+    fn the_same_failure_twice_is_two_answers() {
+        let failure = json!({"op": "rename", "tab": "t", "ok": false, "root": ""});
+        let (first, second) = (numbered(failure.clone()), numbered(failure.clone()));
+        assert_ne!(first, second);
+        for told in [first, second] {
+            let mut told: serde_json::Value = serde_json::from_str(&told).unwrap();
+            assert!(told.as_object_mut().unwrap().remove("count").is_some());
+            assert_eq!(told, failure);
+        }
+        // Whatever sets the two properties goes through the number.
+        let source = include_str!("backend_app_host.rs");
+        for (set, by) in [
+            (concat!("set_channel_tab_", "result("), "numbered(outcome)"),
+            (concat!("set_page_link_", "json("), "numbered(v)"),
+        ] {
+            let told: Vec<&str> = source.split(set).skip(1).collect();
+            assert_eq!(told.len(), 1, "{set}");
+            assert!(told[0].starts_with(&format!("QString::from({by}")), "{set}");
+        }
+    }
+
+    #[test]
+    fn an_early_tabs_answer_says_so_and_an_answer_is_its_accounts() {
+        let read = |early| -> serde_json::Value {
+            serde_json::from_str(&chat_tabs_text("19:x@thread.v2", Vec::new(), early)).unwrap()
+        };
+        assert_eq!(read(true)["early"], true);
+        assert_eq!(read(false).get("early"), None);
+        assert_eq!(read(false)["channel"], "19:x@thread.v2");
+        let answer = TabAnswer {
+            account: "t/one".into(),
+            conversation: String::new(),
+            early: false,
+            failed: false,
+            text: String::new(),
+        };
+        assert!(answer.is_for("t/one") && !answer.is_for("t/two"));
     }
 }

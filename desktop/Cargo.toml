@@ -67,6 +67,8 @@ test-harness = ["teams-cli/dev-hooks", "dep:openssl"]
 
 [build-dependencies]
 cxx-qt-build = "0.10"
+# src/userns_check.c (TASK-1215); the version cxx-qt-build already builds.
+cc = "1.0.100"
 
 [dev-dependencies]
 # The engine's local HTTPS test server and signed-in test configuration

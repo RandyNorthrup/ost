@@ -59,14 +59,14 @@ Popup {
     function start(k, name) { kind = k; teamName = name; checked = false; open() }
 
     anchors.centerIn: Overlay.overlay
-    modal: true; width: 600
+    modal: true; focus: true; width: 600
     height: buttonsBottom + 52
     // Where the buttons end, once what it shows is made.
     property real buttonsBottom: 0
     topPadding: 20; leftPadding: 30.7; rightPadding: 30.7; bottomPadding: 32
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
-    Overlay.modal: Rectangle { color: dlg.th.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5)) }
+    Overlay.modal: Rectangle { color: dlg.th.dialogScrim }
     // What it shows, made when it first opens (TASK-0492).
     Loader {
         id: inside

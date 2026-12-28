@@ -318,6 +318,7 @@ Popup {
                         x: -5; width: parent.width + 10; y: 4; height: 1
                         color: pop.th.divider
                     }
+                    // ink: a heading isn't on the row's face (that is the item's)
                     Text {
                         id: head
                         visible: row.modelData.kind === "header"

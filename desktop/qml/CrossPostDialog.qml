@@ -30,7 +30,7 @@ Popup {
     parent: Overlay.overlay
     modal: true; focus: true
     closePolicy: Popup.CloseOnEscape
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    Overlay.modal: Rectangle { color: root.th.dialogScrim }
     x: Math.round((parent.width - width) / 2)
     y: Math.round(Math.max(8, (parent.height - height) / 2))
     width: 600; height: 621.3
@@ -126,6 +126,7 @@ Popup {
                         readonly property bool ticked: own || root.selected.indexOf(cid) >= 0
                         width: list.width; height: isTeam ? 40 : 32
                         Rectangle {
+                            id: rowFill
                             anchors.fill: parent
                             color: rowHover.hovered && !row.own ? root.th.rowHover : "transparent"
                         }
@@ -145,13 +146,13 @@ Popup {
                             text: row.isTeam ? row.modelData.team.name : root.channelName(row.modelData.channel) + (row.own ? " " + qsTr("(Source)") : "")
                             font.family: root.th.font; font.pixelSize: 14
                             lineHeight: 20; lineHeightMode: Text.FixedHeight
-                            color: row.own ? root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : row.isTeam ? root.th.textStrong : root.th.text
+                            color: root.th.onFill(rowFill, row.own ? root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : row.isTeam ? root.th.textStrong : root.th.text)
                         }
                         FluentIcon {
                             visible: row.isTeam
                             x: label.x + label.width; anchors.verticalCenter: parent.verticalCenter; size: 20
                             name: root.open_[row.modelData.team.id] ? "chevron-up-20" : "chevron-down-20"
-                            color: root.th.textStrong
+                            color: root.th.onFill(rowFill, root.th.textStrong)
                         }
                         Rectangle {
                             id: box
@@ -160,7 +161,7 @@ Popup {
                             width: 16; height: 16; radius: 2
                             color: row.own ? "transparent" : row.ticked ? root.th.brandFill : "transparent"
                             border.width: 0.67
-                            border.color: row.own ? root.th.pick("#E0E0E0", "#3D3D3D", "#3FF23F") : row.ticked ? root.th.brandFill : root.th.textStrong
+                            border.color: row.own ? root.th.pick("#E0E0E0", "#3D3D3D", "#3FF23F") : root.th.onFill(rowFill, row.ticked ? root.th.brandFill : root.th.textStrong)
                             FluentIcon {
                                 visible: row.ticked
                                 anchors.centerIn: parent; size: 12; name: "checkmark-12"

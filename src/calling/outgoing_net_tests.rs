@@ -1165,6 +1165,8 @@ async fn participants_come_back_in_roster_form() {
         ] }),
     );
     let people = call().participants().await.unwrap();
+    // (A list doesn't say whose identity a meeting hides: TASK-0901.)
+    assert!(people.iter().all(|p| p.listed_only && !p.identity_masked));
     let mut names: Vec<(String, String)> = people.into_iter().map(|p| (p.id, p.name)).collect();
     names.sort();
     assert_eq!(
@@ -1423,14 +1425,87 @@ async fn admission_takes_the_meetings_links_and_names_its_chat() {
     // Links the update leaves out are kept where Teams keeps them...
     assert_eq!(c.metadata_link, Some(l("updateEndpointMetadata")));
     assert_eq!(c.group_links.0, Some(l("joinMeetingGroup")));
-    // ...and the endpoint state starts over on the new link.
+    // ...and the endpoint state's numbers go on, on the new link.
     let (link, seq) = c.endpoint_state.as_ref().unwrap();
     assert_eq!(link, &format!("{conv2}/endpointState2/"));
-    assert_eq!(seq.load(std::sync::atomic::Ordering::Relaxed), 0);
+    assert_eq!(seq.load(std::sync::atomic::Ordering::Relaxed), 7);
     // A named meeting chat isn't renamed.
     let mut c = call();
     c.admit_from_lobby(&admission(conv2));
     assert_eq!(c.thread(), "19:meeting_abc@thread.v2");
+}
+
+/// What the meeting was told of our mute on `link`: each state's number
+/// and whether it said muted.
+fn mutes_told(server: &MockServer, link: &str) -> Vec<(u64, bool)> {
+    let told = |r: &Request| {
+        let s = r.json()["endpointState"].clone();
+        let n = s["endpointStateSequenceNumber"].as_u64().unwrap();
+        (n, s["state"]["isMuted"].as_bool().unwrap())
+    };
+    server.requests_to(link).iter().map(told).collect()
+}
+
+// TASK-1320: Teams numbers a call's mute states from its start to its end.
+// Counted from 0 again on admission, the first ones told in the meeting
+// repeat numbers the lobby used, and the others can keep the lobby's mute.
+#[tokio::test]
+async fn muted_in_the_lobby_and_let_in_an_unmute_has_a_number_not_used_before() {
+    let server = server();
+    let mut c = call();
+    c.in_lobby = true;
+    c.publish_mute(false).await.unwrap();
+    c.publish_mute(true).await.unwrap();
+    let lobby = l("updateEndpointState");
+    assert_eq!(mutes_told(&server, &lobby), [(1, false), (2, true)]);
+
+    c.admit_from_lobby(&admission(CONV));
+    // The admission tells the mute that holds, then the person unmutes.
+    c.publish_mute(true).await.unwrap();
+    c.publish_mute(false).await.unwrap();
+    let meeting = format!("{CONV}/endpointState2/");
+    assert_eq!(mutes_told(&server, &meeting), [(3, true), (4, false)]);
+    assert_eq!(mutes_told(&server, &lobby).len(), 2, "the lobby's link");
+}
+
+#[tokio::test]
+async fn unmuted_in_the_lobby_and_let_in_a_mute_has_a_number_not_used_before() {
+    let server = server();
+    let mut c = call();
+    c.in_lobby = true;
+    c.publish_mute(false).await.unwrap();
+
+    c.admit_from_lobby(&admission(CONV));
+    c.publish_mute(false).await.unwrap();
+    c.publish_mute(true).await.unwrap();
+    let meeting = format!("{CONV}/endpointState2/");
+    assert_eq!(mutes_told(&server, &meeting), [(2, false), (3, true)]);
+}
+
+#[tokio::test]
+async fn an_admission_without_an_endpoint_state_link_keeps_the_link_and_the_number() {
+    let server = server();
+    let mut c = call();
+    c.in_lobby = true;
+    c.publish_mute(true).await.unwrap();
+
+    let mut update = admission(CONV);
+    let links = update["links"].as_object_mut().unwrap();
+    assert!(links.remove("updateEndpointState").is_some());
+    c.admit_from_lobby(&update);
+    c.publish_mute(false).await.unwrap();
+    let lobby = l("updateEndpointState");
+    assert_eq!(mutes_told(&server, &lobby), [(1, true), (2, false)]);
+
+    // A lobby that gave no link: the meeting's is the first.
+    let mut c = call();
+    c.in_lobby = true;
+    c.endpoint_state = None;
+    c.publish_mute(true).await.unwrap();
+    c.admit_from_lobby(&admission(CONV));
+    c.publish_mute(true).await.unwrap();
+    let meeting = format!("{CONV}/endpointState2/");
+    assert_eq!(mutes_told(&server, &meeting), [(1, true)]);
 }
 
 #[tokio::test]
@@ -1447,6 +1522,7 @@ async fn a_description_refused_while_the_leg_moves_goes_to_the_new_leg() {
     let new_descriptions = format!("{LEG}/descriptions2/");
     let moved = c.retarget(LegLinks {
         call_leg: leg("callLeg2"),
+        keep_alive_secs: None,
         hold: Some(leg("hold2")),
         transfer: Some(leg("transfer2")),
         replacement: Some(leg("replace2")),
@@ -1468,6 +1544,7 @@ async fn a_description_refused_while_the_leg_moves_goes_to_the_new_leg() {
     // A second move owes nothing (nothing of ours is sending).
     assert!(!c.retarget(LegLinks {
         call_leg: leg("callLeg3"),
+        keep_alive_secs: None,
         hold: None,
         transfer: None,
         replacement: None,
@@ -2781,6 +2858,7 @@ fn kept(leave_link: Option<String>, controller: &str) -> KeptConversation {
         me: me(),
         http: crate::auth::token_hosts::http_client(),
         key: crate::calling::call_account::CallKey::for_tests("test-skype"),
+        links: Default::default(),
     }
 }
 
@@ -2889,6 +2967,51 @@ async fn a_1to1_chat_id_names_the_callee_while_the_chat_service_throttles() {
     let twice = format!("19:{ME_OID}_{ME_OID}@unq.gbl.spaces");
     assert_eq!(thread_callee(&twice).await.unwrap(), "8:orgid:c");
     assert_eq!(server.requests_to(threads).len(), 1);
+}
+
+/// TASK-1142 #2: an id that isn't a 1:1's own (a group chat's, and a 1:1
+/// whose id is a thread's) still asks the chat service for its members. A
+/// throttled read that asks for a longer wait than a call waits out (the
+/// 180 s seen live) ends the call with that reason: one request, no
+/// second try, and nobody is rung.
+#[tokio::test]
+async fn a_throttled_member_read_ends_a_group_chats_call_with_its_reason() {
+    let threads = "https://amer.ng.msg.teams.microsoft.com/v1/threads/";
+    for thread in [
+        "19:outgoingtestthrottledgroup@thread.v2",
+        "19:uni01_outgoingtestthrottled@thread.v2",
+    ] {
+        // (A server each: the first 429 holds the chat service's next
+        // reads, on its own server only.)
+        let server = MockServer::start();
+        server.sign_in();
+        server.on("GET", threads, |_| {
+            Reply::json(
+                429,
+                json!({ "errorCode": 429, "message": "API calls quota exceeded!" }),
+            )
+            .header("retry-after", "180")
+        });
+        let e = err_text(thread_callee(thread).await);
+        assert!(e.contains("HTTP 429"), "{thread}: {e}");
+        let read = only(&server, threads);
+        let id = thread.replace(':', "%3A").replace('@', "%40");
+        assert!(read.path().ends_with(&id), "{thread}: {}", read.path());
+        assert_eq!(server.requests().len(), 1, "{:?}", server.requests());
+    }
+
+    // The call itself, placed without a callee: it ends with the read's
+    // reason, and no invitation goes out.
+    let server = MockServer::start();
+    server.sign_in();
+    server.on("GET", threads, |_| {
+        Reply::json(429, json!({})).header("retry-after", "180")
+    });
+    let (_cancel, cancelled) = tokio::sync::oneshot::channel();
+    let group = "19:outgoingtestthrottledcall@thread.v2";
+    let e = err_text(place_call(group, "", false, cancelled).await);
+    assert!(e.contains("HTTP 429"), "{e}");
+    assert_eq!(server.requests().len(), 1, "{:?}", server.requests());
 }
 
 /// A signed-in user whose region names the conversation service.
@@ -3002,6 +3125,45 @@ async fn leaving_a_call_waiting_for_the_push_channel_stops_it() {
     assert!(started.elapsed() >= std::time::Duration::from_millis(100));
     assert!(started.elapsed() < crate::trouter::ENDPOINT_WAIT);
     assert!(server.requests_to("https://api.flightproxy").is_empty());
+}
+
+/// A placed call from its request to its answer (one without media, so
+/// nothing connects): its leg and its conversation are kept alive from then
+/// on (TASK-1042, TASK-1043).
+#[tokio::test]
+async fn a_placed_calls_leg_and_conversation_are_kept_alive_once_answered() {
+    let server = MockServer::start();
+    with_conversation_service(&server);
+    crate::trouter::test_endpoint::set(Some((NEW_SESSION.into(), NEW_EP.into())));
+    let tag = "5a1d0c0f0e2b";
+    let answer = json!({ "callAgentPath": "call/callAcceptance/", "callTag": tag,
+        "body": { "callAcceptance": {
+            "links": { "callLeg": leg("callLeg"), "end": leg("end") },
+            "callKeepAliveInterval": 600,
+        } } })
+    .to_string();
+    // The callee answers while the service still answers the request.
+    let epconv = "https://api.flightproxy.teams.microsoft.com/api/v2/epconv";
+    server.on("POST", epconv, move |_| {
+        crate::event_hub::publish(EventKind::Call, answer.clone());
+        let links = json!({ "notificationLinks": l("notificationLinks"), "leave": l("leave") });
+        Reply::json(
+            201,
+            json!({ "conversationController": CONV, "links": links }),
+        )
+    });
+    let placed = tokio::time::Instant::now();
+    let c = place_call_tagged("19:a_b@unq.gbl.spaces", "8:orgid:b", tag, never()).await;
+    let c = c.expect("answered");
+    crate::trouter::test_endpoint::set(None);
+    let answered = tokio::time::Instant::now();
+    let goes = |due: Option<tokio::time::Instant>, least: u64, most: u64| {
+        let secs = std::time::Duration::from_secs;
+        due.is_some_and(|at| at >= placed + secs(least) && at <= answered + secs(most))
+    };
+    assert!(goes(c.leg.next_keep_alive(), 540, 540), "the leg's");
+    let conversations = c.conversation.next_keep_alive();
+    assert!(goes(conversations, 2160, 2430), "the conversation's");
 }
 
 #[tokio::test]
@@ -3758,4 +3920,113 @@ async fn a_placed_calls_no_audio_hands_a_shut_mic_to_the_call_after_it() {
              {theirs}, hold counts {hold_counts}): the mic handed on"
         );
     }
+}
+
+// --- The leg's callbacks (TASK-1042) --------------------------------------
+
+#[tokio::test]
+async fn a_new_trouter_address_has_the_leg_take_the_calls_callbacks_there() {
+    let server = server();
+    let c = call();
+    crate::trouter::test_endpoint::set(Some((NEW_SESSION.into(), NEW_EP.into())));
+    assert!(c.leg_behind_live_session());
+    let update = c.leg_update_for(NEW_SESSION, NEW_EP).expect("an update");
+    assert!(!c.leg_behind_live_session(), "asked once per address");
+    crate::trouter::test_endpoint::set(None);
+    update.send().await.unwrap();
+    let req = only(&server, &leg("callLeg"));
+    assert_eq!(req.method, "POST");
+    assert_eq!(req.header("x-skypetoken"), Some("test-skype"));
+    let told = &req.json()["callParticipantUpdate"];
+    assert_eq!(told["links"]["end"], new_cb("call/end/"));
+    assert_eq!(
+        told["links"]["mediaRenegotiation"],
+        new_cb("call/mediaRenegotiation/")
+    );
+    assert!(told["links"].get("holdCompletion").is_none());
+    assert_eq!(
+        told["clientContentForMediaController"],
+        json!({
+            "controlVideoStreaming": new_cb("call/controlVideoStreaming/"),
+            "csrcInfo": new_cb("call/csrcInfo/"),
+            "dominantSpeakerInfo": new_cb("call/dominantSpeakerInfo/"),
+        })
+    );
+}
+
+/// The address changes while a hold is out: its completion's callback was
+/// given at the old one, so the leg is told of it too.
+#[tokio::test]
+async fn a_hold_that_is_out_has_its_completion_moved_too() {
+    let server = server();
+    server.json(
+        "POST",
+        &leg("hold"),
+        200,
+        json!({ "links": { "resume": leg("resume") } }),
+    );
+    let mut c = call();
+    let _ = c.hold(true).await;
+    let update = c.leg_update_for(NEW_SESSION, NEW_EP).expect("an update");
+    assert_eq!(
+        update.body()["callParticipantUpdate"]["links"]["holdCompletion"],
+        new_cb("call/holdCompletion/")
+    );
+}
+
+#[tokio::test]
+async fn a_moved_leg_is_told_when_the_old_one_wasnt() {
+    let server = server();
+    let mut c = call();
+    let old = c.leg_update_for(NEW_SESSION, NEW_EP).expect("an update");
+    // The call moves first. (One without a leg keeps this one, and so does
+    // a redirection: Teams 26334 reads none.)
+    let event = |path: &str, links: Value| {
+        json!({ "callAgentPath": path, "body": { "links": links, "callKeepAliveInterval": 120 } })
+            .to_string()
+    };
+    let ack = "call/mediaAcknowledgement/";
+    let to = json!({ "callLeg": leg("callLeg2") });
+    assert!(leg_retarget(&event(ack, json!({ "hold": leg("h") }))).is_none());
+    assert!(leg_retarget(&event("call/redirection/", to.clone())).is_none());
+    let links = leg_retarget(&event(ack, to)).unwrap();
+    assert_eq!(links.keep_alive_secs, Some(120));
+    c.retarget(links);
+    assert!(old.send().await.is_err());
+    let update = c.leg_update_for(NEW_SESSION, NEW_EP).expect("an update");
+    update.send().await.unwrap();
+    only(&server, &leg("callLeg2"));
+    assert!(server.requests_to(&leg("callLeg")).is_empty());
+}
+
+/// A request that got no answer says so without its link (the retry at a
+/// new push address logs the whole error).
+#[tokio::test]
+async fn a_conversation_request_without_an_answer_doesnt_name_its_link() {
+    let server = server();
+    server.on("POST", &l("notificationLinks"), |_| Reply::hang_up());
+    let c = call();
+    let update = c.links_update_here().expect("an update");
+    let e = update.send().await.unwrap_err();
+    let text = format!("{e:#}");
+    assert!(text.contains("failed to send"), "{text}");
+    assert!(!text.contains("https:"), "{text}");
+}
+
+/// Let in from the lobby: the keep-alive goes to the meeting's conversation.
+#[tokio::test]
+async fn the_keep_alive_follows_the_conversation_out_of_the_lobby() {
+    let server = server();
+    let mut c = call();
+    let lobby = c.links_update_here().expect("an update");
+    let conv2 = format!("{CONV}/meeting2");
+    let mut admitted = admission(&conv2);
+    let there = format!("{conv2}/notificationLinks2/");
+    admitted["links"]["notificationLinks"] = there.clone().into();
+    c.admit_from_lobby(&admitted);
+    assert!(lobby.send().await.is_err());
+    let lobbys = server.requests_to(&l("notificationLinks"));
+    assert!(lobbys.is_empty(), "the lobby's isn't in use now");
+    c.links_update_here().unwrap().send().await.unwrap();
+    only(&server, &there);
 }

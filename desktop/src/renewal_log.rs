@@ -40,6 +40,32 @@ pub(crate) enum Stage {
     Redeem,
 }
 
+/// What follows a silent renewal whose answer or redeem failed
+/// (TASK-1188). A personal account with its refresh token carries on with
+/// it, as before. Otherwise only an error that says the user is needed
+/// ([`needs_user`]) refuses the sign-in (the sign-in page, after the
+/// refusal's restart). Any other error (an answer that isn't this
+/// sign-in's, a service that is busy, a redeem that timed out or found no
+/// network) keeps the sign-in, and the next ten-minute check tries again,
+/// as for a page that never answered: being offline never signs anybody
+/// out (TASK-1123).
+pub(crate) fn after_failed_renewal(needs_user: bool, keeps_refresh_token: bool) -> Then {
+    if keeps_refresh_token {
+        Then::KeepsRefreshToken
+    } else if needs_user {
+        Then::SignInPage
+    } else {
+        Then::TriesAgain
+    }
+}
+
+/// Whether a renewal's error says the user is needed: the errors that end
+/// a browser sign-in (`spa::needs_renewal`), and `consent_required`, which
+/// MSAL counts as interaction required too.
+pub(crate) fn needs_user(err: &anyhow::Error) -> bool {
+    teams_cli::auth::spa::needs_renewal(err) || format!("{err:#}").contains("consent_required")
+}
+
 pub(crate) fn start_line(why: Why) -> &'static str {
     match why {
         Why::EndsSoon => "silent sign-in renewal started (the refresh token ends soon)",
@@ -171,6 +197,10 @@ impl Renewal {
             return None;
         }
         self.page_open = false;
+        self.why
+    }
+    /// Why the last attempt started.
+    pub(crate) fn why(&self) -> Option<Why> {
         self.why
     }
     pub(crate) fn under_way(&self) -> bool {

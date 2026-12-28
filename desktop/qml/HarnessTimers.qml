@@ -62,7 +62,7 @@ QtObject {
             Qt.exit(failed.length ? 1 : 0)
         } else if (failed.length) {
             // This run's own mode didn't load: it ends now, not at its time
-            // limit (TASK-1136); 7 is main.rs's LOAD_FAILED_STATUS.
+            // limit (TASK-1136); 7 is load_failure.rs's STATUS.
             console.warn("HARNESS-MODES FAILED", failed.join(" "), "(the error above); quitting")
             Qt.exit(7)
         }
@@ -205,7 +205,8 @@ QtObject {
     // acceptcontrol | deny | give <source> | takeback | control <name> |
     // appsearch <text> | meetnow [subject] | joinmeetnow [subject] |
     // shot <name> | js <expression> | rxshots <name> | hand | mic |
-    // tone <n> | layout <name> | videosfirst on|off | react <name>. Logs
+    // tone <n> | layout <name> | videosfirst on|off | react <name> |
+    // refusesession. Logs
     // "RC" lines, and the call's give / take control state as it changes.
     readonly property string rcCommands: (Qt.application.arguments.find(a => a.startsWith("--rc-commands=")) || "").slice(14)
     readonly property string tlCommands: (Qt.application.arguments.find(a => a.startsWith("--tl-commands=")) || "").slice(14)
@@ -284,6 +285,9 @@ QtObject {
         else if (cmd === "layout") callWindow.layout = arg
         else if (cmd === "videosfirst") callWindow.videosFirst = arg === "on"
         else if (cmd === "react") callWindow.sendReaction(arg)
+        // refusesession (TASK-1188): the account's sign-in ends as a refused
+        // refresh token ends it; logs whether it did.
+        else if (cmd === "refusesession") console.warn("RC refusesession", backend.harnessRefuseSession())
         // watch <backend> <signal>[,<signal>...]: log each time one of
         // those signals of a backend (its QML id) is emitted, as "RC signal
         // <backend>.<signal> <its arguments as JSON>", for as long as the app

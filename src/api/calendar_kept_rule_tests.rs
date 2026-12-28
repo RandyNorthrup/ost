@@ -1552,3 +1552,160 @@ fn a_series_as_the_form_sends_it_goes_or_is_refused() {
         }
     }
 }
+
+/// A channel meeting's words for its kept repeat (TASK-1038) are those of
+/// the rule its save sends through the middle tier, not Outlook's: a series
+/// every two years with its Until set keeps every two years there and ends
+/// on the new date, where Outlook's path keeps nothing and its words stay
+/// the rule as read. A relative rule with a new count says the same on both
+/// paths; where the middle tier refuses, the rule as read.
+#[test]
+fn a_channel_meeting_says_the_rule_the_middle_tier_sends() {
+    let pst = jiff::tz::TimeZone::fixed(jiff::tz::offset(-8));
+    let start: jiff::Timestamp = "2027-01-04T18:00:00Z".parse().unwrap();
+    let said = |r: serde_json::Value| {
+        crate::calling::meeting_info::recurrence_text(&r, start, &pst).unwrap()
+    };
+    let every_2_years = json!({
+        "pattern": {"type": "absoluteYearly", "interval": 2, "month": 1, "dayOfMonth": 4,
+                    "firstDayOfWeek": "sunday", "index": "first", "daysOfWeek": []},
+        "range": {"type": "noEnd", "startDate": "2027-01-04", "endDate": "0001-01-01",
+                  "recurrenceTimeZone": "Pacific Standard Time", "numberOfOccurrences": 0}
+    });
+    let until_june = json!({
+        "pattern": {"patternType": 5, "yearly": {"interval": 2, "month": 1, "dayOfMonth": 4}},
+        "range": {"startDate": "2027-01-04T00:00:00-08:00", "endDate": "2035-06-29T00:00:00-08:00"}
+    });
+    let until = [false, true, false];
+    let mt = kept_repeat_text_mt(&every_2_years, &until_june, until, start, &pst).unwrap();
+    assert_eq!(
+        mt,
+        said(json!({"pattern": every_2_years["pattern"],
+                    "range": {"type": "endDate", "startDate": "2027-01-04", "endDate": "2035-06-29"}}))
+    );
+    assert!(mt.contains("June 29"), "{mt}");
+    let outlook = kept_repeat_text(&every_2_years, &until_june, until, start, &pst).unwrap();
+    assert_eq!(
+        outlook,
+        said(every_2_years.clone()),
+        "Outlook's path keeps nothing"
+    );
+    assert!(!outlook.contains("June 29"), "{outlook}");
+
+    // The fourth Thursday, every two months: the same words on both paths.
+    let fourth = json!({
+        "pattern": {"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["thursday"], "index": "fourth"},
+        "range": {"type": "noEnd", "startDate": "2026-12-24"}
+    });
+    let two_months = json!({
+        "pattern": {"patternType": 3, "monthly": {"interval": 2, "dayOfMonth": 24}},
+        "range": {"startDate": "2026-12-24T00:00:00-08:00"}
+    });
+    let interval = [true, false, false];
+    let mt = kept_repeat_text_mt(&fourth, &two_months, interval, start, &pst).unwrap();
+    assert_eq!(
+        mt,
+        kept_repeat_text(&fourth, &two_months, interval, start, &pst).unwrap()
+    );
+    assert!(
+        mt.contains("every other month") && mt.contains("Fourth Thursday"),
+        "{mt}"
+    );
+
+    // A pattern the middle tier can't write the count into: the rule as read.
+    let no_count = json!({"pattern": {"type": "relativeMonthly", "daysOfWeek": ["thursday"], "index": "fourth"},
+                          "range": {"type": "noEnd", "startDate": "2026-12-24"}});
+    assert_eq!(
+        kept_repeat_text_mt(&no_count, &two_months, interval, start, &pst).unwrap(),
+        said(no_count.clone())
+    );
+}
+
+/// A series that already repeats every two years (made in Outlook or
+/// through Graph; Teams' form has no number for a yearly repeat) keeps
+/// that when it is edited, wherever it lives. Outlook's UpdateCalendarEvent
+/// has no interval for a yearly repeat, so there an edit of its repeat
+/// sends nothing and says so; an edit that leaves the repeat alone sends
+/// no Recurrence. The middle tier (a team's, a personal account's) keeps
+/// the series' own interval unless the count itself was changed.
+#[test]
+fn a_series_every_two_years_keeps_it_when_edited() {
+    let every_2_years = json!({
+        "pattern": {"type": "absoluteYearly", "interval": 2, "month": 1, "dayOfMonth": 4,
+                    "firstDayOfWeek": "sunday", "index": "first", "daysOfWeek": []},
+        "range": {"type": "noEnd", "startDate": "2027-01-04", "endDate": "0001-01-01",
+                  "recurrenceTimeZone": "Pacific Standard Time", "numberOfOccurrences": 0}
+    });
+    // The form's reading of it: every `interval` years on January 4, until `end`.
+    let yearly = |interval: u64, end: Option<&str>| {
+        json!({"pattern": {"patternType": 5, "yearly": {"interval": interval, "month": 1, "dayOfMonth": 4}},
+               "range": {"startDate": "2027-01-04T00:00:00-08:00", "endDate": end}})
+    };
+    let m = master(every_2_years);
+    // Your calendar: Until set, the dates moved, or (as Teams' form would
+    // leave it) the number gone: nothing is sent, never every year.
+    for (f, marks) in [
+        (yearly(2, Some("2035-01-04T00:00:00-08:00")), UNTIL),
+        (yearly(2, None), AS_READ),
+        (yearly(1, None), AS_READ),
+    ] {
+        let e = update_event_request("M/1=", &m, &edited(f, marks), "Pacific Standard Time")
+            .expect_err("sent")
+            .to_string();
+        assert_eq!(e, KEPT_REPEAT_REFUSED);
+    }
+    // Only its title changed: no Recurrence goes.
+    let mut f = edited(yearly(2, None), AS_READ);
+    f.recurrence_changed = false;
+    f.subject = "Plan B".into();
+    let r = update_event_request("M/1=", &m, &f, "Pacific Standard Time").unwrap();
+    assert_eq!(sent_recurrence(&r), serde_json::Value::Null);
+
+    // A team's series: Until set, or the form's year without a number,
+    // keeps every two years.
+    let pattern = json!({"type": "AbsoluteYearly", "interval": 2, "month": 1, "dayOfMonth": 4});
+    let range = json!({"type": "NoEnd", "startDate": "2027-01-04T00:00:00-08:00"});
+    let form = |m: Marks| MeetingForm {
+        online: true,
+        recurrence_changed: true,
+        recurrence_kept: m.kept,
+        recurrence_range_set: m.range_set,
+        recurrence_interval_set: m.interval_set,
+        ..Default::default()
+    };
+    for (f, marks) in [
+        (yearly(2, Some("2035-01-04T00:00:00-08:00")), UNTIL),
+        (yearly(1, None), AS_READ),
+    ] {
+        let mut ev = json!({"subject": "Plan", "location": "Microsoft Teams Meeting", "attendees": [],
+                            "eventType": "RecurringMaster",
+                            "eventRecurrencePattern": pattern, "eventRecurrenceRange": range});
+        let changes = json!({
+            "subject": "Plan", "startTime": "2027-01-04T10:00:00-08:00", "endTime": "2027-01-04T10:30:00-08:00",
+            "eventRecurrencePattern": f["pattern"], "eventRecurrenceRange": f["range"], "attendees": [],
+        });
+        team_event_changes(&mut ev, &changes, &form(marks), "team@example.test").unwrap();
+        assert_eq!(ev["eventRecurrencePattern"]["interval"], 2);
+        assert_eq!(ev["eventRecurrencePattern"]["type"], "AbsoluteYearly");
+    }
+
+    // A personal account's series: the same.
+    let cur = json!({
+        "subject": "Plan", "objectId": "AQMk1", "eventType": "RecurringMaster",
+        "startTime": "2027-01-04T10:00:00-08:00", "endTime": "2027-01-04T10:30:00-08:00",
+        "eventRecurrencePattern": pattern, "eventRecurrenceRange": range,
+        "attendees": [{"type": "Organizer", "name": "OST Personal 1"}]
+    });
+    let me = Me {
+        name: "OST Personal 1".into(),
+        mail: "p1@outlook.com".into(),
+        mri: "8:live:.cid.1".into(),
+    };
+    for (f, marks) in [
+        (yearly(2, Some("2035-01-04T00:00:00-08:00")), UNTIL),
+        (yearly(1, None), AS_READ),
+    ] {
+        let b = personal_update_body(&edited(f, marks), &me, &cur).unwrap();
+        assert_eq!(b["updatedCalendarEvent"]["eventRecurrencePattern"], pattern);
+    }
+}

@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-14T03:25:00Z'
-updated_date: '2026-12-25T20:04:00Z'
+updated_date: '2026-12-26T23:41:00Z'
 labels:
   - calendar
   - weather
@@ -21,7 +21,7 @@ OST shows each day's weather in the Calendar's day headers when Calendar setting
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 OST follows Teams' exact weather gate: WeatherEnabled not Disabled, the flight cal-mf-calendarWeatherDetails on, and neither privacy switch off (experiences that download online content; optional connected experiences), each read for the account as the hosted calendar reads it
+- [x] #1 OST follows Teams' exact weather gate: WeatherEnabled not Disabled, the flight cal-mf-calendarWeatherDetails on, and neither privacy switch off (experiences that download online content; optional connected experiences), each read for the account as the hosted calendar reads it
 - [ ] #2 Checked against Teams desktop 26334 for an account with weather on
 <!-- AC:END -->
 
@@ -52,4 +52,8 @@ AC #2: no test account is known to get weather in Teams 26334 (OST Test 2 gets n
 cal56 (2026-12-23 19:21 UTC, Teams 26334, test2): OST's start-up read test2's StartupData and the gate found nothing: flight None, roaming None, connected None, no Features key within depth 2. So the weather stays hidden and no forecast is asked for. PrivacyConfiguration is /owaUserConfig/PrimeSettings/Items/23: Value/settings/enableOptionalConnectedExperiences (null for test2) and an organization policy, Value/policy/allowOptionalConnectedExperiences (null for test2). OWA builds its flights from a list of enabled flight names (FEATURE_FLAGS_INITIALIZED; yC reads e.Features); where that list comes from is not yet found.
 
 Condition (the coordinator, 2026-12-23): as long as the gate finds no flights, OST hides the weather for everyone, including people whose Teams shows it. That is the safe side but a step back for them, so the follow-up (the policy: allowOptionalConnectedExperiences false hides it; and the place the flights come from) must be on main before the next feature release.
+
+State check 2026-12-26 (main 169e81628): the note above that the gate finds no flights is out of date: since #969 (6155314b9) the flights are read where Outlook's start-up answer has them (applicationSettings, settings, Features).
+- #1: src/api/calendar.rs the_weathers_gate_is_read_from_the_start_up_as_teams_reads_it (test2's own answer opens the gate; each switch by itself), the_weather_setting_is_on_unless_the_user_turned_it_off, the_week_offers_the_weather_only_through_the_gate. "Experiences that download online content" isn't read for a work account because Teams doesn't read it there.
+Open: #2. Teams desktop does ask for a forecast as OST Test 1 (2026-12-24 07:24 UTC, testpc1), so the account exists; it needs a saved weather location. Slot: a test PC with Teams, and OST, both as Test 1.
 <!-- SECTION:NOTES:END -->

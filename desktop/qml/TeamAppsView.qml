@@ -166,7 +166,7 @@ Item {
                         id: more
                         x: 758.7 - (836 - list.width); y: 17; width: 32; height: 31.3; radius: 4
                         color: moreH.hovered ? view.ui.hover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: view.ui.onFill(more, view.ui.textStrong) }
+                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: view.ui.onFill([more, row], view.ui.textStrong) }
                         HoverHandler { id: moreH; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: { rowMenu.app = row.modelData; rowMenu.parent = more; rowMenu.x = more.width - rowMenu.implicitWidth; rowMenu.y = more.height + 4; rowMenu.open() } }
                         Accessible.role: Accessible.Button
@@ -250,10 +250,10 @@ Item {
         function start() { nameField.text = ""; urlField.text = ""; descField.text = ""; icon = ""; open(); nameField.forceActiveFocus() }
         readonly property bool valid: nameField.text.trim().length > 0 && /^https:\/\//i.test(urlField.text.trim()) && descField.text.trim().length > 0
         anchors.centerIn: Overlay.overlay
-        modal: true; width: 600; height: 561.8; padding: 24
+        modal: true; focus: true; width: 600; height: 561.8; padding: 24
         closePolicy: Popup.CloseOnEscape
         background: FluentSurface { depth: 64; radius: 8; color: view.ui.surface }
-        Overlay.modal: Rectangle { color: view.ui.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5)) }
+        Overlay.modal: Rectangle { color: view.ui.dialogScrim }
         FileDialog {
             id: iconFile
             title: qsTr("Profile picture")

@@ -133,7 +133,7 @@ Popup {
                             onTapped: { root.close(); root.openBot(modelData.id) }
                             Image { x: 12; y: 7; width: 32; height: 32; sourceSize: Qt.size(64, 64); source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(botRow.modelData.icon || "") }
                                 asynchronous: true; fillMode: Image.PreserveAspectFit }
-                            Text { x: 54; y: 13; width: 176; elide: Text.ElideRight; textFormat: Text.PlainText; text: botRow.modelData.name || ""; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.textStrong }
+                            Text { x: 54; y: 13; width: 176; elide: Text.ElideRight; textFormat: Text.PlainText; text: botRow.modelData.name || ""; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.onFill(botRow, root.th.textStrong) }
                             Accessible.role: Accessible.MenuItem
                             Accessible.name: modelData.name || ""
                         }
@@ -145,12 +145,12 @@ Popup {
                     y: teamsHead.y + 20
                     onTapped: { root.close(); root.seeAll() }
                     Avatar { x: 12; y: 7; size: 32; square: true; squareRadius: 4; name: root.teamName; photoId: root.teamId ? "team:" + root.teamId : "" }
-                    Text { x: 54; y: 7; width: 176; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.teamName; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.textStrong }
+                    Text { x: 54; y: 7; width: 176; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.teamName; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.onFill(teamRow, root.th.textStrong) }
                     Row {
                         x: 54; y: 25; spacing: 5
-                        Text { id: membersText; textFormat: Text.PlainText; text: qsTr("%n members", "", root.teamPeople); font.family: root.th.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight; color: root.th.textSecondary }
+                        Text { id: membersText; textFormat: Text.PlainText; text: qsTr("%n members", "", root.teamPeople); font.family: root.th.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight; color: root.th.onFill(teamRow, root.th.textSecondary) }
                         Rectangle { anchors.verticalCenter: membersText.verticalCenter; width: 1; height: 10; color: root.th.divider }
-                        FluentIcon { anchors.verticalCenter: membersText.verticalCenter; name: "home-20"; size: 12; color: root.th.textSecondary }
+                        FluentIcon { anchors.verticalCenter: membersText.verticalCenter; name: "home-20"; size: 12; color: root.th.onFill(teamRow, root.th.textSecondary) }
                     }
                     Accessible.role: Accessible.MenuItem
                     Accessible.name: root.teamName

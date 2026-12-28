@@ -23,8 +23,6 @@ QtObject {
     /// Teams mirrors your own preview unless you turn it off.
     property bool mirror: Backends.settings.setting("mirrorMyVideo") !== "false"
     property var catalog: []
-    /// The call backend (read through this, qualified).
-    readonly property var calls: Backends.call
     /// Your organization's backgrounds ([{id, name, isRequired, thumb}],
     /// TASK-0641) and what Teams' pane reads from ECS for the backgrounds
     /// (the video filters policy and its flags).
@@ -72,6 +70,16 @@ QtObject {
         policy: policy.policySet ? policy.policy : "", orgImages: policy.mandatoryTenant && policy.tenantOn })
     /// The quick pickers' images (pre-join 4, the video flyout 2).
     function quickImages(n) { return VideoBackgrounds.quickImages(tenantShown, catalog, showCatalog, n) }
+    /// The tiles a quick picker shows before its images: None, the blur
+    /// tile and Decorate, those the policy shows.
+    readonly property int quickLead: (showNone ? 1 : 0) + (showOps ? 1 : 0) + (showStyleMyRoom ? 1 : 0)
+    /// The pre-join quick picker's columns at its `width` (Teams' rule,
+    /// video_backgrounds.mjs quickColumns; the prejoin visual refresh is
+    /// off live) and its images: what the columns leave after quickLead.
+    function prejoinColumns(width, atLeast720) { return VideoBackgrounds.quickColumns(width, atLeast720, false) }
+    function prejoinImages(width, atLeast720) {
+        return quickImages(VideoBackgrounds.quickImageCount(prejoinColumns(width, atLeast720), quickLead))
+    }
     /// The pane's policy banner (Teams' managed-background message).
     readonly property string bannerText: {
         var k = VideoBackgrounds.banner({ bannerOn: policy.bannerOn, mandatoryBlur: policy.mandatoryBlur, required: tenantOffer.required,
@@ -89,7 +97,7 @@ QtObject {
     property Timer stoppedWatch: Timer {
         interval: 2000; repeat: true
         running: fx.applied !== "none"
-        onTriggered: fx.segmentationStopped = fx.calls.videoEffectsStopped()
+        onTriggered: fx.segmentationStopped = Backends.call.videoEffectsStopped()
     }
     /// Your own backgrounds (Add new, and Style my room's Apply and save),
     /// oldest first: [{id, thumb, mood}] (mood: the theme of one Style my
@@ -140,24 +148,24 @@ QtObject {
         pickerLoaded = true
         if (catalog.length === 0) catalog = JSON.parse(Backends.call.videoBackgrounds())
         uploads = JSON.parse(Backends.call.videoUploads())
-        policy = JSON.parse(fx.calls.videoBackgroundPolicy())
-        fx.takeTenant(fx.calls.videoTenantBackgrounds())
+        policy = JSON.parse(Backends.call.videoBackgroundPolicy())
+        fx.takeTenant(Backends.call.videoTenantBackgrounds())
         if (!filters.url) filters = JSON.parse(Backends.call.videoFilters())
     }
     property Connections watch: Connections {
         target: Backends.call
-        function onVideoBackgroundsReady() { fx.catalog = JSON.parse(fx.calls.videoBackgrounds()) }
+        function onVideoBackgroundsReady() { fx.catalog = JSON.parse(Backends.call.videoBackgrounds()) }
         function onVideoTenantBackgroundsReady() {
             // (Also when ECS loaded: the policy too.)
-            fx.policy = JSON.parse(fx.calls.videoBackgroundPolicy())
-            if (fx.pickerLoaded) fx.takeTenant(fx.calls.videoTenantBackgrounds())
+            fx.policy = JSON.parse(Backends.call.videoBackgroundPolicy())
+            if (fx.pickerLoaded) fx.takeTenant(Backends.call.videoTenantBackgrounds())
         }
         function onVideoFiltersReady() { fx.filters = JSON.parse(Backends.call.videoFilters()) }
     }
     Component.onCompleted: {
         // What the policy offers, for the call bar and Settings before any
         // picker opens (read again once ECS has loaded: the watch above).
-        const p = fx.calls.videoBackgroundPolicy()
+        const p = Backends.call.videoBackgroundPolicy()
         if (p) policy = JSON.parse(p)
         // A filter chosen in an earlier run needs the app's page.
         if (filter.length > 0) filters = JSON.parse(Backends.call.videoFilters())
@@ -227,6 +235,8 @@ QtObject {
     // and background chosen, kept as Teams keeps your last used one
     // (lastUsedAvatarFilter {appId, filterId, imageId}); whether the avatar
     // is the camera (Teams' avatar mode, its virtual camera).
+    /// The Avatars app host, typed (one context lookup for the whole file).
+    readonly property AvatarHost avatars: avatarHost
     readonly property var lastAvatar: { try { return JSON.parse(Backends.settings.setting("avatarLastUsed") || "{}") } catch (e) { return {} } }
     property string avatarId: lastAvatar.filterId || ""
     property string avatarBackground: lastAvatar.imageId || ""
@@ -236,16 +246,16 @@ QtObject {
     property int avatarViews: 0
     function selectAvatar(id) {
         avatarId = id || ""
-        avatarHost.select(avatarId, avatarBackground)
+        fx.avatars.select(avatarId, avatarBackground)
         saveAvatar()
     }
     function selectAvatarBackground(id) {
         avatarBackground = id || ""
-        avatarHost.select(avatarId, avatarBackground)
+        fx.avatars.select(avatarId, avatarBackground)
         saveAvatar()
     }
     function saveAvatar() {
-        Backends.settings.setSetting("avatarLastUsed", JSON.stringify({ appId: avatarHost.app.appId || "96a116ab-6847-4d22-90f3-f4dd6af74938", filterId: avatarId, imageId: avatarBackground }))
+        Backends.settings.setSetting("avatarLastUsed", JSON.stringify({ appId: fx.avatars.app.appId || "96a116ab-6847-4d22-90f3-f4dd6af74938", filterId: avatarId, imageId: avatarBackground }))
     }
     /// Teams' setAvatarModeState: the avatar becomes the camera (or your
     /// camera comes back).
@@ -254,13 +264,13 @@ QtObject {
         // must get the avatar (never your camera) as the camera.
         Backends.call.setAvatarCamera(on)
         avatarCamera = on
-        if (on) avatarHost.select(avatarId, avatarBackground)
+        if (on) fx.avatars.select(avatarId, avatarBackground)
     }
     // An avatar that's gone from the app's list (deleted) is cleared.
     property Connections avatarList: Connections {
-        target: avatarHost
+        target: fx.avatars
         function onItemsChanged() {
-            if (fx.avatarId && avatarHost.listed && !avatarHost.avatars.some(a => a.id === fx.avatarId)) {
+            if (fx.avatarId && fx.avatars.listed && !fx.avatars.avatars.some(a => a.id === fx.avatarId)) {
                 fx.avatarId = ""
                 fx.saveAvatar()
             }

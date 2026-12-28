@@ -152,12 +152,12 @@ Rectangle {
                     lineHeight: 16; lineHeightMode: Text.FixedHeight
                     font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
                     // (High contrast: the calendar's card names its page in yellow.)
-                    color: root.th.pick("#424242", "#D6D6D6", root.calendarCard ? "#FFFF00" : "#FFFFFF")
+                    color: root.th.onFill(nameButton, root.th.pick("#424242", "#D6D6D6", root.calendarCard ? "#FFFF00" : "#FFFFFF"))
                 }
             }
             HoverHandler { id: nameHover; cursorShape: Qt.PointingHandCursor }
             // Teams opens the component in Loop (the browser here).
-            TapHandler { onTapped: if (root.componentUrl) root.be.openExternal(root.componentUrl) }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: if (root.componentUrl) root.be.openExternal(root.componentUrl) }
             Accessible.role: Accessible.Button
             Accessible.name: root.name || qsTr("Loop paragraph")
         }
@@ -179,7 +179,7 @@ Rectangle {
             font.family: root.th.font; font.pixelSize: 12; font.underline: descHover.hovered
             color: descHover.hovered ? root.th.pick("#4F52B2", "#7F85F5", "#FFFF00") : root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
             HoverHandler { id: descHover; enabled: !!root.description && !root.linking; cursorShape: Qt.PointingHandCursor }
-            TapHandler { enabled: !!root.description && !root.linking; onTapped: root.linkSettingsRequested() }
+            TapHandler { enabled: !!root.description && !root.linking; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.linkSettingsRequested() }
             Accessible.role: Accessible.Button
             Accessible.name: text
         }
@@ -326,7 +326,7 @@ Rectangle {
         color: hbh.hovered ? hb.th.rowHover : "transparent"
         FluentIcon { anchors.centerIn: parent; name: hb.icon; size: 20; color: hb.th.onFill(hb, hb.th.pick("#616161", "#ADADAD", "#FFFFFF")) }
         HoverHandler { id: hbh; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: hb.clicked() }
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: hb.clicked() }
         ToolTip.visible: hbh.hovered
         ToolTip.text: hb.tip
         ToolTip.delay: 500

@@ -60,6 +60,11 @@ The pane has a 0.67 px line on its left and a 61 px header.
   - The buttons are 32 px wide, laid out from 16.7 px from the right.
   - More holds Mark as unread, Copy link, Jump to original message and Open
     thread in new window.
+- What a thread is called (Teams 26334's code, not measured): its first
+  message's text; without text "Forwarded a message" or "Sent a file"; when
+  that message is deleted or not there, "Thread". The reply box stays under a
+  deleted first message: only moderation and a channel being converted turn it
+  off.
 - The thread shows as a chat: the first message, a "{N} replies" divider, then
   the replies.
   - The divider is a 28 px item with its 12 px label 12 down. It uses Fluent

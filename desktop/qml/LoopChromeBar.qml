@@ -122,10 +122,11 @@ Item {
                 readonly property string shown: root.iconState === "pending" ? "skeleton"
                     : root.iconState === "failed" || loadFailed ? "outline" : root.iconUrl ? "url" : "logo"
                 Rectangle {
+                    id: skeleton
                     anchors.fill: parent; radius: 4
                     visible: appIcon.shown === "skeleton"
                     color: root.th.pick("#E6E6E6", "#3D3D3D", "#000000")
-                    SequentialAnimation on opacity { running: parent.visible; loops: Animation.Infinite; NumberAnimation { to: 0.4; duration: 700 } NumberAnimation { to: 1; duration: 700 } }
+                    SequentialAnimation on opacity { running: skeleton.visible; loops: Animation.Infinite; NumberAnimation { to: 0.4; duration: 700 } NumberAnimation { to: 1; duration: 700 } }
                 }
                 Image {
                     anchors.fill: parent; fillMode: Image.PreserveAspectFit; sourceSize: Qt.size(40, 40)
@@ -228,7 +229,7 @@ Item {
                 color: wsHover.hovered ? root.th.rowHover : "transparent"
                 Row {
                     x: 12.7; anchors.verticalCenter: parent.verticalCenter; spacing: 6
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: wsHover.hovered ? "layer-diagonal-add-20-filled" : "layer-diagonal-add-20"; size: 20; color: wsHover.hovered ? root.th.brand : root.th.onFill(workspaceButton, root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: wsHover.hovered ? "layer-diagonal-add-20-filled" : "layer-diagonal-add-20"; size: 20; color: root.th.onFill(workspaceButton, wsHover.hovered ? root.th.brand : root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                     Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Add to %1 workspace").arg("Loop"); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(workspaceButton, root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                 }
                 HoverHandler { id: wsHover; cursorShape: Qt.PointingHandCursor }
