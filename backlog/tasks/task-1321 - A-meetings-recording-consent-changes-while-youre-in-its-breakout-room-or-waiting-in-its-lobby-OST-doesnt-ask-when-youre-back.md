@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-27T16:43:00Z'
-updated_date: '2026-12-28T00:25:00Z'
+updated_date: '2026-12-28T09:53:00Z'
 labels:
   - calling
   - meetings
@@ -25,6 +25,8 @@ Read in the code on 2026-12-27, on main (5f06a6dae) and in 0.6.9; not run. Two p
 - Lobby: going back from a room, you can be held in the main meeting's lobby. The call that waits there takes its links, its end and the admission, on main also a recorder (the block "The main meeting we're going back to, held in its lobby", main line 14344, 0.6.9 line 11712).
 
 If the recording starts asking for consent in that time, OST doesn't know it when you are back, and your microphone can be on without your agreement.
+
+Beside this: the recording consent of answered calls is #1139. The consent events of a consult call are a follow-up of their own, not part of this.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
@@ -42,4 +44,7 @@ If the recording starts asking for consent in that time, OST doesn't know it whe
 
 How it was checked (2026-12-27, on 0.6.x's code, together with the fix for a consult call's consent): 29 tests passed, clippy clean, 15 of 15 drills red at their own assertions. The four source tests are red on the code before the fix.
 - Tests and drills only, no live call.
+
+2026-12-28: 0.6.12 is out. Since then a Yes to a recording counts only for the call it was given in; main has that since #1139.
+- Limits of the tests above: the flag test's first call is an answered one. It checks that nothing holds the next click back and sets the flag itself. Hold together with a consent request was read, not tested.
 <!-- SECTION:NOTES:END -->

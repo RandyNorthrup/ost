@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-27T16:57:00Z'
-updated_date: '2026-12-28T00:25:00Z'
+updated_date: '2026-12-28T09:53:00Z'
 labels:
   - bug
   - calling
@@ -18,7 +18,7 @@ priority: high
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-While a call is a consult (a second call placed to ask someone before a transfer), OST drops every event of that call before its recording consent is read: on_call_event in desktop/src/backend.rs returns for the consult's tag before consent_event. A recording that asks for consent and starts during the consult is then unknown to the call. Once the consult is merged, or takes over because the held call ended, the gate for the microphone, the camera and sharing stays open until that call's next update, and the window doesn't show that consent is wanted.
+While a call is a consult (a second call placed to ask someone before a transfer), OST drops every event of that call before its recording consent is read: on_call_event in desktop/src/backend.rs returns for the consult's tag before consent_event. A recording that asks for consent and starts during the consult is then unknown to the call. Once the consult is merged, or takes over because the held call ended, the gate for the microphone, the camera and sharing stays open until that call's next update, and the window doesn't show that consent is wanted. The behaviour is older than #1139, which gives every other answered or joined call its consent.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
@@ -42,4 +42,7 @@ Open question for the source, no slot: can a consult's call become a group call 
 
 How it was checked (2026-12-27, on 0.6.x's code, TASK-1321 and TASK-1324 together): 29 tests passed, clippy clean, 15 of 15 drills red at their own assertions. The four source tests are red on the code before the fix.
 - Tests and drills only, no live call.
+
+2026-12-28: 0.6.12 is out. Since then a Yes to a recording counts only for the call it was given in; main has that since #1139.
+- Limits of the tests above: the flag test's first call is an answered one. It checks that nothing holds the next click back and sets the flag itself. Hold together with a consent request was read, not tested.
 <!-- SECTION:NOTES:END -->
