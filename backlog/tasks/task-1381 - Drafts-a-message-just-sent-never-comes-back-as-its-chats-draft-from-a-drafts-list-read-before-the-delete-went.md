@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-28T04:06:00Z'
-updated_date: '2026-12-28T04:08:00Z'
+updated_date: '2026-12-28T04:59:00Z'
 labels:
   - compose
   - drafts
@@ -23,9 +23,9 @@ Where drafts roam (messaging.enableRoamMessageDraft; off in our tenant, on with 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 While a chat's own save or delete of its draft waits for its answer, a drafts list changes nothing for that chat; the next one decides
-- [ ] #2 A draft deleted from here comes back from no later-applied list in the same run, also where its delete failed; another device's own draft of that chat still arrives
-- [ ] #3 A text written again under the same id follows other devices' changes as before, and a discarded conflict is offered again only if its delete failed
+- [x] #1 While a chat's own save or delete of its draft waits for its answer, a drafts list changes nothing for that chat; the next one decides
+- [x] #2 A draft deleted from here comes back from no later-applied list in the same run, also where its delete failed; another device's own draft of that chat still arrives
+- [x] #3 A text written again under the same id follows other devices' changes as before, and a discarded conflict is offered again only if its delete failed
 - [ ] #4 Tests for each case as a sequence of a save's steps and lists, each with a red drill
 - [ ] #5 A delete that failed, or never went because OST was closed right after sending, is not forgotten at the next start: the ids to delete are kept on disk with the drafts, bound to their account like the other kept lists, no drafts list brings those texts back, and the delete is tried once more after the start (tests with a restart in between, another account signed in meanwhile, a red drill each)
 <!-- AC:END -->
@@ -43,4 +43,8 @@ Where drafts roam (messaging.enableRoamMessageDraft; off in our tenant, on with 
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-28: the ids deleted from here (RoamSlot's gone) live in memory only, so after a failed delete and a restart the text still comes back as a draft: criterion #5, a follow-up to the first PR (coordinator's review). TASK-1208 has the same question for a draft that did not roam; both can share what is kept on disk.
+
+2026-12-28, #1 to #3 (cloud run t1034 on f25739a475): desktop tests 1687 passed, 0 failed; clippy clean both ways. The sequences are in backend_roam_step_tests.rs (a_text_sent_here_comes_back_from_no_list, an_overtaken_saves_answer_brings_no_text_back, a_drafts_list_is_by_thread_newest_first), the wiring in backend_chat_roam_account_tests.rs (a_save_holds_the_lists_back_until_its_answer_is_in). Six red drills, each at its predicted assertion: a waiting save not looked at, the deleted ids not looked at or not noted, an id kept gone after its text was written again, an overtaken save's answer counted, another device's delete left out. #4 stays open for one case: a discarded conflict's id being gone, and back when its delete fails, is checked in the source's order only, without a drill.
+
+Built so far (#PRNUM): #1 to #3, and #4 but for the discarded conflict's drill. While a chat's own save or delete of its draft waits for its answer, a drafts list changes nothing for it, and a draft deleted from here stays gone for the run. Open: that drill, and #5, the ids to delete kept on disk and the delete tried once more after a restart.
 <!-- SECTION:NOTES:END -->
