@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-27T14:40:00Z'
-updated_date: '2026-12-28T05:08:00Z'
+updated_date: '2026-12-28T08:53:00Z'
 labels:
   - desktop
   - onedrive
@@ -37,4 +37,6 @@ Manage Access, Links: the gear on a link sets the pending scope and role to the 
 - The rows of a person's Access summary had no name for a screen reader; they have one now.
 - Not built, with a task of its own: the people of a link and Block download.
 - To look at on a real file: change the date, the role and the password of three links and read back that each kept its address; a password on an Anyone link; what SharePoint says to a date past the organisation's limit.
+
+Built so far (#1243): all three criteria. CI's build and tests and the Coverage run passed at 423e42fc70. It stays open for the look on a real file named above.
 <!-- SECTION:NOTES:END -->

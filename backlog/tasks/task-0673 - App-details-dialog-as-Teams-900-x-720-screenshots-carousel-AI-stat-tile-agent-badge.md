@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-11T23:55:00Z'
-updated_date: '2026-12-28T06:19:00Z'
+updated_date: '2026-12-28T08:53:00Z'
 labels:
   - parity
   - desktop
@@ -48,4 +48,6 @@ State check 2026-12-26 (meetx, main babc5d5f7): nothing of it is on main (no App
 
 - 2026-12-28 (found by the review of #1243): a section jumped to from a fact's tile or the footer's "permissions" stood 24 px below the page's top, its heading behind the 80 px header. It now stands right below the header, as in Teams (web build 26334: 80 px, the header there once the page is scrolled more than 80 px, the focus not moved), in one place, goToSection. tst_app_details_dialog.qml: 15 of its 18 jumps were red before (Details stood lower, at the page's end), and the header came at 100 px.
 - Open beside #3: Teams scrolls smoothly to the section, OST jumps.
+
+Built so far (#1243): #1 and #2, with the jump to a section corrected in the review. It replaces the branch parked/task-0673-app-details named above. Open: #3, side by side with Teams.
 <!-- SECTION:NOTES:END -->

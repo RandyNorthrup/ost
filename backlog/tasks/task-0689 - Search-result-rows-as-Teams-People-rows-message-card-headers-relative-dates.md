@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-12T00:00:00Z'
-updated_date: '2026-12-28T05:08:00Z'
+updated_date: '2026-12-28T08:53:00Z'
 labels:
   - parity
   - desktop
@@ -44,4 +44,6 @@ Pull request branch task-0687-0689-search, 2026-12-27 (written with Gemini Neon 
 - Not taken over: Teams' label of the whole card, "People chat card is selected. Press Enter to open ... press Tab ...": OST's result cards can't be reached by keyboard, so it would be untrue. The person's name stays the card's name.
 - The page's five hairlines were black on black in High contrast; they are white now.
 Tests: desktop/tests/tst_search_row_lines.qml, people_carry_what_their_card_shows, file_lines_read_as_teams_words_them. Open, for a look beside Teams in Light, Dark and High contrast (#3): a person with a title and a phone, a guest, a room; a message from a named, an unnamed and a meeting chat; a file with and without activity, and one older than 30 days. #1 and #2 stay unticked until then.
+
+Built so far (#1243): the result rows, message headers and ages described above. It replaces the branch parked/task-0689-search-rows named above. Open: #1 to #3 until a look beside Teams.
 <!-- SECTION:NOTES:END -->

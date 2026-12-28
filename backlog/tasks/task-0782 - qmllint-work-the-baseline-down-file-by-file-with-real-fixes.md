@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-13T20:11:00Z'
-updated_date: '2026-12-28T01:19:00Z'
+updated_date: '2026-12-28T08:53:00Z'
 labels:
   - qml
   - lint
@@ -80,4 +80,6 @@ Two builds of the same code differ by up to 45 ms cold and 20 ms warm, so none o
 With the second part OST's binary grew by 212,496 bytes, not stripped (389,223,896 to 389,436,392).
 
 - 2026-12-27, small files, part 2 (written with Gemini Neon, reviewed and corrected with Claude): 26 more files read their theme, backends and loaded items by type; ConnectorCard's binding loop on its fact names is gone (tst_connector_card_facts_loop.qml). The PR has the counts per file. Still to come from the same patch, after the branches that touch them: TitleBar, DiscoverView, EmojiPicker, PeoplePane, NotificationBanners, TeamActionDialog, ChannelPosts, LoopCard, OneDriveShare, RecapWindow, ShareTray, BreakoutTab, ClipCanvasItems, FindPane, MeetingOptionsDialog, SearchView, TagDialog, PreJoin, CalendarView, MeetingForm.
+
+Built so far (#1243): part 2 of the small files, 25 files from 67 to 27 findings by qmllint 6.10.2, and ConnectorCard's binding loop.
 <!-- SECTION:NOTES:END -->
