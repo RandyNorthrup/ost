@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-27T20:04:00Z'
-updated_date: '2026-12-27T20:56:00Z'
+updated_date: '2026-12-28T02:50:00Z'
 labels:
   - desktop
   - bug
@@ -46,6 +46,15 @@ Order: first a lint check, so that no new text is missed; then the two points ab
 - [x] #8 The missing texts that have a Teams id settled by the rule or by Teams' own code are in ids.json, no id that was there is changed and the build the app reads stays the same; the baseline names only the texts left undecided
 <!-- AC:END -->
 
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. A lint that names every text in neither list, with a baseline that only shrinks (#1209).
+2. The missing texts whose Teams id is settled get it.
+3. Rust texts behind variables and Teams' other bundles.
+4. A look at the running app in German and in a right-to-left language.
+<!-- SECTION:PLAN:END -->
+
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
@@ -64,4 +73,7 @@ Found on the way, in rows that were there before:
 - messaging:kbsi59914, k77q4cs63, k1as6clxi: OST's texts named their placeholder ("{{duration}}"), a translation has it as %1, so "%1" stayed on screen in every language but English. Fixed; a test asks every row for %1, %2 and so on.
 - messaging:kdn021txs (Hindi, Norwegian, Slovak, Thai, Turkish), channels:k7eiln3ne (Norwegian), extensibility:kcsg0cxni (Welsh): the translation has a placeholder the English text doesn't have, so OST shows English there. Left so.
 - ids.json has 660 rows from Teams' other bundles (ids that begin with "x."), so the app can read those already.
+
+Built so far (#1209): the lint check, tools/lint/text_ids.py, with its baseline (#1).
+Built so far (with this record): the ids of 804 texts, the loader's check for a translation that lost a name, and the reasoning's time in every language (#2, #3, #8). Still to come: the look at the running app (#4), Rust texts behind variables (#5), the ids that Teams' newer build changes (#6) and Teams' other bundles (#7).
 <!-- SECTION:NOTES:END -->
