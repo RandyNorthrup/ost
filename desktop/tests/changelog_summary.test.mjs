@@ -5,7 +5,7 @@
 // summary from CHANGELOG.md, and a release without one stops (TASK-1009).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -89,10 +89,11 @@ test("CHANGELOG.md's 0.6 releases each have a summary", () => {
   for (const v of ["0.6.0", "0.6.1", "0.6.2"]) assert.equal(changelogSummary(log, v).ok, true, v);
 });
 
-test("the script's error goes to stderr, nothing to stdout", () => {
+test("the script's error goes to stderr, nothing to stdout", (t) => {
   // release.yml sends stdout to the notes file or /dev/null: an error
   // there would leave the failed release without a reason.
   const dir = mkdtempSync(join(tmpdir(), "changelog-summary-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, "CHANGELOG.md");
   writeFileSync(file, LOG);
   const script = new URL("../../tools/ci/changelog-summary.mjs", import.meta.url).pathname;

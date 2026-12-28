@@ -9,7 +9,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 t=$(mktemp -d)
 trap 'rm -r "$t"' EXIT
 fails=0
-mkdir -p "$t/bin" "$t/app"
+mkdir -p "$t/bin" "$t/app" "$t/tmp"
+# (The checks' own files go here, to count what they leave.)
+TMPDIR=$t/tmp; export TMPDIR
 
 # The fake app, run as "ost-desktop" (its process name): FAKE_MODE says how it behaves.
 cat >"$t/app/ost-desktop" <<'EOF'
@@ -60,6 +62,7 @@ else
 fi
 expect 2 early
 expect 2 none
+if [ -z "$(ls "$t/tmp")" ]; then echo "ok: no temporary file left"; else echo "FAIL: left behind: $(ls "$t/tmp")"; fails=1; fi
 
 [ "$fails" = 0 ] && echo "all passed"
 exit "$fails"

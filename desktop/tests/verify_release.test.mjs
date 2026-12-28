@@ -6,19 +6,26 @@
 // steps are stood in for (an `openssl` that accepts and a `sha256sum` that
 // prints the release key's fingerprint, first in PATH); the file list and
 // the SHA-512 checks are the script's own.
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, writeFileSync, chmodSync, mkdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, chmodSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const script = new URL("../../tools/verify-release.sh", import.meta.url).pathname;
 const fingerprint = /^FINGERPRINT=([0-9a-f]+)$/m.exec(readFileSync(script, "utf8"))[1];
 
+const made = [];
+function folder(prefix) {
+  made.push(mkdtempSync(join(tmpdir(), prefix)));
+  return made.at(-1);
+}
+after(() => made.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+
 function stubs() {
-  const bin = mkdtempSync(join(tmpdir(), "ost-verify-bin-"));
+  const bin = folder("ost-verify-bin-");
   const put = (name, body) => {
     writeFileSync(join(bin, name), "#!/bin/sh\n" + body);
     chmodSync(join(bin, name), 0o755);
@@ -33,7 +40,7 @@ const sha512 = (data) => createHash("sha512").update(data).digest("hex");
 // A release folder: the files SHA512SUMS lists, its signature and the key,
 // plus `extra` files it doesn't list.
 function release(files, extra = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "ost-verify-"));
+  const dir = folder("ost-verify-");
   let sums = "";
   for (const [name, data] of Object.entries(files)) {
     writeFileSync(join(dir, name), data);

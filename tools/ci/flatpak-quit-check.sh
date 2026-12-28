@@ -6,7 +6,7 @@
 # quits the way a user's quit does, and leaves no process behind (TASK-0826).
 #
 # OST is started with `flatpak run --user FLATPAK-RUN-OPTIONS... ID`, its output in FILE
-# (default: a temporary file). It's stopped by SIGTERM to ost-desktop's own pid, which
+# (default: none is kept). It's stopped by SIGTERM to ost-desktop's own pid, which
 # quits through OST's teardown (#706), never by the `flatpak run` pid (that only ends
 # the outer bwrap and leaves OST running) or `flatpak kill` (SIGKILL to the sandbox's
 # pid 1: the portal's zygote sandboxes are then left running for good, bubblewrap
@@ -33,7 +33,6 @@ while [ $# -gt 0 ]; do
     *) echo "flatpak-quit-check: unknown option $1" >&2; exit 2 ;;
   esac
 done
-[ -n "$LOG" ] || LOG=$(mktemp)
 
 # pid ppid, for every process (from /proc/*/stat: the name in parentheses may hold spaces)
 table() {
@@ -69,6 +68,7 @@ portal_sandboxes() {
 
 T=$(mktemp -d)
 trap 'rm -r "$T"' EXIT
+[ -n "$LOG" ] || LOG=$T/log
 before=$(portal_sandboxes | sort)
 
 flatpak run --user "$@" "$APP" > "$LOG" 2>&1 &
