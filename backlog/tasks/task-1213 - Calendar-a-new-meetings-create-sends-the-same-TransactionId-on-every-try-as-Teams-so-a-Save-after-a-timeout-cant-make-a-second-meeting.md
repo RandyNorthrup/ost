@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-26T12:49:00Z'
-updated_date: '2026-12-27T06:07:00Z'
+updated_date: '2026-12-28T12:06:00Z'
 labels:
   - calendar
   - reliability
@@ -26,9 +26,10 @@ A gateway's 502 or 504 and a connection cut after the request was sent belong he
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 A new meeting's TransactionId is made once, when the form opens, and every Save of that form sends the same one on the middle tier's path (own and channel meetings), until the form has said the meeting may already exist: then the next Save gets a new one. (On purpose not as Teams, which makes a new id for every Save.)
-- [x] #2 The service's ErrorDuplicateTransactionId is taken as made. A work account's own meeting is read back and only what changed since the first Save is sent (an update, and a patch for categories, reminder and Private); then the form closes and the meeting is shown. Where it can't be read back or changed that way (a personal account, a channel meeting, not found, a failed read, the Teams meeting switch changed), the form stays open and says the meeting may already have been scheduled.
+- [ ] #2 The service's ErrorDuplicateTransactionId is taken as made. A work account's own meeting is read back and only what changed since the first Save is sent (an update, and a patch for categories, reminder and Private); then the form closes and the meeting is shown. Where it can't be read back or changed that way (a personal account, a channel meeting, not found, a failed read, the Teams meeting switch changed), the form stays open and says the meeting may already have been scheduled.
 - [x] #3 Graph's create into another of your calendars carries Graph's transactionId by the same rule
-- [x] #4 A create that timed out, was cut off after sending or got a gateway's 502 or 504 shows Teams' words, as a refusal does; a test sends the same form twice against a mock that answers the second with ErrorDuplicateTransactionId and finds one meeting.
+- [ ] #4 A create that timed out, was cut off after sending or got a gateway's 502 or 504 shows Teams' words, as a refusal does; a test sends the same form twice against a mock that answers the second with ErrorDuplicateTransactionId and finds one meeting.
+- [ ] #5 A create with no clear answer (a timeout, a connection cut after sending, a 408, 502 or 504, another 5xx but a 503 without the service's own error code) says "This meeting may already have been scheduled. Check your calendar before you try again." and the form stays open, on the middle tier's path (own and channel meetings) and Graph's; a failure before the create was sent, and the service's own no, keep Teams' words.
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -54,4 +55,12 @@ Still open, for the live check s1213j (booked 2026-12-27 11:05 UTC): a Teams mee
 Known open cell (named in #1080's text): an update with no clear answer, then the first values put back: body and repeat aren't sent though the meeting may have the failed Save's. The next calendar PR closes it.
 
 The known open cell is closed by #1116 (on main as 229a2dd2a, 2026-12-27): an update with no clear answer is marked so, and the next Save sends body and repeat when they differ from any the meeting may have, so A, then B maybe taken, then A again sends A (calendar_transaction_tests an_update_with_no_clear_answer_may_be_taken_and_a_body_put_back_is_sent; tst_meeting_form_transaction_id test_an_update_maybe_taken_is_compared_with_too). #1116 also reads a meeting a recovery found again by its id, not by time (a_meeting_found_once_is_read_again_by_its_id_not_by_time).
+
+Read live (2026-12-28, Test 5's own calendar and Test 3 as a guest; every event deleted after, read back as gone):
+- s1213j: the second Save of the same form (same TransactionId, another body, about 65 s later) through the middle tier was a plain success and made a second meeting, with its own join link; the guest got both invitations.
+- s1213k: six creates by OST, two with each TransactionId (the same body; another body; no Teams meeting): six events, no error. Graph reads no transactionId on any of them, right after, 12 s later or after a PATCH. A $filter on transactionId is refused (400 ErrorInvalidProperty: "The property 'transactionId' does not support filtering."). An event is not always in the calendar's read 2 s after it was made. Graph's own create (201) keeps its transactionId, in the calendarView right after. NOT READ: what Graph answers a repeat (the runner chained the repeats to the refused filter: 424, never tried); it goes into slot s1021.
+- So the middle tier neither keeps the TransactionId nor refuses a repeat. OST sends it where Teams 26334 sends its own (calendarEvent.TransactionId; checked again in the bundle), so Teams' id does no more. #2 and #4 are unticked: ErrorDuplicateTransactionId is taken as made as built, but the middle tier never gave it, and "Please try again" was a promise nothing kept. No release has it (v0.6.10 to v0.6.13 have no renewTransactionId).
+- s1213j, Teams' part: after Teams' own edit of a Teams meeting the join text and both links are still in the body at both accounts (KEPT by text and both links); only the div class me-email-text is gone, by which the runner looked, so its LOST was the runner's mistake.
+
+Changed for it: a create with no clear answer is marked (CreateMaybeMade) and says the meeting may exist (#5, the coordinator's decision). The code that takes ErrorDuplicateTransactionId as made stays for Graph's create.
 <!-- SECTION:NOTES:END -->

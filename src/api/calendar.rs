@@ -5576,11 +5576,14 @@ pub struct MeetingForm {
     /// [`schedule`]). Not the form's: the backend puts them here.
     #[serde(skip)]
     pub meeting_options: serde_json::Map<String, serde_json::Value>,
-    /// A new meeting's TransactionId (TASK-1213), as Teams' form keeps its
-    /// clientOptimisticEventId: made once when the form opens and sent
-    /// unchanged by every Save of it, so a Save after a create that got no
-    /// answer can't make a second meeting. "" for a caller without a form
-    /// of its own: a new one per create ([`transaction_id`]).
+    /// A new meeting's TransactionId (TASK-1213), sent where Teams' create
+    /// sends its clientOptimisticEventId: made once when the form opens and
+    /// sent unchanged by every Save of it. It is no protection against a
+    /// second meeting: the middle tier neither keeps it nor refuses a
+    /// repeat (read live 2026-12-28), so a create with no clear answer says
+    /// the meeting may exist ([`create_maybe_made`]). "" for a caller
+    /// without a form of its own: a new one per create
+    /// ([`transaction_id`]).
     pub transaction_id: String,
     /// What the form's first Save sent (TASK-1213; CalendarView.qml keeps
     /// it): a meeting made by that try and found again is compared with
@@ -5599,10 +5602,12 @@ pub struct MeetingForm {
     pub found_id: String,
 }
 
-/// What a new meeting's form says when the service answered that its
-/// create was made already but OST can't read it back to check it (a
-/// personal account, a channel meeting, not found): it may exist. The form
-/// stays open, and its next Save is a new create (a new TransactionId).
+/// What a new meeting's form says when its create had no clear answer
+/// ([`create_maybe_made`]), and when the service answered that the create
+/// was made already but OST can't read it back to check it (a personal
+/// account, a channel meeting, not found: [`may_exist`], the next Save is a
+/// new create with a new TransactionId): the meeting may exist. The form
+/// stays open.
 pub const MAY_EXIST: &str =
     "This meeting may already have been scheduled. Check your calendar before you try again.";
 
@@ -5620,17 +5625,53 @@ pub const NOT_ALL_SAVED: &str =
 pub const SERIES_STAYS: &str = "This meeting was scheduled as a series. It can't be changed to a meeting that doesn't repeat, so your latest changes weren't saved.";
 
 /// Whether a new meeting's Save that failed with `e` made nothing, for sure
-/// (Codex on #1080): a definite no to its create (not an open outcome,
-/// [`outcome_open`]), not one of the sentences of a meeting an earlier try
-/// made ([`MAY_EXIST`], [`NOT_ALL_SAVED`], [`SERIES_STAYS`]). The form's
-/// next Save is then its first try again, unless an earlier one may have
-/// made it.
+/// (Codex on #1080): a definite no to its create, or a failure before it
+/// was sent (not [`create_maybe_made`]), not one of the sentences of a
+/// meeting an earlier try made ([`MAY_EXIST`], [`NOT_ALL_SAVED`],
+/// [`SERIES_STAYS`]). The form's next Save is then its first try again,
+/// unless an earlier one may have made it.
 pub fn create_refused(e: &anyhow::Error) -> bool {
     let made_before = e
         .chain()
         .find_map(|c| c.downcast_ref::<ForThePerson>())
         .is_some_and(|p| [MAY_EXIST, NOT_ALL_SAVED, SERIES_STAYS].contains(&p.0.as_str()));
-    !made_before && !outcome_open(e)
+    !made_before && !create_maybe_made(e)
+}
+
+/// On a new meeting's create that failed with no clear answer (TASK-1213):
+/// the meeting may have been made.
+#[derive(Debug)]
+pub struct CreateMaybeMade;
+
+impl std::fmt::Display for CreateMaybeMade {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the meeting may have been made")
+    }
+}
+
+/// Whether a new meeting's Save failed after its create may have made the
+/// meeting ([`CreateMaybeMade`]). What [`schedule`] asks before it (your
+/// zone, the Teams meeting, the team's address) makes no event, whatever it
+/// failed with.
+pub fn create_maybe_made(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<CreateMaybeMade>().is_some()
+}
+
+/// The create request's own failure, marked [`CreateMaybeMade`] when it may
+/// have made the event: an open outcome ([`outcome_open`]), or a server
+/// error without the service's own answer (a 5xx whose body names no error
+/// code). Not a 503, which refuses before the work
+/// ([`open_outcome_status`]).
+fn create_failed(e: anyhow::Error) -> anyhow::Error {
+    let unanswered = e
+        .chain()
+        .find_map(|c| c.downcast_ref::<crate::api::client::HttpError>())
+        .is_some_and(|h| h.status >= 500 && h.status != 503 && error_code(&h.body).is_none());
+    if outcome_open(&e) || unanswered {
+        e.context(CreateMaybeMade)
+    } else {
+        e
+    }
 }
 
 /// On a [`NOT_ALL_SAVED`] whose update went through before the patch
@@ -5688,10 +5729,9 @@ pub fn update_maybe_taken(e: &anyhow::Error) -> bool {
 }
 
 /// Whether `e`, an update's failure, came after Outlook may have taken it:
-/// an open outcome ([`outcome_open`], the one rule for "definite" that a
-/// new meeting's create follows too: [`create_refused`]) of Outlook's own
-/// request. Outlook's own no (an Error class, a status other than 408, 502
-/// or 504) and a failure of the read before it are not.
+/// an open outcome ([`outcome_open`]) of Outlook's own request. Outlook's
+/// own no (an Error class, a status other than 408, 502 or 504) and a
+/// failure of the read before it are not.
 fn outlook_may_have_taken(e: &anyhow::Error) -> bool {
     let outlook = |u: &str| u.contains("/owa/service.svc");
     let at_outlook = e.chain().any(|c| {
@@ -5712,7 +5752,9 @@ pub fn may_exist(e: &anyhow::Error) -> bool {
 
 /// The service's answer to a create whose TransactionId was made already
 /// (Teams 26334's expected calendar error codes): the middle tier's
-/// `errorCode`, Graph's and Outlook's `error.code`.
+/// `errorCode`, Graph's and Outlook's `error.code`. The middle tier gave it
+/// to no repeat (read live 2026-12-28, TASK-1213); Graph keeps its
+/// `transactionId` and is documented to avoid the repeat.
 pub const DUPLICATE_TRANSACTION: &str = "ErrorDuplicateTransactionId";
 
 /// A new event's TransactionId: the form's ([`MeetingForm::transaction_id`]),
@@ -5732,12 +5774,17 @@ pub fn transaction_id(form: &MeetingForm) -> String {
 pub fn made_already(e: &anyhow::Error) -> bool {
     e.chain()
         .find_map(|c| c.downcast_ref::<crate::api::client::HttpError>())
-        .and_then(|h| serde_json::from_str::<serde_json::Value>(&h.body).ok())
-        .is_some_and(|v| {
-            [&v["errorCode"], &v["error"]["code"]]
-                .into_iter()
-                .any(|c| c.as_str() == Some(DUPLICATE_TRANSACTION))
-        })
+        .and_then(|h| error_code(&h.body))
+        .is_some_and(|c| c == DUPLICATE_TRANSACTION)
+}
+
+/// The error code a service's answer names: the middle tier's `errorCode`,
+/// Graph's and Outlook's `error.code`.
+pub fn error_code(body: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    [&v["errorCode"], &v["error"]["code"]]
+        .into_iter()
+        .find_map(|c| c.as_str().filter(|c| !c.is_empty()).map(str::to_string))
 }
 
 /// Teams' Virtual appointment template (Calendar ▸ New ▸ Virtual
@@ -6126,8 +6173,7 @@ fn mt_event_with(
         ev["skypeTeamsData"] = serde_json::json!(
             serde_json::json!({"cid": c.channel_id, "uid": me.mri, "type": 0}).to_string()
         );
-        // (A channel meeting's create can be repeated safely too, TASK-1213:
-        // Teams' create sends its clientOptimisticEventId as TransactionId.)
+        // (As Teams' create sends its clientOptimisticEventId: TASK-1213.)
         ev["TransactionId"] = serde_json::json!(id);
     } else {
         // A virtual appointment is a meeting with its guests, never an
@@ -6206,9 +6252,13 @@ pub async fn schedule(
             Err(e) if made_already(&e) => {
                 return made_before(client, form, &calendar, &tid).await;
             }
-            made => made?,
+            made => made.map_err(create_failed)?,
         };
-        let v: serde_json::Value = made.json().await.context("Create event reply")?;
+        let v: serde_json::Value = made
+            .json()
+            .await
+            .context("Create event reply")
+            .map_err(create_failed)?;
         return Ok(v);
     }
     let (base, token) = crate::api::tabs::middle_tier(client).await?;
@@ -6241,7 +6291,8 @@ pub async fn schedule(
     };
     // A create the service says was made already (a Save again after one
     // that got no answer: the same TransactionId, TASK-1213) is done, as
-    // Teams' create takes it: the meeting is read back.
+    // Teams' create takes it: the meeting is read back. (The middle tier
+    // said so to no repeat, read live 2026-12-28: it made a second event.)
     let tid_of =
         |ev: &serde_json::Value| ev["TransactionId"].as_str().unwrap_or_default().to_string();
     if let Some(c) = &form.channel {
@@ -6253,7 +6304,11 @@ pub async fn schedule(
         return match post(url, ev).await {
             // (In the team's calendar: the channel's read shows it.)
             Err(e) if made_already(&e) => Err(for_the_person(MAY_EXIST)),
-            made => Ok(made?.get("value").cloned().unwrap_or_default()),
+            made => Ok(made
+                .map_err(create_failed)?
+                .get("value")
+                .cloned()
+                .unwrap_or_default()),
         };
     }
     let ev = mt_event(form, me, None)?;
@@ -6292,7 +6347,11 @@ pub async fn schedule(
     );
     match post(url, body).await {
         Err(e) if made_already(&e) => made_before(client, form, "/me", &tid).await,
-        made => Ok(made?.get("value").cloned().unwrap_or_default()),
+        made => Ok(made
+            .map_err(create_failed)?
+            .get("value")
+            .cloned()
+            .unwrap_or_default()),
     }
 }
 

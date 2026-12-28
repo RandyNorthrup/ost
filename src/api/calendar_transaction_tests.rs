@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 //! TASK-1213: a new meeting's create sends the same TransactionId on every
-//! try, as Teams' create sends its clientOptimisticEventId, and takes the
-//! service's ErrorDuplicateTransactionId as made: a Save again after a
-//! create that got no answer can't make a second meeting. Against the
-//! local test server.
+//! try, where Teams' create sends its clientOptimisticEventId, and takes the
+//! service's ErrorDuplicateTransactionId as made. The middle tier refused no
+//! repeat when read live (2026-12-28): there a second Save makes a second
+//! meeting, so a create with no clear answer is marked CreateMaybeMade.
+//! Against the local test server.
 
 use super::*;
 use crate::test_support::{self as ts, MockServer, Reply};
@@ -619,12 +620,22 @@ async fn only_a_definite_no_to_the_create_made_nothing_for_sure() {
         vec![
             Reply::json(400, json!({"errorCode": "InvalidRecipients"})),
             Reply::json(504, json!({})),
+            Reply::json(500, json!({"errorCode": "ErrorInternalServerError"})),
+            Reply::json(500, json!({})),
+            Reply::text(503, ""),
         ],
     );
-    let e = schedule(&client, &form(), &me()).await.unwrap_err();
-    assert!(create_refused(&e), "a definite no: {e:#}");
-    let e = schedule(&client, &form(), &me()).await.unwrap_err();
-    assert!(!create_refused(&e), "a 504 may have made it: {e:#}");
+    for (what, refused) in [
+        ("a definite no", true),
+        ("a 504 may have made it", false),
+        ("a 500 with the service's own answer", true),
+        ("a 500 without one may have made it", false),
+        ("a 503 comes before the work", true),
+    ] {
+        let e = schedule(&client, &form(), &me()).await.unwrap_err();
+        assert_eq!(create_refused(&e), refused, "{what}: {e:#}");
+        assert_eq!(create_maybe_made(&e), !refused, "{what}: {e:#}");
+    }
     for said in [MAY_EXIST, NOT_ALL_SAVED, SERIES_STAYS] {
         assert!(!create_refused(&for_the_person(said)), "{said}");
     }

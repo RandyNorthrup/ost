@@ -6893,11 +6893,12 @@ Item {
     /// A personal account's new meeting, made when its Meeting options
     /// first open (the scheduling service's answer); Save books it.
     property var personalMeeting: null
-    /// A new meeting's TransactionId (TASK-1213), as Teams' form keeps its
-    /// clientOptimisticEventId: made when the form opens, sent unchanged by
-    /// every Save of it, so a Save after one that got no answer can't make
-    /// a second meeting (the service answers ErrorDuplicateTransactionId,
-    /// taken as made). "" for an event that exists.
+    /// A new meeting's TransactionId (TASK-1213), sent where Teams' form
+    /// sends its clientOptimisticEventId: made when the form opens, sent
+    /// unchanged by every Save of it. The service doesn't keep a second
+    /// Save from making a second meeting by it (read live 2026-12-28), so a
+    /// Save with no clear answer says that the meeting may exist. "" for an
+    /// event that exists.
     property string transactionId: ""
     /// What this form's first Save sent (TASK-1213, JSON; CalendarView.qml
     /// sets it): a meeting that try made and the service finds again is
