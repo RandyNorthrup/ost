@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-13T21:37:00Z'
-updated_date: '2026-12-26T05:37:00Z'
+updated_date: '2026-12-28T09:08:00Z'
 labels:
   - sign-in
 dependencies: []
@@ -25,7 +25,7 @@ After the browser (device-code) sign-in that a passkey kept in a password manage
 - [ ] #1 For a work account's device-code session, OST signs the tenant's SharePoint and OneDrive hosts in from its own token (NativeClient/Authenticate, SPOIDCRL as a session cookie set natively, no page script), refreshed while OST runs, and those pages (OneDrive, Lists, SharePoint pages, the Stream player) load signed in without Microsoft's page
 - [ ] #2 The OneDrive Copilot pane signs its OneDrive host in natively the same way, with the old in-page path only where the plugin is missing
 - [ ] #3 Every inner page type is measured live after a device-code sign-in (--inner-pages-test) and the PR carries a table of page type -> mechanism -> signed in today / waits on TASK-0783
-- [ ] #4 Unit tests for the cookie parsing, the host checks, the request to NativeClient/Authenticate and the redacted Debug; the packages install libost-websso.so beside the binary and a CI check fails without it
+- [x] #4 Unit tests for the cookie parsing, the host checks, the request to NativeClient/Authenticate and the redacted Debug; the packages install libost-websso.so beside the binary and a CI check fails without it
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -47,4 +47,10 @@ Collection 2026-12-25: this file was only on branch issue-402-inner-pages (its n
 Built so far: branch origin/issue-402-inner-pages (2026-12-13, 12 commits). Its broker sign-in commits (455cff795, 5febb9eec and those under them) are superseded by TASK-0773's web_sso.rs, websso_plugin.cpp and src/auth/broker.rs on main; they are dropped at the rebase. What goes on: SharePoint signed in from OST's own token after a browser sign-in (desktop/src/sp_session.rs with sp_session_tests.rs, and the SharePoint cookie set in webengine.cpp, 06696766b), Qt6Network linked for QNetworkCookie (147804d3a), the harness's --inner-pages-test opening pages on the shared web profile and logging sign-ins (29a61567e), and the OneDrive Copilot pane's OneDrive host signed in natively with no page script (1480bbb92). Missing: a rebase onto today's main, the live measurement 0c2c6f31b began, and every criterion's check. (From the shell agent, 2026-12-25.)
 
 State check 2026-12-26 (shell, against origin/main babc5d5f7): nothing of this on main; the code is on origin/issue-402-inner-pages (and its newer local copy, parked/issue-402-inner-pages), not merged, no PR. In Progress kept (the branch's line above), nothing ticked: the 2026-12-14 readings were of an integration build, not of main. Missing: the rebase, the measurement on the rebased build and every criterion's check.
+
+2026-12-28 (shell): rebased onto main e9c73340d as three commits, the broker commits left out (TASK-0773's are on main). SharePoint's cookie is set by the web sign-in plugin, fetched again every 30 minutes, sooner when one of the two hosts gave none, and taken out at a sign-out, a refused sign-in and a change of account; an answer that comes after that isn't set. Nothing is fetched while nobody is signed in.
+Evidence, cloud run on 1927fed8f (2026-12-28 07:30–08:58 UTC): check, both clippys and fmt passed; all tests as CI: 1765 passed and 1 failed in ost-desktop, 5207 passed in teams_cli, the other test programs passed. The failure was every_published_string_is_classified: the new signal share_point_signed_in (a host and yes or no) wasn't listed; its line is in b50804906, and that test runs with it for the first time in the PR's CI. The plugin's own run (--websso-redirect-test) passed with 60 requests. 12 drills, each red as predicted.
+- #4 ticked: tests for the cookie parsing (other_cookies_and_unsafe_or_spent_values_are_not_taken, the_spoidcrl_cookie_is_taken_with_its_path_and_httponly), the host checks (only_sharepoint_online_hosts_are_signed_in), the request (native_client_authenticate_is_asked_with_the_bearer_token) and the redacted Debug (the_cookie_is_never_printed), all passed. The packages install libost-websso.so in lib/ost-desktop (build-appimage.sh, install-user.sh, ost-desktop.spec, debian/rules, the flatpak and the AUR's PKGBUILD too); test-installed-app.sh, which CI's package runs call on the installed packages, fails when it isn't there.
+- #1, #2, #3 stay open: the code is there and tested, but no page has been opened with this version. The table of 2026-12-14 is from an earlier integration build; Stream didn't load signed in then. For #2: the pane's script in the page now runs whenever OST couldn't set the cookie itself, not only where the plugin is missing.
+- Open point for the live look: how long SPOIDCRL from NativeClient/Authenticate is good for isn't known. The wait between two fetches (30 minutes) stands still while the computer sleeps. If the cookie lives less than a night, pages can ask for a sign-in for up to 30 minutes after waking up. The way out then: fetch again at logind's PrepareForSleep(false), which desktop/src/lock_watch.rs already hears.
 <!-- SECTION:NOTES:END -->
