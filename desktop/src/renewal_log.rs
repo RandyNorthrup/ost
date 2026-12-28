@@ -60,10 +60,14 @@ pub(crate) fn after_failed_renewal(needs_user: bool, keeps_refresh_token: bool) 
 }
 
 /// Whether a renewal's error says the user is needed: the errors that end
-/// a browser sign-in (`spa::needs_renewal`), and `consent_required`, which
-/// MSAL counts as interaction required too.
+/// a browser sign-in (`spa::needs_renewal`), `consent_required`, which
+/// MSAL counts as interaction required too, and an answer for another
+/// account: this one has no Microsoft session there any more, as after
+/// `login_required` (TASK-1205).
 pub(crate) fn needs_user(err: &anyhow::Error) -> bool {
-    teams_cli::auth::spa::needs_renewal(err) || format!("{err:#}").contains("consent_required")
+    teams_cli::auth::spa::needs_renewal(err)
+        || err.is::<teams_cli::auth::spa::AnsweredForAnother>()
+        || format!("{err:#}").contains("consent_required")
 }
 
 pub(crate) fn start_line(why: Why) -> &'static str {
@@ -130,6 +134,9 @@ pub(crate) fn reason(error: &str, stage: Stage) -> String {
             }
             Stage::Answer if error.contains("returned no code") => "no code in the answer".into(),
             Stage::Answer => "the answer couldn't be read".into(),
+            Stage::Redeem if error.contains("answered for another account") => {
+                "an answer for another account".into()
+            }
             Stage::Redeem => "redeeming the code failed".into(),
         },
     }

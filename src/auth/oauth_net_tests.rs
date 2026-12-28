@@ -571,7 +571,7 @@ async fn a_browser_sign_in_redeems_its_code_from_teams_origin() {
     server.sign_in();
     token_endpoint(&server, WEB_TOKEN);
     authz(&server);
-    let pending = crate::auth::spa::BrowserSignIn::new(Some("a@b.test"), false);
+    let pending = crate::auth::spa::BrowserSignIn::new(Some("a@b.test"));
     let missing = finish_browser_sign_in(&pending, "the-code").await.unwrap();
     assert!(missing.is_empty(), "{missing:?}");
 
@@ -654,7 +654,7 @@ async fn a_personal_browser_sign_in_takes_the_account_from_its_openid_token() {
         200,
         json!({"skypeToken": {"skypetoken": "p-skype", "expiresIn": 28799}}),
     );
-    let pending = crate::auth::spa::BrowserSignIn::personal(None, false);
+    let pending = crate::auth::spa::BrowserSignIn::personal(None);
     let missing = finish_browser_sign_in(&pending, "code").await.unwrap();
     assert!(missing.is_empty());
 
@@ -690,7 +690,7 @@ async fn a_sign_in_without_a_personal_account_in_its_openid_token_is_refused() {
         200,
         json!({"access_token": "x", "refresh_token": "r", "id_token": jwt(json!({"oid": "not-a-guid"}))}),
     );
-    let pending = crate::auth::spa::BrowserSignIn::personal(None, false);
+    let pending = crate::auth::spa::BrowserSignIn::personal(None);
     let e = finish_browser_sign_in(&pending, "code").await.unwrap_err();
     assert!(format!("{e}").contains("personal Microsoft account"), "{e}");
     // Nothing was stored over the existing sign-in.
@@ -821,7 +821,7 @@ async fn the_activity_feeds_page_goes_with_the_sign_in() {
     assert_eq!(feed_read::held(), 1);
     token_endpoint(&server, WEB_TOKEN);
     authz(&server);
-    let pending = crate::auth::spa::BrowserSignIn::new(Some("a@b.test"), false);
+    let pending = crate::auth::spa::BrowserSignIn::new(Some("a@b.test"));
     finish_browser_sign_in(&pending, "the-code").await.unwrap();
     assert_eq!(feed_read::held(), 0);
 }

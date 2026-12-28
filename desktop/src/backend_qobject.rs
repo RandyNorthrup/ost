@@ -247,7 +247,7 @@ impl qobject::Backend {
         // OST's web view), whose tokens can broker embedded apps' (TASK-0196).
         // An existing device-code session keeps refreshing with its own
         // client until the account signs in this way.
-        let pending = teams_cli::auth::spa::BrowserSignIn::new(None, false);
+        let pending = teams_cli::auth::spa::BrowserSignIn::new(None);
         let url = pending.url.clone();
         self.as_mut().rust_mut().browser_sign_in = Some(pending);
         self.as_mut().set_status_text(QString::default());
@@ -428,8 +428,7 @@ impl qobject::Backend {
                             return;
                         }
                         tracing::info!("browser sign-in: a personal account");
-                        let pending =
-                            teams_cli::auth::spa::BrowserSignIn::personal(Some(&address), false);
+                        let pending = teams_cli::auth::spa::BrowserSignIn::personal(Some(&address));
                         let next = pending.url.clone();
                         this.as_mut().rust_mut().browser_sign_in = Some(pending);
                         this.as_mut().set_sign_in_page(QString::from(next.as_str()));
@@ -464,7 +463,6 @@ impl qobject::Backend {
             tracing::info!("browser sign-in: a personal account");
             let pending = teams_cli::auth::spa::BrowserSignIn::personal(
                 Some(hint.as_str()).filter(|h| !h.is_empty()),
-                false,
             );
             let next = pending.url.clone();
             self.as_mut().rust_mut().browser_sign_in = Some(pending);
@@ -1050,7 +1048,9 @@ impl qobject::Backend {
         // login.live.com wants the user (that cookie is gone, or the device
         // isn't trusted), the account carries on with its refresh token
         // and signs in again once that ends (see signInNavigated).
-        let Some(personal) = teams_cli::auth::browser_session() else {
+        // (For its own account only: an answer for another one is refused
+        // before it is stored, and counts as `login_required`; TASK-1205.)
+        let Some(pending) = teams_cli::auth::begin_renewal() else {
             return;
         };
         // (One at a time: the page open, or its answer being redeemed.)
@@ -1061,14 +1061,6 @@ impl qobject::Backend {
         };
         let Some(attempt) = self.as_mut().rust_mut().renewal.start(why) else {
             return;
-        };
-        let hint = teams_cli::config::Config::of_window()
-            .ok()
-            .and_then(|c| c.user_principal_name());
-        let pending = if personal {
-            teams_cli::auth::spa::BrowserSignIn::personal(hint.as_deref(), true)
-        } else {
-            teams_cli::auth::spa::BrowserSignIn::new(hint.as_deref(), true)
         };
         let url = pending.url.clone();
         self.as_mut().rust_mut().renew_sign_in_pending = Some(pending);

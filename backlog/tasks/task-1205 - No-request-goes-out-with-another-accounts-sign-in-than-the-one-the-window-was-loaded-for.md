@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-26T08:34:00Z'
-updated_date: '2026-12-27T18:08:00Z'
+updated_date: '2026-12-28T06:46:00Z'
 labels:
   - security
   - accounts
@@ -30,6 +30,7 @@ Since TASK-1153 another account's sign-in only ever restarts OST, so no request 
 - [ ] #3 Every path that reads the stored sign-in for a request without TeamsClient::new() is in the notes' table, one line each: pinned, the call's own key (TASK-1172), or harmless because it reads only a flag; web_sso's account_name and content sharing first
 - [ ] #4 The refusal shows no toast and no error status of its own: at most the restart's status
 - [ ] #5 Tests: the pin's rows (same account: a client; another: refused before any refresh; can't be told or none kept: a client), the error's display, and each pinned path; each red without its line
+- [ ] #6 A silent renewal answered for another account than the one it renews (another object ID, or the same one in another tenant) stores nothing, asks nothing more with that answer and counts as a renewal that needs the user; also right after the refresh token was refused, when nothing of the account is stored any more. An answer whose account can't be told goes as today
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -61,4 +62,7 @@ Paths that read the stored sign-in without TeamsClient::new() (main da5220d81), 
 | desktop/src/backend_app_host.rs (~520, ~1037, ~1984) | app host | to check |
 | src/api/calendar.rs (~357), event_form.rs (~1150, ~1276) | tenant and anchor | to check (likely a flag only) |
 | src/api/presence.rs (~221, ~672), ecs.rs (~270) | personal or not, licenses | to check (likely a flag only) |
+
+- How another account's sign-in gets beside an open window (read in main's code on 2026-12-28, not run): `teams-cli login --force` as another account in the same profile while OST is open. Until the window's next load, which restarts OST, every request goes out as that account: in a chat both are in, a reaction, a rename or a leave is really made by the wrong one, and a waiting action is filed under it. Older than TASK-1179. In the window itself a sign-in as another account starts only from the sign-in page, which covers the chats from the refusal on.
+- A second way, found while reading for the first: a silent renewal stored whatever account Microsoft answered for. After a refused refresh token it didn't even ask for one by name, as the account's identity goes with its tokens. So with another account's Microsoft session in the web view, the profile was signed in as that one, and nobody had chosen it. begin_renewal() now takes the account from what is stored, else from the sign-in that just ended in this process, else from the window's record; finish_browser_sign_in() compares the answer before it asks for anything more or stores it. Refused, it is logged as "an answer for another account" and ends as login_required does: the sign-in page, or a personal account carries on with its refresh token.
 <!-- SECTION:NOTES:END -->
