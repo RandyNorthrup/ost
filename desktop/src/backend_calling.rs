@@ -4777,12 +4777,12 @@ impl qobject::CallBackend {
             // Its answer is out: another device taking it first now ends
             // our window on "Call was answered by …".
             slot.answer_out(&call, &mute);
+            let answered_id = call.call_id().unwrap_or_default();
             drop(slot);
             let invitation = call.clone();
             // The meeting's roster from the attach (a room invited into a
             // meeting: what is presented there already).
             let initial_roster = call.initial_roster_event();
-            let answered_id = call.call_id().unwrap_or_default();
             let answered_tag = call.callback_tag();
             let result = async {
                 let auth = CallAuth::load(call.key()).await?;
@@ -5009,8 +5009,8 @@ impl qobject::CallBackend {
                     let msg = short_error(&e);
                     // Another device took it first: its end shows who (the
                     // window ends there), not this failure.
-                    if answer_lost(teams_cli::calling::signaling::answer_refused_as_taken(&e)).await
-                    {
+                    let taken = teams_cli::calling::signaling::answer_refused_as_taken(&e);
+                    if answer_lost(&answered_id, taken).await {
                         tracing::info!("answer refused, the call taken elsewhere: {msg}");
                         call_waiting::rings_on(qt).await;
                         return;
@@ -5030,39 +5030,35 @@ impl qobject::CallBackend {
                         // second chance, and rings (TASK-1135).
                         super::delivered::seen().forget_call(&answered_id);
                     }
+                    // Left while it was answered, the call that rang beside
+                    // it has the window by now, or a call placed since: that
+                    // one stays. Else a waiting call answered over a call
+                    // goes back to that call.
+                    let mut slot = call_slot().lock().await;
                     // The meeting asks something first (its pre-meeting
                     // consent, a CAPTCHA) or is protected (Teams' alert
                     // first): declined, nothing of ours opened.
-                    let mut slot = call_slot().lock().await;
                     let page = join_page(&mut slot, &e, withdrawn, &answered_id, answered_tag);
-                    // A waiting call answered over a call: back to that call.
-                    // (Or, left while it was answered, the call that rang
-                    // beside it rings already: the window is that one's.)
                     slot.leave_rung_id(&answered_id);
-                    let kept = call_waiting::restore(&qt, &mut slot) || slot.ringing.is_some();
-                    drop(slot);
+                    let placing = cancel_placing().is_some();
+                    let kept = call_waiting::window_is_anothers(&slot, placing)
+                        || call_waiting::restore(&qt, &mut slot);
+                    if page.is_none() && !cancelled {
+                        let _ = qt.queue(move |_| core_status(QString::from(msg.as_str())));
+                    }
+                    if !kept {
+                        call_waiting::end_window(&qt, &slot);
+                    }
                     if let Some(asked) = page {
-                        let _ = qt.queue(move |mut this| {
-                            if !kept {
-                                this.as_mut().end_call_ui();
-                            }
-                            this.as_mut().join_checks_asked(
+                        let _ = qt.queue(move |this| {
+                            this.join_checks_asked(
                                 QString::from(asked.join_url.as_str()),
                                 QString::from(asked.title.as_str()),
                                 QString::from(asked.reason()),
                                 QString::from(asked.alert.unwrap_or_default()),
                             );
                         });
-                        return;
                     }
-                    let _ = qt.queue(move |mut this| {
-                        if !cancelled {
-                            core_status(QString::from(msg.as_str()));
-                        }
-                        if !kept {
-                            this.as_mut().end_call_ui();
-                        }
-                    });
                 }
             }
         });
@@ -5077,8 +5073,7 @@ impl qobject::CallBackend {
         let declining = call_teardown::running();
         runtime().spawn(async move {
             let _declining = declining;
-            let its = |c: &IncomingCall| declined.as_ref() == Some(&call_waiting::waiting_key(c));
-            let Some(call) = call_slot().lock().await.take_rung(its) else {
+            let Some(call) = call_waiting::declined(&qt, declined.as_ref()).await else {
                 return;
             };
             // (end_call_ui's own look may have come before this one went.)
@@ -5947,10 +5942,17 @@ impl qobject::CallBackend {
                         });
                         return;
                     }
+                    // A group call that rang, left while it was joined: the
+                    // call that rang beside it has the window by now.
+                    let cancelled = call_was_cancelled(&e);
+                    let placing = cancel_placing().is_some();
+                    if cancelled && call_waiting::window_is_anothers(&slot, placing) {
+                        tracing::info!("group call withdrawn; another call has the window");
+                        return;
+                    }
                     drop(slot);
                     tracing::info!("group call ended: {msg}");
                     let failed_kind = call_kind;
-                    let cancelled = call_was_cancelled(&e);
                     let failed_chat = chat_id.clone();
                     let _ = qt.queue(move |mut this| {
                         // Cancelled from the pre-join (Cancel ended the
@@ -7082,6 +7084,11 @@ impl qobject::CallBackend {
                 && cancel.send(()).is_ok()
             {
                 tracing::info!("outgoing call cancelled");
+                // One that rang beside a call left while it was answered
+                // rings on now, not once that answer is through.
+                call_waiting::answer_left(&mut slot, cancel_placing().is_some());
+                drop(slot);
+                call_waiting::rings_on(qt).await;
                 return;
             }
             // Leaving a call answered over another (call waiting): the

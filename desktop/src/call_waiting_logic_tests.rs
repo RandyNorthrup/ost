@@ -141,6 +141,275 @@ fn decline_on_the_waiting_toast_takes_its_call_waiting_or_ringing() {
     assert!(slot.is_left_call_event(Some(&tag_of("b"))));
 }
 
+/// Declined in the window just after the call beside it was accepted: it
+/// waits by then, and goes all the same; the call accepted stays.
+#[test]
+fn a_declined_call_goes_though_it_waits_by_then() {
+    let mut slot = two_ringing();
+    let b = slot.waiting.take().unwrap();
+    assert!(answer_the_waiting(&mut slot, b));
+    let a = waiting_key(&invite("a"));
+    let (call, waited) = take_declined(&mut slot, Some(&a)).expect("the waiting one");
+    assert_eq!((call.call_id().as_deref(), waited), (Some("a"), true));
+    assert!(slot.waiting.is_none());
+    assert_eq!(id_of(&slot.ringing).as_deref(), Some("b"), "the accepted");
+    assert!(slot.is_left_call_event(Some(&tag_of("a"))));
+}
+
+/// Declined while it rings: it goes, the one beside it stays. No other goes
+/// for it, nor any when none was named.
+#[test]
+fn a_decline_takes_the_call_it_was_for() {
+    let mut slot = two_ringing();
+    let (a, x) = (waiting_key(&invite("a")), waiting_key(&invite("x")));
+    assert!(take_declined(&mut slot, Some(&x)).is_none());
+    assert!(take_declined(&mut slot, None).is_none());
+    assert_eq!(id_of(&slot.ringing).as_deref(), Some("a"));
+    let (call, waited) = take_declined(&mut slot, Some(&a)).expect("the ringing one");
+    assert_eq!((call.call_id().as_deref(), waited), (Some("a"), false));
+    assert_eq!(id_of(&slot.waiting).as_deref(), Some("b"));
+    assert!(take_declined(&mut slot, Some(&a)).is_none(), "once");
+}
+
+/// `a` accepted and left while its answer was out, `b` still ringing beside
+/// it.
+fn a_left() -> CallSlot {
+    let mut slot = two_ringing();
+    slot.ringing = None;
+    slot.answering = Some("a".into());
+    answer_left(&mut slot, false);
+    slot
+}
+
+/// That answer's end closes the window only when no other call has it.
+#[test]
+fn a_withdrawn_answer_leaves_another_calls_window_alone() {
+    use teams_cli::calling::outgoing::test_call;
+    type Make = fn() -> CallSlot;
+    let _server = teams_cli::test_support::MockServer::start();
+    // (Made one at a time: a slot holds its calls whole.) What else there
+    // is, whether a call's cancel is kept (`placing`), and whether the
+    // window is another's.
+    let rows: [(&str, Make, bool, bool); 8] = [
+        ("nothing", CallSlot::default, false, false),
+        ("b only waits", a_left, false, false),
+        (
+            "b rings on",
+            || {
+                let mut slot = a_left();
+                assert!(ring_the_waiting(&mut slot, false));
+                slot
+            },
+            false,
+            true,
+        ),
+        ("b accepted", CallSlot::default, true, true),
+        (
+            "b being answered",
+            || CallSlot {
+                answering: Some("b".into()),
+                ..Default::default()
+            },
+            false,
+            true,
+        ),
+        (
+            "b on",
+            || CallSlot {
+                active: Some(ActiveCall::answered_for_tests(json!({}))),
+                ..Default::default()
+            },
+            false,
+            true,
+        ),
+        (
+            "a call placed since, on",
+            || CallSlot {
+                outgoing: Some(test_call::call()),
+                ..Default::default()
+            },
+            false,
+            true,
+        ),
+        (
+            "the call it was answered over, on hold: the window goes back to it",
+            || CallSlot {
+                waiting_held: Some(Held::for_tests(None, None)),
+                ..Default::default()
+            },
+            false,
+            false,
+        ),
+    ];
+    for (there, slot, placing, anothers) in rows {
+        assert_eq!(window_is_anothers(&slot(), placing), anothers, "{there}");
+    }
+}
+
+/// Leave while a call is answered: that answer is no longer out, and what
+/// still comes of the call is its own. Another's answer, out by then, stays.
+#[test]
+fn leave_takes_only_the_answer_it_was_for() {
+    let mut slot = a_left();
+    assert_eq!(slot.answering, None);
+    assert!(slot.is_left_call_event(Some(&tag_of("a"))));
+    slot.answering = Some("b".into());
+    answer_left(&mut slot, true);
+    assert_eq!(slot.answering.as_deref(), Some("b"));
+    assert!(!slot.is_left_call_event(Some(&tag_of("b"))));
+}
+
+/// An answer's end (failed, or lost to another device) is that call's only:
+/// another call's answer, out since, stays out with its own loss.
+#[test]
+fn an_answers_end_leaves_another_calls_answer_out() {
+    let _serial = CALL_SLOT_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        {
+            let mut slot = call_slot().lock().await;
+            slot.answering = Some("b".into());
+            slot.answer_lost = Some("b".into());
+        }
+        assert!(!answer_lost("a", false).await, "not a's loss");
+        assert_eq!(call_slot().lock().await.answering.as_deref(), Some("b"));
+        assert!(answer_lost("b", false).await, "b's loss");
+        assert!(!answer_lost("b", false).await, "once");
+        assert_eq!(call_slot().lock().await.answering, None, "through");
+    });
+}
+
+/// Accept on the waiting toast while the first call connects: kept until
+/// that one is on or gone, for the call clicked only.
+#[test]
+fn a_click_is_kept_while_the_first_call_connects() {
+    let click = |state, toasted, ringing| kept_click(state, "b", toasted, ringing);
+    assert_eq!(click("connecting", "b", None), KeptClick::Keep);
+    assert_eq!(click("connected", "b", None), KeptClick::Waits);
+    // The first left or failed: until the other rings in the window, and
+    // then.
+    assert_eq!(click("ended", "b", None), KeptClick::Waits);
+    assert_eq!(click("ringing", "b", Some("b")), KeptClick::Rings);
+    assert_eq!(click("ringing", "", Some("b")), KeptClick::Rings);
+    // Its caller gave up, it was declined, or accepted by another click;
+    // another call has its place.
+    assert_eq!(click("connecting", "", None), KeptClick::Gone);
+    assert_eq!(click("connected", "", None), KeptClick::Gone);
+    assert_eq!(click("connected", "c", None), KeptClick::Gone);
+    assert_eq!(click("ringing", "", Some("c")), KeptClick::Gone);
+    // Whatever was clicked, an answer still out keeps the window: the call
+    // answered would come on beside the other, with none.
+    let mut slot = two_ringing();
+    slot.ringing = None;
+    slot.answering = Some("a".into());
+    assert_eq!(accept_blocked(&slot, false), Some("a call being answered"));
+    answer_left(&mut slot, false);
+    assert_eq!(accept_blocked(&slot, false), None);
+}
+
+/// The text of `name` in `src`, up to `end`.
+fn body<'a>(src: &'a str, name: &str, end: &str) -> &'a str {
+    let f = &src[src.find(name).unwrap_or_else(|| panic!("no {name}"))..];
+    &f[..f.find(end).unwrap_or_else(|| panic!("{name} doesn't end"))]
+}
+
+/// Where each of `parts` is in `src`, one after the other.
+fn in_order(src: &str, parts: &[&str]) {
+    let mut from = 0;
+    for part in parts {
+        let at = src[from..].find(part);
+        from += at.unwrap_or_else(|| panic!("not there, or earlier: {part}")) + part.len();
+    }
+}
+
+/// A call's end closes the window before a call accepted from then on opens
+/// its own: it's queued while the slot is held, by the one function that
+/// asks for the slot. Let go first, the accept's window came first, and the
+/// late end closed it.
+#[test]
+fn a_calls_end_is_queued_while_the_slot_is_held() {
+    let waiting = include_str!("call_waiting.rs");
+    let backend = include_str!("backend.rs");
+    let calling = include_str!("backend_calling.rs");
+    let ends = "end_window(";
+    let rings_out = body(waiting, "pub(super) async fn ring_out(", "\n}\n");
+    let rang_out = body(rings_out, "Some(RangOut::Ringing) =>", "\n        }\n");
+    in_order(rang_out, &[ends, "drop(slot);"]);
+    let event = body(backend, "\nasync fn on_call_event(", "\n}\n");
+    let lost = body(event, "slot.answer_lost = lost;", "return;");
+    in_order(lost, &["show_answered_elsewhere(", ends]);
+    assert!(!lost.contains("drop(slot)"));
+    // (From the last place it goes back to a held call.)
+    let ended = &event[event.find("slot.left_tags.extend(second_tag);").unwrap()..];
+    let ended = body(ended, "return;", "\n        return;\n    }\n");
+    in_order(ended, &["show_answered_elsewhere(", ends, "drop(slot);"]);
+    assert_eq!(ended.matches("drop(slot)").count(), 1);
+    let answer = body(calling, "pub(super) fn answer_rung(", "\n    }\n");
+    let failed = &answer[answer.find("answer failed: {msg}").unwrap()..];
+    in_order(
+        failed,
+        &[
+            "let mut slot = call_slot().lock().await;",
+            "let kept = call_waiting::window_is_anothers(&slot, placing)",
+            "|| call_waiting::restore(&qt, &mut slot);",
+            "if !kept {",
+            ends,
+        ],
+    );
+    assert!(!failed.contains("drop(slot)"));
+    // A group call's join, withdrawn: another call's window stays.
+    let group = body(calling, "fn start_group_call_as(", "\n    }\n");
+    in_order(
+        group,
+        &[
+            "if cancelled && call_waiting::window_is_anothers(&slot, placing) {",
+            "return;",
+            "end_call_ui();",
+        ],
+    );
+    // Left while it was answered: the call beside it rings on at once.
+    let leave = body(calling, "pub fn hang_up(", "\n    }\n");
+    in_order(
+        leave,
+        &[
+            "&& cancel.send(()).is_ok()",
+            "call_waiting::answer_left(&mut slot, cancel_placing().is_some());",
+            "drop(slot);",
+            "call_waiting::rings_on(qt).await;",
+            "return;",
+        ],
+    );
+}
+
+/// Accept on the waiting toast counts whatever became of the first call
+/// meanwhile: it waits for one that still connects, and answers its own
+/// call as the ringing one when it is, at either look.
+#[test]
+fn a_click_on_the_waiting_toast_is_never_lost() {
+    let waiting = include_str!("call_waiting.rs");
+    let accept = body(waiting, "pub fn accept_waiting_call(", "\n    }\n");
+    let rings = [
+        "if clicked_rings(&slot, &clicked) {",
+        "this.accept_call(with_video)",
+        "return;",
+    ];
+    in_order(
+        accept,
+        &[
+            &["self.accept_once_connected(clicked, with_video);"][..],
+            &["calling::set_call_waiting_json(QString::default());"],
+            &rings,
+            &[".take_if(|c| accepted.as_ref() == Some(&waiting_key(c)))"],
+            &rings,
+            &["isn't waiting any more"],
+        ]
+        .concat(),
+    );
+}
+
 /// With a call on, placed or held the waiting call stays the waiting one.
 #[test]
 fn the_waiting_call_stays_waiting_while_a_call_is_on() {

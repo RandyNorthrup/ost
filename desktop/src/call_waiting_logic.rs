@@ -55,10 +55,12 @@ pub(super) fn switch_blocked(slot: &CallSlot) -> Option<&'static str> {
 /// What keeps the window from switching to another call now (a waiting
 /// call accepted, a held call resumed): what blocks any switch, a merge
 /// still out, or the call shown being transferred (`transferring`): their
-/// outcomes are the call shown's, which must stay shown until they come.
-/// A waiting call rings on.
+/// outcomes are the call shown's, which must stay shown until they come;
+/// or our answer to a call still out (it would come on beside the other,
+/// with no window). A waiting call rings on.
 pub(super) fn accept_blocked(slot: &CallSlot, transferring: bool) -> Option<&'static str> {
     switch_blocked(slot)
+        .or_else(|| slot.answering.is_some().then_some("a call being answered"))
         .or_else(|| merge_pending(slot).then_some("a merge"))
         .or_else(|| transferring.then_some("a transfer"))
 }
@@ -144,6 +146,77 @@ pub(super) fn answer_the_waiting(slot: &mut CallSlot, call: IncomingCall) -> boo
     slot.note_unanswered(other.call_id());
     slot.waiting = Some(other);
     true
+}
+
+/// The call declined in the window (`key`, [`waiting_key`]), gone from here:
+/// the ringing one, or the waiting one (then true: its toast's), when the
+/// call it rang beside was accepted just before.
+pub(super) fn take_declined(
+    slot: &mut CallSlot,
+    key: Option<&(Option<String>, Option<String>)>,
+) -> Option<(IncomingCall, bool)> {
+    let its = |c: &IncomingCall| key == Some(&waiting_key(c));
+    if let Some(call) = slot.take_rung(its) {
+        return Some((call, false));
+    }
+    let call = slot.waiting.take_if(|c| its(c))?;
+    slot.leave_rung(&call);
+    Some((call, true))
+}
+
+/// Left while it was answered: that answer is no longer out (its task hangs
+/// the call up, should it still come on), and what still comes of the call
+/// is its own. Not once another is being answered (`placing`).
+pub(crate) fn answer_left(slot: &mut CallSlot, placing: bool) {
+    if !placing && let Some(id) = slot.answering.take() {
+        slot.leave_rung_id(&id);
+    }
+}
+
+/// Our answer to a call failed or was withdrawn, and is no longer in the
+/// slot: whether another call has the window by now, so this end leaves it
+/// alone. After Leave the call that rang beside it rings there, is being
+/// answered or is on, or a call was placed since (`placing`: its cancel is
+/// kept). A call that only waits hasn't got it.
+pub(crate) fn window_is_anothers(slot: &CallSlot, placing: bool) -> bool {
+    placing
+        || slot.ringing.is_some()
+        || slot.answering.is_some()
+        || slot.active.is_some()
+        || slot.outgoing.is_some()
+}
+
+/// What becomes of a click on the waiting toast's Accept that was kept
+/// while the window's own call connected ([`super::CLICK_KEEPS`]).
+#[derive(Debug, PartialEq)]
+pub(super) enum KeptClick {
+    /// Still connecting: kept.
+    Keep,
+    /// Accepted as the waiting call.
+    Waits,
+    /// The window's own call went, this one rings there: accepted there.
+    Rings,
+    /// Its call is gone, or was accepted or declined meanwhile.
+    Gone,
+}
+
+/// `clicked`, the call accepted, against what the window shows now: its
+/// call's `state`, the call on the waiting toast and the one ringing.
+pub(super) fn kept_click(
+    state: &str,
+    clicked: &str,
+    toasted: &str,
+    ringing: Option<&str>,
+) -> KeptClick {
+    if state == "ringing" && ringing == Some(clicked) {
+        KeptClick::Rings
+    } else if toasted != clicked {
+        KeptClick::Gone
+    } else if state == "connecting" {
+        KeptClick::Keep
+    } else {
+        KeptClick::Waits
+    }
 }
 
 /// A call that rang until its time was up ([`super::ring_out`]).
