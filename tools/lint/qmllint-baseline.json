@@ -50,7 +50,7 @@
    "unqualified": 1
   },
   "desktop/qml/AppDetailsDialog.qml": {
-   "missing-property": 4,
+   "missing-property": 1,
    "unqualified": 1
   },
   "desktop/qml/AppIcon.qml": {
@@ -144,7 +144,7 @@
   },
   "desktop/qml/CalendarView.qml": {
    "missing-property": 30,
-   "unqualified": 602
+   "unqualified": 601
   },
   "desktop/qml/CallAlert.qml": {
    "unqualified": 1
@@ -894,7 +894,6 @@
    "unqualified": 1
   },
   "desktop/qml/SharingControlBar.qml": {
-   "missing-property": 3,
    "unqualified": 1
   },
   "desktop/qml/SignIn.qml": {
