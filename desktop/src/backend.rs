@@ -21200,6 +21200,10 @@ fn photo_key(owner: api::directory::PhotoOwner, oid: &str, name: &str) -> String
         PhotoOwner::Consumer => "tfl",
         PhotoOwner::SharePoint => "sp",
     };
+    // (A group chat's picture is the same whatever the chat is called. The
+    // header has the next chat's id a moment before its name: it downloaded
+    // that chat's picture once more under the name of the chat left.)
+    let name = if owner == PhotoOwner::Chat { "" } else { name };
     format!("{kind}-{oid_key}-{:08x}", fnv(name))
 }
 
@@ -22629,8 +22633,8 @@ mod tests {
         PhotoFetched, PictureNotKept, banner_preview, bubble_preview, camera_blocked_text_for,
         camera_privacy_place, channel_keeps_tombstones, chat_muted, is_post_thread,
         listed_chat_name, name_lookup_asked, os_settings_command_in, person_mri, photo_by_id_in,
-        photo_checked_age, photo_from_disk_in, photo_fs, photo_store_lock, photo_target, photo_tmp,
-        photo_url, picture_file_key, round_picture, settle_banner_words, should_notify,
+        photo_checked_age, photo_from_disk_in, photo_fs, photo_key, photo_store_lock, photo_target,
+        photo_tmp, photo_url, picture_file_key, round_picture, settle_banner_words, should_notify,
         store_photo, sweep_photo_cache, sweep_photo_tmps, swept_entries, swept_entries_with,
         unique_tmp,
     };
@@ -23496,6 +23500,22 @@ mod tests {
         // 304 for a picture no longer kept: an error, nothing cached
         assert!(store_photo(&photos, &key, Picture::NotModified).is_err());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_group_chats_picture_is_one_whatever_name_its_asked_with() {
+        let group = |thread: &str, name: &str| photo_key(PhotoOwner::Chat, thread, name);
+        let thread = "19:abc@thread.v2";
+        assert_eq!(group(thread, "Lunch"), group(thread, "The chat before"));
+        assert_ne!(group(thread, "Lunch"), group("19:abd@thread.v2", "Lunch"));
+        // Its members' merged picture is another one.
+        assert_ne!(
+            group(thread, "Lunch"),
+            group("19:abc@thread.v2#merged", "Lunch")
+        );
+        // The service draws a person without a picture from the name.
+        let person = |name: &str| photo_key(PhotoOwner::User, OID, name);
+        assert_ne!(person("Ann Lee"), person("Bo Ek"));
     }
 
     #[test]
