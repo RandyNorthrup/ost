@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@close-out-agent'
 created_date: '2026-12-24T06:30:00Z'
-updated_date: '2026-12-28T01:34:00Z'
+updated_date: '2026-12-28T02:29:00Z'
 labels:
   - compose
   - schedule
@@ -48,4 +48,8 @@ Built (2026-12-28, together with TASK-1030):
 To look at live: a scheduled message of each kind arriving with its file and picture, a scheduled reply with a file, and a window's schedule in both lists.
 
 Known limit: a file from the cloud is shared with the chat when the message is scheduled, not when it goes out, and cancelling the message doesn't take that back. What Teams does there wasn't seen.
+
+#1, read in the code of Teams 26334 on 2026-12-28 (its bundles, not seen live): a scheduled message is an ordinary sendMessage with scheduledSendTime in it, so its files go the same way as any message's. In a chat, each file without a link of its own is shared with the other members (getMessageWithFileShareLinks, an invite) before the message is posted: when it is scheduled, not when it goes out. Deleting a scheduled message calls deleteDraftMessage and nothing else; no take-back of the file's access was found on that path. What the service itself does with the access then can't be read there.
+
+OST does the same with a file from the cloud. A file from this device is shared from the moment it is attached, scheduled or not. Cancelling a scheduled message leaves either shared: the known limit above, kept on purpose as Teams' own behaviour (coordinator, 2026-12-28).
 <!-- SECTION:NOTES:END -->
