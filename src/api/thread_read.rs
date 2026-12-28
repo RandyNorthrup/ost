@@ -20,7 +20,9 @@
 //! open, every reader gets the kept thread while its stamp is the row's and
 //! nothing said it changed since it was read (a push naming the chat, a
 //! write of ours, pushes lost); else the first one reads it and the open's
-//! other readers get that read, also once it has finished. A reader asked
+//! other readers get that read, also once it has finished. What nothing
+//! says of when it changes ([`UNTOLD`]) is read for every open, one read
+//! for all its readers, beside the messages ([`thread_for`]). A reader asked
 //! for with the open ([`reader`]) belongs to it also when its turn comes
 //! after the open's end. Outside an open (a call to join, a tab to change)
 //! a read is a new one, as before; so is one for the call going on in it,
@@ -163,13 +165,64 @@ fn key(client: &TeamsClient, url: &str) -> String {
 /// asking while a read is on its way; while its chat is being opened, as
 /// kept if that stands (the module's notes).
 pub async fn thread_view(client: &TeamsClient, thread: &str) -> Result<Arc<serde_json::Value>> {
+    view_for_open(client, thread, Take::Kept).await
+}
+
+/// What some of a thread's readers take from it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Part {
+    /// The chat's tabs.
+    Tabs,
+    /// A meeting chat's meeting.
+    Meeting,
+    /// A group chat's own picture.
+    Picture,
+}
+
+/// The parts that change with neither the thread's stamp moved nor the chat
+/// named by a push: their kept copy proves nothing.
+pub const UNTOLD: &[Part] = &[Part::Tabs, Part::Meeting, Part::Picture];
+
+/// The thread `thread` for its `part`: as [`thread_view`], but one of
+/// [`UNTOLD`] is read for each open of its chat, by one read for them all;
+/// as kept only when the service can't be reached.
+pub async fn thread_for(
+    client: &TeamsClient,
+    thread: &str,
+    part: Part,
+) -> Result<Arc<serde_json::Value>> {
+    let take = if UNTOLD.contains(&part) {
+        Take::ThisOpens
+    } else {
+        Take::Kept
+    };
+    view_for_open(client, thread, take).await
+}
+
+/// Which thread a reader may take instead of sending a read of its own.
+#[derive(Clone, Copy, PartialEq)]
+enum Take {
+    /// While its chat is opened, the kept one that stands.
+    Kept,
+    /// While its chat is opened, one read for that open.
+    ThisOpens,
+    /// None.
+    New,
+}
+
+async fn view_for_open(
+    client: &TeamsClient,
+    thread: &str,
+    take: Take,
+) -> Result<Arc<serde_json::Value>> {
     use super::missing::{What, known_missing};
     let url = thread_url(client, thread);
     let opening = with_kept(|k| k.open_of(thread).map(|o| o.ready.subscribe()));
+    let mut unreached = None;
     if let Some(mut ready) = opening {
         // (An error: another open of it took this one's place.)
         let _ = ready.wait_for(|ready| *ready).await;
-        if let Some(view) = kept_for_open(client, thread) {
+        if let Some(view) = kept_for_open(client, thread, take) {
             tracing::debug!(thread, "thread as kept");
             return Ok(view);
         }
@@ -182,8 +235,20 @@ pub async fn thread_view(client: &TeamsClient, thread: &str) -> Result<Arc<serde
                 retry_after: None,
             }));
         }
+        if take == Take::ThisOpens {
+            unreached = kept_for_open(client, thread, Take::Kept);
+        }
     }
-    shared(client, &url, Kind::Thread, thread, false).await
+    match (
+        shared(client, &url, Kind::Thread, thread, take).await,
+        unreached,
+    ) {
+        (Err(e), Some(kept)) if status_of(&e).is_none() => {
+            tracing::debug!(thread, "thread as kept: {e:#}");
+            Ok(kept)
+        }
+        (read, _) => read,
+    }
 }
 
 /// The thread `thread` as the chat service has it now, never as kept, also
@@ -196,7 +261,7 @@ pub async fn thread_now(client: &TeamsClient, thread: &str) -> Result<Arc<serde_
         &thread_url(client, thread),
         Kind::Thread,
         thread,
-        true,
+        Take::New,
     )
     .await
 }
@@ -223,7 +288,7 @@ pub async fn conversation_view(
         &conversation_url(client, conversation),
         Kind::Conversation,
         conversation,
-        false,
+        Take::New,
     )
     .await
 }
@@ -481,13 +546,17 @@ fn ask(thread: &str) -> Ask {
     })
 }
 
-/// The kept thread an open of `thread` may take, if it is being opened.
-fn kept_for_open(client: &TeamsClient, thread: &str) -> Option<Arc<serde_json::Value>> {
+/// The kept thread a reader may `take`, if `thread` is being opened.
+fn kept_for_open(client: &TeamsClient, thread: &str, take: Take) -> Option<Arc<serde_json::Value>> {
+    if take == Take::New {
+        return None;
+    }
     let key = key(client, &thread_url(client, thread));
     with_kept(|k| {
         let (o, t) = (k.open_of(thread)?, k.threads.get(&key)?);
         let for_this_open = t.asked >= o.began;
-        let unchanged = !t.live
+        let unchanged = take == Take::Kept
+            && !t.live
             && !o.stamp.is_empty()
             && o.stamp == t.stamp
             && (o.list_current || t.losses == k.losses);
@@ -637,13 +706,13 @@ fn status_of(e: &anyhow::Error) -> Option<u16> {
 }
 
 /// `url`'s answer, read once for everyone asking while a read of it is on
-/// its way. `now`: never a thread as kept.
+/// its way; or the thread a reader may `take` instead.
 async fn shared(
     client: &TeamsClient,
     url: &str,
     kind: Kind,
     id: &str,
-    now: bool,
+    take: Take,
 ) -> Result<Arc<serde_json::Value>> {
     let hold = Hold::take(key(client, url));
     let slot = hold.slot();
@@ -666,7 +735,7 @@ async fn shared(
         _ => {
             // (Once this reader's turn has come: a thread read for its open
             // meanwhile, by one that let go of the slot, is this one's too.)
-            if !now && let (Kind::Thread, Some(view)) = (kind, kept_for_open(client, id)) {
+            if let Some(view) = kept_for_open(client, id, take) {
                 return Ok(view);
             }
             let from = ask(id);
@@ -1111,6 +1180,54 @@ mod tests {
             .unwrap();
         assert_eq!(server.requests_to(&tabs).len(), 1);
         assert_eq!(opens().await, "two");
+    }
+
+    async fn topic_for(client: &TeamsClient, thread: &str, part: Part) -> Result<String> {
+        let v = thread_for(client, thread, part).await?;
+        Ok(v["properties"]["topic"].as_str().unwrap().to_string())
+    }
+
+    /// What nothing says of when it changes is read for every open, once for
+    /// all that ask for it, while the rest is as kept; it's as kept when the
+    /// service can't be reached, and not when it refuses.
+    #[tokio::test]
+    async fn what_nothing_tells_of_is_read_for_every_open() {
+        let _turn = OPENS.lock().await;
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let thread = "19:untold-net0935@thread.v2";
+        let reads = || server.requests_to(&url_of(thread)).len();
+        let open = || begin_opening(thread, "5/7", true).ready();
+        thread_says(&server, thread, "0");
+        open();
+        topic(&client, thread).await;
+        for (n, part) in UNTOLD.iter().enumerate() {
+            let now = format!("{}", n + 1);
+            thread_says(&server, thread, &now);
+            open();
+            assert_eq!(topic(&client, thread).await, format!("{n}"), "{part:?}");
+            assert_eq!(reads(), n + 1);
+            let (a, b) = tokio::join!(
+                topic_for(&client, thread, *part),
+                topic_for(&client, thread, *part),
+            );
+            assert_eq!((a.unwrap(), b.unwrap()), (now.clone(), now.clone()));
+            assert_eq!(topic_for(&client, thread, *part).await.unwrap(), now);
+            assert_eq!(topic(&client, thread).await, now, "the open's others too");
+            assert_eq!(reads(), n + 2, "{part:?}");
+        }
+        let part = UNTOLD[0];
+        server.json("GET", &url_of(thread), 403, json!({}));
+        open();
+        let e = topic_for(&client, thread, part).await.unwrap_err();
+        assert_eq!(status_of(&e), Some(403));
+        server.go_offline();
+        // (A new client: the old one's connection is still open.)
+        let client = server.sign_in();
+        let kept = topic_for(&client, thread, part).await.unwrap();
+        assert_eq!(kept, format!("{}", UNTOLD.len()));
+        opened(thread);
+        assert!(topic_for(&client, thread, part).await.is_err());
     }
 
     /// The change that comes while a read is on its way: that answer is from

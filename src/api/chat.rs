@@ -897,7 +897,8 @@ pub fn thread_meeting(properties: &serde_json::Value) -> Option<ThreadMeeting> {
 
 /// A meeting chat's meeting (`GET /v1/threads/{id}`).
 pub async fn chat_meeting(client: &TeamsClient, thread: &str) -> Result<Option<ThreadMeeting>> {
-    let v = super::thread_read::thread_view(client, thread).await?;
+    use super::thread_read::{Part, thread_for};
+    let v = thread_for(client, thread, Part::Meeting).await?;
     Ok(v.get("properties").and_then(thread_meeting))
 }
 
@@ -2467,6 +2468,7 @@ pub(crate) fn picture_read_ago(thread: &str, ago: std::time::Duration) {
 }
 
 pub async fn thread_member_ids(client: &TeamsClient, thread: &str) -> Result<Vec<String>> {
+    use super::thread_read::{Part, thread_for};
     // (One read shared with the thread's other readers asking meanwhile:
     // a chat's open asked for it three times at once, TASK-0881. One asked
     // before a roster change and answered after it isn't taken: read again,
@@ -2474,7 +2476,7 @@ pub async fn thread_member_ids(client: &TeamsClient, thread: &str) -> Result<Vec
     let mut tries = 0;
     let (v, ids) = loop {
         let changes = roster_changes(thread);
-        let v = super::thread_read::thread_view(client, thread).await?;
+        let v = thread_for(client, thread, Part::Picture).await?;
         let ids: Vec<String> = v
             .get("members")
             .and_then(|m| m.as_array())
