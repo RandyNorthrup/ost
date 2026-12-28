@@ -229,8 +229,9 @@ Rectangle {
         if (id) openEventChat(id, ev.title)
     }
     function copyJoinDetails(ev) {
+        const app = backend
         call("joinDetails", { link: ev.update_link || "" }, v => {
-            if (v.error || !v.html) backend.copyText(joinDetails(ev)); else backend.copyHtml(v.html, joinDetails(ev))
+            if (v.error || !v.html) app.copyText(joinDetails(ev)); else app.copyHtml(v.html, joinDetails(ev))
             toast({ text: qsTr("Join details copied successfully"), intent: "success" })
         })
     }
@@ -1286,7 +1287,7 @@ Rectangle {
                 Image {
                     x: (parent.width - 192) / 2; y: 40; width: 192; height: 192; asynchronous: true
                     sourceSize: Qt.size(384, 384); fillMode: Image.PreserveAspectFit
-                    source: { const app = backend; app.emoticonsVersion; return app.picture("https://teams.public.onecdn.static.microsoft/teams-modular-packages/hashed-assets/7f12bffeb0847f995f97e987b0aa6ee1.png") }
+                    source: { backend.emoticonsVersion; return backend.picture("https://teams.public.onecdn.static.microsoft/teams-modular-packages/hashed-assets/7f12bffeb0847f995f97e987b0aa6ee1.png") }
                 }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; y: 248; text: qsTr("You're registered!"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: root.th.text }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; y: 292; textFormat: Text.PlainText; text: qsTr("We sent a confirmation email to %1.").arg(registerDialog.me.email || "")
@@ -1421,7 +1422,7 @@ Rectangle {
                 visible: tabPage.empty && (root.tab === "manage" ? !!root.manageData : !!root.discoverData)
                 width: parent.width
                 Item { width: 1; height: root.tab === "discover" ? 24 : 0 }
-                Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; source: { const app = backend; app.emoticonsVersion; return app.picture(root.cdn + "v2/calendar-add-l-standard.svg") }
+                Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; source: { backend.emoticonsVersion; return backend.picture(root.cdn + "v2/calendar-add-l-standard.svg") }
                     sourceSize: Qt.size(256, 256); asynchronous: true }
                 Item { width: 1; height: 16 }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("No events have been scheduled yet"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold; color: root.th.text }
@@ -2477,8 +2478,8 @@ Rectangle {
                     Rectangle {
                         height: 32; radius: 16; width: orgRow.implicitWidth + 10; color: root.th.pick("#F5F5F5", "#292929", "#000000")
                         Row { id: orgRow; x: 2; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-                            Avatar { size: 28; name: backend.userName; photoId: backend.userMri }
-                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: backend.userName; font.family: root.th.font; font.pixelSize: 14; color: root.th.textStrong } }
+                            Avatar { id: orgAvatar; size: 28; name: backend.userName; photoId: backend.userMri }
+                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: orgAvatar.name; font.family: root.th.font; font.pixelSize: 14; color: root.th.textStrong } }
                     }
                     Item { width: 1; height: 16 }
                     Label { text: qsTr("Co-organizers") }
