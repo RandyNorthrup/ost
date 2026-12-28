@@ -199,7 +199,8 @@ Rectangle {
         people: root.people,
         lobby: root.display ? [] : root.lobby,
         invited: root.invited,
-        chatMembers: root.chatMembers.filter(m => !m.me).map(m => ({ id: m.mri, name: m.name, email: m.email || "", presence: m.presence || "" })),
+        // (Someone no lookup names is only in Report a concern's list.)
+        chatMembers: root.chatMembers.filter(m => !m.me && String(m.name || "").trim()).map(m => ({ id: m.mri, name: m.name, email: m.email || "", presence: m.presence || "" })),
         suggestions: root.suggestions,
         meeting: root.meeting,
         groupCall: root.groupCall,

@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import com.ost.desktop
+import "report_people.mjs" as ReportPeople
 
 // Teams' "Report a security concern" for a meeting (More ▸ Report a
 // concern; measured on winpc, 2026-11-09): 600 x 460.67, radius 8,
@@ -17,7 +18,9 @@ import com.ost.desktop
 //   with "{n}/250 maximum characters" (12/20 #616161) under it;
 // - "Report participants (optional)" (14/20 semibold) over a 32 px
 //   picker: everyone in the meeting or its chat but you; chosen people
-//   show as pills (16 px avatar, 12/16 name) before "Search participants";
+//   show as pills (16 px avatar, 12/16 name) before "Search participants".
+//   Someone without a name is listed by their id in Teams, here as
+//   "Unknown user" with the start of it (TASK-1356);
 // - "This message will be shared for review. The review process is fully
 //   determined by your organization." (12/16 #616161);
 // - Cancel and Report (96 x 31.33). Sent: "Your report was sent"; failed:
@@ -36,8 +39,12 @@ Popup {
     readonly property Theme th: theme
     /// {title, start, organizer}
     property var meeting: ({})
-    /// [{id, name}] who can be reported.
+    /// [{id, name, hidden}] who can be reported (`hidden`: the meeting
+    /// hides who they are).
     property var people: []
+    readonly property string unknownUser: qsTr("Unknown user", "calling:kbs1wcsq5")
+    /// The same, each with the `label` they're shown by; only ids go out.
+    readonly property var listed: ReportPeople.labelled(people, unknownUser)
     /// {id, name}: Report this person (the participant menu) instead.
     property var person: null
     /// A meeting chat's thread (the chat list's Report a concern) and its
@@ -103,7 +110,7 @@ Popup {
             x: 52; y: 14; height: 20; width: parent.width - 64
             verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
             textFormat: Text.PlainText
-            text: root.person ? root.person.name || "" : ""
+            text: root.person ? root.person.name || root.unknownUser : ""
             font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
             color: root.th.text
         }
@@ -175,11 +182,11 @@ Popup {
                         x: 1.67; anchors.verticalCenter: parent.verticalCenter
                         spacing: 6
                         Avatar { size: 16; name: hcFill2.modelData.name; photoId: hcFill2.modelData.id || "" }
-                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: hcFill2.modelData.name; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill2, root.th.textStrong) }
+                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: hcFill2.modelData.label; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill2, root.th.textStrong) }
                     }
                     TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.chosen = root.chosen.filter(p => p.id !== hcFill2.modelData.id) }
                     Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Remove %1").arg(modelData.name)
+                    Accessible.name: qsTr("Remove %1").arg(modelData.label)
                 }
             }
             TextInput {
@@ -203,8 +210,8 @@ Popup {
             width: picker.width; padding: 4
             height: Math.min(300, col.implicitHeight + 8)
             background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
-            readonly property var matches: root.people.filter(p => !root.chosen.some(c => c.id === p.id)
-                && p.name.toLowerCase().indexOf(search.text.toLowerCase()) >= 0)
+            readonly property var matches: root.listed.filter(p => !root.chosen.some(c => c.id === p.id)
+                && p.label.toLowerCase().indexOf(search.text.toLowerCase()) >= 0)
             Flickable {
                 anchors.fill: parent
                 contentHeight: col.implicitHeight
@@ -220,11 +227,11 @@ Popup {
                             required property var modelData
                             width: col.width; height: 32; radius: 4
                             color: oh.hovered ? root.th.menuHover : "transparent"
-                            Text { x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: opt.modelData.name; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(opt, root.th.text) }
+                            Text { x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: opt.modelData.label; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(opt, root.th.text) }
                             HoverHandler { id: oh; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: { root.chosen = root.chosen.concat([opt.modelData]); search.text = ""; list.close() } }
                             Accessible.role: Accessible.ListItem
-                            Accessible.name: opt.modelData.name
+                            Accessible.name: opt.modelData.label
                         }
                     }
                 }

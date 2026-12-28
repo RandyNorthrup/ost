@@ -15904,12 +15904,7 @@ impl qobject::ChatBackend {
                         {
                             organizer = v["displayName"].as_str().unwrap_or_default().to_string();
                         }
-                        let people: Vec<_> = members
-                            .iter()
-                            // (Picked by name: nobody without one.)
-                            .filter(|p| !p.me && !p.name.is_empty() && !p.mri.starts_with("28:"))
-                            .map(|p| serde_json::json!({ "id": p.mri, "name": p.name }))
-                            .collect();
+                        let people = chat_logic::reportable_people(&members);
                         Ok(serde_json::json!({ "title": m.subject, "start": m.start, "organizer": organizer, "ical": m.ical_uid, "people": people }))
                     }
                     // Quick views ▸ Saved and Followed threads (Teams'

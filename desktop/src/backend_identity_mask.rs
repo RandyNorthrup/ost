@@ -128,6 +128,21 @@ pub(crate) fn token(id: &str) -> String {
     format!("{TOKEN}{:016x}", KEY.hash_one(canon(id)))
 }
 
+/// The people behind `ids`, chosen in a view that shows a hidden person
+/// under their token: each token as the one of `members` it stands for.
+/// None when one of them stands for nobody there.
+pub(crate) fn people_behind(ids: Vec<String>, members: &[String]) -> Option<Vec<String>> {
+    ids.into_iter()
+        .map(|id| {
+            if id.starts_with(TOKEN) {
+                members.iter().find(|m| token(m) == id).cloned()
+            } else {
+                Some(id)
+            }
+        })
+        .collect()
+}
+
 /// The mask from the roster as the backend makes it (JSON objects: id,
 /// name, role, identity_masked, unmasked_name), whether the meeting masks
 /// identities, your MRI and the meeting's chat thread. `attendee` and

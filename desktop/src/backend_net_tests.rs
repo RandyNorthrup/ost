@@ -711,6 +711,46 @@ async fn a_chats_bot_is_listed_and_not_asked_for_its_presence() {
     assert_eq!(asked[0].json(), json!([{ "mri": me }]));
 }
 
+/// Someone a meeting hides is chosen in Report a concern under a token:
+/// the report names them by their id in the meeting's chat, never by the
+/// token, and isn't sent when they are nobody's there any more
+/// (TASK-1356). Everyone else goes as chosen, and the chat isn't read.
+#[tokio::test]
+async fn a_report_names_a_hidden_person_by_their_id() {
+    use crate::backend::calling::reported_ids;
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let hidden = "8:orgid:0e1a0000-0000-4000-8000-000013560001";
+    let shown = "8:orgid:0e1a0000-0000-4000-8000-000013560002";
+    let thread = "19:meeting_report-1356@thread.v2";
+    threads(
+        &server,
+        vec![(
+            "report-1356",
+            json!({"members": [{"id": shown}, {"id": hidden}], "properties": {}}),
+        )],
+    );
+    let plain = reported_ids(&client, thread, vec![shown.into()]).await;
+    assert_eq!(plain.unwrap(), [shown]);
+    assert!(server.requests_to(CHAT_SVC).is_empty());
+
+    let token = identity_mask::token(hidden);
+    let both = reported_ids(&client, thread, vec![token, shown.into()]).await;
+    assert_eq!(both.unwrap(), [hidden, shown]);
+
+    let gone = identity_mask::token("8:orgid:0e1a0000-0000-4000-8000-000013560003");
+    let r = reported_ids(&client, thread, vec![shown.into(), gone]).await;
+    assert!(r.is_err(), "{r:?}");
+
+    // Every report goes through it.
+    let calling = include_str!("backend_calling.rs");
+    let send = &calling[calling.find("fn send_meeting_report(").unwrap()..];
+    let names = send
+        .find("let reported = reported_ids(&client, &thread, reported).await?;")
+        .unwrap();
+    assert!(names < send.find("api::msgactions::report_meeting(").unwrap());
+}
+
 const BREAKOUT: &str = "https://teams.microsoft.com/api/mt/amer/beta/breakoutRoom/";
 
 /// The breakout rooms' service with two rooms (Room 1 with someone in it,

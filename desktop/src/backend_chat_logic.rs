@@ -172,6 +172,17 @@ pub(crate) fn loads_chat_members(chat_id: &str, teams: impl FnOnce() -> Value) -
     !chat_id.is_empty() && !chat_id.starts_with("48:") && !is_channel_conversation(chat_id, teams)
 }
 
+/// Whom Report a concern offers of a meeting chat's `members`: everybody
+/// but you and bots. Someone no lookup named is there too, with an empty
+/// name (report_people.mjs says how they're shown: TASK-1356).
+pub(crate) fn reportable_people(members: &[api::Member]) -> Vec<Value> {
+    members
+        .iter()
+        .filter(|p| !p.me && !p.mri.starts_with("28:"))
+        .map(|p| json!({ "id": p.mri, "name": p.name }))
+        .collect()
+}
+
 /// A post's other channels as the composer chose them: channels only (a
 /// legacy `@thread.skype` one when the teams list names it), not the
 /// post's own.
@@ -561,6 +572,29 @@ mod direct_title_tests;
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_report_offers_people_without_a_name_but_not_you_or_a_bot() {
+        let member = |mri: &str, name: &str, me| api::Member {
+            mri: mri.into(),
+            name: name.into(),
+            me,
+            ..Default::default()
+        };
+        let members = [
+            member("8:orgid:me", "Me", true),
+            member("8:orgid:ann", "Ann", false),
+            member("8:orgid:x", "", false),
+            member("28:bot", "", false),
+        ];
+        assert_eq!(
+            reportable_people(&members),
+            [
+                json!({ "id": "8:orgid:ann", "name": "Ann" }),
+                json!({ "id": "8:orgid:x", "name": "" })
+            ]
+        );
+    }
 
     #[test]
     fn localize_only_the_open_chat_and_channel_windows() {

@@ -64,17 +64,6 @@ fn unnamed(m: &Value) -> bool {
     nameless(m) && !m["mri"].as_str().is_some_and(|m| m.starts_with("28:"))
 }
 
-/// `members` (a JSON array) without the people no lookup named: for a list
-/// to pick from by name, such as the call's suggestions (Teams leaves them
-/// out of those too).
-pub(super) fn named_only(members: &str) -> String {
-    let Ok(mut list) = serde_json::from_str::<Vec<Value>>(members) else {
-        return members.to_string();
-    };
-    list.retain(|m| !nameless(m));
-    serde_json::to_string(&list).unwrap_or_else(|_| members.to_string())
-}
-
 /// Read a member list and `show` it, then again after each of [`AGAIN`]
 /// while it shows someone without a name and `turn` is still the newest. A
 /// read that fails later leaves the shown list as it is.
@@ -152,7 +141,6 @@ mod tests {
         // (Nor is a chat with a bot, which has no name here.)
         let bot = r#"[{"mri":"8:me","name":"Me","me":true},{"mri":"28:b","name":""}]"#;
         assert_eq!(reads(&[bot]).await.0, [0]);
-        assert_eq!(named_only(bot).matches("mri").count(), 1);
         // (One that couldn't be read at all isn't asked for again here.)
         assert_eq!(reads(&[""]).await.0, [0]);
     }
@@ -193,18 +181,7 @@ mod tests {
     }
 
     #[test]
-    fn a_list_to_pick_from_by_name_leaves_the_nameless_out() {
-        let names = |json: &str| -> Vec<String> {
-            serde_json::from_str::<Vec<Value>>(&named_only(json))
-                .unwrap()
-                .iter()
-                .map(|m| m["mri"].as_str().unwrap().to_string())
-                .collect()
-        };
-        assert_eq!(names(MISSING), ["8:me"]);
-        assert_eq!(names(NAMED), ["8:me", "8:a"]);
-        assert_eq!(named_only("not json"), "not json");
-        // (Where they are listed, they have something to be called by.)
+    fn someone_listed_without_a_name_has_something_to_be_called_by() {
         assert_eq!(
             [or_unknown("Ann"), or_unknown("")],
             ["Ann".to_string(), "Unknown user".to_string()]

@@ -10908,8 +10908,9 @@ call.mute_flag().as_ref(),
                     }
                     match result {
                         Ok(text) => {
-                            // (Suggestions, who to report: picked by name.)
-                            let text = member_names::named_only(&text);
+                            // (With those no lookup named, for Report a
+                            // concern; the People pane's suggestions leave
+                            // them out: TASK-1356.)
                             // An escalated call: titled with the others in
                             // its chat ("OST Test 2, OST Test 3").
                             if this.rust().call_title_from_chat {
@@ -10919,7 +10920,7 @@ call.mute_flag().as_ref(),
                                         .iter()
                                         .filter(|m| m["me"].as_bool() != Some(true))
                                         .filter_map(|m| m["name"].as_str().map(str::to_string))
-                                        .filter(|n| !n.is_empty())
+                                        .filter(|n| !n.trim().is_empty())
                                         .collect();
                                 names.sort();
                                 if !names.is_empty() {
@@ -10970,6 +10971,7 @@ call.mute_flag().as_ref(),
             };
             let result = async {
                 let client = TeamsClient::new().await?;
+                let reported = reported_ids(&client, &thread, reported).await?;
                 api::msgactions::report_meeting(
                     &client, &thread, &call_id, &ical, &reported, &comment,
                 )
@@ -12968,6 +12970,26 @@ fn name_unnamed_peer(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>, mri
             }
         });
     });
+}
+
+/// Whom a report names (`reported`, as the dialog had them): someone a
+/// meeting hides is chosen there under a token, which would name nobody,
+/// so theirs is their id in the meeting's chat again (TASK-1356). An error,
+/// and no report, when a token is nobody's there (they left meanwhile).
+pub(super) async fn reported_ids(
+    client: &TeamsClient,
+    thread: &str,
+    reported: Vec<String>,
+) -> anyhow::Result<Vec<String>> {
+    if !reported
+        .iter()
+        .any(|id| id.starts_with(identity_mask::TOKEN))
+    {
+        return Ok(reported);
+    }
+    let members = api::thread_member_ids(client, thread).await?;
+    identity_mask::people_behind(reported, &members)
+        .ok_or_else(|| anyhow::anyhow!("someone reported isn't in the chat any more"))
 }
 
 /// A transfer to us (Teams' transfer request): the call to the target is

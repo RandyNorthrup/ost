@@ -536,7 +536,7 @@ only holds what is left (Merge, Park, Lock).
 - **More ▸ Report a concern.** Opens "Report a security concern", 600 × 460.67.
   - Meeting card: #E8EBFA with a 6 px brand bar, showing the title, the start ("Nov 6, 3:00 PM") and the organizer.
   - Explanation: up to 250 characters, a 4-row filled text area, with a character counter.
-  - "Report participants (optional)" picker: the chat's members, then the meeting's other participants, never you. Chosen people show as pills.
+  - "Report participants (optional)" picker: the chat's members, then the meeting's other participants, never you. Chosen people show as pills. Someone without a name is listed by their id in Teams (26334). OST writes "Unknown user" with the start of the id, as much as tells two of them apart, and no part of it for someone the meeting hides (TASK-1356). Only ids are sent.
   - Disclaimer, then Cancel and Report.
   - Report sends the unified report API (`POST {mt}/beta/reports`) with `{reportTimestamp, reportType: "Meeting", reportedUsers: [MRIs], actions: [], category: "Security", comment, callId, iCalUId, threadId}`.
   - Success shows "Your report was sent". Failure shows "Failed to submit report. Please try again." (14/20 PaletteRedForeground1, 12 below it) right under the card, moving the rest down.

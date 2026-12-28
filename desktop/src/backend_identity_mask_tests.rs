@@ -502,6 +502,36 @@ fn a_bare_name_shows_only_when_the_roster_shows_it() {
     assert_eq!(e["speaker"], "Someone Else");
 }
 
+/// Report a concern's list of a meeting's chat (TASK-1356): someone hidden
+/// and without a name is "Attendee" under a token there, no part of their
+/// id shown, as the roster has them; the token is their id again for the
+/// report. Someone the meeting shows keeps their id, name or not.
+#[test]
+fn a_hidden_person_without_a_name_is_an_attendee_in_a_reports_list() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let answer = json!({ "op": "meeting-chat-report-info", "ok": true,
+        "data": { "people": [{ "id": ANN, "name": "" }, { "id": PRESENTER, "name": "" }] } });
+    let shown: Value = serde_json::from_str(&scrub_chat_json(THREAD, &answer.to_string())).unwrap();
+    assert_eq!(
+        shown["data"]["people"],
+        json!([{ "id": token(ANN), "name": "Attendee" }, { "id": PRESENTER, "name": "" }])
+    );
+    forget();
+    let members = [ME, ANN, PRESENTER].map(String::from);
+    let chosen = || vec![token(ANN), PRESENTER.to_string()];
+    assert_eq!(
+        people_behind(chosen(), &members),
+        Some(vec![ANN.to_string(), PRESENTER.to_string()])
+    );
+    assert_eq!(
+        people_behind(chosen(), &members[2..]),
+        None,
+        "left the chat"
+    );
+}
+
 #[test]
 fn the_roster_marks_whose_identity_is_hidden() {
     let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());

@@ -10,6 +10,7 @@ import "raised_hands.mjs" as RaisedHands
 import "meeting_stage.mjs" as Stage
 import "call_bar.mjs" as CallBar
 import "collab_pane.mjs" as CollabPane
+import "report_people.mjs" as ReportPeople
 
 // A 1:1 call, laid out as the Teams call screen (light theme, measured
 // from the Teams client at 1x): a 60 px meeting bar with the timer on the
@@ -3944,20 +3945,11 @@ Window {
     // but you.
     function openMeetingReport() {
         if (!meetingInfo) loadMeetingInfo()
-        const me = (Backends.core.userMri || "").toLowerCase()
-        const seen = {}
-        const people = []
         // Teams lists the chat's members first, then who else is here. In
         // a meeting that hides attendees' names, only the roster's names as
         // shown (masked) are listed: the chat members' real names would
         // name the people the meeting hides (TASK-0642).
-        for (const p of (win.chatMembers || []).concat(win.people)) {
-            const id = (p.id || p.mri || "").toLowerCase()
-            // The roster names you "me".
-            if (!id || id === "me" || id === me || seen[id] || id.startsWith("28:")) continue
-            seen[id] = true
-            people.push({ id: p.id || p.mri, name: p.name || p.displayName || "" })
-        }
+        const people = ReportPeople.inMeeting(win.chatMembers, win.people, Backends.core.userMri)
         const org = win.people.find(p => (p.role || "").toLowerCase() === "organizer")
         meetingReport.people = people
         meetingReport.person = null
