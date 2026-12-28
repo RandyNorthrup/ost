@@ -1486,7 +1486,7 @@ Rectangle {
     // listenOnPhoneBadgeExpirationDays, default 14): the day it was first
     // shown is kept (Teams' listenOnPhoneNewBadgeStartDateTime) and the
     // badge stays while ceil(days since) <= the limit.
-    Settings { id: podcastLocal; location: StandardPaths.writableLocation(StandardPaths.AppConfigLocation) + "/podcast.ini"; category: "podcast"; property string listenOnPhoneNewBadgeStartDateTime: "" }
+    Settings { id: podcastLocal; location: Backends.qmlSettingsLocation("podcast.ini") || (StandardPaths.writableLocation(StandardPaths.AppConfigLocation) + "/podcast.ini"); category: "podcast"; property string listenOnPhoneNewBadgeStartDateTime: "" }
     function ecsValue(key, dflt) { const v = Backends.core.ecsSetting("calling", key); if (!v) return dflt; try { return JSON.parse(v) } catch (e) { return dflt } }
     readonly property bool listenBadgeShown: {
         if (ecsValue("showListenOnPhoneNewBadge", true) !== true) return false

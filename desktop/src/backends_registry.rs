@@ -36,6 +36,11 @@ pub mod qobject {
         type CallBackend;
     }
 
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
+    }
+
     extern "RustQt" {
         #[qobject]
         #[qml_element]
@@ -48,6 +53,14 @@ pub mod qobject {
         #[qproperty(*mut ChatBackend, chat, READ = chat_ptr, CONSTANT)]
         #[qproperty(*mut CallBackend, call, READ = call_ptr, CONSTANT)]
         type Backends = super::BackendsRust;
+    }
+
+    extern "RustQt" {
+        /// Where the QML `Settings` file `name` is kept in a harness run
+        /// (harness_config.rs, TASK-1090), else "": Qt's own place.
+        #[qinvokable]
+        #[cxx_name = "qmlSettingsLocation"]
+        fn qml_settings_location(self: &Backends, name: &QString) -> QString;
     }
 
     unsafe extern "RustQt" {
@@ -77,6 +90,9 @@ pub struct BackendsRust {}
 // (Each slot holds the backend's own bridge type, the same C++ class as the
 // one declared above, hence the casts.)
 impl qobject::Backends {
+    fn qml_settings_location(&self, name: &QString) -> QString {
+        crate::harness_config::qml_settings_location(&name.to_string())
+    }
     fn core_ptr(&self) -> *mut Backend {
         super::BACKEND.ptr().cast()
     }

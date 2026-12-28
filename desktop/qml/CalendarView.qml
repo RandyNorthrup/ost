@@ -143,7 +143,7 @@ Item {
     // Teams' device-local marker (localStorage UnselectedReservationFilter):
     // the first time a device opens the calendar, Reservations ▸ Desk is
     // unchecked and saved.
-    Settings { id: calendarLocal; location: StandardPaths.writableLocation(StandardPaths.AppConfigLocation) + "/calendar.ini"; category: "calendar"; property string unselectedReservationFilter: ""; property string selectedCalendars: "[]"; property string weekPrefs: "" }
+    Settings { id: calendarLocal; location: Backends.qmlSettingsLocation("calendar.ini") || (StandardPaths.writableLocation(StandardPaths.AppConfigLocation) + "/calendar.ini"); category: "calendar"; property string unselectedReservationFilter: ""; property string selectedCalendars: "[]"; property string weekPrefs: "" }
     function applyPrefs(r) {
         // (new working hours move the grid, as Outlook's hook follows them)
         if (JSON.stringify(r.workingHours || {}) !== JSON.stringify(workingHours)) { workingHours = r.workingHours || {}; Qt.callLater(scrollToWorkingHours) }

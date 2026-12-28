@@ -261,3 +261,339 @@ fn a_change_before_a_restart_still_fails_the_run_at_its_end() {
     };
     assert!(!next.finish(false));
 }
+
+/// The device's QML `Settings` files (`OST/calendar.ini`, `OST/podcast.ini`)
+/// under `base`, with values in them.
+fn seed_qml_settings(base: &Path) {
+    std::fs::create_dir_all(base.join("OST")).unwrap();
+    for (name, text) in [
+        (
+            "calendar.ini",
+            r#"[calendar]
+selectedCalendars="[\"seed-cal\"]"
+unselectedReservationFilter=Seeded
+weekPrefs="{\"weekStart\":3,\"workDays\":[1,2,3],\"workStart\":540,\"workEnd\":1020}"
+"#,
+        ),
+        (
+            "podcast.ini",
+            "[podcast]\nlistenOnPhoneNewBadgeStartDateTime=2026-01-01T00:00:00.000Z\n",
+        ),
+    ] {
+        std::fs::write(base.join("OST").join(name), text).unwrap();
+    }
+}
+
+#[test]
+fn a_run_starts_with_a_copy_of_the_devices_qml_settings() {
+    let (base, runtime) = device("qml-copy");
+    seed_qml_settings(&base);
+    let iso = prepare(&base, &runtime, "qml-copy").unwrap();
+    for name in ["calendar.ini", "podcast.ini"] {
+        let (device, own) = (base.join("OST").join(name), iso.dir.join(name));
+        let seeded = std::fs::read(&device).unwrap();
+        assert_eq!(std::fs::read(&own).unwrap(), seeded, "{name}");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&own).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "{name}");
+        }
+        // Writing the run's copy leaves the device's alone.
+        std::fs::write(&own, b"[calendar]\n").unwrap();
+        assert_eq!(std::fs::read(&device).unwrap(), seeded, "{name}");
+    }
+    assert!(!iso.finish(false), "and the run passes");
+    let _ = std::fs::remove_dir_all(base.parent().unwrap());
+}
+
+#[test]
+fn a_run_that_changed_the_devices_qml_settings_fails() {
+    type Change = fn(&Path);
+    let cases: [(&str, Change); 4] = [
+        ("calendar.ini (changed)", |d| {
+            std::fs::write(d.join("calendar.ini"), b"[calendar]\n").unwrap()
+        }),
+        ("podcast.ini (changed)", |d| {
+            std::fs::write(d.join("podcast.ini"), b"[podcast]\n").unwrap()
+        }),
+        ("podcast.ini (removed)", |d| {
+            std::fs::remove_file(d.join("podcast.ini")).unwrap()
+        }),
+        ("other.ini (added)", |d| {
+            std::fs::write(d.join("other.ini"), b"").unwrap()
+        }),
+    ];
+    for (i, (what, change)) in cases.into_iter().enumerate() {
+        let tag = format!("qml-change-{i}");
+        let (base, runtime) = device(&tag);
+        seed_qml_settings(&base);
+        let iso = prepare(&base, &runtime, &tag).unwrap();
+        change(&base.join("OST"));
+        let found = changes(&iso.before, &snapshot(&iso.watched));
+        assert!(
+            found.len() == 1 && found[0].ends_with(what),
+            "{what}: {found:?}"
+        );
+        assert!(iso.finish(false), "{what}: the run fails");
+        let _ = std::fs::remove_dir_all(base.parent().unwrap());
+    }
+    // A device that never opened the calendar has no such folder at the start.
+    let (base, runtime) = device("qml-new");
+    let iso = prepare(&base, &runtime, "qml-new").unwrap();
+    seed_qml_settings(&base);
+    assert_eq!(changes(&iso.before, &snapshot(&iso.watched)).len(), 2);
+    assert!(iso.finish(false));
+    let _ = std::fs::remove_dir_all(base.parent().unwrap());
+}
+
+#[test]
+fn only_an_isolated_run_has_its_own_place_for_qml_settings() {
+    // (Characters a URL gives a meaning come back as they were.)
+    let own = "/tmp/a b#1%2/calendar.ini";
+    let url = location_for(true, Some(own.into()));
+    assert_eq!(
+        cxx_qt_lib::QUrl::from(&url)
+            .to_local_file()
+            .map(|p| p.to_string()),
+        Some(own.to_string())
+    );
+    assert_eq!(
+        location_for(false, Some(own.into())).to_string(),
+        "",
+        "a normal start, whatever its environment names"
+    );
+    assert_eq!(location_for(true, None).to_string(), "");
+}
+
+#[test]
+fn every_qml_settings_object_asks_for_the_runs_place_first() {
+    let mut asks = Vec::new();
+    let qml = Path::new(env!("CARGO_MANIFEST_DIR")).join("qml");
+    for entry in std::fs::read_dir(qml).unwrap().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.ends_with(".qml") {
+            continue;
+        }
+        let source = std::fs::read_to_string(entry.path()).unwrap();
+        for line in source.lines().map(str::trim_start) {
+            if !line.starts_with("Settings {") {
+                continue;
+            }
+            let file = line
+                .split_once("location: Backends.qmlSettingsLocation(\"")
+                .and_then(|(_, rest)| rest.split_once('"'))
+                .map(|(file, _)| file)
+                .unwrap_or_else(|| panic!("{name}: {line}"));
+            assert!(
+                line.contains(&format!(
+                    "\"{file}\") || (StandardPaths.writableLocation(StandardPaths.AppConfigLocation) + \"/{file}\");"
+                )),
+                "{name}: the same file in Qt's own place otherwise: {line}"
+            );
+            assert!(COPIED.contains(&("OST", file)), "{name}: {file} is copied");
+            asks.push(format!("{name}: {file}"));
+        }
+    }
+    asks.sort();
+    assert_eq!(
+        asks,
+        [
+            "CalendarView.qml: calendar.ini",
+            "ChannelCalendarTab.qml: calendar.ini",
+            "MeetingRecapsView.qml: podcast.ini",
+        ]
+    );
+}
+
+#[test]
+fn main_checks_the_config_at_every_end_after_qml_is_gone() {
+    let main = include_str!("main.rs");
+    let main = &main[main.find("\nfn main() {").unwrap()..];
+    let main = &main[..main.find("\n}\n").unwrap()];
+    let last_exec = main.find("let _qml_status = app").unwrap();
+    let ends: Vec<&str> = main[last_exec..].split("    drop(app);\n").collect();
+    // --check-web, the guard's, the message box's pictures', the glue's and the
+    // video item's tests, a quit.
+    assert_eq!(ends.len() - 1, 6);
+    for end in &ends[1..] {
+        let gone = ["libc::_exit(", "exit_without_static_teardown();"]
+            .iter()
+            .filter_map(|e| end.find(e))
+            .min()
+            .unwrap();
+        assert!(end[..gone].contains("check_config(false);"), "{end}");
+    }
+    assert!(!ends[0].contains("check_config(false);"), "not before");
+    // A restart runs no more QML and drops nothing: right before its exec.
+    let restart = &main[main.find("if backend::restart_requested()").unwrap()..];
+    let exec = restart.find("restart_fds::exec(").unwrap();
+    assert!(restart[..exec].contains("check_config(true);"));
+}
+
+/// Set in the process [`real_views`] starts, which runs its test once more:
+/// "harness" for a harness run, "normal" for a normal start.
+const VIEWS: &str = "OST_TEST_QML_SETTINGS";
+/// What that process prints once every check in it held.
+const VIEWS_DONE: &str = "OST_TEST_QML_SETTINGS: done";
+
+/// The real Calendar, channel calendar and recaps page read their settings and
+/// change them, then the application quits before Settings' delayed write.
+const VIEWS_QML: &str = r#"
+import QtQuick
+import com.ost.desktop
+Item {
+    id: root
+    width: 1200; height: 800
+    Theme { id: theme }
+    Backend { id: backend }
+    ChatBackend { id: chatBackend }
+    CalendarBackend { id: calendarBackend }
+    SettingsBackend { id: settingsBackend }
+    FilesBackend { id: filesBackend }
+    AppHostBackend { id: appHostBackend }
+    CallBackend { id: callBackend }
+    CalendarView { id: cal; anchors.fill: parent }
+    ChannelCalendarTab { id: channel; width: 800; height: 600 }
+    MeetingRecapsView { id: recaps; width: 800; height: 600 }
+    function settingsOf(item, name) {
+        return Array.from(item.data).find(o => o && o.category !== undefined && o[name] !== undefined)
+    }
+    function differs(what, is, wanted) {
+        if (is === wanted) return false
+        console.error("QML-SETTINGS:", what, "is", is, "and not", wanted)
+        return true
+    }
+    Component.onCompleted: {
+        const calendar = settingsOf(cal, "unselectedReservationFilter")
+        const podcast = settingsOf(recaps, "listenOnPhoneNewBadgeStartDateTime")
+        if (differs("the calendars", calendar.selectedCalendars, '["seed-cal"]')
+                || differs("the filter", calendar.unselectedReservationFilter, "Seeded")
+                || differs("the channel's week", channel.weekStart, 3)
+                || differs("the badge's day", podcast.listenOnPhoneNewBadgeStartDateTime, "2026-01-01T00:00:00.000Z")) {
+            Qt.callLater(() => Qt.exit(11))
+            return
+        }
+        cal.toggleCalendar("written-cal")
+        cal.applyPrefs({ week: { weekStart: 4, workDays: [1, 2, 3, 4], workStart: 480, workEnd: 960 } })
+        podcast.listenOnPhoneNewBadgeStartDateTime = "2026-02-02T00:00:00.000Z"
+        Qt.callLater(Qt.quit)
+    }
+}
+"#;
+
+/// This process, started by [`real_views`]: the views above in a harness run
+/// or a normal start, its files read once the engine is gone, as main does.
+fn the_views_in_this_process(harness: bool) {
+    use cxx_qt_lib::{QByteArray, QGuiApplication, QQmlApplicationEngine, QString, QUrl};
+    let device = PathBuf::from(std::env::var_os("HOME").unwrap()).join(".config/OST");
+    let read = |dir: &Path| {
+        ["calendar.ini", "podcast.ini"]
+            .map(|name| std::fs::read_to_string(dir.join(name)).unwrap_or_default())
+    };
+    let seeded = read(&device);
+    let iso = isolate(harness).unwrap();
+    assert_eq!(iso.is_some(), harness);
+
+    let mut app = QGuiApplication::new();
+    app.as_mut()
+        .unwrap()
+        .set_application_name(&QString::from("OST"));
+    let mut engine = QQmlApplicationEngine::new();
+    // SAFETY: on the GUI thread, with `engine` alive, before any QML loads:
+    // what they attach is the engine's own (native.cpp).
+    unsafe {
+        let ptr = engine.as_mut().unwrap().get_unchecked_mut() as *mut QQmlApplicationEngine
+            as *mut core::ffi::c_void;
+        crate::ost_add_icon_provider(ptr);
+        crate::ost_quit_on_load_failure(ptr);
+    }
+    engine.as_mut().unwrap().load_data(
+        &QByteArray::from(VIEWS_QML),
+        &QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/QmlSettingsTest.qml"),
+    );
+    assert_eq!(app.as_mut().unwrap().exec(), 0, "the views' QML");
+    drop(engine);
+    drop(app);
+
+    let written = |[calendar, podcast]: [String; 2]| {
+        assert!(
+            calendar.contains("written-cal") && calendar.contains(r#"weekStart\":4"#),
+            "{calendar}"
+        );
+        assert!(podcast.contains("2026-02-02T00:00:00.000Z"), "{podcast}");
+    };
+    if let Some(iso) = iso {
+        written(read(&iso.dir));
+        assert_eq!(
+            read(&device),
+            seeded,
+            "the device's files stay as they were"
+        );
+        assert!(!iso.finish(false), "and the run passes");
+    } else {
+        written(read(&device));
+        // (A folder an earlier harness run left in the environment.)
+        let stale = PathBuf::from(std::env::var_os("OST_HARNESS_CONFIG").unwrap());
+        assert_eq!(std::fs::read_dir(stale).unwrap().count(), 0);
+    }
+}
+
+/// The calling test again in a process of its own, with a home of its own:
+/// [`the_views_in_this_process`] there.
+fn real_views(harness: bool) {
+    if let Ok(mode) = std::env::var(VIEWS) {
+        the_views_in_this_process(mode == "harness");
+        println!("{VIEWS_DONE}");
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+        crate::write_coverage_profile();
+        // SAFETY: `_exit` only ends this process, whose one test is over. (As
+        // main ends: Qt Multimedia's exit handlers can crash now and then.)
+        unsafe { libc::_exit(0) };
+    }
+    let me = std::thread::current().name().unwrap().to_string();
+    let root = std::env::temp_dir().join(format!("ost-views-{}", uuid::Uuid::new_v4().simple()));
+    let (home, stale) = (root.join("home"), root.join("stale"));
+    seed_qml_settings(&home.join(".config"));
+    std::fs::create_dir_all(&stale).unwrap();
+    teams_cli::private_files::private_dir(&root.join("run")).unwrap();
+    let mut c = std::process::Command::new(std::env::current_exe().unwrap());
+    c.args(["--exact", &me, "--nocapture"])
+        .env(VIEWS, if harness { "harness" } else { "normal" })
+        .env("HOME", &home)
+        .env("XDG_RUNTIME_DIR", root.join("run"))
+        .env("QT_QPA_PLATFORM", "offscreen")
+        .env("QT_QUICK_BACKEND", "software")
+        .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent")
+        .env("OST_NO_KEYRING", "1")
+        .env("HTTPS_PROXY", "http://127.0.0.1:9")
+        .env("HTTP_PROXY", "http://127.0.0.1:9");
+    for v in ["CACHE", "CONFIG", "DATA", "STATE"] {
+        c.env_remove(format!("XDG_{v}_HOME"));
+    }
+    for v in ["OST_HARNESS_CONFIG", "OST_HARNESS_SETTINGS", CHILD_MARK] {
+        c.env_remove(v);
+    }
+    if !harness {
+        c.env("OST_HARNESS_CONFIG", &stale);
+    }
+    let out = c.output().unwrap();
+    let _ = std::fs::remove_dir_all(&root);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && text.contains(VIEWS_DONE),
+        "{:?}\n{text}\n{}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn a_harness_runs_views_keep_their_settings_in_the_runs_folder() {
+    real_views(true);
+}
+
+#[test]
+fn a_normal_starts_views_keep_their_settings_on_the_device() {
+    real_views(false);
+}

@@ -49,7 +49,7 @@ Rectangle {
     readonly property int headerHeight: 60
     readonly property string instanceKey: Math.random().toString(36).slice(2)
     // The week as Calendar last read it from Outlook's options.
-    Settings { id: weekCache; location: StandardPaths.writableLocation(StandardPaths.AppConfigLocation) + "/calendar.ini"; category: "calendar"; property string weekPrefs: "" }
+    Settings { id: weekCache; location: Backends.qmlSettingsLocation("calendar.ini") || (StandardPaths.writableLocation(StandardPaths.AppConfigLocation) + "/calendar.ini"); category: "calendar"; property string weekPrefs: "" }
     readonly property var week: { try { return JSON.parse(weekCache.weekPrefs || "{}") } catch (e) { return {} } }
     readonly property int weekStart: week.weekStart >= 0 ? week.weekStart : 0
     readonly property var workDays: (week.workDays || []).length ? week.workDays : [1, 2, 3, 4, 5]
