@@ -361,7 +361,7 @@ Columns:
 |---|---|---|---|---|
 | Checksums | SHA256SUMS and **SHA512SUMS (new)** over every released file | release.yml | OST | no |
 | Post-quantum signature | **ML-DSA-87 (new)** over SHA512SUMS and the CBOM. Key: `OST_RELEASE_MLDSA87_KEY` | release.yml, [release-signing.md](release-signing.md), `tools/verify-release.sh` | OST | no |
-| Build provenance and SBOM attestations | Sigstore: a Fulcio certificate and DSSE signature with ECDSA P-256 and SHA-256, logged in Rekor | actions/attest-build-provenance, actions/attest-sbom | **GitHub** | **yes** |
+| Build provenance and SBOM attestations | Sigstore: a Fulcio certificate and DSSE signature with ECDSA P-256 and SHA-256, logged in Rekor | actions/attest-build-provenance, actions/attest | **GitHub** | **yes** |
 | AUR packages | PKGBUILD `sha256sums`, checked against the release's SHA256SUMS. Pushed over SSH with an Ed25519 deploy key, to a host key pinned in update-aur.sh | update-aur.sh | distribution (AUR) | yes (Ed25519 authentication; no stored data to harvest) |
 | Flatpak | The bundle is unsigned and is checked through SHA256SUMS, SHA512SUMS and the attestations. Runtimes come from Flathub, verified with Flathub's OpenPGP key, pinned by SHA-256 in release.yml | flatpak job | distribution (Flathub) | yes |
 | .deb and .rpm packages, build containers | The distributions' signed archives (OpenPGP, RSA) for every build dependency. OST's packages are verified through the release files above | release.yml | distribution | yes |
