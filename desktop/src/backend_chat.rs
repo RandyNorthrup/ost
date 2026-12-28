@@ -13796,7 +13796,7 @@ impl qobject::ChatBackend {
     /// a change or a delete of the one this device shares replaces it
     /// unless it was edited here since; a different draft next to this
     /// device's own becomes its conflict ("There's a draft saved from
-    /// another platform").
+    /// another platform"), or its text where nothing is written here yet.
     pub(super) fn apply_roamed(mut self: Pin<&mut Self>, page: &serde_json::Value) {
         if !api::drafts::roaming_enabled() {
             return;

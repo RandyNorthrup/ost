@@ -62,9 +62,22 @@ fn shared(text: &str, time: u64, quotes: Option<&str>, came_with: Option<&str>) 
     }
 }
 
+/// A draft with a post's fields, a delivery option and a schedule set here
+/// at 50, nothing written yet.
+fn unwritten(quotes: Option<&str>) -> Draft {
+    Draft {
+        time: 50,
+        quote: quotes.map(quote),
+        importance: "urgent".into(),
+        schedule_ms: 1_900_000_000_000,
+        post: Some(json!({ "subject": "Plans", "title": "Q1" })),
+        ..Default::default()
+    }
+}
+
 /// apply_roamed's decision for one chat as a table: Teams' cases for the
 /// text (none here, the same, another; the shared one deleted or changed
-/// there), then what a quote adds.
+/// there), then what a quote adds, then a draft here without a text.
 #[test]
 fn another_devices_drafts_are_taken_offered_or_marked() {
     let theirs = || vec![roamed("9", 60, "<p>theirs</p>")];
@@ -274,6 +287,63 @@ fn another_devices_drafts_are_taken_offered_or_marked() {
             vec![roamed("7", 60, &carded(Q))],
             Leave,
         ),
+        // Nothing written here: their text joins what is set here.
+        (
+            "no text here",
+            Some(unwritten(None)),
+            None,
+            theirs(),
+            Adopt(0),
+        ),
+        (
+            "no text here, a quote there",
+            Some(unwritten(None)),
+            None,
+            vec![roamed("9", 60, &carded(Q))],
+            Adopt(0),
+        ),
+        (
+            "no text here, a quote here",
+            Some(unwritten(Some(Q))),
+            None,
+            theirs(),
+            Adopt(0),
+        ),
+        (
+            "no text here, the same quote",
+            Some(unwritten(Some(Q))),
+            None,
+            vec![roamed("9", 60, &carded(Q))],
+            Adopt(0),
+        ),
+        (
+            "no text here, another quote there",
+            Some(unwritten(Some("1797953783100"))),
+            None,
+            vec![roamed("9", 60, &carded(Q))],
+            Conflict(0),
+        ),
+        (
+            "shared, changed, no text here",
+            Some(unwritten(None)),
+            Some("7"),
+            new7(),
+            Adopt(0),
+        ),
+        (
+            "shared, changed, no text here, another quote there",
+            Some(unwritten(Some("1797953783100"))),
+            Some("7"),
+            vec![roamed("7", 60, &carded(Q))],
+            Conflict(0),
+        ),
+        (
+            "shared, deleted, no text here",
+            Some(unwritten(None)),
+            Some("7"),
+            vec![roamed("7", 60, "")],
+            Cleared { remove: false },
+        ),
     ];
     for (name, local, known, list, want) in cases {
         assert_eq!(
@@ -287,6 +357,42 @@ fn another_devices_drafts_are_taken_offered_or_marked() {
             matches!(unread, Leave | Cleared { .. }),
             "{name}: {unread:?}"
         );
+    }
+}
+
+/// A channel post with its fields set here and no text yet, and another
+/// device's text for that channel: that text, with the fields, the delivery
+/// option, the schedule and the quote as they are here, nothing to choose
+/// and nothing more to take (TASK-1034).
+#[test]
+fn another_devices_text_joins_the_fields_set_here() {
+    let list = [roamed("9", 60, "<p>theirs</p>")];
+    let theirs = RemoteDraft {
+        id: "9".into(),
+        client_message_id: "348".into(),
+        text: "theirs".into(),
+        edit_html: "<p>theirs</p>".into(),
+        time: 60,
+        ..Default::default()
+    };
+    for quotes in [None, Some(Q)] {
+        let ours = unwritten(quotes);
+        let step = |d: &Draft, known| roam_step(Some(d), known, CHAT, &list, |_| true);
+        assert_eq!(step(&ours, None), Adopt(0), "{quotes:?}");
+        let taken = taken_draft(&theirs, Some(&ours), 60, 61);
+        assert_eq!(taken.text, "theirs");
+        assert_eq!(
+            Draft {
+                text: String::new(),
+                edit_html: String::new(),
+                time: ours.time,
+                roam: None,
+                ..taken.clone()
+            },
+            ours,
+            "all else as it was here"
+        );
+        assert_eq!(step(&taken, Some("9")), Leave, "{quotes:?}");
     }
 }
 

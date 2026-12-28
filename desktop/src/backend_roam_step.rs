@@ -7,7 +7,8 @@
 //! for the text; a draft's quote is part of it since TASK-1058.
 
 use super::{
-    Draft, HashMap, RemoteDraft, RoamState, api, draft_teams_form, quoted_id, same_draft_html,
+    Draft, HashMap, RemoteDraft, RoamState, api, chat::post_fields_only, draft_teams_form,
+    quoted_id, same_draft_html,
 };
 use api::drafts::Roamed;
 
@@ -64,7 +65,8 @@ pub(super) enum RoamStep {
 /// since they were in step (taken when this one hasn't changed since, its
 /// quote alone when only that did, else a conflict). Then another device's
 /// own: taken when there's none here, marked when it's the same, else a
-/// conflict, once for each version.
+/// conflict, once for each version. One with nothing written here yet is no
+/// conflict either: it takes theirs ([`takes_their_text`], TASK-1034).
 ///
 /// The same text with no quote there is no other draft, whatever this one
 /// quotes: an OST from before TASK-1058 roams a draft without its quote, and
@@ -102,7 +104,7 @@ pub(super) fn roam_step(
         });
         if r.time_ms.max(0) as u64 > synced && differs && readable(r) {
             return match local {
-                Some(_) if !untouched => RoamStep::Conflict(i),
+                Some(d) if !untouched && !takes_their_text(d, r) => RoamStep::Conflict(i),
                 Some(d) if quote_beside_same_text(d, r).is_some() => RoamStep::Quote(i),
                 _ => RoamStep::Adopt(i),
             };
@@ -130,12 +132,25 @@ pub(super) fn roam_step(
             RoamStep::Leave
         };
     }
+    if takes_their_text(d, r) {
+        return RoamStep::Adopt(i);
+    }
     let offered = d.conflict.as_ref().map(|c| (c.id.as_str(), c.time));
     if offered == Some((r.id.as_str(), r.time_ms.max(0) as u64)) {
         RoamStep::Leave
     } else {
         RoamStep::Conflict(i)
     }
+}
+
+/// Whether `d` has nothing written yet, so `r` is no other version of it: a
+/// channel post's fields, a delivery option, a schedule or a quote alone,
+/// which stay when `r` is taken (`taken_draft`). But a quote picked here
+/// would go for another one there, so that is asked.
+fn takes_their_text(d: &Draft, r: &Roamed) -> bool {
+    let theirs = api::messages::split_quote(&r.content).0;
+    let (theirs, ours) = (quoted_id(theirs.as_ref()), quoted_id(d.quote.as_ref()));
+    post_fields_only(d) && (theirs.is_none() || ours.is_none() || theirs == ours)
 }
 
 /// The message `r` quotes (its id, if any), when its text is `d`'s; None
