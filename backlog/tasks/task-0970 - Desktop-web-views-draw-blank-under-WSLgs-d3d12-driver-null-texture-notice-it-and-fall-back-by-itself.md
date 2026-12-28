@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-22T04:46:00Z'
-updated_date: '2026-12-27T17:10:00Z'
+updated_date: '2026-12-28T00:11:00Z'
 labels:
   - desktop
   - webengine
@@ -75,4 +75,14 @@ For the live look (4), each with a harness build and the AppImage:
 4. Save and restart under D3D12: the same line again, not "is set".
 5. QTWEBENGINE_CHROMIUM_FLAGS= (empty): "nothing changed". Blank is expected with Qt WebEngine 6.10.2. The packages carry 6.140.1, which can end OST there instead.
 6. A PC whose GPU is NVIDIA's, under WSL: Qt WebEngine reads "NVIDIA" in D3D12's name and takes another way. Whether the flag helps there isn't known.
+
+2026-12-28 (shell), live on testpc2 (WSLg, Mesa 26.0.8, Intel UHD 630; slot s0970c, 2026-12-27 23:58 to 2026-12-28 00:08 UTC): the sign-in page with fresh profiles and no account, one window grab per start, each looked at. "Drawn" also means a render process ran and the log had no null texture.
+- Before, v0.6.9's AppImage under D3D12 with QTWEBENGINE_CHROMIUM_FLAGS taken out: blank (picture share 0 %), 5 "Compositor returned null texture". With the PC's own environment.d flag: drawn (67 %).
+- After, a harness build of this task's code, no Qt flags set. D3D12 on Wayland: drawn (67 %), "--disable-gpu-compositing added: D3D12 (Intel(R) UHD Graphics 630) can't share pictures with Qt Quick", 425 ms. D3D12 on X11 (xcb): the same line, drawn, 512 ms.
+- After, llvmpipe: drawn, "nothing changed", 81 ms. With GALLIUM_DRIVER not set Mesa took llvmpipe there too: drawn, "nothing changed", 145 ms.
+- First start after "wsl --shutdown", three times under D3D12: the question took 621, 630 and 737 ms, no null texture (no grab). Windows wasn't restarted, so its file cache may have been warm. Under 1.5 s, so the answer isn't kept between starts.
+
+Of the live look (4) that leaves: the AppImage with this code in it, steps 4 to 6, and Loop or a web app instead of the sign-in page.
+
+Every start of OST asks the driver again, a second one in the same session too (425 ms above). If that is felt to be too slow, the cheap next step is to keep the answer for the session.
 <!-- SECTION:NOTES:END -->
