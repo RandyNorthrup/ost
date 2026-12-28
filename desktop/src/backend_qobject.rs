@@ -3677,6 +3677,41 @@ impl qobject::Backend {
         matches!(self.rust().photos.get(&key), Some(None))
     }
 
+    /// Your object id, for "me" (from the config until the session has it).
+    fn own_oid(&self) -> Option<String> {
+        Some(self.rust().user_oid.to_string())
+            .filter(|o| !o.is_empty())
+            .or_else(|| {
+                teams_cli::config::Config::load()
+                    .ok()
+                    .and_then(|c| c.object_id())
+            })
+    }
+
+    pub fn photo_kept(mut self: Pin<&mut Self>, id: &QString, name: &QString) -> QString {
+        let id = id.to_string();
+        let name = name.to_string();
+        // (Masked for you: no photo, as photo_for's.)
+        if crate::backend::identity_mask::current().identity_hidden(&id) {
+            return QString::default();
+        }
+        let id_key = format!("{id}\u{1f}{name}");
+        let known = remembered_url(&mut self.as_mut().rust_mut().photos, &id_key);
+        // (Not remembered in `photos` from here: photo_for, which follows,
+        // would take it for one already checked.)
+        let url = known.unwrap_or_else(|| {
+            let (owner, oid) = photo_target(&id, self.own_oid().as_deref())?;
+            if !name.trim().is_empty() {
+                photo_from_disk(&photo_key(owner, &oid, &name)).0?
+            } else if owner == api::directory::PhotoOwner::User {
+                photo_by_id_from_disk(&format!("user-{oid}-"))
+            } else {
+                None
+            }
+        });
+        QString::from(with_picture_mark(&id, url.as_deref().unwrap_or("")).as_str())
+    }
+
     pub fn photo_for(mut self: Pin<&mut Self>, id: &QString, name: &QString) -> QString {
         let id = id.to_string();
         let name = name.to_string();
@@ -3754,14 +3789,7 @@ impl qobject::Backend {
             }
             return QString::default();
         }
-        let my_oid = Some(self.rust().user_oid.to_string())
-            .filter(|o| !o.is_empty())
-            .or_else(|| {
-                teams_cli::config::Config::load()
-                    .ok()
-                    .and_then(|c| c.object_id())
-            });
-        let Some((owner, oid)) = photo_target(&id, my_oid.as_deref()) else {
+        let Some((owner, oid)) = photo_target(&id, self.own_oid().as_deref()) else {
             self.as_mut().rust_mut().photos.insert(id_key, None);
             return QString::default();
         };

@@ -108,6 +108,7 @@ QtObject {
                 const card = JSON.parse(backend.profileCardJson || "{}")
                 if (card.masked !== true || card.displayName || card.mail) problems.push("the hidden person's profile card: " + backend.profileCardJson)
                 if (backend.photoFor(info.hidden, "Attendee") !== "") problems.push("the hidden person's photo by id")
+                if (backend.photoKept(info.hidden, "Attendee") !== "") problems.push("the hidden person's kept photo by id")
                 finish()
             }
         }

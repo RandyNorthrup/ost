@@ -42,6 +42,7 @@ export const CHECKED = [
   "emoticonUrl",
   "emoticonCategoryIcon",
   "photoFor",
+  "photoKept",
   "fileThumbnail",
 ];
 // (The backend as Main.qml names it, or typed through the Backends singleton.)

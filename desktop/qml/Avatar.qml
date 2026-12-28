@@ -71,15 +71,29 @@ Rectangle {
     // opened with, keeps their picture until the new one comes: no
     // initials between.)
     property string photoOwner: ""
+    // The person and the name change one after the other (the chat header's,
+    // as another chat opens): between the two, the next person goes by the
+    // last one's name. The service draws a person without a photo from the
+    // name, so it's asked once both have changed (TASK-1366); a kept picture
+    // shows at once.
+    // (Whether the picture shown is really this person's: one kept under a
+    // name that wasn't theirs goes as soon as their name is there.)
+    property bool photoTheirs: false
+    property bool made: false
     function ask() {
+        if (!made) return
+        show(canAsk ? Backends.core.photoKept(photoId, knownName) : "", knownName.length === 0)
+        Qt.callLater(root.askService)
+    }
+    function askService() { show(canAsk ? Backends.core.photoFor(photoId, knownName) : "", true) }
+    function show(u, theirs) {
         // (A picture its caller gives without an id, as Group picture's
         // preview does, is theirs: never asked for nor cleared here.)
         if (!canAsk && photoOwner.length === 0) return
-        const u = canAsk ? Backends.core.photoFor(photoId, knownName) : ""
-        if (!u && canAsk && photoOwner === photoId && photo.length > 0 && !Backends.core.photoAbsent(photoId, knownName)) return
-        photo = u; photoOwner = photoId
+        if (!u && canAsk && photoTheirs && photoOwner === photoId && photo.length > 0 && !Backends.core.photoAbsent(photoId, knownName)) return
+        photo = u; photoOwner = photoId; photoTheirs = theirs
     }
-    Component.onCompleted: { lookUpName(); ask() }
+    Component.onCompleted: { lookUpName(); made = true; askService() }
     onPhotoIdChanged: { lookUpName(); ask() }
     onNameChanged: lookUpName()
     onKnownNameChanged: ask()
@@ -92,7 +106,7 @@ Rectangle {
     Connections {
         target: Backends.core
         enabled: root.canAsk
-        function onPhotoReady(id) { if (id === root.photoId) root.ask() }
+        function onPhotoReady(id) { if (id === root.photoId) root.askService() }
     }
     /// Presence availability (Available, Busy, DoNotDisturb, Away,
     /// BeRightBack, Offline…); empty hides the badge.

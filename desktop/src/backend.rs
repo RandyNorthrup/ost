@@ -991,6 +991,12 @@ pub mod qobject {
         #[qinvokable]
         fn photo_for(self: Pin<&mut Backend>, id: &QString, name: &QString) -> QString;
 
+        /// The picture photo_for would give at once, "" for none: nothing is
+        /// asked of the service (an avatar whose person has changed and
+        /// whose name may be about to, TASK-1366).
+        #[qinvokable]
+        fn photo_kept(self: Pin<&mut Backend>, id: &QString, name: &QString) -> QString;
+
         /// A person's display name ("8:orgid:<oid>" or "<oid>") if the
         /// session knows it; else "" and a lookup (their short profile),
         /// signalled with person_name_ready. An avatar whose name isn't
@@ -19956,17 +19962,35 @@ fn photo_checked_age(
     last.elapsed().ok()
 }
 
+/// What a picture's `<key>.checked` says since TASK-1366: the person was
+/// asked for by their own name. An earlier OST asked for the next chat's
+/// person under the last one's name too, and the service drew someone
+/// without a photo with that name's initials; its `.checked` files are
+/// empty, and it kept none for a new picture.
+const THEIR_NAME: &[u8] = b"their name";
+
+/// Whether the picture `key` was asked for by its person's own name.
+fn by_their_name(dir: &std::path::Path, key: &str) -> bool {
+    dir.join(format!("{key}.checked"))
+        .metadata()
+        .is_ok_and(|m| m.len() > 0)
+}
+
 /// A cached picture: Some(Some(url)) when there is one, Some(None) when
 /// the account has none; `fresh` says whether it is within PHOTO_TTL.
 fn photo_from_disk(key: &str) -> (Option<Option<String>>, bool) {
-    let Some(dir) = photo_dir() else {
-        return (None, false);
-    };
+    photo_dir().map_or((None, false), |dir| photo_from_disk_in(&dir, key))
+}
+
+fn photo_from_disk_in(dir: &std::path::Path, key: &str) -> (Option<Option<String>>, bool) {
     let fresh =
-        |p: &std::path::Path| photo_checked_age(&dir, key, p).is_some_and(|age| age < PHOTO_TTL);
+        |p: &std::path::Path| photo_checked_age(dir, key, p).is_some_and(|age| age < PHOTO_TTL);
     let jpg = dir.join(format!("{key}.jpg"));
     if jpg.exists() {
-        return (Some(Some(avatar_url(&jpg))), fresh(&jpg));
+        // (One an earlier OST kept is checked once more, which marks it:
+        // until then no avatar without a name shows it.)
+        let fresh = fresh(&jpg) && by_their_name(dir, key);
+        return (Some(Some(avatar_url(&jpg))), fresh);
     }
     let none = dir.join(format!("{key}.none"));
     if none.exists() {
@@ -19975,9 +19999,10 @@ fn photo_from_disk(key: &str) -> (Option<Option<String>>, bool) {
     (None, false)
 }
 
-/// The newest cached picture of a person whatever name it was asked with
-/// (`user-<oid>-*.jpg`): what an avatar shows at once while the name isn't
-/// known yet (TASK-0853).
+/// The newest cached picture of a person whichever of their names it was
+/// asked with (`user-<oid>-*.jpg`): what an avatar shows at once while the
+/// name isn't known yet (TASK-0853). Never one kept under someone else's
+/// name: it may show their initials (TASK-1366).
 fn photo_by_id_from_disk(prefix: &str) -> Option<String> {
     Some(avatar_url(&photo_by_id_in(&photo_dir()?, prefix)?))
 }
@@ -19989,7 +20014,9 @@ fn photo_by_id_in(dir: &std::path::Path, prefix: &str) -> Option<std::path::Path
         .filter(|e| {
             let n = e.file_name();
             let n = n.to_string_lossy();
-            n.starts_with(prefix) && n.ends_with(".jpg")
+            n.starts_with(prefix)
+                && n.strip_suffix(".jpg")
+                    .is_some_and(|key| by_their_name(dir, key))
         })
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .max_by_key(|(t, _)| *t)?;
@@ -20352,7 +20379,7 @@ fn store_photo(
     let checked = dir.join(format!("{key}.checked"));
     match picture {
         Picture::NotModified if jpg.exists() => {
-            write_private(&checked, b"")?;
+            write_private(&checked, THEIR_NAME)?;
             Ok(PhotoFetched {
                 url: Some(photo_url(&jpg)),
                 changed: false,
@@ -20370,7 +20397,7 @@ fn store_photo(
             }
             let _ = std::fs::remove_file(&none);
             if same {
-                write_private(&checked, b"")?;
+                write_private(&checked, THEIR_NAME)?;
                 return Ok(PhotoFetched {
                     url: Some(photo_url(&jpg)),
                     changed: false,
@@ -20385,7 +20412,12 @@ fn store_photo(
                 let _ = std::fs::remove_file(&tmp);
                 return Err(e.into());
             }
-            let _ = std::fs::remove_file(&checked);
+            // (The picture is kept either way: without the mark it's asked
+            // for again next time.)
+            if let Err(e) = write_private(&checked, THEIR_NAME) {
+                tracing::debug!("picture not marked: {e}");
+                let _ = std::fs::remove_file(&checked);
+            }
             Ok(PhotoFetched {
                 url: Some(photo_url(&jpg)),
                 changed: true,
@@ -21221,8 +21253,8 @@ mod tests {
         PhotoFetched, PictureNotKept, banner_preview, camera_blocked_text_for,
         camera_privacy_place, channel_keeps_tombstones, chat_muted, is_post_thread,
         listed_chat_name, name_lookup_asked, os_settings_command_in, person_mri, photo_by_id_in,
-        photo_checked_age, photo_fs, photo_store_lock, photo_target, photo_tmp, photo_url,
-        picture_file_key, round_picture, should_notify, store_photo, sweep_photo_cache,
+        photo_checked_age, photo_from_disk_in, photo_fs, photo_store_lock, photo_target, photo_tmp,
+        photo_url, picture_file_key, round_picture, should_notify, store_photo, sweep_photo_cache,
         sweep_photo_tmps, swept_entries, swept_entries_with, unique_tmp,
     };
     use serde_json::json;
@@ -21870,6 +21902,53 @@ mod tests {
         assert_eq!(lookups.remove(&mri), Some(vec![by_mri, by_oid]));
         // (ended: the next ask starts a new one)
         assert!(name_lookup_asked(&mut lookups, &mri, OID));
+    }
+
+    // TASK-1366: an earlier OST asked for the next chat's person under the
+    // last chat's name too, and kept what the service drew from it. That
+    // isn't the person's picture: no avatar without a name shows it, however
+    // new it is. One asked for by their own name is found.
+    #[test]
+    fn a_picture_kept_under_another_persons_name_is_not_found_by_id() {
+        use teams_cli::api::directory::Picture;
+        let root = std::env::temp_dir().join(format!("ost-photo-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let photos = root.join("photos");
+        std::fs::create_dir_all(&photos).unwrap();
+        let person = format!("user-{OID}-");
+        let jpg = |key: &str| photos.join(format!("{key}.jpg"));
+        let (theirs, others) = (format!("{person}0000aaaa"), format!("{person}0000bbbb"));
+        // As an earlier OST left them: a new picture alone, a checked one
+        // with an empty `.checked`.
+        std::fs::write(jpg(&theirs), [1]).unwrap();
+        let before = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options()
+            .write(true)
+            .open(jpg(&theirs))
+            .unwrap()
+            .set_modified(before)
+            .unwrap();
+        std::fs::write(jpg(&others), [2]).unwrap();
+        std::fs::write(photos.join(format!("{others}.checked")), b"").unwrap();
+        assert_eq!(photo_by_id_in(&photos, &person), None);
+        // By name it's there at once, and checked once more though it's new.
+        let (kept, fresh) = photo_from_disk_in(&photos, &theirs);
+        assert_eq!(kept, Some(Some(photo_url(&jpg(&theirs)))));
+        assert!(!fresh);
+        // Unchanged: theirs from now on. The other one, newer, still isn't.
+        store_photo(&photos, &theirs, Picture::NotModified).unwrap();
+        assert_eq!(photo_by_id_in(&photos, &person), Some(jpg(&theirs)));
+        assert!(photo_from_disk_in(&photos, &theirs).1);
+        // The service sent the same picture again, or a new one: theirs too.
+        for (key, bytes) in [(&others, vec![2]), (&format!("{person}0000cccc"), vec![3])] {
+            let _ = std::fs::remove_file(photos.join(format!("{theirs}.checked")));
+            assert_eq!(photo_by_id_in(&photos, &person), None, "{key}");
+            store_photo(&photos, key, Picture::Bytes { bytes, etag: None }).unwrap();
+            assert_eq!(photo_by_id_in(&photos, &person), Some(jpg(key)));
+            assert!(photo_from_disk_in(&photos, key).1, "{key}");
+            store_photo(&photos, key, Picture::Absent).unwrap();
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     // TASK-0853: a picture is written once; a refresh that finds it unchanged
