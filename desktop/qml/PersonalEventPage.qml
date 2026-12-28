@@ -200,6 +200,9 @@ Item {
         return out
     }
     function withMinutes(d, m) { const x = new Date(d); x.setHours(Math.floor(m / 60), m % 60, 0, 0); return x }
+    /// The time of day `m` minutes after midnight, on a day that has them all
+    /// (the day the clocks go forward has no 2:00 AM, and Date makes it 3:00).
+    function clockTime(m) { return th.time(new Date(2000, 0, 1, 0, m)) }
     function minutesOf(d) { return d.getHours() * 60 + d.getMinutes() }
     function htmlOf(t) { return t.split("\n").map(l => "<p>" + root.th.esc(l) + "</p>").join("") }
     readonly property string originalDetails: plain(ownDetails(detail.body_html))
@@ -748,7 +751,7 @@ Item {
         width: 120; height: 32; radius: 4
         color: tbHover.hovered ? root.th.menuHover : root.th.surface
         border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 1
-        Text { x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.th.time(root.withMinutes(new Date(), tb.value)); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+        Text { x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.clockTime(tb.value); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
         FluentIcon { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "chevron-down-20"; color: root.th.textSecondary }
         HoverHandler { id: tbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: tbMenu.open() }
@@ -762,7 +765,7 @@ Item {
         FocusOutline {}
         Accessible.role: Accessible.ComboBox
         Accessible.name: tb.label
-        Accessible.description: root.th.time(root.withMinutes(new Date(), tb.value))
+        Accessible.description: root.clockTime(tb.value)
         Accessible.onPressAction: tb.openByKeys()
         Popup {
             id: tbMenu
@@ -800,12 +803,12 @@ Item {
                     required property int modelData
                     width: ListView.view.width; height: 32
                     color: slotHover.hovered ? root.th.menuHover : "transparent"
-                    Text { x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.th.time(root.withMinutes(new Date(), timeRow.modelData)); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                    Text { x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.clockTime(timeRow.modelData); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     HoverHandler { id: slotHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: tbMenu.pick(timeRow.modelData) }
                     FocusOutline {}
                     Accessible.role: Accessible.ListItem
-                    Accessible.name: root.th.time(root.withMinutes(new Date(), timeRow.modelData))
+                    Accessible.name: root.clockTime(timeRow.modelData)
                     Accessible.onPressAction: tbMenu.pick(timeRow.modelData)
                 }
             }
