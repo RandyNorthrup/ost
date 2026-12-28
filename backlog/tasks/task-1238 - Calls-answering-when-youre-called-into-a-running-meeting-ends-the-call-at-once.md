@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-27T01:23:00Z'
-updated_date: '2026-12-27T06:03:00Z'
+updated_date: '2026-12-28T12:33:00Z'
 labels:
   - bug
   - calling
@@ -45,4 +45,21 @@ Evidence (cloud run at 8373ae782, rebased unchanged as c0a7cafda): CI's test com
 Open for AC #5: the lobby list (refresh_lobby asks only the placed call's lobby_request), the meeting capability (apply_capability only on the placed call) and join-time checks (enforceConsentToJoin, captcha: only on the join path) don't reach an answered call. Recording consent for answered calls comes with TASK-1200's port to main.
 
 Built so far (#1131): the routing fix and its three tests, rebased onto aa9513c17 unchanged (fcb27f8da); run p1238c at 9cdd135f0: cargo check engine, desktop, workspace and audio-only 0, both clippy commands 0, the three tests' modules 6 and 76 passed, 0 failed. Left: the live leg (AC #4, Sunday's slot) and AC #5.
+
+Added in #1131 (three findings in its review): the attendance list, Raise hand and reactions, and what a meeting asks before it lets anyone in.
+
+What reset_meeting_view() clears for a joined meeting, on an answered one:
+- Cleared now, by the same clear_meeting_state() (also for a call placed and a chat's group call): end reason, attendance list, lobby people, videos, speakers, speaking, signing, who shares, muted by the meeting, speaking while muted, lock, attendee restrictions, renaming, timer, the AI, Copilot and Facilitator flags, Interpreter, the town hall's stream, transcript. The raised hand too (a held meeting's).
+- Cleared before already: join link, options, chat link, invite link, meeting info, phone, event, notes link, lobby thread, controls (MeetingLinks::answered); policy state, sharing rules, consent, captions, recording and transcription (answer_rung); roster and the hand's pending state (as it rings); thread, chat members, kind of call, title, mute (the answer's own).
+- Not needed: the lobby join's switch (kept by meeting; no lobby is shown), the notes pane's flag (a joined meeting's), the stream's proxy (a held town hall needs it on its way back).
+- Known: the breakout rooms' list of a meeting joined before can stay; its controls aren't offered on an answered meeting.
+A meeting held for the answered one takes its attendance list along and brings it back.
+
+What the meeting toolbar and its menus offer on an answered meeting:
+- Over the answered call's own links now: Raise hand, Lower hand, reactions. So before already: captions, chat, People, invite, recording consent, screen and window share, camera, give and take control of a screen, mute, dial pad, joining what others share.
+- Not offered (they need a join's links): Controls and Meeting options, Meeting info, Notes, Copilot, Facilitator, Interpreter, breakout rooms, recording and transcription, the transcript pane, timer, RTT, Call me, starting or ending an event, Mute all, mute, spotlight, role, remove, attendee limits, lower hands, lock, the lobby's Admit and Deny, renaming, presenter modes, Whiteboard, PowerPoint Live, Excel Live, Annotate, Leave on all my devices, End meeting.
+
+A meeting that asks before it lets anyone in (enforceConsentToJoin, enableCaptcha): Teams reads both flags on any call, but its question is part of the pre-join only (calling-app: its dialogs open in the PreJoin, TransferPreJoin and CompanionSelection screens, and the answer goes out with that join). Its callee has no question in the call. So OST doesn't answer such an invitation: when the attach's answer, or an update while it rings, names a check, the invitation is declined, no media starts, and the meeting's Join page opens and asks. Closed there, nothing is joined.
+
+Left for AC #5: the lobby list and the meeting capability of an answered call.
 <!-- SECTION:NOTES:END -->
