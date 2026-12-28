@@ -1,0 +1,603 @@
+[
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats",
+  "json": {
+   "conversations": [
+    {
+     "id": "19:11111111-2222-3333-4444-555555555555_55555555-0000-4000-8000-000000000002@unq.gbl.spaces",
+     "properties": {
+      "consumptionhorizon": "1797300000000;1797300000000;0"
+     },
+     "lastMessage": {
+      "id": "1797300000000",
+      "clientmessageid": "c1797300000000",
+      "messagetype": "RichText/Html",
+      "contenttype": "Text",
+      "content": "<p>Flow check: hello</p>",
+      "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:55555555-0000-4000-8000-000000000002",
+      "imdisplayname": "Flow Colleague",
+      "version": "1797300000000",
+      "originalarrivaltime": "2026-12-14T10:00:00.000Z",
+      "composetime": "2026-12-14T10:00:00.000Z",
+      "type": "Message"
+     }
+    },
+    {
+     "id": "19:flowuntitled@thread.v2",
+     "threadProperties": {
+      "threadType": "chat",
+      "version": 1,
+      "rosterVersion": "1",
+      "createdat": "1797000000000"
+     },
+     "properties": {
+      "consumptionhorizon": "1797200000000;1797200000000;0"
+     },
+     "lastMessage": {
+      "id": "1797200000000",
+      "clientmessageid": "c1797200000000",
+      "messagetype": "RichText/Html",
+      "contenttype": "Text",
+      "content": "<p>Flow check: no title</p>",
+      "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:55555555-0000-4000-8000-000000000002",
+      "imdisplayname": "Flow Colleague",
+      "version": "1797200000000",
+      "originalarrivaltime": "2026-12-13T10:00:00.000Z",
+      "composetime": "2026-12-13T10:00:00.000Z",
+      "type": "Message"
+     }
+    },
+    {
+     "id": "19:flowgroup@thread.v2",
+     "threadProperties": {
+      "threadType": "chat",
+      "topic": "Flow check group",
+      "version": 1,
+      "rosterVersion": "1",
+      "createdat": "1797000000001"
+     },
+     "properties": {
+      "consumptionhorizon": "1797100000000;1797100000000;0"
+     },
+     "lastMessage": {
+      "id": "1797100000000",
+      "clientmessageid": "c1797100000000",
+      "messagetype": "RichText/Html",
+      "contenttype": "Text",
+      "content": "<p>Flow check: titled</p>",
+      "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:55555555-0000-4000-8000-000000000002",
+      "imdisplayname": "Flow Colleague",
+      "version": "1797100000000",
+      "originalarrivaltime": "2026-12-12T10:00:00.000Z",
+      "composetime": "2026-12-12T10:00:00.000Z",
+      "type": "Message"
+     }
+    },
+    {
+     "id": "19:11111111-2222-3333-4444-555555555555_77777777-0000-4000-8000-000000000001@unq.gbl.spaces",
+     "properties": {
+      "consumptionhorizon": "1797000000000;1797000000000;0"
+     },
+     "lastMessage": {
+      "id": "1797000000000",
+      "messagetype": "RichText/Html",
+      "contenttype": "Text",
+      "content": "<p>Flow check: from a bot</p>",
+      "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/28:77777777-0000-4000-8000-000000000001",
+      "imdisplayname": "Flow bot one",
+      "version": "1797000000000",
+      "originalarrivaltime": "2026-12-11T10:00:00.000Z",
+      "composetime": "2026-12-11T10:00:00.000Z",
+      "type": "Message"
+     }
+    }
+   ],
+   "_metadata": {
+    "backwardLink": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats&syncState=flow-older"
+   }
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats&syncState=flow-older",
+  "json": {
+   "conversations": [
+    {
+     "id": "48:saved",
+     "version": 1797200000500,
+     "lastUpdatedMessageVersion": 1797200000500,
+     "threadProperties": {
+      "threadType": "streamofsaved",
+      "version": "1"
+     },
+     "properties": {},
+     "lastMessage": {
+      "id": "1797200000500",
+      "version": 1797200000500,
+      "messagetype": "Text",
+      "composetime": "2026-12-13T10:00:00.500Z"
+     }
+    }
+   ],
+   "_metadata": {}
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:saved/messages",
+  "json": {
+   "messages": [
+    {
+     "id": "1797200000001",
+     "originalarrivaltime": "2026-12-13T10:01:00.000Z",
+     "properties": {
+      "activity": {
+       "activitySubtype": "saved",
+       "sourceThreadId": "19:flowgroup@thread.v2",
+       "sourceMessageId": 1797100000001,
+       "sourceReplyChainId": 1797100000001,
+       "sourceUserImDisplayName": "Flow Colleague",
+       "sourceUserId": "8:orgid:55555555-0000-4000-8000-000000000002",
+       "messagePreview": "Flow check 1",
+       "sourceThreadTopic": "Flow check group"
+      }
+     }
+    },
+    {
+     "id": "1797200000002",
+     "originalarrivaltime": "2026-12-13T10:02:00.000Z",
+     "properties": {
+      "activity": {
+       "activitySubtype": "saved",
+       "sourceThreadId": "19:flowgroup@thread.v2",
+       "sourceMessageId": 1797100000002,
+       "sourceReplyChainId": 1797100000002,
+       "sourceUserImDisplayName": "Flow Colleague",
+       "sourceUserId": "8:orgid:55555555-0000-4000-8000-000000000002",
+       "messagePreview": "Flow check 2",
+       "sourceThreadTopic": "Flow check group"
+      }
+     }
+    }
+   ],
+   "_metadata": {}
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:threads/messages",
+  "json": {
+   "messages": [
+    {
+     "id": "1797200000003",
+     "originalarrivaltime": "2026-12-13T10:03:00.000Z",
+     "properties": {
+      "isread": false,
+      "activity": {
+       "activitySubtype": "reply",
+       "sourceThreadId": "19:flowgroup@thread.v2",
+       "sourceMessageId": 1797100000003,
+       "sourceReplyChainId": 1797100000003,
+       "sourceUserImDisplayName": "Flow Colleague",
+       "sourceUserId": "8:orgid:55555555-0000-4000-8000-000000000002",
+       "messagePreview": "Flow check 3",
+       "sourceThreadTopic": "Flow check group"
+      }
+     }
+    },
+    {
+     "id": "1797200000004",
+     "originalarrivaltime": "2026-12-13T10:04:00.000Z",
+     "properties": {
+      "isread": true,
+      "activity": {
+       "activitySubtype": "reply",
+       "sourceThreadId": "19:flowgroup@thread.v2",
+       "sourceMessageId": 1797100000004,
+       "sourceReplyChainId": 1797100000004,
+       "sourceUserImDisplayName": "Flow Colleague",
+       "sourceUserId": "8:orgid:55555555-0000-4000-8000-000000000002",
+       "messagePreview": "Flow check 4",
+       "sourceThreadTopic": "Flow check group"
+      }
+     }
+    },
+    {
+     "id": "1797200000005",
+     "originalarrivaltime": "2026-12-13T10:05:00.000Z",
+     "properties": {
+      "isread": true,
+      "activity": {
+       "activitySubtype": "reply",
+       "sourceThreadId": "19:flowgroup@thread.v2",
+       "sourceMessageId": 1797100000005,
+       "sourceReplyChainId": 1797100000005,
+       "sourceUserImDisplayName": "Flow Colleague",
+       "sourceUserId": "8:orgid:55555555-0000-4000-8000-000000000002",
+       "messagePreview": "Flow check 5",
+       "sourceThreadTopic": "Flow check group"
+      }
+     }
+    }
+   ],
+   "_metadata": {}
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:mentions/messages",
+  "json": {
+   "messages": [
+    {
+     "id": "1797200000006",
+     "originalarrivaltime": "2026-12-13T10:06:00.000Z",
+     "properties": {
+      "isread": "false",
+      "activity": {
+       "activitySubtype": "mention",
+       "sourceThreadId": "19:flowgroup@thread.v2",
+       "sourceMessageId": 1797100000006,
+       "sourceReplyChainId": 1797100000006,
+       "sourceUserImDisplayName": "Flow Colleague",
+       "sourceUserId": "8:orgid:55555555-0000-4000-8000-000000000002",
+       "messagePreview": "Flow check 6",
+       "sourceThreadTopic": "Flow check group"
+      }
+     }
+    },
+    {
+     "id": "1797200000007",
+     "originalarrivaltime": "2026-12-13T10:07:00.000Z",
+     "properties": {
+      "isread": "false",
+      "activity": {
+       "activitySubtype": "mention",
+       "sourceThreadId": "19:flowgroup@thread.v2",
+       "sourceMessageId": 1797100000007,
+       "sourceReplyChainId": 1797100000007,
+       "sourceUserImDisplayName": "Flow Colleague",
+       "sourceUserId": "8:orgid:55555555-0000-4000-8000-000000000002",
+       "messagePreview": "Flow check 7",
+       "sourceThreadTopic": "Flow check group"
+      }
+     }
+    }
+   ],
+   "_metadata": {}
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:reminders/messages",
+  "json": {
+   "messages": [
+    {
+     "id": "1797200000008",
+     "originalarrivaltime": "2026-12-13T10:08:00.000Z",
+     "properties": {
+      "duedate": 1797210000000,
+      "isdue": true,
+      "activity": {
+       "activitySubtype": "newReminder",
+       "sourceThreadId": "19:flowgroup@thread.v2",
+       "sourceMessageId": 1797100000008,
+       "sourceReplyChainId": 1797100000008,
+       "sourceUserImDisplayName": "Flow Colleague",
+       "sourceUserId": "8:orgid:55555555-0000-4000-8000-000000000002",
+       "messagePreview": "Flow check 8",
+       "sourceThreadTopic": "Flow check group"
+      }
+     }
+    }
+   ],
+   "_metadata": {}
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/rcmetadata",
+  "json": {
+   "rcMetadataList": []
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats",
+  "phase": "unanswered",
+  "status": 500,
+  "json": {
+   "message": "flow: no answer"
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats",
+  "phase": "unchanged",
+  "json": {
+   "conversations": [
+    {
+     "id": "19:11111111-2222-3333-4444-555555555555_55555555-0000-4000-8000-000000000002@unq.gbl.spaces",
+     "properties": {
+      "consumptionhorizon": "1797300000000;1797300000000;0"
+     },
+     "lastMessage": {
+      "id": "1797300000000",
+      "clientmessageid": "c1797300000000",
+      "messagetype": "RichText/Html",
+      "contenttype": "Text",
+      "content": "<p>Flow check: hello</p>",
+      "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:55555555-0000-4000-8000-000000000002",
+      "imdisplayname": "Flow Colleague",
+      "version": "1797300000000",
+      "originalarrivaltime": "2026-12-14T10:00:00.000Z",
+      "composetime": "2026-12-14T10:00:00.000Z",
+      "type": "Message"
+     }
+    },
+    {
+     "id": "19:flowuntitled@thread.v2",
+     "threadProperties": {
+      "threadType": "chat",
+      "version": 1,
+      "rosterVersion": "1",
+      "createdat": "1797000000000"
+     },
+     "properties": {
+      "consumptionhorizon": "1797200000000;1797200000000;0"
+     },
+     "lastMessage": {
+      "id": "1797200000000",
+      "clientmessageid": "c1797200000000",
+      "messagetype": "RichText/Html",
+      "contenttype": "Text",
+      "content": "<p>Flow check: no title</p>",
+      "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:55555555-0000-4000-8000-000000000002",
+      "imdisplayname": "Flow Colleague",
+      "version": "1797200000000",
+      "originalarrivaltime": "2026-12-13T10:00:00.000Z",
+      "composetime": "2026-12-13T10:00:00.000Z",
+      "type": "Message"
+     }
+    },
+    {
+     "id": "19:flowgroup@thread.v2",
+     "threadProperties": {
+      "threadType": "chat",
+      "topic": "Flow check group",
+      "version": 1,
+      "rosterVersion": "1",
+      "createdat": "1797000000001"
+     },
+     "properties": {
+      "consumptionhorizon": "1797100000000;1797100000000;0"
+     },
+     "lastMessage": {
+      "id": "1797100000000",
+      "clientmessageid": "c1797100000000",
+      "messagetype": "RichText/Html",
+      "contenttype": "Text",
+      "content": "<p>Flow check: titled</p>",
+      "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:55555555-0000-4000-8000-000000000002",
+      "imdisplayname": "Flow Colleague",
+      "version": "1797100000000",
+      "originalarrivaltime": "2026-12-12T10:00:00.000Z",
+      "composetime": "2026-12-12T10:00:00.000Z",
+      "type": "Message"
+     }
+    },
+    {
+     "id": "19:11111111-2222-3333-4444-555555555555_77777777-0000-4000-8000-000000000001@unq.gbl.spaces",
+     "properties": {
+      "consumptionhorizon": "1797000000000;1797000000000;0"
+     },
+     "lastMessage": {
+      "id": "1797000000000",
+      "messagetype": "RichText/Html",
+      "contenttype": "Text",
+      "content": "<p>Flow check: from a bot</p>",
+      "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/28:77777777-0000-4000-8000-000000000001",
+      "imdisplayname": "Flow bot one",
+      "version": "1797000000000",
+      "originalarrivaltime": "2026-12-11T10:00:00.000Z",
+      "composetime": "2026-12-11T10:00:00.000Z",
+      "type": "Message"
+     }
+    }
+   ],
+   "_metadata": {
+    "backwardLink": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats&syncState=flow-older"
+   }
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats",
+  "phase": "moved",
+  "json": {
+   "conversations": [
+    {
+     "id": "19:11111111-2222-3333-4444-555555555555_55555555-0000-4000-8000-000000000002@unq.gbl.spaces",
+     "properties": {
+      "consumptionhorizon": "1797300000000;1797300000000;0"
+     },
+     "lastMessage": {
+      "id": "1797300000000",
+      "clientmessageid": "c1797300000000",
+      "messagetype": "RichText/Html",
+      "contenttype": "Text",
+      "content": "<p>Flow check: hello</p>",
+      "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:55555555-0000-4000-8000-000000000002",
+      "imdisplayname": "Flow Colleague",
+      "version": "1797300000000",
+      "originalarrivaltime": "2026-12-14T10:00:00.000Z",
+      "composetime": "2026-12-14T10:00:00.000Z",
+      "type": "Message"
+     }
+    },
+    {
+     "id": "19:flowuntitled@thread.v2",
+     "threadProperties": {
+      "threadType": "chat",
+      "version": 1,
+      "rosterVersion": "1",
+      "createdat": "1797000000000"
+     },
+     "properties": {
+      "consumptionhorizon": "1797200000000;1797200000000;0"
+     },
+     "lastMessage": {
+      "id": "1797200000000",
+      "clientmessageid": "c1797200000000",
+      "messagetype": "RichText/Html",
+      "contenttype": "Text",
+      "content": "<p>Flow check: no title</p>",
+      "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:55555555-0000-4000-8000-000000000002",
+      "imdisplayname": "Flow Colleague",
+      "version": "1797200000000",
+      "originalarrivaltime": "2026-12-13T10:00:00.000Z",
+      "composetime": "2026-12-13T10:00:00.000Z",
+      "type": "Message"
+     }
+    },
+    {
+     "id": "19:flowgroup@thread.v2",
+     "threadProperties": {
+      "threadType": "chat",
+      "topic": "Flow check group",
+      "version": 1,
+      "rosterVersion": "1",
+      "createdat": "1797000000001"
+     },
+     "properties": {
+      "consumptionhorizon": "1797100000000;1797100000000;0"
+     },
+     "lastMessage": {
+      "id": "1797100000000",
+      "clientmessageid": "c1797100000000",
+      "messagetype": "RichText/Html",
+      "contenttype": "Text",
+      "content": "<p>Flow check: titled</p>",
+      "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:55555555-0000-4000-8000-000000000002",
+      "imdisplayname": "Flow Colleague",
+      "version": "1797100000000",
+      "originalarrivaltime": "2026-12-12T10:00:00.000Z",
+      "composetime": "2026-12-12T10:00:00.000Z",
+      "type": "Message"
+     }
+    },
+    {
+     "id": "19:11111111-2222-3333-4444-555555555555_77777777-0000-4000-8000-000000000001@unq.gbl.spaces",
+     "properties": {
+      "consumptionhorizon": "1797000000000;1797000000000;0"
+     },
+     "lastMessage": {
+      "id": "1797000000000",
+      "messagetype": "RichText/Html",
+      "contenttype": "Text",
+      "content": "<p>Flow check: from a bot</p>",
+      "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/28:77777777-0000-4000-8000-000000000001",
+      "imdisplayname": "Flow bot one",
+      "version": "1797000000000",
+      "originalarrivaltime": "2026-12-11T10:00:00.000Z",
+      "composetime": "2026-12-11T10:00:00.000Z",
+      "type": "Message"
+     }
+    },
+    {
+     "id": "48:saved",
+     "version": 1797200000900,
+     "lastUpdatedMessageVersion": 1797200000900,
+     "threadProperties": {
+      "threadType": "streamofsaved",
+      "version": "1"
+     },
+     "properties": {},
+     "lastMessage": {
+      "id": "1797200000500",
+      "version": 1797200000900,
+      "messagetype": "Text",
+      "composetime": "2026-12-13T10:00:00.500Z"
+     }
+    }
+   ],
+   "_metadata": {
+    "backwardLink": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats&syncState=flow-older"
+   }
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:saved/messages",
+  "json": {
+   "messages": [
+    {
+     "id": "1797200000001",
+     "originalarrivaltime": "2026-12-13T10:01:00.000Z",
+     "properties": {
+      "activity": {
+       "activitySubtype": "saved",
+       "sourceThreadId": "19:flowgroup@thread.v2",
+       "sourceMessageId": 1797100000001,
+       "sourceReplyChainId": 1797100000001,
+       "sourceUserImDisplayName": "Flow Colleague",
+       "sourceUserId": "8:orgid:55555555-0000-4000-8000-000000000002",
+       "messagePreview": "Flow check 1",
+       "sourceThreadTopic": "Flow check group"
+      }
+     }
+    },
+    {
+     "id": "1797200000009",
+     "originalarrivaltime": "2026-12-13T10:09:00.000Z",
+     "properties": {
+      "activity": {
+       "activitySubtype": "unSaved",
+       "sourceThreadId": "19:flowgroup@thread.v2",
+       "sourceMessageId": 1797100000002,
+       "sourceReplyChainId": 1797100000002,
+       "sourceUserImDisplayName": "Flow Colleague",
+       "sourceUserId": "8:orgid:55555555-0000-4000-8000-000000000002",
+       "messagePreview": "Flow check 2",
+       "sourceThreadTopic": "Flow check group"
+      }
+     }
+    },
+    {
+     "id": "1797200000010",
+     "originalarrivaltime": "2026-12-13T10:10:00.000Z",
+     "properties": {
+      "activity": {
+       "activitySubtype": "saved",
+       "sourceThreadId": "19:flowgroup@thread.v2",
+       "sourceMessageId": 1797100000010,
+       "sourceReplyChainId": 1797100000010,
+       "sourceUserImDisplayName": "Flow Colleague",
+       "sourceUserId": "8:orgid:55555555-0000-4000-8000-000000000002",
+       "messagePreview": "Flow check 10",
+       "sourceThreadTopic": "Flow check group"
+      }
+     }
+    },
+    {
+     "id": "1797200000011",
+     "originalarrivaltime": "2026-12-13T10:11:00.000Z",
+     "properties": {
+      "activity": {
+       "activitySubtype": "saved",
+       "sourceThreadId": "19:flowgroup@thread.v2",
+       "sourceMessageId": 1797100000011,
+       "sourceReplyChainId": 1797100000011,
+       "sourceUserImDisplayName": "Flow Colleague",
+       "sourceUserId": "8:orgid:55555555-0000-4000-8000-000000000002",
+       "messagePreview": "Flow check 11",
+       "sourceThreadTopic": "Flow check group"
+      }
+     }
+    }
+   ],
+   "_metadata": {}
+  },
+  "phase": "moved"
+ }
+]

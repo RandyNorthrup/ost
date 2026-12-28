@@ -70,23 +70,63 @@ Rectangle {
     /// Saved messages.
     property int savedCount: 0
     /// Followed threads and Saved as the list counts them, loaded at sign-in
-    /// and whenever Teams pushes a change to 48:threads or 48:saved.
-    function loadQuickCounts() {
+    /// and whenever Teams pushes a change to 48:threads or 48:saved. Saved is
+    /// read only when its kept count doesn't stand any more (its row in the
+    /// chat list moved on, or a save here), or `always` (TASK-0909).
+    function loadQuickCounts(always) {
         if (!root.appBackend.signedIn) return
         root.backendRef.channelAction("quick-followed", "", "", "")
-        root.backendRef.channelAction("quick-saved", "", "", "")
+        root.backendRef.channelAction("quick-saved", "", "", always ? "" : "unless-unchanged")
+    }
+    /// The counts kept from the last run (backend_kept_start.rs), shown until
+    /// each one's read comes; nothing is announced for them.
+    property bool followedKept: false
+    property int remindersKept: 0
+    function showKeptCounts(kept) {
+        if (kept.saved !== undefined) root.savedCount = kept.saved
+        if (kept.followed !== undefined && !root.followedItems) {
+            root.followedCount = kept.followed
+            root.followedUnread = kept.followed_unread || 0
+            root.followedKept = true
+        }
+        if (kept.reminders_due !== undefined) root.remindersKept = kept.reminders_due
+    }
+    /// The account went (another one's load, a refused sign-in, a sign-out):
+    /// its counts with it.
+    function forgetQuickCounts() {
+        quickRetry.stop()
+        root.savedCount = 0
+        root.followedItems = null
+        root.followedCount = 0
+        root.followedUnread = 0
+        root.followedKept = false
+        root.remindersKept = 0
     }
     Connections {
         target: root.backendRef
-        function onQuickViewsVersionChanged() { root.loadQuickCounts() }
+        function onQuickViewsVersionChanged() { root.loadQuickCounts(true) }
+        function onChannelActionResultChanged() {
+            const r = JSON.parse(root.backendRef.channelActionResult || "{}")
+            if (r.op === "quick-kept") root.showKeptCounts(r.data || {})
+        }
+        function onAccountGone() { root.forgetQuickCounts() }
     }
-    onQuickOpenChanged: { loadQuickCounts(); if (quickOpen) communityOpen = "" }
+    Connections {
+        target: root.appBackend
+        function onSignedInChanged() { if (!root.appBackend.signedIn) root.forgetQuickCounts() }
+    }
+    onQuickOpenChanged: { loadQuickCounts(true); if (quickOpen) communityOpen = "" }
     // The followed threads as last read: counted again when the teams are
     // known (a followed thread counts only where its channel is), without
     // reading the stream again (TASK-0909: the start read it twice), and a
-    // little later if the service didn't answer.
-    property var followedItems: []
+    // little later if the service didn't answer. Null before they're read:
+    // the kept count stays, and with channels among them until the teams are
+    // read too, so it doesn't jump up and down again.
+    property var followedItems: null
     function countFollowed() {
+        if (!root.followedItems) return
+        if (root.followedKept && !root.teams.length && !root.backendRef.teamsJson && root.followedItems.some(i => i.channel)) return
+        root.followedKept = false
         const known = id => root.teams.some(t => (t.channels || []).some(c => c.id === id))
         const items = root.followedItems.filter(i => !i.channel || !root.teams.length || known(i.thread_id))
         root.followedCount = items.length
@@ -96,8 +136,12 @@ Rectangle {
     Timer { id: quickRetry; interval: 15000; onTriggered: root.loadQuickCounts() }
     property int quickRetries: 0
     signal openQuick(string kind)
-    /// Your reminders (root.backendRef.remindersJson), for Quick views ▸ Reminders.
-    readonly property var reminders: { try { return JSON.parse(root.backendRef.remindersJson || "[]") } catch (e) { return [] } }
+    /// Your reminders (root.backendRef.remindersJson), for Quick views ▸ Reminders:
+    /// before they're read, as many due ones as were kept.
+    readonly property var reminders: {
+        if (!root.backendRef.remindersJson) return Array(root.remindersKept).fill({ is_due: true })
+        try { return JSON.parse(root.backendRef.remindersJson) } catch (e) { return [] }
+    }
     property bool remindersSeen: Backends.settings.setting("remindersSliceSeen") === "true"
     Connections {
         target: root

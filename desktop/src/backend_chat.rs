@@ -5684,6 +5684,7 @@ impl qobject::ChatBackend {
                 }
             }
         }
+        super::kept_start::keep_reminders_due(due.len());
         let seen: HashSet<String> = due.iter().map(|r| r.item.message_id.clone()).collect();
         self.as_mut().rust_mut().reminders_due_seen = seen;
         // The shown messages' markers follow the list (clearing only when
@@ -15824,8 +15825,8 @@ impl qobject::ChatBackend {
                     // Quick views ▸ Saved and Followed threads (Teams'
                     // 48:saved / 48:threads); unsave {thread, chain, message};
                     // unfollow {thread, chain}.
-                    "quick-saved" => Ok(serde_json::to_value(api::quick_views::saved(&client).await?)?),
-                    "quick-followed" => Ok(serde_json::to_value(api::quick_views::followed(&client).await?)?),
+                    "quick-saved" => super::kept_start::saved_answer(&client, &arg).await,
+                    "quick-followed" => super::kept_start::followed_answer(&client).await,
                     // Quick views ▸ Discover (Teams' discover surface over
                     // CSA): a page of suggested posts (arg: the next page's
                     // token), "Is this useful?", and what's left out.
@@ -15881,7 +15882,7 @@ impl qobject::ChatBackend {
                     // Quick views ▸ Mentions (Teams' 48:mentions); read
                     // {record, activity, read}: the record's isread and its
                     // Activity record's, as Teams keeps them in step.
-                    "quick-mentions" => Ok(serde_json::to_value(api::quick_views::mentions(&client).await?)?),
+                    "quick-mentions" => super::kept_start::mentions_answer(&client).await,
                     "quick-mention-read" => {
                         let a: serde_json::Value = serde_json::from_str(&arg).unwrap_or_default();
                         let f = |k: &str| a[k].as_str().unwrap_or_default().to_string();
@@ -16242,7 +16243,9 @@ impl qobject::ChatBackend {
                 if let Err(e) = &result {
                     tracing::warn!("channel {op} failed: {e:#}");
                 }
-                let outcome = channel_action_outcome(&op, &channel, &arg, &result).to_string();
+                // (A saved count that still stands has an answer of its own.)
+                let name = super::kept_start::answer_name(&op, &result);
+                let outcome = channel_action_outcome(name, &channel, &arg, &result).to_string();
                 let shown = QString::from(channel_answer_shown(&channel, &outcome).as_str());
                 // (Kept as made, for a masking change: Codex.)
                 this.as_mut().rust_mut().channel_result_raw = (channel.clone(), outcome);
