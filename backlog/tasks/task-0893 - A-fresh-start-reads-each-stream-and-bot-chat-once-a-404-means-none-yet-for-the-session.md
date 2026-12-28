@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@compose-agent'
 created_date: '2026-12-19T01:26:00Z'
-updated_date: '2026-12-27T20:53:00Z'
+updated_date: '2026-12-28T00:29:00Z'
 labels:
   - performance
   - 0.6.1
@@ -54,6 +54,10 @@ A fresh sign-in (OST Test 6, testpc1, main b5d99c00b, 2026-12-18 21:50 UTC) drew
 - Seen on a cloud machine: both flows 20 times of 20, 12 of them with every core busy; all ten flows once; four drills, each red at its own step or test. The engine tests again on a test PC, 90 runs with 1, 4 and 12 test threads: all green.
 - The kept page of the feed holds the beginnings of messages: a sign-out and a new sign-in forget it (the_activity_feeds_page_goes_with_the_sign_in, a_read_that_a_sign_out_overtakes_keeps_nothing). A sign-in in the window that is already open loads the settings once: the integration flow sign-in-again counts two loads for a start and a second sign-in. With the chat list asking as well it counts four, and with the load at the start only the second never comes (cloud machine, 2026-12-27; all 15 flows pass, this one five times).
 - Not tried live.
+
+2026-12-27, after Codex's review of #1192:
+- An ended sign-in keeps nothing: a request that begins after the sign-out gets its page and leaves none behind, for the feed and for the properties, which a sign-out now forgets too (a_read_begun_after_the_sign_out_keeps_nothing, a_sign_out_forgets_them_and_a_later_read_of_its_keeps_nothing).
+- Seen on a cloud machine at the PR's code: 5043 engine and 1575 desktop tests, both clippy runs, the flows start-fresh, sign-in-again and settings. Without the check, and with nothing forgotten at the sign-out, the tests meant for it are red.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

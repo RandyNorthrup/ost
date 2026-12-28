@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-24T09:38:00Z'
-updated_date: '2026-12-27T07:24:00Z'
+updated_date: '2026-12-28T00:29:00Z'
 labels:
   - desktop
   - chat
@@ -52,4 +52,6 @@ Start-up itself causes the chat service's 429 hold: in a run started 09:34:01 UT
 - Open: #2 and #3 need Teams' own start captured on a test PC; #5 a restart on a test account.
 
 Built so far: the properties, the Activity feed, the settings, the teams list and a group chat's members are each read once in a start, held by the flow start-fresh. Open: the comparison with Teams' own start-up calls (#2, #3) and a restart without a 429 on a test account (#5).
+
+2026-12-27, after Codex's review of #1192: a group chat's picture uses the members read for its name only within a minute of that read; later the chat's thread is read again, as somebody else may have changed the picture. The same after a person is added or removed in OST, and after the chat tells of a changed picture. Tests: a_picture_someone_else_changed_is_asked_for_by_its_new_address, the_members_kept_of_a_chat_go_with_a_change_of_them, a_changed_pictures_thread_is_read_again; five faults put in on purpose each turned the tests meant for them red (cloud machine).
 <!-- SECTION:NOTES:END -->
