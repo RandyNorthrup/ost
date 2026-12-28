@@ -635,12 +635,23 @@ how a click on an Office file opens: in the file list, in a chat's file card, or
 - **Teams** opens Office for the web inside Teams' window: the Word, Excel or PowerPoint app's
   page in Teams' app host, full screen beside the app bar, the file named in its context
   (measured 2026-11-16, app-host.md "Office files in Teams"). OST offers it first, as Teams
-  does, and makes it the default when this device has no choice yet; it opens the file the same
-  way (`api::office_open`, the "office" slot in the app bar) and sets the synced value to
-  `teamsV2`.
+  does; it opens the file the same way (`api::office_open`, the "office" slot in the app bar)
+  and sets the synced value to `teamsV2`.
+- **No choice yet** (TASK-0683): with no choice on this device the synced value decides:
+  `teamsV2` is Teams, `web` is Browser. Anything else, `Unknown` or missing among them, takes
+  Teams' default. In Teams 26334's settings app (`GetUserFileOpenSettings`) that is Web while
+  the file open experiment (`enableFileOpenExperimentInMultiWindow`, or `…InBIM` when
+  `showPreferenceDialog` is on) and `enableWebAsDefaultFileOpenPreferenceInMultiWindow` are on,
+  as both are for work and school accounts, and Web when Teams is turned off
+  (`disableTeamsFileOpenPreference`); otherwise Teams. All are `files` settings of ECS, and OST
+  reads them there (`files_logic::file_open_default`, which Settings and `open_file` share).
+  Read in the app: Teams 26304 on testpc1 and 26334 on testpc2 (2026-12-12, no Office
+  installed) show Browser for an unknown preference. Not in OST: `removeFileOpenInTeamsOption`,
+  off in Teams' own settings, which turns Teams' choice into Desktop app or Browser, and the
+  value Office apps on Windows share with Teams (Flora), which goes before the synced one there.
 - OST offers **Desktop app** when the desktop has an app for Word files: the `xdg-mime`
   default, else the first app in the MIME cache. OST keeps this choice on the device
-  (setting `fileOpenIn`) and makes it the default when such an app exists, as Teams does.
+  (setting `fileOpenIn`); it is never the default.
   OST then downloads a copy to `~/.cache/ost/open/<id>/` and opens it with that app
   (`Backend::open_file`).
 - **Browser** opens the file's web address, and also sets the synced value to `web`.

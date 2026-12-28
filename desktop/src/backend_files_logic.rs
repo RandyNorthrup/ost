@@ -114,11 +114,103 @@ pub(crate) fn share_targets_refusal(targets: &[Value]) -> Option<String> {
         .then(|| super::tr("A chat or channel can only be shared to by itself"))
 }
 
+/// Where a Word, PowerPoint or Excel file opens when this device has no
+/// choice of its own ("fileOpenIn" unset), as Teams 26334's settings app
+/// decides it (GetUserFileOpenSettings; TASK-0683): the synced
+/// filesSettings.fileOpenPreference when it is "teamsV2" (Teams) or "web"
+/// (Browser) and that choice isn't turned off; anything else, "Unknown" or
+/// missing among them, is the default. The default is Browser while Teams'
+/// file open experiment and its web default are on, as they are for work and
+/// school accounts unless ECS says otherwise; else Teams. `flag` is ECS'
+/// `files` setting of that name, None where ECS doesn't set it.
+pub(crate) fn file_open_default(
+    synced: Option<&str>,
+    flag: impl Fn(&str) -> Option<bool>,
+) -> &'static str {
+    let on = |key: &str, default: bool| flag(key).unwrap_or(default);
+    let no_teams = on("disableTeamsFileOpenPreference", false);
+    let no_web = on("disableWebFileOpenPreference", false);
+    let experiment = if on("showPreferenceDialog", false) {
+        on("enableFileOpenExperimentInBIM", true)
+    } else {
+        on("enableFileOpenExperimentInMultiWindow", true)
+    };
+    let web = on("enableWebAsDefaultFileOpenPreferenceInMultiWindow", true);
+    match synced {
+        Some("teamsV2" | "Teams") if !no_teams => "teams",
+        Some("web") if !no_web => "web",
+        _ if (no_teams && !no_web) || (experiment && web) => "web",
+        _ => "teams",
+    }
+}
+
+/// The synced file open preference in the account's settings JSON.
+pub(crate) fn synced_file_open(settings_json: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(settings_json).ok()?;
+    v.pointer("/props/userPersonalSettings/filesSettings/fileOpenPreference")?
+        .as_str()
+        .map(str::to_string)
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// Teams' rule with the settings nobody has changed (config-prod,
+    /// Teams 26334).
+    #[test]
+    fn an_unknown_file_open_preference_is_the_browser() {
+        let choice = |synced| file_open_default(synced, |_| None);
+        assert_eq!(choice(None), "web");
+        assert_eq!(choice(Some("Unknown")), "web");
+        // (Teams knows no other synced words: "desktop" is Unknown to it.)
+        assert_eq!(choice(Some("desktop")), "web");
+        assert_eq!(choice(Some("web")), "web");
+        assert_eq!(choice(Some("teamsV2")), "teams");
+        assert_eq!(choice(Some("Teams")), "teams");
+    }
+
+    /// ECS changes the default, and takes a choice away.
+    #[test]
+    fn ecs_changes_where_files_open_by_default() {
+        let with = |synced, set: &[(&str, bool)]| {
+            file_open_default(synced, |k| {
+                set.iter().find(|(name, _)| *name == k).map(|(_, v)| *v)
+            })
+        };
+        let web_default = "enableWebAsDefaultFileOpenPreferenceInMultiWindow";
+        let experiment = "enableFileOpenExperimentInMultiWindow";
+        assert_eq!(with(None, &[(web_default, false)]), "teams");
+        assert_eq!(with(None, &[(experiment, false)]), "teams");
+        // With Teams' preference dialog the experiment has another switch.
+        let dialog = ("showPreferenceDialog", true);
+        let in_dialog = "enableFileOpenExperimentInBIM";
+        assert_eq!(with(None, &[dialog, (experiment, false)]), "web");
+        assert_eq!(with(None, &[dialog, (in_dialog, false)]), "teams");
+        // Teams turned off: its synced choice, and the default, are Browser.
+        let no_teams = ("disableTeamsFileOpenPreference", true);
+        assert_eq!(
+            with(Some("teamsV2"), &[no_teams, (experiment, false)]),
+            "web"
+        );
+        // Browser turned off: its synced choice is the default.
+        let no_web = ("disableWebFileOpenPreference", true);
+        assert_eq!(with(Some("web"), &[no_web, (web_default, false)]), "teams");
+        assert_eq!(
+            with(None, &[no_teams, no_web, (web_default, false)]),
+            "teams"
+        );
+    }
+
+    #[test]
+    fn the_synced_file_open_preference_is_read_from_the_settings() {
+        let j = r#"{"props":{"userPersonalSettings":{"filesSettings":{"fileOpenPreference":"teamsV2"}}}}"#;
+        assert_eq!(synced_file_open(j).as_deref(), Some("teamsV2"));
+        assert_eq!(synced_file_open("{}"), None);
+        assert_eq!(synced_file_open(""), None);
+    }
 
     /// SharePoint's answer names the file and a person: neither gets into the
     /// log, at any level; its status and error code do. Another failure is

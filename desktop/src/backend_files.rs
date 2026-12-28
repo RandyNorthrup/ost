@@ -161,6 +161,11 @@ pub mod qobject {
         /// Where downloads are saved now (Settings ▸ Files and links).
         #[qinvokable]
         fn download_location(self: Pin<&mut FilesBackend>) -> QString;
+        /// Where Word, PowerPoint and Excel files open when this device has
+        /// no choice: "teams" or "web", by the account's synced
+        /// fileOpenPreference and Teams' default (TASK-0683).
+        #[qinvokable]
+        fn file_open_default(self: &FilesBackend, synced: &QString) -> QString;
         /// Open a file as Teams' "Always open Word, PowerPoint, and Excel
         /// files in" says (setting "fileOpenIn"): Word, PowerPoint and
         /// Excel files in OST (Office for the web, "teams", the default;
@@ -218,6 +223,12 @@ pub mod qobject {
 use super::*;
 
 domain::domain_slot!(FILES, qobject::FilesBackend);
+
+/// Where Office files open without a choice on this device, by the synced one
+/// and ECS' settings ([`files_logic::file_open_default`]).
+fn open_default(synced: Option<&str>) -> &'static str {
+    files_logic::file_open_default(synced, |key| api::ecs::setting("files", key)?.as_bool())
+}
 
 #[derive(Default)]
 pub struct FilesRust {
@@ -1841,16 +1852,18 @@ impl qobject::FilesBackend {
         let item: Option<api::drive::DriveItem> = serde_json::from_str(&item_json.to_string())
             .ok()
             .filter(|i: &api::drive::DriveItem| !i.id.is_empty());
-        // Unset: Teams' default choice, Teams. Teams for personal use has
-        // no Teams choice (Settings ▸ Files and links offers Browser), so a
-        // personal account's Teams choice opens in the browser.
+        // Unset: the synced preference, or Teams' default for an Unknown one
+        // (open_default, TASK-0683). Teams for personal use has no Teams
+        // choice (Settings ▸ Files and links offers Browser), so a personal
+        // account's Teams choice opens in the browser.
         let personal = with_core(|b| *b.personal_account()).unwrap_or(false);
+        let synced = files_logic::synced_file_open(&settings::settings_json());
         let choice = load_settings()
             .get("fileOpenIn")
             .and_then(|v| v.as_str())
             .filter(|v| !v.is_empty())
-            .unwrap_or("teams")
-            .to_string();
+            .map(str::to_string)
+            .unwrap_or_else(|| open_default(synced.as_deref()).to_string());
         let choice = if personal && choice == "teams" {
             "web".to_string()
         } else {
@@ -1885,6 +1898,10 @@ impl qobject::FilesBackend {
                 with_core(|b| b.toast(&msg, intent));
             });
         });
+    }
+
+    pub fn file_open_default(&self, synced: &QString) -> QString {
+        QString::from(open_default(Some(synced.to_string().as_str())))
     }
 
     pub fn download_location(self: Pin<&mut Self>) -> QString {
