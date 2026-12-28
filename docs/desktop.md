@@ -429,6 +429,8 @@ install, OST quits with exit status 7 instead of running with no window: the
 file and Qt's errors are in its log, a desktop notification says to reinstall
 OST and where the log is, and the next launch starts afresh
 (`desktop/packaging/test-load-failure.sh` checks it on the release packages).
+With Qt 6.12 a fault in Qt can end OST with a crash instead when the
+installation is damaged.
 
 | Link | Opens |
 | --- | --- |

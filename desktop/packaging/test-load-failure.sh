@@ -9,14 +9,17 @@
 #
 # For a build as the release packages are: without the test harness, and with
 # the system's Qt (one with its own Qt ignores QML_IMPORT_PATH). The damage: a
-# QtQuick.Dialogs, which Main.qml imports, whose FileDialog.qml is cut off,
-# found before the installed one. No window and never signed in: nothing
-# reaches the network.
+# QtQuick.Dialogs, which Main.qml imports, found before the installed one, that
+# needs a module that isn't there, as in a half-finished install. No window and
+# never signed in: nothing reaches the network.
 #
 # - a start quits by itself with status 7;
 # - OST's log (not only stderr) has Main.qml and Qt's error;
 # - the single-instance socket is gone, and a second start tries by itself
 #   (status 7 and its own log line; handing over would be status 0);
+# - so does a start whose QtQuick.Dialogs is there and has a FileDialog.qml that
+#   is cut off. Qt 6.12's QML loader crashes on that by itself (TASK-1414):
+#   accepted only while Qt alone, without OST, crashes here too (qt_crashes);
 # - so do a start with the session (--autostart) and one with a Teams link;
 # - (these two need python3) the desktop is told, with the log's place, and
 #   the notification outlives OST, however slowly the server answers;
@@ -32,8 +35,8 @@ bus=""
 trap '[ -z "$bus" ] || kill $bus 2>/dev/null || true; rm -rf "$T"' EXIT
 mkdir -m 700 "$T/run"
 mkdir -p "$T/qml/QtQuick/Dialogs"
-printf 'module QtQuick.Dialogs\nFileDialog 6.0 FileDialog.qml\n' > "$T/qml/QtQuick/Dialogs/qmldir"
-printf 'import QtQuick\nItem {\n' > "$T/qml/QtQuick/Dialogs/FileDialog.qml"
+needs_another() { printf 'module QtQuick.Dialogs\nimport QtQuick.NotThere\n' > "$T/qml/QtQuick/Dialogs/qmldir"; }
+needs_another
 link='https://teams.microsoft.com/l/meetup-join/19%3ameeting_loadfailure%40thread.v2/0'
 address="unix:path=$T/no-bus"
 # (A start that works as it should ends by itself long before.)
@@ -66,15 +69,55 @@ quit_with_7() {  # quit_with_7 <name> <what>
   grep -q "Main.qml didn't load" "$T/$1.out" || fail "$2: quit without saying Main.qml didn't load"
 }
 
+# Whether this Qt's QML loader crashes without OST on what the cut-off file is:
+# a file that uses another file's inline component and a type that doesn't load.
+# Qt's own qml tool loads one; each half alone has to end as it should, or the
+# tool says nothing about Qt.
+qt_crashes() {
+  qml=$(command -v qml6 || command -v qml-qt6) || for qml in /usr/lib64/qt6/bin/qml /usr/lib/qt6/bin/qml \
+    "/usr/lib/$(uname -m)-linux-gnu/qt6/bin/qml" ""; do [ ! -x "$qml" ] || break; done
+  [ -n "$qml" ] || { echo "== no qml tool to ask Qt alone"; return 1; }
+  mkdir -p "$T/alone"
+  printf 'import QtQuick\nItem {\n    component Knob: Rectangle {}\n}\n' > "$T/alone/Parts.qml"
+  printf 'import QtQuick\nItem {\n' > "$T/alone/CutOff.qml"
+  printf 'import QtQuick\nItem {\n    Parts.Knob {}\n    Component.onCompleted: Qt.exit(5)\n}\n' > "$T/alone/good.qml"
+  printf 'import QtQuick\nItem {\n    CutOff {}\n}\n' > "$T/alone/bad.qml"
+  printf 'import QtQuick\nItem {\n    Parts.Knob {}\n    CutOff {}\n}\n' > "$T/alone/both.qml"
+  alone=""
+  for f in good bad both; do
+    rc=0
+    env HOME="$T" QML_DISABLE_DISK_CACHE=1 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+      timeout -k 5 60 "$qml" "$T/alone/$f.qml" > /dev/null 2>&1 || rc=$?
+    alone="$alone $rc"
+  done
+  echo "== Qt alone ($qml): inline component, cut-off file, both: exit$alone"
+  [ "$alone" = " 5 2 139" ]
+}
+
 ost first
 quit_with_7 first "a start"
 line=$(grep "Main.qml didn't load" "$T/state/ost/ost-desktop.log") || fail "OST's log doesn't name Main.qml"
 case $line in
-  *"Dialogs/FileDialog.qml:3:1: Expected token"*) ;;
+  *'module "QtQuick.NotThere" is not installed'*) ;;
   *) fail "OST's log has no Qt error for Main.qml: $line" ;;
 esac
 [ -z "$(find "$T/run" -type s)" ] || fail "the single-instance socket is still there"
 echo "== a damaged install: exit 7, logged: $line"
+
+printf 'module QtQuick.Dialogs\nFileDialog 6.0 FileDialog.qml\n' > "$T/qml/QtQuick/Dialogs/qmldir"
+printf 'import QtQuick\nItem {\n' > "$T/qml/QtQuick/Dialogs/FileDialog.qml"
+ost cut-off
+if [ "$(cat "$T/cut-off.status")" = 139 ] && qt_crashes; then
+  echo "::warning::a start with a cut-off QML file: Qt crashed, as it does here without OST (TASK-1414)"
+  find "$T/run" -type s -delete  # (what the crash left there)
+else
+  quit_with_7 cut-off "a start with a cut-off QML file"
+  grep -q "Main.qml didn't load.*Dialogs/FileDialog.qml:3:1: Expected token" "$T/cut-off.out" ||
+    fail "a start with a cut-off QML file: no Qt error for it"
+  echo "== a cut-off QML file: exit 7, with Qt's error"
+fi
+rm "$T/qml/QtQuick/Dialogs/FileDialog.qml"
+needs_another
 
 ost second
 quit_with_7 second "a second start"
