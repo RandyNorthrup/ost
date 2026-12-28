@@ -308,8 +308,12 @@ fn absolute_mute_sets_the_state_it_reports() {
         b.on_input(off, &muted, now),
         (vec![Action::SetMuted(false)], vec![])
     );
-    // Already as reported: nothing.
-    assert_eq!(b.on_input(on, &muted, now), (vec![], vec![]));
+    // A mute is told also where the app shows muted: an unmute may be on
+    // its way. Unmuted already: nothing.
+    assert_eq!(
+        b.on_input(on, &muted, now),
+        (vec![Action::SetMuted(true)], vec![])
+    );
     assert_eq!(b.on_input(off, &in_call, now), (vec![], vec![]));
     // A toggle's release: nothing.
     let release = el(PAGE_TELEPHONY, PHONE_MUTE, 0, true);

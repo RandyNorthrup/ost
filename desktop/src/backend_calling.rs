@@ -6308,8 +6308,12 @@ impl qobject::CallBackend {
             if calling::call_sharing() {
                 self.as_mut().toggle_share();
             }
+            // The call shut its mic itself as it took the change, under the
+            // slot's lock, and an unmute still on its way is held against
+            // it there and asks. Muting here as well would take away the
+            // question of that press: only what the window shows is behind.
             if !calling::call_muted() {
-                self.as_mut().toggle_mute();
+                self.as_mut().mute_mic();
             }
         }
         self.as_mut().refresh_recording_notice();
@@ -8179,6 +8183,9 @@ impl qobject::CallBackend {
         self.mute_to(muted);
     }
 
+    /// Whoever wants the mic shut says so here (push-to-talk's end, the
+    /// screen's lock, a headset, a room's remote, the phone that joined),
+    /// never "turn it over if it shows on": an unmute may be on its way.
     pub fn mute_mic(self: Pin<&mut Self>) {
         self.mute_to(true);
     }
@@ -10183,9 +10190,11 @@ impl qobject::CallBackend {
     /// Rooms' MuteToggleCommand; unmuting a room without audio turns its
     /// audio on).
     pub fn room_remote_set_muted(self: Pin<&mut Self>, mute: bool) {
-        if !mute && !calling::call_has_audio() {
+        if mute {
+            self.mute_mic();
+        } else if !calling::call_has_audio() {
             self.turn_audio_on();
-        } else if calling::call_muted() != mute {
+        } else if calling::call_muted() {
             self.toggle_mute();
         }
     }
@@ -10505,9 +10514,11 @@ impl qobject::CallBackend {
                 if in_call {
                     // Without audio a headset's unmute does nothing: the
                     // audio comes back only from the call window.
-                    if !muted && !calling::call_has_audio() {
+                    if muted {
+                        self.mute_mic();
+                    } else if !calling::call_has_audio() {
                         tracing::info!("headset: unmute ignored in a call without audio");
-                    } else if calling::call_muted() != muted {
+                    } else if calling::call_muted() {
                         self.toggle_mute();
                     }
                 } else {

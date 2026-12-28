@@ -1794,7 +1794,7 @@ Window {
                 window.preJoin.finishConnecting()
             if (callBackend.callState === "connected" && window.muteOnJoin) {
                 window.muteOnJoin = false
-                if (!callBackend.callMuted) callBackend.toggleMute()
+                callBackend.muteMic()
             }
             if (window.calls.callState === "connected" && window.speakerOffOnJoin) {
                 window.speakerOffOnJoin = false

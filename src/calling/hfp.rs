@@ -240,7 +240,7 @@ fn apply_app_mute(in_call: bool, muted: bool) {
 pub type GainHandler = Box<dyn Fn(String, bool) + Send>;
 
 #[cfg(all(feature = "audio", target_os = "linux"))]
-pub use watch::{bt_mics, set_gain_muted, start};
+pub use watch::{bt_mics, set_gain_muted, start, zeroed_by_ost};
 
 #[cfg(not(all(feature = "audio", target_os = "linux")))]
 pub fn bt_mics() -> Vec<String> {
@@ -249,6 +249,11 @@ pub fn bt_mics() -> Vec<String> {
 
 #[cfg(not(all(feature = "audio", target_os = "linux")))]
 pub fn set_gain_muted(_mic: &str, _muted: bool) {}
+
+#[cfg(not(all(feature = "audio", target_os = "linux")))]
+pub fn zeroed_by_ost(_mic: &str) -> bool {
+    false
+}
 
 #[cfg(not(all(feature = "audio", target_os = "linux")))]
 pub fn start(_on_gain: GainHandler) {}
@@ -285,6 +290,19 @@ mod watch {
         fn zero(&self) -> Option<bool> {
             (!self.volumes.is_empty()).then(|| self.volumes.iter().all(|v| *v <= 0.0))
         }
+
+        /// PipeWire's word of its gain: the mute change in it, if any.
+        /// Turned up while OST had it at zero, the headset did that: its
+        /// next zero is a press again, not OST's own.
+        fn reported(&mut self, volumes: Vec<f32>) -> Option<bool> {
+            let was = self.zero();
+            self.volumes = volumes;
+            let change = super::gain_mute_change(was, self.zero().unwrap_or(false));
+            if change == Some(false) {
+                self.saved = None;
+            }
+            change
+        }
     }
 
     enum Cmd {
@@ -300,6 +318,36 @@ mod watch {
             .iter()
             .map(|(_, m)| m.name.clone())
             .collect()
+    }
+
+    /// Whether `mic`'s gain is zero because OST set it so for its own mute.
+    pub fn zeroed_by_ost(mic: &str) -> bool {
+        MICS.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .any(|(_, m)| m.name == mic && m.saved.is_some())
+    }
+
+    /// `mic` as the watcher keeps it, for the tests: PipeWire's word of its
+    /// gain (OST's own zero first, with `ours`), and the mute change in it.
+    #[cfg(test)]
+    pub(super) fn gain_for_tests(mic: &str, gain: f32, ours: bool) -> Option<bool> {
+        let mut mics = MICS.lock().unwrap_or_else(|e| e.into_inner());
+        if !mics.iter().any(|(_, m)| m.name == mic) {
+            let name = mic.to_string();
+            mics.push((
+                u32::MAX,
+                Mic {
+                    name,
+                    ..Mic::default()
+                },
+            ));
+        }
+        let (_, mic) = mics.iter_mut().find(|(_, m)| m.name == mic)?;
+        if ours {
+            mic.saved = Some(mic.volumes.clone());
+        }
+        mic.reported(vec![gain])
     }
 
     pub fn set_gain_muted(mic: &str, muted: bool) {
@@ -489,11 +537,9 @@ mod watch {
                             if mic.volumes == volumes {
                                 return;
                             }
-                            let was = mic.zero();
-                            mic.volumes = volumes;
-                            let now = mic.zero().unwrap_or(false);
+                            let change = mic.reported(volumes);
                             tracing::info!(mic = %mic.name, volumes = ?mic.volumes, "hfp: headset gain");
-                            if let Some(muted) = super::gain_mute_change(was, now) {
+                            if let Some(muted) = change {
                                 let name = mic.name.clone();
                                 drop(mics);
                                 on_gain(name, muted);
@@ -612,5 +658,33 @@ mod tests {
         assert_eq!(gain_mute_change(Some(false), true), Some(true));
         assert_eq!(gain_mute_change(Some(true), false), Some(false));
         assert_eq!(gain_mute_change(Some(false), false), None);
+    }
+
+    /// OST's own mute zeroes the gain, which PipeWire tells back: nobody
+    /// pressed then. Turned up at the headset, its next zero is a press,
+    /// also while the call still shows muted (the meeting's answer to that
+    /// unmute may be on its way).
+    #[cfg(all(feature = "audio", target_os = "linux"))]
+    #[test]
+    fn osts_own_zero_gain_is_told_from_the_headsets() {
+        use super::watch::gain_for_tests as gain;
+        let mic = "hands-free of this test";
+        assert!(!zeroed_by_ost(mic), "no such headset");
+        assert_eq!(
+            gain(mic, 0.8, false),
+            None,
+            "the first only sets the baseline"
+        );
+        assert_eq!(gain(mic, 0.0, false), Some(true));
+        assert!(!zeroed_by_ost(mic), "the headset's mute");
+        assert_eq!(gain(mic, 0.8, false), Some(false));
+        assert_eq!(gain(mic, 0.0, true), Some(true));
+        assert!(zeroed_by_ost(mic) && !zeroed_by_ost("another headset"));
+        assert_eq!(gain(mic, 0.6, false), Some(false), "turned up there");
+        assert_eq!(gain(mic, 0.0, false), Some(true));
+        assert!(
+            !zeroed_by_ost(mic),
+            "the headset's mute taken for OST's own"
+        );
     }
 }

@@ -639,6 +639,10 @@ pub const HOOK_PROTECT: Duration = Duration::from_millis(1100);
 pub struct Buttons {
     pub driver: Driver,
     hook_disabled_until: Option<Instant>,
+    /// The mute button that only turns over asked to unmute, and the app
+    /// still shows muted (the meeting may have to allow it): the light is
+    /// off since, so the next press mutes.
+    unmute_asked: bool,
     /// The LEDs as last set.
     pub leds: HashMap<u16, bool>,
 }
@@ -648,6 +652,7 @@ impl Buttons {
         Buttons {
             driver,
             hook_disabled_until: None,
+            unmute_asked: false,
             leds: HashMap::new(),
         }
     }
@@ -690,9 +695,13 @@ impl Buttons {
                         return (actions, leds);
                     }
                     self.hook_protect(now);
-                    leds.push((LED_MUTE, !muted));
-                    actions.push(Action::SetMuted(!muted));
-                } else if (e.value == 1) != muted {
+                    let mute = !muted || self.unmute_asked;
+                    self.unmute_asked = !mute;
+                    leds.push((LED_MUTE, mute));
+                    actions.push(Action::SetMuted(mute));
+                } else if e.value == 1 || muted {
+                    // (A mute is told also when the app shows muted already:
+                    // an unmute may be on its way.)
                     self.hook_protect(now);
                     actions.push(Action::SetMuted(e.value == 1));
                 }
@@ -737,6 +746,9 @@ impl Buttons {
     /// Ring while one rings, Mute with the call's (or the pre-join's) mute,
     /// Hold while held. Returns the ones that change.
     pub fn leds_for(&mut self, app: &AppState, now: Instant) -> Vec<(u16, bool)> {
+        if !Self::muted_now(app) {
+            self.unmute_asked = false;
+        }
         let want = [
             (LED_OFF_HOOK, !app.hooked),
             (LED_RING, app.ringing),
@@ -1760,6 +1772,50 @@ mod tests {
         );
     }
 
+    /// A headset that says "muted" is heard also in a call that shows
+    /// muted already (an unmute may be on its way). When it says so because
+    /// OST lit its mute light, that sets no light and changes nothing the
+    /// app would light it for again: no going round.
+    #[test]
+    fn an_absolute_mute_counts_in_a_muted_call_and_goes_round_no_further() {
+        let now = Instant::now();
+        let mut b = Buttons::new(Driver::MuteOnly);
+        let says = |value| Element {
+            page: PAGE_TELEPHONY,
+            usage: PHONE_MUTE,
+            value,
+            relative: false,
+        };
+        let muted = AppState {
+            hooked: false,
+            muted: true,
+            ..AppState::default()
+        };
+        for (usage, on) in b.leds_for(&muted, now) {
+            b.leds.insert(usage, on);
+        }
+        assert_eq!(b.leds.get(&LED_MUTE), Some(&true), "OST lights it");
+        assert_eq!(
+            b.on_input(says(1), &muted, now),
+            (vec![Action::SetMuted(true)], vec![]),
+            "its mute is dropped, or lights again"
+        );
+        assert!(b.leds_for(&muted, now).is_empty(), "and it goes round");
+        assert_eq!(
+            b.on_input(says(0), &muted, now).0,
+            vec![Action::SetMuted(false)]
+        );
+        let on = AppState {
+            muted: false,
+            ..muted
+        };
+        assert!(b.on_input(says(0), &on, now).0.is_empty());
+        assert_eq!(
+            b.on_input(says(1), &on, now).0,
+            vec![Action::SetMuted(true)]
+        );
+    }
+
     #[test]
     fn mute_toggles_in_calls_and_prejoin_only() {
         let now = Instant::now();
@@ -1791,6 +1847,27 @@ mod tests {
             prejoin_muted: true,
             ..AppState::default()
         };
+        assert_eq!(
+            b.on_input(mute, &prejoin, now).0,
+            vec![Action::SetMuted(false)]
+        );
+        // The app hasn't unmuted yet (the meeting may have to allow it): the
+        // light is off since that press, so the next one mutes.
+        let (a, leds) = b.on_input(mute, &prejoin, now);
+        assert_eq!(
+            (a, leds),
+            (vec![Action::SetMuted(true)], vec![(LED_MUTE, true)])
+        );
+        assert_eq!(
+            b.on_input(mute, &prejoin, now).0,
+            vec![Action::SetMuted(false)]
+        );
+        // It has: the app's mute counts again, also once it's muted anew.
+        let unmuted = AppState {
+            prejoin_muted: false,
+            ..prejoin
+        };
+        b.leds_for(&unmuted, now);
         assert_eq!(
             b.on_input(mute, &prejoin, now).0,
             vec![Action::SetMuted(false)]

@@ -658,7 +658,13 @@ async fn run_command(name: &str) -> Result<serde_json::Value, (&'static str, Str
     let Some((state, caps, call)) = room_now().await else {
         return Err(("OPERATION_FAILED", "No room".into()));
     };
-    match room_command_act(name, &state, &caps, &call)? {
+    let act = room_command_act(name, &state, &caps, &call);
+    // A Mute mutes also where the room shows muted already (an unmute may be
+    // on its way); the remote's answer stays Teams'.
+    if name.eq_ignore_ascii_case(command::MUTE) && matches!(act, Err(("STATE_ALREADY_SET", _))) {
+        on_qt(|this| this.room_remote_set_muted(true)).await;
+    }
+    match act? {
         RoomAct::Mute(mute) => {
             on_qt(move |this| this.room_remote_set_muted(mute)).await;
         }

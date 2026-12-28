@@ -2247,7 +2247,7 @@ mod tests {
         for stop in [
             "if calling::call_camera_on() {\n                self.as_mut().toggle_camera();",
             "if calling::call_sharing() {\n                self.as_mut().toggle_share();",
-            "if !calling::call_muted() {\n                self.as_mut().toggle_mute();",
+            "if !calling::call_muted() {\n                self.as_mut().mute_mic();",
         ] {
             assert!(flip.contains(stop), "{stop}");
         }

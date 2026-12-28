@@ -10449,9 +10449,7 @@ pub fn machine_lock_changed(locked: bool) {
         if *this.call_camera_on() {
             this.as_mut().toggle_camera();
         }
-        if !*this.call_muted() {
-            this.as_mut().toggle_mute();
-        }
+        this.as_mut().mute_mic();
     });
 }
 
@@ -13356,9 +13354,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 // Teams mutes the computer's mic and speaker once the
                 // phone carries the meeting's audio.
                 if connected {
-                    if !calling::call_muted() {
-                        this.as_mut().toggle_mute();
-                    }
+                    this.as_mut().mute_mic();
                     this.as_mut().use_no_audio();
                 }
             });
