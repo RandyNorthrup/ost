@@ -269,6 +269,11 @@ impl Pressed {
     pub(crate) fn at_ms(&self) -> i64 {
         self.at_ms
     }
+
+    /// The account it was pressed in; None for one that can't run.
+    pub(crate) fn account(&self) -> Option<String> {
+        account_of(self.kept.as_ref()?.0)
+    }
 }
 
 impl Drop for Pressed {
@@ -312,10 +317,11 @@ fn not_signed_in() -> anyhow::Error {
 /// target, through a hold, and again after a 429 (`user_action::run`),
 /// kept meanwhile. Each try goes with the sign-in as it is then, and only
 /// while it is the action's account (`cancel_client`); the wait ends when
-/// another account (or none) is signed in. Stopped so, the action stays
-/// kept for its account's next start (a refused sign-in of the same
-/// account); a sign-out has already forgotten it. Any other end, gone
-/// through or failed for good, forgets it.
+/// another account (or none) is signed in. Stopped so, or failed with its
+/// account no longer signed in, the action stays kept for its account's
+/// next start (a refused sign-in of the same account); a sign-out has
+/// already forgotten it. Any other end, gone through or failed for good,
+/// forgets it.
 pub(crate) async fn run_as<T, F, Fut>(p: Pressed, act: F) -> anyhow::Result<T>
 where
     F: Fn(teams_cli::api::client::TeamsClient) -> Fut,
@@ -515,6 +521,22 @@ impl Drop for Recent<'_> {
     }
 }
 
+/// Whether `account` is the one signed in now.
+fn signed_in(account: &str) -> bool {
+    crate::backend::signed_in_account()
+        .is_some_and(|me| crate::scheduled_cancels::same_account(&me, account))
+}
+
+/// The sign-in session what an ended action hands back belongs to (an
+/// edit's text, for its box): the one now while `account` is still signed
+/// in, as a renewal during the wait moves the session, else `was`, the
+/// action's own, which counts as gone. (The session is read first: if the
+/// account goes in between, that one counts as gone too.)
+pub(crate) fn session_of(account: &str, was: u64) -> u64 {
+    let now = teams_cli::auth::session();
+    if signed_in(account) { now } else { was }
+}
+
 async fn go<T, F, Fut>(
     p: Pressed,
     waits: impl Fn(),
@@ -535,11 +557,7 @@ where
         return Err(user_action::Stopped.into());
     };
     let session = teams_cli::auth::session();
-    let still = || {
-        teams_cli::auth::session() == session
-            || crate::backend::signed_in_account()
-                .is_some_and(|me| crate::scheduled_cancels::same_account(&me, &account))
-    };
+    let still = || teams_cli::auth::session() == session || signed_in(&account);
     let result = async {
         // Its turn now (nothing before it on its target, the one at a
         // time free) or not: one that waits is on disk before it does.
@@ -593,7 +611,18 @@ where
         })
         .await
     }
-    .await;
+    .await
+    .map_err(|e| {
+        // (Failed with its account no longer signed in, as when a try's
+        // own renewal is refused: stopped too, whatever the error says.
+        // An edit's text can't go back in its box then; Codex on #1155.)
+        if user_action::stopped(&e) || signed_in(&account) {
+            e
+        } else {
+            tracing::info!("a person's action ended with its sign-in");
+            user_action::Stopped.into()
+        }
+    });
     if result.as_ref().err().is_some_and(user_action::stopped) {
         // (Stopped by another sign-in: on disk for its own account's
         // next start, even one stopped before it had to wait.)

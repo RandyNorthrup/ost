@@ -1300,6 +1300,126 @@ async fn a_recent_emoticon_not_saved_goes_with_the_next() {
     assert!(recent.lock().is_empty());
 }
 
+// A try can fail because its account's sign-in ended (its own renewal
+// refused, or the tokens gone when it makes its client): the action is
+// stopped, not failed, and stays on disk with what an edit's box held for
+// the same account's next start. (The sign-in as a refusal leaves it; the
+// session, which this process's tests share, stays, so it's the try that
+// meets it and never the wait.) A failure with the account still signed in
+// is one, and forgets it (TASK-1179; Codex on #1155).
+#[tokio::test]
+async fn an_action_that_fails_with_its_sign_in_gone_stays_for_the_next_start() {
+    use teams_cli::api;
+    use teams_cli::api::client::{chat_gate, user_action};
+    use teams_cli::config::Config;
+    use teams_cli::test_support::{MockServer, Reply};
+    let _one = TEST_LOCK.lock().await;
+    open_gate().await;
+    let server = MockServer::start();
+    server.on("DELETE", CONVERSATIONS, |_| Reply::status(403));
+    let path = temp_path();
+    let an_edit = || {
+        let mut w = kept(Kind::Edit);
+        w.back = Some(box_held());
+        w
+    };
+    let act = |c: api::client::TeamsClient| async move {
+        api::messages::delete_message(&c, CHAT, "1798000011790").await
+    };
+    for wait in ["none", "turn", "hold"] {
+        server.sign_in();
+        let me = super::me().unwrap();
+        reset_for_test(Some(path.clone()));
+        let before = (wait == "turn").then(|| press(Some(an_edit())));
+        let pressed = press(Some(an_edit()));
+        match wait {
+            "none" => drop(server.sign_in_with(Config::default())),
+            "hold" => chat_gate::note(
+                &format!("{CONVERSATIONS}{CHAT}"),
+                429,
+                Some(std::time::Duration::from_secs(1)),
+            ),
+            _ => {}
+        }
+        let run = run_as(pressed, act);
+        let refusal = async {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            server.sign_in_with(Config::default());
+            // (The one before it never runs: its turn passes on.)
+            drop(before);
+        };
+        let (r, ()) = tokio::join!(run, refusal);
+        let e = r.expect_err(wait);
+        assert!(user_action::stopped(&e), "{wait}: {e:#}");
+        assert_eq!(writes(&server), 0, "{wait}");
+        // (The refusal restarts OST into the sign-in page: a new process.)
+        reset_for_test(Some(path.clone()));
+        let left = take_left(&me);
+        assert_eq!(left.len(), 1, "{wait}: not kept");
+        assert!(!left[0].sent, "{wait}");
+        assert_eq!(
+            left[0].back.as_ref().map(|b| b.html.as_str()),
+            Some(box_held().html.as_str()),
+            "{wait}"
+        );
+        open_gate().await;
+    }
+    server.sign_in();
+    reset_for_test(Some(path.clone()));
+    let e = run_as(press(Some(an_edit())), act).await.unwrap_err();
+    assert!(!user_action::stopped(&e), "{e:#}");
+    assert_eq!(writes(&server), 1);
+    assert!(waiting().is_empty() && !path.exists());
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+// An edit that fails for good after a renewal moved the sign-in session
+// still gives its text back to its box: it's the same account's. Another
+// account's session, or nobody's, never takes it (TASK-1179).
+#[test]
+fn an_edits_text_comes_back_after_a_renewal_moved_the_session() {
+    use teams_cli::config::Config;
+    use teams_cli::test_support::MockServer;
+    let _one = TEST_LOCK.blocking_lock();
+    let _drafts = crate::edit_drafts::TEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let server = MockServer::start();
+    server.sign_in();
+    let me = super::me().unwrap();
+    let now = teams_cli::auth::session();
+    let was = now.wrapping_sub(1);
+    let back = |account: &str| {
+        crate::edit_drafts::drop_draft(CHAT, MESSAGE);
+        let mut b = box_held();
+        b.session = session_of(account, was);
+        let tell = crate::edit_drafts::settle(CHAT, MESSAGE, b, &Err(anyhow::anyhow!("refused")));
+        assert_eq!(
+            crate::edit_drafts::draft(CHAT, MESSAGE).is_some(),
+            tell,
+            "{account}"
+        );
+        tell
+    };
+    assert_eq!(session_of(&me, was), now);
+    assert!(back(&me), "the same account, renewed");
+    assert_eq!(session_of("8:orgid:other", was), was);
+    assert!(!back("8:orgid:other"));
+    server.sign_in_with(Config::default());
+    assert_eq!(session_of(&me, was), was);
+    assert!(!back(&me), "nobody signed in");
+    crate::edit_drafts::drop_draft(CHAT, MESSAGE);
+    // An edit's caller goes by it, before its text goes back.
+    let chat = include_str!("backend_chat.rs");
+    let run = item(chat, "pub(super) fn message_action_kept<F>(", "\n    }\n");
+    let at = |s: &str| run.find(s).unwrap_or_else(|| panic!("no {s} in:\n{run}"));
+    assert!(at("let account = waiting.account();") < at("runtime().spawn("));
+    assert!(
+        at("b.session = crate::user_actions::session_of(account, b.session);")
+            < at("crate::edit_drafts::settle(")
+    );
+}
+
 // A save of Recent that waited, for its turn or a hold, goes with the
 // sign-in as it is then: the token its reaction went with can have lapsed.
 // Another account signed in by then gets nothing in its list (TASK-1179;

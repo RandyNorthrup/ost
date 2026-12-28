@@ -8975,6 +8975,7 @@ impl qobject::ChatBackend {
             crate::user_actions::Kind::Edit | crate::user_actions::Kind::Undelete
         );
         let (tell, at_chat, at_id) = (qt.clone(), chat_id.clone(), message_id.clone());
+        let account = waiting.account();
         let waits = move || {
             if marks {
                 let (chat, id) = (at_chat.clone(), at_id.clone());
@@ -8994,8 +8995,13 @@ impl qobject::ChatBackend {
                 // (An edit: saved, its draft goes; not saved, what its box
                 // held is kept as its draft and the person told.)
                 let edit = back.is_some();
-                let tell = back
-                    .is_some_and(|b| crate::edit_drafts::settle(&changed, &message_id, b, &result));
+                let tell = back.is_some_and(|mut b| {
+                    // (A renewal during a wait moved the session.)
+                    if let Some(account) = &account {
+                        b.session = crate::user_actions::session_of(account, b.session);
+                    }
+                    crate::edit_drafts::settle(&changed, &message_id, b, &result)
+                });
                 match result {
                     Ok(()) => this.as_mut().reload_where(&changed),
                     // (An edit's failure is the notice's, or no one's after
@@ -10466,13 +10472,7 @@ impl qobject::ChatBackend {
                 // sign-in now if it's still the cancel's account (a
                 // renewal moves the session), else under the cancel's own
                 // session, which counts as gone.)
-                let edit_session = if signed_in_account()
-                    .is_some_and(|me| crate::scheduled_cancels::same_account(&me, &p.account))
-                {
-                    teams_cli::auth::session()
-                } else {
-                    session
-                };
+                let edit_session = crate::user_actions::session_of(&p.account, session);
                 use crate::scheduled_cancels::{State, answer, cancelled_now};
                 match result {
                     Ok(api::scheduled::Cancelled::Done) => {
