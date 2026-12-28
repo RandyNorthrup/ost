@@ -4,9 +4,10 @@ title: >-
   A post for several channels that doesn't reach one of them says nothing about
   it
 status: In Progress
-assignee: []
+assignee:
+  - '@claude'
 created_date: '2026-12-27T17:53:00Z'
-updated_date: '2026-12-28T10:43:00Z'
+updated_date: '2026-12-28T10:44:00Z'
 labels:
   - desktop
   - channels
@@ -29,6 +30,15 @@ What Teams shows then hasn't been seen: to read in its code, since it's hard to 
 - [x] #3 A test with an answer that names a failed channel is red without the fix
 - [ ] #4 The line, its list of channels, Retry and Cancel are looked at beside Teams with a post that misses a channel
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Read in Teams' code what a post, its edit and a retry answer and show when a channel is missed.
+2. Keep what the answers name, for the account signed in.
+3. Show it at the post, with Retry and Cancel.
+4. Look at it beside Teams.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 

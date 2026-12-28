@@ -2,9 +2,10 @@
 id: TASK-1365
 title: A message of several lines keeps its line breaks when files go with it
 status: In Progress
-assignee: []
+assignee:
+  - '@claude'
 created_date: '2026-12-28T00:27:00Z'
-updated_date: '2026-12-28T10:43:00Z'
+updated_date: '2026-12-28T10:44:00Z'
 labels:
   - bug
   - compose
@@ -29,6 +30,14 @@ Older than TASK-1030, the same in the released versions. TASK-1074 was this faul
 - [ ] #2 The same with a delivery option set
 - [x] #3 A test of the HTML sent for a text of several lines with files, red without the fix; a text of one line goes as before
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Write the text sent with files as the same text without files is written.
+2. A test of the HTML sent.
+3. Look at it in Teams on a test account, in a chat and in a channel.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
