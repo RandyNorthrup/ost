@@ -211,6 +211,40 @@ Item {
             compare(sent(), [["setShareScreen"].concat(d.panel)], "with panels")
         }
 
+        function find(item, test) {
+            if (test(item)) return item
+            for (const k of item.children || []) { const f = find(k, test); if (f) return f }
+            return null
+        }
+        function annotate(w) {
+            callBackend.callContentJson = JSON.stringify({ mine: { content: { type: "annotation" } }, board: { url: "https://example.invalid/board" } })
+            return find(w.contentItem, i => i instanceof Loader && i.item && i.item.title === "OST annotation").item
+        }
+        function told() {
+            const t = JSON.parse(callBackend.mockCalls.filter(c => c[0] === "contentBoardFrameUrl").pop()[3])
+            return [t.sharedScreenWidth, t.sharedScreenFullHeight]
+        }
+        function test_annotate_is_over_the_shared_monitor() {
+            const w = callWindow(dp1)
+            share(w, "screen", { x: 1600, y: 0, width: 1920, height: 1080 })
+            const board = annotate(w)
+            compare(place(board).concat(board.width, board.height), ["DP-2", 1600, 0, 1920, 1080])
+            compare(told(), ["1920", "1080"])
+        }
+        // Where the portal doesn't say which monitor it is: the call window's
+        // as the share began, and the board stays there when that one moves.
+        function test_annotate_stays_when_the_call_window_moves() {
+            const w = callWindow(dp1)
+            share(w, "screen", null)
+            const board = annotate(w)
+            w.screen = dp2
+            compare(place(board).concat(board.width, board.height), ["DP-1", 0, 0, 1600, 900])
+            compare(told(), ["1600", "900"])
+        }
+
+        // A binding that asks for a monitor's work area asks again when the
+        // monitor's place or size changes, though the answer is the tool's.
+        readonly property var followed: WorkArea.monitorWorkArea(panelTool, monitor)
         function test_a_binding_follows_the_monitor() {
             compare(followed.height, 1040)
             monitor.height = 900
