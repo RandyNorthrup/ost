@@ -37,6 +37,10 @@ Item {
         item.ringer.play()
         startSecond()
     }
+    // (Another ringtone while it rings, as when the first of two calls
+    // ringing is answered: a player given a new file stops.)
+    onRingtoneChanged: Qt.callLater(root.ringOn)
+    function ringOn() { if (Backends.call.ringerOn) root.start() }
     function startSecond() { if (Backends.call.ringerOn && item.secondRinger.device) item.secondRinger.play() }
     function stop() {
         if (!item) return

@@ -15,11 +15,14 @@ use super::*;
 pub(super) const SECOND_CALL_ENDS: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Whether a second call can wait: we're in a call or meeting (not placing
-/// one or consulting), nothing else rings or waits, and fewer than
-/// [`MAX_HELD`] calls are on hold (Teams desktop: up to three).
-pub(super) fn can_wait(slot: &CallSlot) -> bool {
-    (slot.active.is_some() || slot.outgoing.is_some())
-        && slot.ringing.is_none()
+/// one or consulting), or another call still rings (TASK-1138: Teams 26334
+/// rings both, each with its toast; not a Teams Rooms device, `room`, whose
+/// one invitation goes to its auto-join check), nothing else waits, and
+/// fewer than [`MAX_HELD`] calls are on hold (Teams desktop: up to three).
+pub(super) fn can_wait(slot: &CallSlot, room: bool) -> bool {
+    let rings = slot.ringing.is_some();
+    (slot.active.is_some() || slot.outgoing.is_some() || rings)
+        && !(rings && room)
         && cancel_placing().is_none()
         && slot.waiting.is_none()
         && held_count(slot) < MAX_HELD
@@ -90,6 +93,123 @@ pub(crate) fn waiting_key(c: &IncomingCall) -> (Option<String>, Option<String>) 
     (c.call_id(), c.caller_id())
 }
 
+/// The call `id` still ringing here, as the ringing or the waiting one.
+pub(super) fn rung_mut<'a>(
+    slot: &'a mut CallSlot,
+    id: &Option<String>,
+) -> Option<&'a mut IncomingCall> {
+    [slot.ringing.as_mut(), slot.waiting.as_mut()]
+        .into_iter()
+        .flatten()
+        .find(|c| c.call_id() == *id)
+}
+
+/// The call ringing first is gone unanswered (declined, rung out, given up,
+/// taken elsewhere, or its answer failed) and no call is on: the one that
+/// rang beside it, if any, is the ringing one from here (its keys, a
+/// headset's button, a third call beside it). Whether it is.
+pub(super) fn ring_the_waiting(slot: &mut CallSlot, placing: bool) -> bool {
+    if slot.ringing.is_some()
+        || slot.active.is_some()
+        || slot.outgoing.is_some()
+        || held_count(slot) > 0
+        || placing
+        || switch_blocked(slot).is_some()
+    {
+        return false;
+    }
+    let Some(call) = slot.waiting.take() else {
+        return false;
+    };
+    let id = call.call_id();
+    // Noted as not ours while the other rang: it's ours now.
+    slot.unanswered_while_busy
+        .retain(|u| Some(u) != id.as_ref());
+    slot.answering = None;
+    slot.ringing = Some(call);
+    true
+}
+
+/// `call`, which waited, is being answered: the ringing one from here. A
+/// call it rang beside, still ringing, waits in its place, over the call
+/// (Teams 26334 keeps its toast up for its full ring). Whether one does.
+pub(super) fn answer_the_waiting(slot: &mut CallSlot, call: IncomingCall) -> bool {
+    // Noted as not ours while it rang: it's ours now.
+    let id = call.call_id();
+    slot.unanswered_while_busy
+        .retain(|u| Some(u) != id.as_ref());
+    let Some(other) = slot.ringing.replace(call) else {
+        return false;
+    };
+    slot.note_unanswered(other.call_id());
+    slot.waiting = Some(other);
+    true
+}
+
+/// A call that rang until its time was up ([`super::ring_out`]).
+#[derive(Debug, PartialEq)]
+pub(super) enum RangOut {
+    /// The ringing one: the window's.
+    Ringing,
+    /// The waiting one: its toast's.
+    Waiting,
+}
+
+/// The call `id`'s ring time is up: it's gone, if it still rang.
+pub(super) fn rang_out(slot: &mut CallSlot, id: &Option<String>) -> Option<RangOut> {
+    let rings = |c: &Option<IncomingCall>| c.as_ref().is_some_and(|c| c.call_id() == *id);
+    let (call, out) = if rings(&slot.ringing) {
+        (slot.ringing.take()?, RangOut::Ringing)
+    } else if rings(&slot.waiting) {
+        (slot.waiting.take()?, RangOut::Waiting)
+    } else {
+        return None;
+    };
+    slot.leave_rung(&call);
+    Some(out)
+}
+
+/// What an event is to the waiting call ([`super::waiting_event`]).
+#[derive(Debug, PartialEq)]
+pub(super) enum WaitingEvent {
+    /// Its end: it no longer waits.
+    Ended,
+    /// Its own, and nothing to show: its toast stays.
+    Its,
+    /// Another call's.
+    Other,
+}
+
+/// An event with the waiting call's callback tag is its own (attached as
+/// it rings, everything it sends carries that tag, and its end no call id:
+/// live, 2026-12-22): its end takes it out of the slot; a roster update and
+/// a change of the recording's consent are kept for its answer (as those
+/// that come while a call is answered: TASK-1200).
+pub(super) fn waiting_calls_event(
+    slot: &mut CallSlot,
+    json: &str,
+    tag: Option<&str>,
+    now: std::time::Instant,
+) -> WaitingEvent {
+    let its = |c: &IncomingCall| tag.is_some() && c.callback_tag().as_deref() == tag;
+    if !slot.waiting.as_ref().is_some_and(its) {
+        return WaitingEvent::Other;
+    }
+    if !teams_cli::calling::incoming::is_call_end_event(json) {
+        slot.keep_early_roster(now, json);
+        if is_consent_event(json)
+            && let Ok(v) = serde_json::from_str::<serde_json::Value>(json)
+        {
+            consent_event(slot, tag.map(str::to_string), &v);
+        }
+        return WaitingEvent::Its;
+    }
+    if let Some(call) = slot.waiting.take() {
+        slot.leave_rung(&call);
+    }
+    WaitingEvent::Ended
+}
+
 /// What a call's end that isn't the one in the window, nor the held
 /// one's, is (see [`super::ended`]).
 #[derive(Debug, PartialEq)]
@@ -129,7 +249,9 @@ pub(super) fn ended_call(
         .as_ref()
         .is_some_and(|c| c.call_id().as_deref() == Some(id))
     {
-        slot.waiting = None;
+        if let Some(call) = slot.waiting.take() {
+            slot.leave_rung(&call);
+        }
         return Ended::Waiting;
     }
     Ended::Other

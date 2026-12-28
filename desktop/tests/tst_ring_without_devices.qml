@@ -106,6 +106,23 @@ Item {
             compare(s.item.secondRinger.playbackState, MediaPlayer.StoppedState, "no secondary ringer now")
         }
 
+        // The first of two calls ringing answered: the other goes on over the
+        // call with the beep (TASK-1138). A player given a new file stops.
+        function test_another_ringtone_while_it_rings_plays_on() {
+            const s = createTemporaryObject(ringerComponent, top)
+            verify(s)
+            callBackend.ringerOn = true
+            tryCompare(s.item.ringer, "playbackState", MediaPlayer.PlayingState)
+            s.ringtone = "Beep"
+            verify(String(s.item.ringer.source).endsWith("beep.mp3"))
+            tryCompare(s.item.ringer, "playbackState", MediaPlayer.PlayingState)
+            // Over by then: it stays silent.
+            s.ringtone = "Ring"
+            callBackend.ringerOn = false
+            nextTurn()
+            compare(s.item.ringer.playbackState, MediaPlayer.StoppedState)
+        }
+
         // What the ringer does once this turn is over is done after this.
         function nextTurn() {
             let over = false

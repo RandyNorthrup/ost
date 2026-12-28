@@ -4440,7 +4440,7 @@ fn forked_tag(v: &serde_json::Value) -> Option<String> {
 }
 
 /// The tag made from `id` (a call id or link); none from an empty one.
-fn call_tag_of(id: &str) -> Option<String> {
+pub fn call_tag_of(id: &str) -> Option<String> {
     let id = Some(id).filter(|i| !i.is_empty())?;
     // FNV-1a, 48 bits: 12 hex digits, as a placed call's tag.
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;

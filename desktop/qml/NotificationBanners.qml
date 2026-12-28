@@ -179,7 +179,8 @@ Window {
     /// The incoming call's buttons (kind "call").
     signal acceptCall(bool video)
     signal declineCall()
-    signal ignoreCall()
+    /// (`id`: which call's toast.)
+    signal ignoreCall(string id)
     /// A second call ringing over a call (kind "call", `waiting`: Teams'
     /// call waiting toast, the same card).
     signal acceptWaitingCall(bool video)
@@ -216,7 +217,15 @@ Window {
         // An update to a card you're holding is dropped, as in Teams; not a
         // ringing call's end ("Call was answered by …": Teams' updatable
         // call queue toast replaces it whatever the pointer does).
-        if (old && old.pinned && !t.answered) return
+        if (old && old.pinned && !t.answered) {
+            // (Whether it's the waiting call isn't a change to the card:
+            // its buttons go to that call; TASK-1138.)
+            if (t.kind === "call" && !!old.waiting !== !!t.waiting) {
+                toasts[t.id] = Object.assign({}, old, { waiting: !!t.waiting })
+                rev++
+            }
+            return
+        }
         t.pinned = false
         t.duration = t.kind === "call" ? 0 : Math.max(1, t.seconds || 5) * 1000
         t.expires = t.kind === "call" ? 0 : Date.now() + 30000
@@ -1243,7 +1252,7 @@ Window {
             }
             readonly property bool waiting: !!toast && !!toast.waiting
             // Ignore: the ringing stops; the call isn't declined.
-            function ignore() { root.dismiss(toast.id); root.ignoreCall() }
+            function ignore() { const id = toast.id; root.dismiss(id); root.ignoreCall(id) }
         }
     }
     // Teams' call buttons: brand (#5B5FC7), Decline red (#D13438).

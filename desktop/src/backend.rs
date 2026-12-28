@@ -2160,8 +2160,15 @@ struct CallSlot {
     /// placing one) and weren't shown, by call id: their end is theirs, not
     /// the end of the call we're in (TASK-0481). The newest few.
     unanswered_while_busy: std::collections::VecDeque<String>,
+    /// Those of them that never rang here, not even as the waiting call,
+    /// and when each first came (TASK-1138): one delivered again while its
+    /// caller may still be ringing rings once it can.
+    unrung_while_busy: Vec<(String, std::time::Instant)>,
     /// Call waiting (TASK-0502): the second call ringing while we're in a
     /// call or meeting, and the call or meeting put on hold to answer it.
+    /// Or the one ringing beside `ringing` (TASK-1138): once that one is
+    /// answered it waits over the call, and once it's gone unanswered this
+    /// is the ringing one (`call_waiting::rings_on`).
     waiting: Option<IncomingCall>,
     waiting_held: Option<call_waiting::Held>,
     /// Older calls held for waiting ones (up to three held in all), the
@@ -2197,7 +2204,8 @@ const UNANSWERED_WHILE_BUSY: usize = 16;
 enum Incoming {
     /// It rings (the slot is free).
     Rings,
-    /// It rings over the call we're in (call waiting, TASK-0502).
+    /// It rings over the call we're in (call waiting, TASK-0502), or beside
+    /// a call that still rings (TASK-1138: Teams 26334 shows both toasts).
     Waits,
     /// The invitation of the call ringing or answered now, delivered
     /// again: the same call, as before.
@@ -2206,9 +2214,11 @@ enum Incoming {
     /// (TASK-1135): not announced twice.
     Repeated,
     /// A second call while busy that call waiting can't ring (another call
-    /// rings or waits, a consult, a breakout room, the lobby, three held):
-    /// noted as unanswered, as before, and not marked as announced, so the
-    /// same invitation delivered again once the slot is free rings.
+    /// waits, one is being placed or answered, a consult, a breakout room,
+    /// the lobby, three held): noted as unanswered, as before, and not
+    /// marked as announced, so the same invitation delivered again rings,
+    /// once the slot is free or, while its caller may still be ringing
+    /// ([`RING_TIMEOUT`]), once it can wait (TASK-1138).
     Busy,
 }
 
@@ -2242,10 +2252,12 @@ fn incoming_action_when(
     if slot.busy() {
         let id = call.call_id();
         // The ringing (or answered) call's invitation delivered again
-        // is not another call.
-        let again = id
-            .as_ref()
-            .is_some_and(|i| slot.unanswered_while_busy.contains(i) || slot.is_current_call(i));
+        // is not another call, nor is that of one that rang over it. One
+        // that was only noted (it never rang) still can.
+        let again = id.as_ref().is_some_and(|i| {
+            slot.is_current_call(i)
+                || (slot.unanswered_while_busy.contains(i) && !slot.never_rang(i, now))
+        });
         // (Noted as unanswered only for a call that rings over ours, or
         // one noted before: an ended call's invitation delivered again is
         // no missed call.)
@@ -2255,6 +2267,7 @@ fn incoming_action_when(
         } else if seen.announced(key, now) {
             Incoming::Repeated
         } else if !can_wait(slot) {
+            slot.note_never_rang(id.as_deref(), now);
             slot.note_unanswered(id);
             Incoming::Busy
         } else if seen.first_of(key, now) {
@@ -2512,6 +2525,78 @@ impl CallSlot {
             && self.ringing.is_none()
             && self.active.is_none()
             && !self.unanswered_while_busy.is_empty()
+    }
+
+    /// A call that came while busy and couldn't be rung, not even as the
+    /// waiting call: when it first came.
+    fn note_never_rang(&mut self, call_id: Option<&str>, now: std::time::Instant) {
+        let Some(id) = call_id.filter(|i| !i.is_empty()) else {
+            return;
+        };
+        self.unrung_while_busy
+            .retain(|(_, at)| now.saturating_duration_since(*at) < RING_TIMEOUT);
+        if !self.unrung_while_busy.iter().any(|(u, _)| u == id) {
+            self.unrung_while_busy.push((id.to_string(), now));
+        }
+    }
+
+    /// Whether `id` came while busy without ringing here, so lately that
+    /// its caller may still be ringing: delivered again, it may ring yet.
+    fn never_rang(&self, id: &str, now: std::time::Instant) -> bool {
+        self.unrung_while_busy
+            .iter()
+            .any(|(u, at)| u == id && now.saturating_duration_since(*at) < RING_TIMEOUT)
+    }
+
+    /// `call` rings now (for the first time, or again after an answer that
+    /// failed): its events are its own, whatever was noted of it.
+    fn rings_now(&mut self, call: &IncomingCall) {
+        if let Some(id) = call.call_id() {
+            self.unrung_while_busy.retain(|(u, _)| *u != id);
+            self.left_calls.retain(|l| *l != id);
+        }
+        if let Some(tag) = call.callback_tag() {
+            self.left_tags.retain(|l| *l != tag);
+        }
+    }
+
+    /// A call that rang is over here without being the call we're in
+    /// (declined, rung out, its caller gave up, answered elsewhere): what
+    /// still comes of it (its conversation's end follows its own, with its
+    /// callback tag and no call id) isn't another call's that rings or is
+    /// on (TASK-1138).
+    fn leave_rung(&mut self, call: &IncomingCall) {
+        self.leave(call.call_id(), call.callback_tag());
+    }
+
+    /// [`Self::leave_rung`] of a call known only by its id.
+    fn leave_rung_id(&mut self, call_id: &str) {
+        let tag = teams_cli::calling::incoming::call_tag_of(call_id);
+        self.leave(Some(call_id.to_string()), tag);
+    }
+
+    /// The newest few are kept, each once.
+    fn leave(&mut self, call_id: Option<String>, tag: Option<String>) {
+        const KEPT: usize = 16;
+        let note = |kept: &mut Vec<String>, new: Option<String>| {
+            let Some(new) = new.filter(|n| !n.is_empty() && !kept.contains(n)) else {
+                return;
+            };
+            if kept.len() >= KEPT {
+                kept.remove(0);
+            }
+            kept.push(new);
+        };
+        note(&mut self.left_calls, call_id);
+        note(&mut self.left_tags, tag);
+    }
+
+    /// The ringing call, if it is the one meant (`which`), gone from here
+    /// unanswered ([`Self::leave_rung`]).
+    fn take_rung(&mut self, which: impl Fn(&IncomingCall) -> bool) -> Option<IncomingCall> {
+        let call = self.ringing.take_if(|c| which(c))?;
+        self.leave_rung(&call);
+        Some(call)
     }
 
     /// A call that rang while busy: its end is noted, not acted on.
@@ -6170,12 +6255,25 @@ fn call_slot() -> &'static CallSlotLock {
     SLOT.get_or_init(Default::default)
 }
 
-/// Held while the ringing call's invitation is fetched early (a forked
-/// call's video probe), without the call slot: Accept waits for it, as its
-/// answer reuses the invitation.
-fn ringing_probe() -> &'static tokio::sync::Mutex<()> {
-    static PROBE: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
-    PROBE.get_or_init(Default::default)
+/// Held while the ringing call `call_id`'s invitation is fetched early (a
+/// forked call's video probe), without the call slot: Accept waits for it,
+/// as its answer reuses the invitation. One per call: of two calls ringing,
+/// an Accept waits for its own call's only.
+fn ringing_probe(call_id: Option<&str>) -> std::sync::Arc<tokio::sync::Mutex<()>> {
+    type Probe = (String, std::sync::Arc<tokio::sync::Mutex<()>>);
+    static PROBES: std::sync::Mutex<Vec<Probe>> = std::sync::Mutex::new(Vec::new());
+    const KEPT: usize = 8;
+    let id = call_id.unwrap_or_default();
+    let mut probes = PROBES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, probe)) = probes.iter().find(|(i, _)| i == id) {
+        return probe.clone();
+    }
+    if probes.len() >= KEPT {
+        probes.remove(0);
+    }
+    let probe = std::sync::Arc::<tokio::sync::Mutex<()>>::default();
+    probes.push((id.to_string(), probe.clone()));
+    probe
 }
 
 /// The call slot's lock. The Qt thread never takes it (review C-1/B2: a
@@ -15862,10 +15960,11 @@ async fn ring_incoming(
     let mut slot = call_slot().lock().await;
     // Already ringing, in a call or in a meeting (a placed call or a
     // join): the call we're in keeps its window; the one ringing now
-    // rings with Teams' call waiting toast over it (TASK-0502), and
-    // Teams' activity feed reports it missed if nobody answers it
-    // (TASK-0481). An invitation announced before, delivered again
-    // after its call, rings nothing (TASK-1135).
+    // rings with Teams' call waiting toast over it (TASK-0502), or
+    // beside the one that still rings (TASK-1138), and Teams' activity
+    // feed reports it missed if nobody answers it (TASK-0481). An
+    // invitation announced before, delivered again after its call,
+    // rings nothing (TASK-1135).
     let action = incoming_action(
         &mut slot,
         &call,
@@ -15876,8 +15975,12 @@ async fn ring_incoming(
     match action {
         Incoming::Rings => {}
         Incoming::Waits => {
-            // Teams rings it over the call (call waiting, TASK-0502).
-            tracing::info!("second incoming call while busy");
+            // Teams rings it over the call (call waiting, TASK-0502), or
+            // beside the call still ringing (TASK-1138).
+            tracing::info!(
+                beside = slot.ringing.is_some(),
+                "second incoming call while busy"
+            );
             call_waiting::ring(qt, &mut slot, call);
             return;
         }
@@ -15891,12 +15994,10 @@ async fn ring_incoming(
             return;
         }
     }
-    let peer = call.caller_name();
-    let peer_id = call.caller_id().unwrap_or_default();
-    let video = call.has_video();
     let call_id = call.call_id();
-    let key = call.key().clone();
-    let toast = incoming_toast_json(&call);
+    let video = call.has_video();
+    let shown = call_waiting::Rung::of(&call);
+    slot.rings_now(&call);
     slot.ringing = Some(call);
     drop(slot);
     tracing::info!(video, "incoming call");
@@ -15907,84 +16008,20 @@ async fn ring_incoming(
         runtime().spawn(calling::room_incoming(
             qt.clone(),
             call_id.clone(),
-            peer.clone(),
-            peer_id.clone(),
+            shown.peer,
+            shown.peer_id,
             video,
         ));
     } else {
-        let _ = qt.queue(move |mut this| {
-            // (No earlier call's roster: TASK-1125.)
-            this.as_mut().start_call_roster();
-            calling::set_call_peer(QString::from(peer.as_str()));
-            calling::set_call_peer_id(QString::from(peer_id.as_str()));
-            calling::set_call_toast_json(QString::from(toast.as_str()));
-            calling::set_call_video_offered(video);
-            calling::set_call_meeting(false);
-            calling::set_call_scheduled(false);
-            calling::set_call_meet_now(false);
-            calling::set_call_adhoc_meeting(false);
-            calling::set_call_group(false);
-            calling::set_call_state(QString::from("ringing"));
-        });
+        shown.show(qt);
     }
     // Teams web's calls only say they're video calls in the full
     // invitation: fetch it while ringing (an Accept meanwhile waits).
     if !video && !room {
-        let (qt, call_id) = (qt.clone(), call_id.clone());
-        runtime().spawn(async move {
-            let Ok(auth) = CallAuth::load(&key).await else {
-                return;
-            };
-            // Accept waits for the probe (its answer reuses the
-            // invitation), not the call slot.
-            let _probing = ringing_probe().lock().await;
-            let request = {
-                let slot = call_slot().lock().await;
-                let Some(call) = slot.ringing.as_ref().filter(|c| c.call_id() == call_id) else {
-                    return;
-                };
-                auth.probe_video_request(call)
-            };
-            let probed = match request {
-                Some(request) => Some(request.await),
-                None => None,
-            };
-            let mut slot = call_slot().lock().await;
-            let Some(call) = slot.ringing.as_mut().filter(|c| c.call_id() == call_id) else {
-                return;
-            };
-            if let Some(probed) = probed {
-                call.probed(probed);
-            }
-            let video = call.has_video();
-            // The full invitation may add to the toast (a phone call's
-            // spam verdict, the call's topic).
-            let toast = incoming_toast_json(call);
-            drop(slot);
-            tracing::info!(video, "incoming call probed");
-            let _ = qt.queue(move |_| calling::set_call_toast_json(QString::from(toast.as_str())));
-            if video {
-                let _ = qt.queue(move |_| calling::set_call_video_offered(true));
-            }
-        });
+        runtime().spawn(call_waiting::attach_early(qt.clone(), call_id.clone()));
     }
     // Stop ringing if nobody answers.
-    let qt = qt.clone();
-    runtime().spawn(async move {
-        tokio::time::sleep(RING_TIMEOUT).await;
-        let mut slot = call_slot().lock().await;
-        if slot.ringing.as_ref().map(|c| c.call_id()) == Some(call_id) {
-            slot.ringing = None;
-            drop(slot);
-            // (Fully announced and missed: its invitation delivered
-            // again stays remembered, TASK-1135.)
-            tracing::info!("call missed");
-            teams_cli::calling::hid_telephony::push_notification(
-                teams_cli::calling::hid_telephony::AspEvent::MissedCall,
-            );
-            let _ = qt.queue(|mut this| this.as_mut().end_call_ui());
-        }
-    });
+    runtime().spawn(call_waiting::ring_out(qt.clone(), call_id));
 }
 
 /// A replacement that was about to be answered by itself as the window's
@@ -16100,6 +16137,11 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // (call_waiting::held_event): none of the handlers below, all for the
     // call shown, sees them.
     if call_waiting::held_event(json, call_tag.as_deref()).await {
+        return;
+    }
+    // The waiting call's, attached as it rings: its own too, not the
+    // shown call's.
+    if call_waiting::waiting_event(qt, json, call_tag.as_deref()).await {
         return;
     }
     // An event for a call we moved out of (a meeting left for a breakout
@@ -17466,7 +17508,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 return;
             }
             if call_end_logic::moved_out_ended(&slot, &id) {
-                tracing::info!("a meeting we moved out of ended");
+                tracing::info!("a meeting we moved out of, or a call that only rang here, ended");
                 return;
             }
         }
@@ -17504,7 +17546,11 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             && slot.ends_answering(end.ended_id.as_deref())
             && let Some(name) = elsewhere()
         {
+            let lost = slot.answering.take();
             slot.answer_done();
+            if let Some(id) = lost {
+                slot.leave_rung_id(&id);
+            }
             slot.answer_lost = true;
             drop(slot);
             tracing::info!("our answer lost to another device's");
@@ -17525,7 +17571,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             tracing::info!(reason = r.key(), "call ended for a reason");
             let _ = qt.queue(move |_| calling::set_call_end_reason(QString::from(r.key())));
         }
-        let ringing = slot.ringing.take();
+        // (A call that rang beside it rings on: end_call_ui.)
+        let ringing = slot.take_rung(|_| true);
         let was_ringing = ringing.is_some();
         // A call queue's call someone else took: Teams' toast says so for
         // 4 s. Other calls' toasts just go.
@@ -25818,14 +25865,17 @@ pub(crate) fn incoming_toast_json(call: &IncomingCall) -> String {
     {
         context.spam = false;
     }
-    teams_cli::calling::call_toast::toast_json(
+    let mut toast = teams_cli::calling::call_toast::toast_json(
         &context,
         &call.caller_id().unwrap_or_default(),
         &call.caller_name(),
         call.rings_from_group(),
         false,
-    )
-    .to_string()
+    );
+    // Which call the toast is: of two calls ringing, each keeps its own
+    // (IncomingCalls.qml).
+    toast["callId"] = call.call_id().unwrap_or_default().into();
+    toast.to_string()
 }
 
 #[cfg(test)]

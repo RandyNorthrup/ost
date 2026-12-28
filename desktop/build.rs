@@ -38,6 +38,7 @@ fn main() {
         "qml/Avatar.qml",
         "qml/StatusBanner.qml",
         "qml/CallRinger.qml",
+        "qml/IncomingCalls.qml",
         "qml/AvailabilityBox.qml",
         "qml/SignIn.qml",
         "qml/SignInWeb.qml",

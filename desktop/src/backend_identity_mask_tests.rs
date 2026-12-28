@@ -9855,3 +9855,22 @@ fn a_hidden_name_with_a_space_goes_from_a_file_name() {
     m.scrub(&mut v, false);
     assert_eq!(v["text"], "ann.lee, ann@contoso.com, ann_contoso_com");
 }
+
+/// `headerName` and the call toast's `senderMri` go out unmasked as a 1:1
+/// call's (`headerName` in the list above): only the calls ringing in read
+/// a toast's header, no view of a meeting does.
+#[test]
+fn a_call_toasts_header_is_read_by_the_ringing_calls_only() {
+    let calls = include_str!("../qml/IncomingCalls.qml");
+    assert!(calls.contains("c.headerName") && calls.contains("base.senderMri = c.callerMri"));
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("qml");
+    let readers: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|f| f.unwrap().path())
+        .filter(|f| f.extension().is_some_and(|e| e == "qml"))
+        .filter(|f| std::fs::read_to_string(f).unwrap().contains("headerName"))
+        .map(|f| f.file_name().unwrap().to_string_lossy().into_owned())
+        .filter(|f| !f.starts_with("HarnessMode_"))
+        .collect();
+    assert_eq!(readers, ["IncomingCalls.qml"]);
+}

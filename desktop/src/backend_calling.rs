@@ -2942,6 +2942,10 @@ pub(crate) fn call_held_by_peer() -> bool {
 pub(crate) fn set_call_held_by_peer(v: bool) {
     CALL.with(|o| o.set_call_held_by_peer(v));
 }
+pub(crate) fn call_waiting_json() -> String {
+    CALL.with(|o| o.call_waiting_json().to_string())
+        .unwrap_or_default()
+}
 pub(crate) fn set_call_waiting_json(v: QString) {
     CALL.with(|o| o.set_call_waiting_json(v));
 }
@@ -4740,8 +4744,9 @@ impl qobject::CallBackend {
         runtime().spawn(async move {
             let _running = running;
             // A probe of the ringing call's invitation finishes first (the
-            // answer reuses it).
-            drop(ringing_probe().lock().await);
+            // answer reuses it). Its own only: another call may ring beside it.
+            let rung_id = accepted.as_ref().and_then(|(id, _)| id.as_deref());
+            drop(ringing_probe(rung_id).lock().await);
             let mut slot = call_slot().lock().await;
             if let Some(other) = slot.ringing.as_ref()
                 && accepted.as_ref() != Some(&call_waiting::waiting_key(other))
@@ -5007,6 +5012,7 @@ impl qobject::CallBackend {
                     if answer_lost(teams_cli::calling::signaling::answer_refused_as_taken(&e)).await
                     {
                         tracing::info!("answer refused, the call taken elsewhere: {msg}");
+                        call_waiting::rings_on(qt).await;
                         return;
                     }
                     // Left while it was answered: no error to show.
@@ -5030,11 +5036,14 @@ impl qobject::CallBackend {
                     let mut slot = call_slot().lock().await;
                     let page = join_page(&mut slot, &e, withdrawn, &answered_id, answered_tag);
                     // A waiting call answered over a call: back to that call.
-                    let restored = call_waiting::restore(&qt, &mut slot);
+                    // (Or, left while it was answered, the call that rang
+                    // beside it rings already: the window is that one's.)
+                    slot.leave_rung_id(&answered_id);
+                    let kept = call_waiting::restore(&qt, &mut slot) || slot.ringing.is_some();
                     drop(slot);
                     if let Some(asked) = page {
                         let _ = qt.queue(move |mut this| {
-                            if !restored {
+                            if !kept {
                                 this.as_mut().end_call_ui();
                             }
                             this.as_mut().join_checks_asked(
@@ -5050,7 +5059,7 @@ impl qobject::CallBackend {
                         if !cancelled {
                             core_status(QString::from(msg.as_str()));
                         }
-                        if !restored {
+                        if !kept {
                             this.as_mut().end_call_ui();
                         }
                     });
@@ -5060,17 +5069,21 @@ impl qobject::CallBackend {
     }
 
     pub fn decline_call(mut self: Pin<&mut Self>) {
+        // The call declined, only it: once it's gone, one that rang beside
+        // it rings in its place.
+        let declined = self.rust().call_ids.ringing.clone();
         self.as_mut().end_call_ui();
+        let qt = self.qt_thread();
         let declining = call_teardown::running();
         runtime().spawn(async move {
             let _declining = declining;
-            let Some(call) = call_slot().lock().await.ringing.take() else {
+            let its = |c: &IncomingCall| declined.as_ref() == Some(&call_waiting::waiting_key(c));
+            let Some(call) = call_slot().lock().await.take_rung(its) else {
                 return;
             };
-            let result = async { CallAuth::load(call.key()).await?.decline(&call).await }.await;
-            if let Err(e) = result {
-                tracing::warn!("decline failed: {}", short_error(&e));
-            }
+            // (end_call_ui's own look may have come before this one went.)
+            call_waiting::rings_on(qt).await;
+            call_waiting::send_decline(&call).await;
         });
     }
 
@@ -10996,6 +11009,16 @@ impl qobject::CallBackend {
 
     /// Show the call as over; the UI fades it out from "ended".
     pub(super) fn end_call_ui(mut self: Pin<&mut Self>) {
+        // A call that rang beside this one, gone before it was on, rings on
+        // (TASK-1138). (After a call that was on, a waiting call stays the
+        // waiting one, as before, and is answered as any call.)
+        if matches!(
+            calling::call_state().to_string().as_str(),
+            "ringing" | "connecting"
+        ) && !calling::call_waiting_json().is_empty()
+        {
+            runtime().spawn(call_waiting::rings_on(self.qt_thread()));
+        }
         // An unmute still asked of the call that ended is over with it.
         self.as_mut().rust_mut().unmute_pending = None;
         teams_cli::calling::meeting_media::clear_control_role();
