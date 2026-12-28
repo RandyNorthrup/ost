@@ -396,6 +396,126 @@ fn another_devices_text_joins_the_fields_set_here() {
     }
 }
 
+/// A drafts list as the service gives it: each draft's id, its version
+/// (its time) and content ("" once deleted), all of [`CHAT`].
+fn page(drafts: &[(&str, i64, &str)]) -> serde_json::Value {
+    let one = |(id, time, content): &(&str, i64, &str)| {
+        json!({
+            "clientmessageid": "348", "content": content, "conversationid": "48:drafts",
+            "draftType": "RegularDraft", "id": id, "innerThreadId": CHAT,
+            "messagetype": "RichText/Html", "version": time.to_string(), "properties": {},
+        })
+    };
+    json!({ "drafts": drafts.iter().map(one).collect::<Vec<_>>() })
+}
+
+/// What a drafts list does to the chat's draft here, its slot as `slot`.
+fn list_does(slot: &RoamSlot, local: Option<&Draft>, page: &serde_json::Value) -> RoamStep {
+    let slots = HashMap::from([(
+        CHAT.to_string(),
+        RoamSlot {
+            id: slot.id.clone(),
+            pending: slot.pending,
+            gone: slot.gone.clone(),
+            ..Default::default()
+        },
+    )]);
+    let list = drafts_read(page, &slots);
+    roam_step(local, slot.id.as_deref(), CHAT, &list, |_| true)
+}
+
+/// A message sent (or its text cleared), its draft shared as "7": no drafts
+/// list brings the text back, whether it was read before the delete went,
+/// before it was done, or after it failed. Another device's own draft comes
+/// once this one's save is answered, and a text written here after that is
+/// the chat's again, with what another device then makes of it.
+#[test]
+fn a_text_sent_here_comes_back_from_no_list() {
+    let before = page(&[("7", 60, "<p>mine</p>")]);
+    let phones = page(&[("7", 60, "<p>mine</p>"), ("9", 70, "<p>theirs</p>")]);
+    for delete_fails in [false, true] {
+        let mut slot = RoamSlot {
+            id: Some("7".into()),
+            ..Default::default()
+        };
+        // (Nothing sent yet: as a change of it anywhere.)
+        assert_eq!(list_does(&slot, None, &before), Adopt(0));
+        let number = slot.begin();
+        assert_eq!(list_does(&slot, None, &before), Leave, "about to go");
+        assert_eq!(slot.turn(false).as_deref(), Some("7"));
+        assert_eq!(list_does(&slot, None, &before), Leave, "on its way");
+        assert_eq!(
+            list_does(&slot, None, &phones),
+            Leave,
+            "the next list has it"
+        );
+        if !delete_fails {
+            slot.placed(None);
+        }
+        slot.answered(number);
+        assert_eq!(list_does(&slot, None, &before), Leave, "{delete_fails}");
+        assert_eq!(list_does(&slot, None, &phones), Adopt(0), "{delete_fails}");
+        // Written anew: over the one still there, else as a new one.
+        let number = slot.begin();
+        let id = slot.turn(true);
+        assert_eq!(id.as_deref(), delete_fails.then_some("7"));
+        slot.placed(id.or(Some("8".into())));
+        slot.answered(number);
+        let now = slot.id.clone().unwrap();
+        let theirs = page(&[(&now, 90, "<p>changed there</p>")]);
+        let mut again = shared("again", 80, None, None);
+        again.roam.as_mut().unwrap().synced = 85;
+        assert_eq!(list_does(&slot, Some(&again), &theirs), Adopt(0));
+    }
+}
+
+/// A save that a newer one overtook doesn't count the lists in again: a
+/// draft's first save answered after the message was sent, its delete
+/// still to come.
+#[test]
+fn an_overtaken_saves_answer_brings_no_text_back() {
+    let list = page(&[("8", 60, "<p>mine</p>")]);
+    let mut slot = RoamSlot::default();
+    let first = slot.begin();
+    assert_eq!(slot.turn(true), None);
+    let sent = slot.begin();
+    slot.placed(Some("8".into()));
+    slot.answered(first);
+    assert_eq!(list_does(&slot, None, &list), Leave, "its delete waits");
+    assert_eq!(slot.turn(false).as_deref(), Some("8"));
+    slot.placed(None);
+    slot.answered(sent);
+    assert_eq!(list_does(&slot, None, &list), Leave);
+    // Another device's delete still counts, of any draft.
+    let gone = page(&[("8", 61, "")]);
+    let slots = HashMap::from([(CHAT.to_string(), slot)]);
+    assert!(drafts_read(&gone, &slots)[0].deleted);
+}
+
+/// A channel reply's draft is its thread's, and the newest comes first.
+#[test]
+fn a_drafts_list_is_by_thread_newest_first() {
+    let mut list = page(&[("7", 60, "<p>a</p>"), ("9", 70, "<p>b</p>")]);
+    list["drafts"][0]["innerThreadId"] = json!(format!("{CHAT};messageid=17"));
+    let read: Vec<_> = drafts_read(&list, &HashMap::new())
+        .into_iter()
+        .map(|r| (r.id, r.chat))
+        .collect();
+    let thread = format!("{CHAT};messageid=17");
+    assert_eq!(
+        read,
+        [
+            ("9".to_string(), CHAT.to_string()),
+            ("7".to_string(), thread.clone())
+        ]
+    );
+    // A thread's save holds back its own draft alone.
+    let mut slot = RoamSlot::default();
+    slot.begin();
+    let slots = HashMap::from([(thread, slot)]);
+    assert_eq!(drafts_read(&list, &slots).len(), 1);
+}
+
 /// From here to Teams: a quoted draft roams as Teams keeps one, its card
 /// ahead of its text in each form a draft has; one without a quote as
 /// before. Read back it is the same quote and the same draft.

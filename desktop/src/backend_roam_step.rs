@@ -7,10 +7,34 @@
 //! for the text; a draft's quote is part of it since TASK-1058.
 
 use super::{
-    Draft, HashMap, RemoteDraft, RoamState, api, chat::post_fields_only, draft_teams_form,
-    quoted_id, same_draft_html,
+    Draft, HashMap, RemoteDraft, RoamSlot, RoamState, api, chat::post_fields_only,
+    draft_teams_form, quoted_id, same_draft_html,
 };
 use api::drafts::Roamed;
+
+/// The drafts in a drafts list (`page`), newest first, a channel reply's by
+/// "{channel};messageid={post}" (Teams' -4.{post} reply chain), as the
+/// thread view keeps it. Without a chat's whose last save here still waits
+/// for its answer (`slots`): the list may be from before it, and the next
+/// one decides. And without those deleted from here: a message just sent
+/// came back as its chat's draft, to be sent once more, from a list read
+/// before its draft was gone.
+pub(super) fn drafts_read(
+    page: &serde_json::Value,
+    slots: &HashMap<String, RoamSlot>,
+) -> Vec<Roamed> {
+    let mut roamed = api::drafts::roamed_from(page);
+    for r in roamed.iter_mut().filter(|r| !r.reply_to.is_empty()) {
+        r.chat = format!("{};messageid={}", r.chat, r.reply_to);
+    }
+    roamed.retain(|r| {
+        slots
+            .get(&r.chat)
+            .is_none_or(|s| !s.pending && (r.deleted || !s.gone.contains(&r.id)))
+    });
+    roamed.sort_by_key(|r| std::cmp::Reverse(r.time_ms));
+    roamed
+}
 
 /// `r` as this device shows it, from the message `raw` the list has for it
 /// (`me` and `name`: yours): its text, its form for the box, and what its

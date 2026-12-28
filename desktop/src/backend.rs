@@ -18654,15 +18654,57 @@ fn taken_draft(rd: &RemoteDraft, local: Option<&Draft>, time: u64, now: u64) -> 
 
 #[path = "backend_roam_step.rs"]
 mod roam_step;
-use roam_step::{RoamStep, remote_draft, roam_step, roaming_its_quote, with_their_quote};
+use roam_step::{
+    RoamStep, drafts_read, remote_draft, roam_step, roaming_its_quote, with_their_quote,
+};
 
 /// What each chat's draft last roamed as, for the roaming tasks: its
 /// service id and a save counter (a newer save makes an older one moot).
+/// `pending` while the last save (a delete too) waits for its answer, and
+/// `gone` the drafts deleted from here: a drafts list may still have what
+/// was sent or cleared here meanwhile (`drafts_read`).
 #[derive(Default)]
 struct RoamSlot {
     id: Option<String>,
     generation: u64,
     busy: std::sync::Arc<tokio::sync::Mutex<()>>,
+    pending: bool,
+    gone: HashSet<String>,
+}
+
+impl RoamSlot {
+    /// A save of the chat's draft begins: its number.
+    fn begin(&mut self) -> u64 {
+        self.generation += 1;
+        self.pending = true;
+        self.generation
+    }
+
+    /// A save's turn: the id the chat's draft has there. With no draft here
+    /// any more (`drafted`: sent or cleared) that one goes, and comes back
+    /// from no list, also where its delete fails.
+    fn turn(&mut self, drafted: bool) -> Option<String> {
+        if !drafted {
+            self.gone.extend(self.id.clone());
+        }
+        self.id.clone()
+    }
+
+    /// A save's draft is there as `id`, or (None) isn't any more.
+    fn placed(&mut self, id: Option<String>) {
+        if let Some(id) = &id {
+            self.gone.remove(id);
+        }
+        self.id = id;
+    }
+
+    /// Save `number` was answered, or failed, and its draft here says so:
+    /// the lists count again, unless a newer save waits.
+    fn answered(&mut self, number: u64) {
+        if self.generation == number {
+            self.pending = false;
+        }
+    }
 }
 
 fn roam_slots() -> &'static std::sync::Mutex<HashMap<String, RoamSlot>> {

@@ -150,3 +150,42 @@ fn a_drafts_list_is_read_and_taken_in_only_for_the_windows_account() {
         "taken in only after it"
     );
 }
+
+/// A save holds the drafts lists back from before its wait until its answer
+/// is in the chat's draft, failed or not, and what it deletes is known from
+/// its turn on; the lists are read through that alone (TASK-1381).
+#[test]
+fn a_save_holds_the_lists_back_until_its_answer_is_in() {
+    let f = body("pub(super) fn roam_draft(", "pub(super) fn apply_roamed(");
+    let steps = [
+        "slot.begin()",
+        "runtime().spawn(",
+        "busy.lock().await",
+        "s.turn(form.is_some())",
+        "TeamsClient::new().await?",
+        "api::drafts::create(",
+        "slot.placed(id.clone())",
+        "r.synced = synced;",
+        "slot.answered(generation)",
+    ];
+    for pair in steps.windows(2) {
+        assert!(
+            at(f, pair[0]) < at(f, pair[1]),
+            "{} before {}",
+            pair[0],
+            pair[1]
+        );
+    }
+    let read = body(
+        "pub(super) fn apply_roamed(",
+        "pub(super) fn sync_roamed_drafts(",
+    );
+    assert!(read.contains("drafts_read(page, &roam_slots().lock().unwrap())"));
+    assert!(!read.contains("roamed_from("), "nowhere past it");
+    // A conflict's draft deleted from here, back only if that fails.
+    let f = body("pub fn resolve_draft_conflict(", "pub fn send_refusal(");
+    assert!(
+        at(f, ".insert(id.clone());") < at(f, "runtime().spawn(")
+            && at(f, "Err(e) =>") < at(f, "slot.gone.remove(&id)")
+    );
+}

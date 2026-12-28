@@ -13703,8 +13703,7 @@ impl qobject::ChatBackend {
         let (generation, busy) = {
             let mut slots = roam_slots().lock().unwrap();
             let slot = slots.entry(chat.clone()).or_default();
-            slot.generation += 1;
-            (slot.generation, slot.busy.clone())
+            (slot.begin(), slot.busy.clone())
         };
         let current = move |chat: &str| {
             roam_slots().lock().unwrap().get(chat).map(|s| s.generation) == Some(generation)
@@ -13722,8 +13721,8 @@ impl qobject::ChatBackend {
             let id = roam_slots()
                 .lock()
                 .unwrap()
-                .get(&chat)
-                .and_then(|s| s.id.clone());
+                .get_mut(&chat)
+                .and_then(|s| s.turn(form.is_some()));
             let result: anyhow::Result<Option<String>> = async {
                 let client = TeamsClient::new().await?;
                 // After every wait (the 400 ms, the chat's turn, the
@@ -13768,26 +13767,34 @@ impl qobject::ChatBackend {
                 }
             }
             .await;
-            match result {
+            let id = match result {
                 Ok(id) => {
                     if let Some(slot) = roam_slots().lock().unwrap().get_mut(&chat) {
-                        slot.id = id.clone();
+                        slot.placed(id.clone());
                     }
-                    let _ = qt.queue(move |mut this| {
-                        let synced = teams_cli::clock::now_ms() as u64;
-                        let drafts = this.as_mut().drafts_mut();
-                        if let (Some(d), Some(id)) = (drafts.get_mut(&chat), id) {
-                            let r = d.roam.get_or_insert_with(Default::default);
-                            r.id = id;
-                            r.synced = synced;
-                            if let Err(e) = save_drafts(this.as_mut().drafts_mut()) {
-                                tracing::warn!("saving drafts failed: {}", short_error(&e));
-                            }
-                        }
-                    });
+                    id
                 }
-                Err(e) => tracing::warn!("DRAFT roam failed for {chat}: {}", short_error(&e)),
-            }
+                Err(e) => {
+                    tracing::warn!("DRAFT roam failed for {chat}: {}", short_error(&e));
+                    None
+                }
+            };
+            let _ = qt.queue(move |mut this| {
+                let synced = teams_cli::clock::now_ms() as u64;
+                if let Some(id) = id
+                    && let Some(d) = this.as_mut().drafts_mut().get_mut(&chat)
+                {
+                    let r = d.roam.get_or_insert_with(Default::default);
+                    r.id = id;
+                    r.synced = synced;
+                    if let Err(e) = save_drafts(this.as_mut().drafts_mut()) {
+                        tracing::warn!("saving drafts failed: {}", short_error(&e));
+                    }
+                }
+                if let Some(slot) = roam_slots().lock().unwrap().get_mut(&chat) {
+                    slot.answered(generation);
+                }
+            });
         });
     }
 
@@ -13809,13 +13816,7 @@ impl qobject::ChatBackend {
             .flatten()
             .filter_map(|m| Some((m["id"].as_str()?.to_string(), m.clone())))
             .collect();
-        let mut roamed = api::drafts::roamed_from(page);
-        // A channel reply's draft is kept as "{channel};messageid={post}"
-        // (Teams' -4.{post} reply chain), as the thread view keeps it.
-        for r in roamed.iter_mut().filter(|r| !r.reply_to.is_empty()) {
-            r.chat = format!("{};messageid={}", r.chat, r.reply_to);
-        }
-        roamed.sort_by_key(|r| std::cmp::Reverse(r.time_ms));
+        let roamed = drafts_read(page, &roam_slots().lock().unwrap());
         let now = teams_cli::clock::now_ms() as u64;
         let view = |r: &api::drafts::Roamed| remote_draft(r, raw.get(&r.id)?, &me, &name);
         let mut chats: Vec<String> = roamed.iter().map(|r| r.chat.clone()).collect();
@@ -13979,6 +13980,14 @@ impl qobject::ChatBackend {
         self.as_mut().publish_drafts();
         self.as_mut().draft_arrived(QString::from(chat.as_str()));
         if let Some(id) = gone {
+            // (Not offered again by a list read before it's gone.)
+            roam_slots()
+                .lock()
+                .unwrap()
+                .entry(chat.clone())
+                .or_default()
+                .gone
+                .insert(id.clone());
             runtime().spawn(async move {
                 let result = async {
                     let client = TeamsClient::new().await?;
@@ -13987,7 +13996,13 @@ impl qobject::ChatBackend {
                 .await;
                 match result {
                     Ok(()) => tracing::info!("DRAFT roam deleted {id} (conflict resolved)"),
-                    Err(e) => tracing::warn!("DRAFT conflict delete failed: {}", short_error(&e)),
+                    Err(e) => {
+                        tracing::warn!("DRAFT conflict delete failed: {}", short_error(&e));
+                        // (Still there: the next list offers it again.)
+                        if let Some(slot) = roam_slots().lock().unwrap().get_mut(&chat) {
+                            slot.gone.remove(&id);
+                        }
+                    }
                 }
             });
         }
