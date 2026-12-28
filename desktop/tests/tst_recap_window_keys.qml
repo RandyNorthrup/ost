@@ -18,6 +18,9 @@ Item {
     height: 800
 
     Ost.Theme { id: theme }
+    // (The app's own font: how many pills fit goes by its widths.)
+    FontLoader { source: "../assets/fonts/OSTSans-Regular.ttf" }
+    FontLoader { source: "../assets/fonts/OSTSans-Semibold.ttf" }
     // (Main's shared web profile, which the window looks up; no web page is made here.)
     QtObject { id: webAppsProfile }
     Backend { id: backend; mockReturns: ({ regionalFormatsJson: JSON.stringify({ shortTime: "h:mm AP", shortDate: "M/d/yyyy" }) }) }
@@ -159,13 +162,13 @@ Item {
         }
         function test_the_right_pills_and_the_hidden_one() {
             startOnPills()
-            along(["Custom summary", "Mentions", "+1"])
+            along(["Custom summary", "Mentions", "show 1 more items"])
             compare(win.rightPill, "AINotes", "the arrows only move")
             keyClick(Qt.Key_Return)
-            tryVerify(() => focusName() !== "+1", 1000, "the menu has the keyboard")
+            tryVerify(() => focusName() !== "show 1 more items", 1000, "the menu has the keyboard")
             keyClick(Qt.Key_Return)
             tryCompare(win, "rightPill", "Transcript")
-            on("+1", "chosen: back on it")
+            on("show 1 more items", "chosen: back on it")
             keyClick(Qt.Key_Left)
             on("Transcript", "it took Mentions' place")
             keyClick(Qt.Key_Home)

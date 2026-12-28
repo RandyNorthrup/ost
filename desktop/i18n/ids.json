@@ -6865,6 +6865,7 @@
 ["second", "calendar:k4g7eu30f", "calendar:k4g7eu30f", []],
 ["see less", "channels:ka9z5xy9i", "channels:ka9z5xy9i", []],
 ["see more", "channels:k5k7nxeca", "channels:k5k7nxeca", []],
+["show %n more items", "", "meetingRecap:k2zswgr1_mf", [], {"=1": "Show 1 more item", "other": "show %n more items"}],
 ["starts a new line.", "", "messaging:k2w5q8d7l", []],
 ["terms of use", "", "audienceViewDialog:ks90wehb", []],
 ["third", "", "calendar:k1e0xbtes", []],

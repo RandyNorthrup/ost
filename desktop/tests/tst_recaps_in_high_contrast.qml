@@ -28,8 +28,10 @@ Item {
     FilesBackend { id: filesBackend }
     Component.onCompleted: { Backends.core = backend; Backends.chat = chatBackend; Backends.settings = settingsBackend; Backends.files = filesBackend }
     Rectangle { anchors.fill: parent; color: theme.surface }
-    // (Wide: with a font of wider letters its last pill lies outside a smaller one.)
-    Component { id: recapWindow; Ost.RecapWindow { width: 1600; height: 760 } }
+    // (The app's own font: how many pills fit goes by its widths.)
+    FontLoader { source: "../assets/fonts/OSTSans-Regular.ttf" }
+    FontLoader { source: "../assets/fonts/OSTSans-Semibold.ttf" }
+    Component { id: recapWindow; Ost.RecapWindow { width: 1100; height: 760 } }
     Component { id: player; Ost.AudioRecapPlayer { subject: "Weekly" } }
 
     InkTestCase {
