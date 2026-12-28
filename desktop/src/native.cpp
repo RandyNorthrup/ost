@@ -1937,6 +1937,15 @@ QRect x11_work_area(QScreen *screen)
     return screen->availableGeometry();
 }
 #endif
+
+// One monitor's work area, in Qt's pixels. Under X11 Qt's availableGeometry()
+// leaves the panels in with several monitors; elsewhere it is right.
+QRect monitor_work_area(QScreen *screen)
+{
+    if (QGuiApplication::platformName() == QLatin1String("xcb"))
+        return x11_work_area(screen);
+    return screen->availableGeometry();
+}
 } // namespace
 
 // Put the window titled `title` in `corner` ("BR", "TR", "BL", "TL"),
@@ -2129,6 +2138,24 @@ extern "C" bool ost_item_window_exposed(void *item) noexcept
         return false;
     QWindow *w = item_window(item);
     return w && w->isVisible() && w->isExposed();
+}
+
+// monitor_work_area of the screen named `name`, or with "" of the one the
+// item's window is on. False, and `out` as it was, where there is none.
+extern "C" bool ost_item_work_area(void *item, const char *name, OstRect *out) noexcept
+{
+    if (!onGuiThread() || !name || !out)
+        return false;
+    const QWindow *w = item_window(item);
+    QScreen *screen = w && !*name ? w->screen() : nullptr;
+    for (QScreen *sc : QGuiApplication::screens())
+        if (*name && !screen && sc->name() == QString::fromUtf8(name))
+            screen = sc;
+    if (!screen)
+        return false;
+    const QRect r = monitor_work_area(screen);
+    *out = {r.x(), r.y(), r.width(), r.height()};
+    return true;
 }
 
 // The item's window as it last drew it, its alpha kept (QQuickWindow::grabWindow renders a frame

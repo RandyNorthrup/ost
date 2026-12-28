@@ -54,7 +54,25 @@ Window {
         }
     }
     KeyTyper { id: typer }
+    WindowTool { id: tool }
     Loader { id: failsLater }
+
+    // ost_item_work_area: without panels each monitor's work area is all of
+    // it, by its name and as the one the window is on, and never the whole
+    // desktop's (TASK-1251; CI runs this on two monitors).
+    function workAreas() {
+        const was = win.screen
+        for (const s of Qt.application.screens) {
+            win.screen = s
+            for (const name of ["", s.name]) {
+                const a = tool.workArea(name)
+                check(`work area "${name}" on ${s.name}`, a.x === s.virtualX && a.y === s.virtualY && a.width === s.width && a.height === s.height, `${a}`)
+            }
+        }
+        win.screen = was
+        const none = tool.workArea("no such screen")
+        check("work area of no screen", none.width === 0 && none.height === 0, `${none}`)
+    }
 
     function richText() {
         // ost_rich_apply, ost_rich_state, ost_rich_export.
@@ -109,6 +127,7 @@ Window {
             switch (win.step++) {
             case 0:
                 failsLater.source = "qrc:/qt/qml/com/ost/desktop/qml/NotInTheApp.qml"
+                win.workAreas()
                 win.richText()
                 win.chipBoxes()
                 win.receivedText(0)

@@ -545,3 +545,41 @@ fn wayland_keeps_the_layer_surfaces_margin() {
         serde_json::json!({ "measured": false, "gap": 90, "ok": true })
     );
 }
+
+/// A monitor's work area for QML (TASK-1251) is `x11_work_area` under X11
+/// and Qt's elsewhere; without a name, a place for the answer or the GUI
+/// thread it is refused.
+#[test]
+fn a_monitors_work_area_is_x11s_own_under_x11() {
+    let native = include_str!("native.cpp");
+    let body = |head: &str| {
+        let rest = native.split_once(head).expect(head).1;
+        rest.split_once("\n}\n").expect(head).0.to_string()
+    };
+    let area = body("QRect monitor_work_area(QScreen *screen)\n{");
+    let (x11, elsewhere) = area.split_once("return x11_work_area(screen);").unwrap();
+    assert!(x11.trim_end().ends_with("QLatin1String(\"xcb\"))"), "{x11}");
+    assert_eq!(elsewhere.trim(), "return screen->availableGeometry();");
+    assert!(body("bool ost_item_work_area(").contains("monitor_work_area(screen)"));
+
+    unsafe extern "C" {
+        fn ost_item_work_area(
+            item: *mut core::ffi::c_void,
+            name: *const core::ffi::c_char,
+            out: *mut Rect,
+        ) -> bool;
+    }
+    let mut out = Rect::new(1, 2, 3, 4);
+    let item = std::ptr::null_mut();
+    // SAFETY: each pointer is null, which it takes, or outlives the call.
+    unsafe {
+        assert!(!ost_item_work_area(
+            item,
+            c"".as_ptr(),
+            std::ptr::null_mut()
+        ));
+        assert!(!ost_item_work_area(item, std::ptr::null(), &mut out));
+        assert!(!ost_item_work_area(item, c"".as_ptr(), &mut out));
+    }
+    assert_eq!(out, Rect::new(1, 2, 3, 4));
+}
