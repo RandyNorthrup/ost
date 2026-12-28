@@ -3,11 +3,11 @@ id: TASK-1369
 title: >-
   Calls: a share still starting when its call ends goes on capturing the screen,
   and a share that never starts leaves an empty sharing line
-status: To Do
+status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-28T01:29:00Z'
-updated_date: '2026-12-28T01:33:00Z'
+updated_date: '2026-12-28T04:35:00Z'
 labels:
   - bug
   - calls
@@ -31,10 +31,21 @@ An open question, with no code until it is answered: when Camera was pressed jus
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 However a call ends while its share is still starting, the capture stops with the call, before anything else is shared or offered; a share starting in another call goes on
+- [x] #1 However a call ends while its share is still starting, the capture stops with the call, before anything else is shared or offered; a share starting in another call goes on
 - [ ] #2 A call that takes our screen when nothing starts (policy, a capture that doesn't start, recording consent) is told at once that we don't share, and its sharing line closes
 - [ ] #3 A breakout room joined while the main meeting's share is still being announced never shows that you're sharing
 - [ ] #4 After Hold ended a share that was starting, a refusal or no answer shows no message about it; without a Hold the message stays
 - [ ] #5 Each of the four has a test that fails without its fix
 - [ ] #6 What Teams does with a camera whose turn on is still pending at Hold is looked at and written in the notes; if OST should differ from today, it has a task of its own
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far: #1, the share that ends with its call. The rest follows after #1139, which changes the same code.
+
+- #1: each time the call slot is let go, a share still starting ends when the call it was offered to isn't in the slot any more. A hang-up by either side, a transfer, a park and a merge all take the call out of the slot, so none of them can miss it. A call on hold for another one stays in the slot and keeps its share, and so does a call that goes on when another one ends. Accepting a waiting call holds the first one, and that hold already ends a share that is starting (TASK-1220). Test: a_share_still_starting_ends_with_its_call.
+- #5 in part: that test was red with each of two faults put in on purpose: the slot no longer asks as it is let go, and the question for the call turned round. No other test it ran with was red.
+- Run on 2026-12-28 on main 0fcfceb7e with this change: teams-cli 5173 tests, ost-desktop 1683 and ost-vfx 156, none failed; both clippys clean. Not tried in a live call.
+- #2, #3, #4 and #6 are open.
+<!-- SECTION:NOTES:END -->
