@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-25T13:50:00Z'
-updated_date: '2026-12-27T23:30:00Z'
+updated_date: '2026-12-28T06:30:00Z'
 labels:
   - security
   - accounts
@@ -65,4 +65,6 @@ Codex on #1170 again (2026-12-27), right: a consult still being placed didn't ho
 Tests: open_calls_tests.rs; in the engine a_call_counts_until_its_leave_is_answered and the placement's, the answer's, the kept conversation's and Join with an ID's own tests; in call_teardown_tests.rs an_exit_waits_for_a_call_a_task_is_leaving, the_moments_without_a_call_hold_the_exits_guard and an_exit_withdraws_a_consult_and_a_transfer_being_placed.
 
 Built so far (#1170): #2's code and tests. Every way out of OST, this restart included, ends every call of the process at the event loop's return, each with its own account's token, waits until no call counts itself any more, 3 seconds at most, and releases the devices first. After the review: the whole test set in a cloud container, 6585 ran and 0 failed, clippy clean, and the faults put in one at a time red exactly where written down before (cloud runs t1170b to t1170e; t1170d also caught that the rebase had put another block before the calls' end, corrected). Open: #2's live check (a call quit, one still ringing, one shown with one held, SIGTERM, each seen from the other side in Teams), planned for 2026-12-29. #3, #4, #5 and #7 as noted above.
+
+Rebased on main (2026-12-28), which has #1139 and closes the pre-join in a new way: that now takes its events for a left call's at once and starts the leave with its call, so the leave's task needs no guard of its own: the call counts itself until its leave is answered. an_exit_waits_for_the_pre_joins_call_to_be_left, which asked about that guard, is gone; an_exit_waits_for_a_preheated_call_whose_minute_is_over goes through the same leave, over the test server. The meeting OST answers (#1139) counts from its answer like every other.
 <!-- SECTION:NOTES:END -->
