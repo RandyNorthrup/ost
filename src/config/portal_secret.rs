@@ -124,7 +124,9 @@ fn retrieve() -> Option<Vec<u8>> {
             let _ = tx.send(got);
         })
         .ok()?;
-    match rx.recv_timeout(PORTAL_WAIT) {
+    // (On a session bus that doesn't answer, only as long as for the keyring.)
+    let wait = super::KEYRING_WAIT.get().copied().unwrap_or(PORTAL_WAIT);
+    match rx.recv_timeout(wait) {
         Ok(Ok(s)) if s.len() >= 16 => {
             tracing::info!("the sign-in is sealed with the desktop's Secret portal");
             Some(s)

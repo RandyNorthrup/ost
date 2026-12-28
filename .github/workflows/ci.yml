@@ -714,9 +714,13 @@ jobs:
       # Qt's first audio device list stalled at start (its PipeWire backend
       # can wait for good): one start again with the same arguments, then
       # waiting with the desktop told once; never during a quit (TASK-1202;
-      # tools/ci/audio-start-test.sh).
+      # tools/ci/audio-start-test.sh). And a session bus that never answers
+      # (TASK-1349), on a screen: Xvfb, and PipeWire's module that asks that
+      # bus for realtime priority, with the configuration that loads it.
       - name: A start stuck in Qt's audio device list starts again once (offscreen)
-        run: timeout 400 sh tools/ci/audio-start-test.sh target/debug/ost-desktop
+        run: |
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends xvfb libpipewire-0.3-modules pipewire-bin
+          timeout 400 sh tools/ci/audio-start-test.sh target/debug/ost-desktop
       # A meeting that hides attendees' names (TASK-0642): a stand-in one,
       # its people fed through the backend's masking, every view walked;
       # any hidden person's name, address, id or photo on screen fails it

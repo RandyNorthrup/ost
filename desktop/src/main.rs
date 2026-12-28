@@ -77,6 +77,7 @@ mod settings_search;
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod sign_out_ask_tests;
+mod silent_bus;
 mod style_my_room;
 mod teams_link;
 mod timeline_cache;
@@ -2053,6 +2054,12 @@ fn main() {
         // (Still the only thread. Theirs goes on to what OST starts.)
         qt_env::set_web_flags(&flags);
     }
+    // A session bus that takes connections and never answers would keep Qt
+    // and PipeWire's clients, and with them the window, waiting for good:
+    // asked first, with a limit, and kept from them when it is silent
+    // (TASK-1349, silent_bus.rs).
+    // SAFETY: as above, while main is the only thread; Qt hasn't started.
+    let session_bus = unsafe { silent_bus::keep_from_waiting(silent_bus::LIMIT) };
     let link = link_argument(&args).map(str::to_string);
     let single = single_instance(&args);
     // A plain launch (no test arguments) keeps one instance; a link goes
@@ -2185,6 +2192,7 @@ fn main() {
         );
     }
     teams_cli::policy::log_in_force();
+    silent_bus::log(&session_bus);
     // The TLS library and the key exchange it offers (post-quantum hybrid
     // first or not), for diagnostics and audits (TASK-0520).
     tracing::info!(target: "ost_tls", "TLS: {}", teams_cli::tls::summary());

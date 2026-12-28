@@ -29,21 +29,30 @@
 #      exec (held 4 s there, --audio-start-exec-hold-test, as a slow drain
 #      of the instance socket would): no attempt 2, the desktop not told; OST
 #      ends by the signal (Codex on #1070).
+#   5. A session bus that takes connections and never answers (TASK-1349,
+#      silent_bus.rs), as a signed-in start on a desktop meets it: Qt on a
+#      screen (Xvfb), PipeWire's realtime module (where it is installed) and
+#      the keyring each wait for that bus for good. OST's own window (its
+#      real Main.qml), with no restart; and no wait for the bus at the end.
+#      Without Xvfb this one isn't run, which CI doesn't accept.
 #
 #   sh tools/ci/audio-start-test.sh [ost-desktop binary]
 set -u
 bin=${1:-target/debug/ost-desktop}
 d=$(mktemp -d)
 pid=""
+bus=""
+screen=""
 link='https://teams.microsoft.com/l/meetup-join/19%3ameeting_audiostart%40thread.v2/0'
 link2='https://teams.microsoft.com/l/meetup-join/19%3ameeting_handedover%40thread.v2/0'
-fail() { echo "error: $1" >&2; cat "$d/out" >&2; [ -n "$pid" ] && kill -KILL "$pid" 2>/dev/null; rm -rf "$d"; exit 1; }
+fail() { echo "error: $1" >&2; cat "$d/out" >&2; [ -n "$pid" ] && kill -KILL "$pid" 2>/dev/null; [ -n "$bus" ] && kill "$bus"; [ -n "$screen" ] && kill "$screen"; rm -rf "$d"; exit 1; }
 start() {
   rm -rf "${d:?}/home"; mkdir -p "$d/home"; mkdir -m 700 "$d/home/run"
+  [ -z "${config:-}" ] || { mkdir -p "$d/home/config/teams-cli"; echo "$config" > "$d/home/config/teams-cli/config.toml"; }
   # shellcheck disable=SC2086 # $start_env: VAR=value words, or none
   env ${start_env:-} HOME="$d/home" XDG_RUNTIME_DIR="$d/home/run" XDG_CONFIG_HOME="$d/home/config" XDG_STATE_HOME="$d/home/state" \
     XDG_CACHE_HOME="$d/home/cache" XDG_DATA_HOME="$d/home/data" BROWSER=/bin/true RUST_LOG=info \
-    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 \
+    QT_QPA_PLATFORM="${platform:-offscreen}" QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 \
     "$bin" "$@" > "$d/out" 2>&1 &
   pid=$!
 }
@@ -152,4 +161,33 @@ grep -q 'audio-start-test: attempt 2' "$d/out" && fail "4: started again after S
 grep -q 'a quit signal came before starting again' "$d/out" || fail "4: no line saying the quit stopped the restart"
 grep -q 'told the desktop OST waits' "$d/out" && fail "4: the desktop told after SIGTERM"
 echo "4: SIGTERM before the exec: no second start, nothing told, ended by the signal (143)"
+
+# 5. A session bus that never answers: OST's window, without a restart.
+t=5
+if ! command -v Xvfb > /dev/null; then
+  [ -z "${CI:-}" ] || fail "5: no Xvfb"
+  echo "5: NOT RUN: no Xvfb"
+  rm -rf "$d"; exit 0
+fi
+Xvfb -displayfd 3 -screen 0 1280x800x24 -nolisten tcp 3> "$d/display" > "$d/xvfb.out" 2>&1 &
+screen=$!
+until [ -s "$d/display" ]; do kill -0 "$screen" || fail "5: no Xvfb: $(cat "$d/xvfb.out")"; sleep 0.1; done
+python3 "$(dirname "$0")/../../desktop/packaging/stand_in_bus.py" "$d/silent-bus" silent &
+bus=$!
+until [ -S "$d/silent-bus" ]; do kill -0 "$bus" || fail "5: no stand-in bus"; sleep 0.1; done
+: > "$d/commands"
+start_env="DISPLAY=:$(cat "$d/display") XDG_CURRENT_DESKTOP=GNOME DBUS_SESSION_BUS_ADDRESS=unix:path=$d/silent-bus"
+platform=xcb
+config='tokens_in_keyring = true'
+begun=$(date +%s)
+start "--rc-commands=$d/commands"
+start_env=; platform=; config=
+waitfor 'RC state' "its window's page was there"
+took=$(($(date +%s) - begun))
+grep -q "session bus: it takes connections and doesn't answer" "$d/out" || fail "5: OST didn't notice the silent bus"
+grep -q "the keyring didn't open in" "$d/out" || fail "5: the sign-in's load didn't get to the keyring"
+[ "$(count 'audio device list not back')" = 0 ] || fail "5: the audio devices kept the start waiting"
+quit 5
+kill "$bus" "$screen"
+echo "5: a session bus that never answers: OST's window on a screen after $took s, signed in, no restart"
 rm -rf "$d"

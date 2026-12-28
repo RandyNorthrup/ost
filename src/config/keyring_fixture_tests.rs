@@ -38,7 +38,7 @@ fn keyring(method: &str, args: &str) -> String {
 fn fresh(name: &str) -> (std::sync::MutexGuard<'static, ()>, String, keyring::Entry) {
     let guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     keyring("Reset", "");
-    keyring_store_off_tokio();
+    assert!(keyring_store_off_tokio(None));
     let account = format!("test-{name}-{}", uuid::Uuid::new_v4().simple());
     let entry = keyring::Entry::new(KEYRING_SERVICE, &account).expect("the keyring's store");
     (guard, account, entry)

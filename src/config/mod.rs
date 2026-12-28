@@ -10,6 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use crate::auth::{StoredToken, TokenStore};
 use crate::identity::{AccountIdentity, tenant_id_from_jwt};
@@ -215,7 +216,9 @@ fn open_secret_store() -> Option<Box<dyn SecretStore>> {
     {
         return Some(Box::new(store));
     }
-    keyring_store_off_tokio();
+    if !keyring_store_off_tokio(KEYRING_WAIT.get().copied()) {
+        return Some(Box::new(NotOpen));
+    }
     keyring::Entry::new(KEYRING_SERVICE, &keyring_account())
         .ok()
         .map(|e| Box::new(e) as Box<dyn SecretStore>)
@@ -229,17 +232,121 @@ fn open_secret_store() -> Option<Box<dyn SecretStore>> {
 /// from one of them could wait on itself. Built where no runtime is current,
 /// the connection runs on zbus's own runtime, which each blocking call drives
 /// on the calling thread, as zbus 5's async-io did (TASK-0516).
-fn keyring_store_off_tokio() {
+///
+/// Waits for it, with no limit or for `limit` ([`limit_keyring_wait`]).
+/// Whether it is done, opened or not: keyring's own calls would wait for it
+/// too until then.
+fn keyring_store_off_tokio(limit: Option<Duration>) -> bool {
     static ONCE: std::sync::Once = std::sync::Once::new();
+    static OPENING: Opening = Opening::new();
     ONCE.call_once(|| {
-        let opened = std::thread::Builder::new()
+        let opening = std::thread::Builder::new()
             .name("keyring-open".into())
-            .spawn(|| keyring::Entry::store_status().is_ok())
-            .map(|t| t.join().unwrap_or(false));
-        if !matches!(opened, Ok(true)) {
-            tracing::debug!("the keyring's Secret Service store didn't open");
+            .spawn(|| {
+                let opened = std::panic::catch_unwind(|| keyring::Entry::store_status().is_ok());
+                if !matches!(opened, Ok(true)) {
+                    tracing::debug!("the keyring's Secret Service store didn't open");
+                }
+                OPENING.done();
+            });
+        if opening.is_err() {
+            tracing::debug!("the keyring's Secret Service store didn't open: no thread for it");
+            OPENING.done();
         }
     });
+    OPENING.wait(limit)
+}
+
+/// How long a load or save waits for the keyring's store to open: with no
+/// limit unless [`limit_keyring_wait`] set one.
+static KEYRING_WAIT: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+
+/// The session bus takes connections and doesn't answer (OST asks it as it
+/// starts, TASK-1349). The keyring's store connects to it with no limit, so
+/// a load on the GUI thread would keep the window away for good: from now on
+/// the first load or save that needs the keyring waits `limit`, and the
+/// later ones not at all until the store has opened after all.
+pub fn limit_keyring_wait(limit: Duration) {
+    let _ = KEYRING_WAIT.set(limit);
+}
+
+/// Something that runs once, on a thread of its own, and those who wait for
+/// it.
+struct Opening {
+    now: std::sync::Mutex<OpeningNow>,
+    changed: std::sync::Condvar,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OpeningNow {
+    Running,
+    /// Somebody waited as long as they would: nobody waits again.
+    Overdue,
+    Done,
+}
+
+impl Opening {
+    const fn new() -> Self {
+        Self {
+            now: std::sync::Mutex::new(OpeningNow::Running),
+            changed: std::sync::Condvar::new(),
+        }
+    }
+
+    fn set(&self, to: OpeningNow) {
+        *self.now.lock().unwrap_or_else(|e| e.into_inner()) = to;
+        self.changed.notify_all();
+    }
+
+    fn done(&self) {
+        self.set(OpeningNow::Done);
+    }
+
+    /// Whether it is done: waits for that, with a `limit` only that long and
+    /// only the first time.
+    fn wait(&self, limit: Option<Duration>) -> bool {
+        let now = self.now.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(limit) = limit else {
+            let _done = self
+                .changed
+                .wait_while(now, |n| *n != OpeningNow::Done)
+                .unwrap_or_else(|e| e.into_inner());
+            return true;
+        };
+        let (mut now, _) = self
+            .changed
+            .wait_timeout_while(now, limit, |n| *n == OpeningNow::Running)
+            .unwrap_or_else(|e| e.into_inner());
+        if *now == OpeningNow::Running {
+            *now = OpeningNow::Overdue;
+            self.changed.notify_all();
+            tracing::warn!(
+                "the keyring didn't open in {limit:?}: going on without it until it does"
+            );
+        }
+        *now == OpeningNow::Done
+    }
+}
+
+/// The keyring while its store hasn't opened: it refuses, as a locked one
+/// does. (None would say that there is no keyring, and the sign-in in it
+/// gone.)
+struct NotOpen;
+
+impl NotOpen {
+    const WHY: &str = "it hasn't opened: the session bus doesn't answer";
+}
+
+impl SecretStore for NotOpen {
+    fn get(&self) -> std::result::Result<Option<String>, String> {
+        Err(Self::WHY.into())
+    }
+    fn set(&self, _json: &str) -> std::result::Result<(), String> {
+        Err(Self::WHY.into())
+    }
+    fn delete(&self) -> std::result::Result<(), String> {
+        Err(Self::WHY.into())
+    }
 }
 
 /// This profile's keyring entry, opened on first use: a load or save asks
@@ -2023,6 +2130,51 @@ mod storage_tests {
         assert!(e.to_string().contains("Could not read the keyring"));
         let c = Config::load_from(&path, Some(&broken), true, &account).unwrap();
         assert!(c.refresh_token.is_none());
+    }
+
+    /// TASK-1349: a keyring that hasn't opened (its session bus doesn't
+    /// answer) isn't an empty one: the load fails, a save keeps the file
+    /// naming the keyring, and the sign-in is there once it opens.
+    #[test]
+    fn a_keyring_not_open_yet_keeps_the_sign_in() {
+        let me = work_identity("0d6f6f1e-1111-4a4a-9a9a-000000000001");
+        let (path, account, store, kept) = kept_in_keyring("not-open", Some(me));
+        let e = Config::load_from(&path, Some(&NotOpen), false, &account).unwrap_err();
+        assert!(e.to_string().contains("hasn't opened"), "{e}");
+        kept.save_to(&path, Some(&NotOpen), false, &account)
+            .unwrap();
+        assert!(on_disk_in_keyring(&path));
+        assert!(NotOpen.delete().is_err());
+        memory_set(&account, None);
+        let c = Config::load_from(&path, Some(&store), false, &account).unwrap();
+        assert_eq!(c.refresh_token.as_deref(), Some("refresh-secret"));
+    }
+
+    /// TASK-1349: with a limit the first to ask waits that long, those after
+    /// it not at all, until it is done; without one all wait for that.
+    #[test]
+    fn an_opening_is_waited_for_once() {
+        const SHORT: Duration = Duration::from_millis(300);
+        const LONG: Duration = Duration::from_secs(60);
+        let opening = Opening::new();
+        let begun = std::time::Instant::now();
+        assert!(!opening.wait(Some(SHORT)));
+        assert!(begun.elapsed() >= SHORT);
+        assert!(!opening.wait(Some(LONG)));
+        std::thread::scope(|s| {
+            let waits = s.spawn(|| opening.wait(None));
+            opening.done();
+            assert!(waits.join().unwrap());
+        });
+        assert!(opening.wait(Some(LONG)));
+        // Those who wait at the same time go on together.
+        let opening = Opening::new();
+        std::thread::scope(|s| {
+            let waits = s.spawn(|| opening.wait(Some(LONG)));
+            while !opening.wait(Some(SHORT)) && !waits.is_finished() {}
+            assert!(!waits.join().unwrap());
+        });
+        assert!(begun.elapsed() < LONG);
     }
 
     /// TASK-0458: the config is read from the file and the keyring once,

@@ -20,11 +20,10 @@
 # - so do a start with the session (--autostart) and one with a Teams link;
 # - (these two need python3) the desktop is told, with the log's place, and
 #   the notification outlives OST, however slowly the server answers;
-# - with a session bus that never answers, OST still quits, and a start made
-#   while it waits for the bus runs by itself. (Qt's audio devices come from
-#   PulseAudio for these two. PipeWire's client asks that bus for realtime
-#   priority and waits with no limit, so OST wouldn't get to its window's load:
-#   audio_start.rs, TASK-1202.)
+# - with a session bus that never answers, OST gets to its window's load
+#   without a stop on the way (PipeWire's clients would wait for that bus with
+#   no limit: silent_bus.rs, TASK-1349), still quits, and a start made while it
+#   waits for the bus at the end runs by itself.
 set -eu
 bin=$(command -v "${1:-ost-desktop}") || { echo "::error::no ${1:-ost-desktop}"; exit 1; }
 T=$(mktemp -d)
@@ -37,7 +36,6 @@ printf 'module QtQuick.Dialogs\nFileDialog 6.0 FileDialog.qml\n' > "$T/qml/QtQui
 printf 'import QtQuick\nItem {\n' > "$T/qml/QtQuick/Dialogs/FileDialog.qml"
 link='https://teams.microsoft.com/l/meetup-join/19%3ameeting_loadfailure%40thread.v2/0'
 address="unix:path=$T/no-bus"
-audio=""  # (Qt's own choice; its QT_AUDIO_BACKEND, Qt 6.10 and later, otherwise.)
 # (A start that works as it should ends by itself long before.)
 limit=${OST_LOAD_SECONDS:-120}
 
@@ -54,7 +52,6 @@ ost() {  # ost <name> [args]: a start; its output in <name>.out, its status in <
   env -u DISPLAY -u WAYLAND_DISPLAY HOME="$T" XDG_RUNTIME_DIR="$T/run" XDG_CONFIG_HOME="$T/config" \
     XDG_STATE_HOME="$T/state" XDG_CACHE_HOME="$T/cache" XDG_DATA_HOME="$T/data" BROWSER=/bin/true \
     OST_NO_KEYRING=1 DBUS_SESSION_BUS_ADDRESS="$address" QML_IMPORT_PATH="$T/qml" \
-    ${audio:+QT_AUDIO_BACKEND=$audio} \
     QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 \
     timeout -k 5 "$limit" "$bin" "$@" > "$T/$name.out" 2>&1 || rc=$?
   echo "$rc" > "$T/$name.status"
@@ -111,7 +108,6 @@ echo "== the desktop is told, once, and the notification stays"
 # that failed before that isn't the one about the damaged install.
 after_load() { sed -n "/Main.qml didn't load/,\$p" "$T/waiting.out"; }
 start_bus silent-bus silent
-audio=pulseaudio
 ost waiting &
 waiting=$!
 until grep -q "Main.qml didn't load" "$T/waiting.out" 2>/dev/null && [ -z "$(find "$T/run" -type s)" ]; do
@@ -119,9 +115,15 @@ until grep -q "Main.qml didn't load" "$T/waiting.out" 2>/dev/null && [ -z "$(fin
   sleep 0.1
 done
 [ -n "$(after_load)" ] || fail "a start whose session bus never answers: it never got to its window's load"
+grep -q "session bus: it takes connections and doesn't answer" "$T/waiting.out" || fail "a start whose session bus never answers: OST didn't notice"
+if grep -q "audio device list not back" "$T/waiting.out"; then
+  fail "a start whose session bus never answers: the audio devices kept it waiting"
+fi
 if after_load | grep -q "notification failed"; then
   fail "a start whose session bus never answers: kept the single-instance socket while it waited"
 fi
+# (With no bus to ask: the silent one would keep it until the other is gone.)
+address="unix:path=$T/no-bus"
 ost meanwhile
 wait "$waiting"
 quit_with_7 waiting "a start whose session bus never answers"
