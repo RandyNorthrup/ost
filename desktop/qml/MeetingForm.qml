@@ -746,6 +746,13 @@ Item {
         return JSON.stringify([sent, r.unit, r.days, SeriesKept.choiceKey(r.choice)])
     }
     readonly property bool recurrenceEdited: existing && recurrenceKey(recurrence) !== recurrenceAtLoad
+    /// The start or end is another one than the form opened with.
+    readonly property bool timesEdited: existing && (startAt.getTime() !== atLoad.start || endAt.getTime() !== atLoad.end)
+    /// A save that makes the series' own changed meetings match it again,
+    /// which Outlook asks about first: a new repeat, or another time for the
+    /// whole series on Outlook's page (Teams 26334, slot tl2; a new title
+    /// asks nothing; TASK-1201). This and all following events never ask.
+    readonly property bool resetsSeries: existing && isSeries && (recurrenceEdited ? scope !== "following" : timesEdited && scope === "series" && outlookPage)
     /// The attendees, title, times and place as the form opened them.
     property string attendeesAtLoad: ""
     property var atLoad: ({})
@@ -1405,7 +1412,7 @@ Item {
             rooms: (placesListed || outlookPage) && roomsKnown ? places.filter(p => p.room).map(p => p.address) : null,
             bodyHtml: bodyHtml(),
             bodyChanged: bodyHtml() !== bodyAtLoad, detailsKnown: detailsKnown,
-            timesChanged: existing && (startAt.getTime() !== atLoad.start || endAt.getTime() !== atLoad.end),
+            timesChanged: timesEdited,
             recurrenceChanged: recurrenceEdited,
             recurrenceKept: SeriesKept.flags(recurrence, recurrenceEdited).recurrenceKept,
             recurrenceRangeSet: SeriesKept.flags(recurrence, recurrenceEdited).recurrenceRangeSet,
@@ -1438,9 +1445,8 @@ Item {
     function primaryAction() {
         if (primaryKind === "join") { if (event.join_url) root.join(); return }
         if (!primaryEnabled) return
-        // A new repeat for a series asks first (Outlook's "Edit series");
-        // this and all following events are sent as they are.
-        if (existing && isSeries && recurrenceEdited && scope !== "following") { editSeriesDialog.open(); return }
+        // (Outlook's "Edit series": Save or Cancel first.)
+        if (resetsSeries) { editSeriesDialog.open(); return }
         sendNow()
     }
     function sendNow() {
@@ -5960,8 +5966,8 @@ Item {
         }
     }
 
-    // Send with a new repeat for a series: Outlook's "Edit series" (Save,
-    // Cancel; measured on winpc 2026-11-23).
+    // Send with a new repeat or another time for a series (resetsSeries):
+    // Outlook's "Edit series" (Save, Cancel; measured on winpc 2026-11-23).
     Popup {
         id: editSeriesDialog
         property int asker: 0
