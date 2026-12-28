@@ -1184,8 +1184,7 @@ struct LayerKeysWatch : QObject
         const LayerShell *ls = surface ? layer_shell() : nullptr;
         if (ls)
             ls->setKeyboardInteractivity(surface, m); // 2 OnDemand, 0 None
-        if (auto *w = qobject_cast<QWindow *>(target))
-            w->requestUpdate();
+        commit_with_a_frame(qobject_cast<QWindow *>(target));
     }
     bool eventFilter(QObject *o, QEvent *e) override
     {
