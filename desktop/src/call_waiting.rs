@@ -2016,7 +2016,7 @@ mod tests {
         let taken = event.find("&& consent_elsewhere(").unwrap();
         for handler in [
             "slot.consult_tag.as_deref() == Some(tag.as_str())",
-            ".is_left_call_event(",
+            "call_replacement::is_left_event(",
             "slot.preheat.as_mut().filter(",
             ".lobby_return",
             ".held_main",
