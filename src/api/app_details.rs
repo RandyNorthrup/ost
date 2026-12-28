@@ -2557,10 +2557,13 @@ pub struct PermissionApp {
     pub permissions: Vec<DevicePermission>,
 }
 
-/// The apps Settings ▸ App permissions lists, by Teams' rule (worker
-/// `installedAppsPermissions`): your installed apps that ask for device
-/// permissions, the ones installed in your teams, and any app whose
-/// permissions you changed; by name, 100 at most.
+/// The apps Settings ▸ App permissions lists, by Teams' rule (Teams 26334's
+/// worker resolver `installedAppsPermissions`, TASK-0678): your installed
+/// apps that ask for device permissions; then the apps of the teams your
+/// list shows (`team_threads`; Teams' `getFavoriteTeamIds`), whatever their
+/// state, with the definition their entitlements' answer carries (one
+/// without isn't looked up); then any other app whose permissions you
+/// changed. The first 100 of them, by name.
 pub async fn permission_apps(
     client: &TeamsClient,
     team_threads: &[String],
@@ -2571,53 +2574,67 @@ pub async fn permission_apps(
         .iter()
         .filter_map(|d| Some((d.get("id")?.as_str()?.to_lowercase(), d)))
         .collect();
+    // (From the catalog, else fetched: an app uploaded for your org isn't
+    // in it.)
+    let definition_of = async |id: &str| match by_id.get(id) {
+        Some(d) => Some((*d).clone()),
+        None => definition(client, id).await.ok(),
+    };
     let mut ids: Vec<String> = entitlements(client)
         .await
         .unwrap_or_default()
         .into_keys()
         .collect();
-    // Your teams' apps, whatever their state (Teams lists suggested ones
-    // too), with the definitions their reply carries.
-    let mut team_defs: HashMap<String, serde_json::Value> = HashMap::new();
-    for (id, d) in super::store_content::teams_entitled_definitions(client, team_threads)
-        .await
-        .unwrap_or_default()
-    {
-        ids.push(id.clone());
-        if d.is_object() {
-            team_defs.insert(id, d);
+    ids.sort();
+    let mut found: Vec<(String, serde_json::Value)> = Vec::new();
+    for id in ids {
+        if let Some(d) = definition_of(&id).await {
+            found.push((id, d));
         }
     }
-    ids.extend(changed.iter().map(|c| c.to_lowercase()));
-    ids.sort();
-    ids.dedup();
-    let mut out = Vec::new();
-    for id in ids {
-        let def = match by_id
-            .get(&id)
-            .map(|d| (*d).clone())
-            .or_else(|| team_defs.get(&id).cloned())
-        {
-            Some(d) => d,
-            None => match definition(client, &id).await {
-                Ok(d) => d,
-                Err(_) => continue,
-            },
-        };
+    found.extend(
+        super::store_content::teams_entitled_definitions(client, team_threads)
+            .await
+            .unwrap_or_default(),
+    );
+    let mut out = permission_list(found);
+    for id in changed.iter().map(|c| c.to_lowercase()) {
+        if out.iter().any(|a| a.id == id) {
+            continue;
+        }
+        if let Some(d) = definition_of(&id).await {
+            out.extend(permission_list([(id, d)]));
+        }
+    }
+    out.truncate(100);
+    out.sort_by_key(|a| a.name.to_lowercase());
+    Ok(out)
+}
+
+/// The apps of `defs` (id, definition) that ask for device permissions, in
+/// order, each once: a later definition of one takes the earlier's place, as
+/// in Teams' map.
+fn permission_list(
+    defs: impl IntoIterator<Item = (String, serde_json::Value)>,
+) -> Vec<PermissionApp> {
+    let mut out: Vec<PermissionApp> = Vec::new();
+    for (id, def) in defs {
         let permissions = device_permissions(&def);
         if permissions.is_empty() {
             continue;
         }
-        out.push(PermissionApp {
+        let app = PermissionApp {
             id,
             name: str_at(&def, "name").to_string(),
             icon: super::tabs::https_only(str_at(&def, "largeImageUrl")),
             permissions,
-        });
+        };
+        match out.iter_mut().find(|a| a.id == app.id) {
+            Some(a) => *a = app,
+            None => out.push(app),
+        }
     }
-    out.sort_by_key(|a| a.name.to_lowercase());
-    out.truncate(100);
-    Ok(out)
+    out
 }
 
 /// Whether Teams turns an app's device permissions on by default (ECS
@@ -2634,6 +2651,29 @@ pub fn device_permissions_preapproved(app_id: &str) -> bool {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod device_permission_tests {
     use super::*;
+
+    #[test]
+    fn each_app_once_the_later_definition_in_the_earlier_place() {
+        let d = |name: &str, perms: &[&str]| {
+            (
+                name[..1].to_lowercase(),
+                serde_json::json!({ "name": name, "devicePermissions": perms }),
+            )
+        };
+        let got = permission_list([
+            d("Avatars", &["media"]),
+            d("Bulletins", &[]),
+            d("Copilot", &["notifications"]),
+            d("Avatars of the team", &["media", "notifications"]),
+            d("Copilot without any", &[]),
+        ]);
+        assert_eq!(
+            got.iter()
+                .map(|a| (a.name.as_str(), a.permissions.len()))
+                .collect::<Vec<_>>(),
+            [("Avatars of the team", 2), ("Copilot", 1)]
+        );
+    }
 
     #[test]
     fn listed_as_teams_lists_them() {

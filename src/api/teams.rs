@@ -234,7 +234,7 @@ pub struct ListTeam {
     pub team_type: u64,
     /// The team picture's ETag (it changes with the picture).
     pub picture_etag: String,
-    /// Pinned to the top of your list (Teams' isFavorite).
+    /// Shown in your list (Teams' isFavorite: Hide on a team takes it away).
     pub favorite: bool,
     /// Members may add and remove apps (teamSettings, and
     /// teamGuestSettings for guests).

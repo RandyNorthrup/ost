@@ -79,6 +79,7 @@
 ["%1 and %2 were invited to the meeting.", "messaging:kamffwoum", "messaging:kamffwoum", ["<0>", "<1>"]],
 ["%1 and %2 were removed from the chat.", "messaging:k30qn5jeo", "messaging:k30qn5jeo", ["<0>", "otherTargets"]],
 ["%1 and %2 were removed from the chat.", "messaging:k60k3ka6p", "messaging:k60k3ka6p", ["<0>", "<1>"]],
+["%1 app device permissions panel", "", "extensibility:k62m3baif", ["appName"]],
 ["%1 apps", "", "extensibility:k8m3ktpln", ["num"]],
 ["%1 asked you to join a meeting", "activity:k90mmdqye", "activity:k90mmdqye", ["displayName"]],
 ["%1 at %2", "", "meetingRecap:k291n0gor", ["topic", "startTime"]],

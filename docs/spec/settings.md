@@ -246,10 +246,20 @@ really resizing the window to 1000 x 800 (the same rows), then the width emulate
   (14/20) at 129.3 over its subtitle (12/16, light: "Always" for Notifications, "Only when app
   is open and in view" for the others), a switch at 698.7 with no On/Off label; then "Note:
   Permission updates will be applied the next time you open or refresh this app."
+- Each expander is an accordion of its own (Teams 26334's settings app, read 2026-12-28), so
+  several stay open. Its header is a button, "<app> app device permissions panel", expanded or
+  collapsed; an app without a picture, or with one that can't be loaded, has the 20 px Apps icon
+  in its place. A switch is named by its title and subtitle ("Location, Only when app is open and
+  in view"). An app Teams preapproves (ECS `autoApprovedDevicePermissionApps`) says so over its
+  permissions, 10 under the header and 50 over them, until each has a choice of your own: "This
+  app has permissions enabled by default for your convenience. Adjust these permissions at any
+  time. Learn more" (12/16).
 - The apps (worker resolver `installedAppsPermissions`): your installed apps (aggregated
-  entitlements) that ask for device permissions, every app in your teams' entitlements
-  (whatever its state, so suggested ones like ScrumGenius show), and any app whose permissions
-  were changed; by name, 100 at most. On OST Test 1 that is the same 22 apps Teams lists.
+  entitlements) that ask for device permissions; then every app in the entitlements of the teams
+  your list shows (whatever its state, so suggested ones like ScrumGenius show; a team you hid
+  doesn't count, and an entitlement without a definition is left out); then any app whose
+  permissions were changed. The first 100, by name. On OST Test 1 that is the same 22 apps Teams
+  lists.
 - The switches stay on the device (Teams made no request when one was flipped).
 
 ## Recognition (seen 2026-11-13, built 2026-11-15)

@@ -11,6 +11,7 @@ import com.ost.desktop
 import "settings_rows.mjs" as SettingsRows
 import "settings_tabs.mjs" as SettingsTabs
 import "window_cards.mjs" as WindowCards
+import "key_press.mjs" as KeyPress
 
 // Settings (Ctrl+,), laid out as Teams desktop's (measured on winpc
 // 2026-11-10; the pane's width on testpc1 2026-12-11, TASK-0669):
@@ -239,11 +240,13 @@ Rectangle {
     }
     function findBoxForTest() { return find }
     function appPermsForTest() { return { n: (appPerms.data_.apps || []).length, names: (appPerms.data_.apps || []).map(a => a.name), loading: !!appPerms.data_.loading } }
-    function openAppPermForTest(name) { const a = (appPerms.data_.apps || []).find(x => x.name === name); appPerms.open = a ? a.id : "" }
+    function openAppPermForTest(name) { const a = (appPerms.data_.apps || []).find(x => x.name === name); appPerms.open = a ? ({ [a.id]: true }) : ({}) }
     onPageChanged: {
         subPage = ""
         if (page === "accounts") otherAccounts = JSON.parse(Backends.core.otherAccountsJson())
-        if (page === "apppermissions") Backends.appHost.loadPermissionApps(JSON.stringify((Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []).map(t => t.thread_id).filter(t => !!t)))
+        appPerms.open = ({})
+        // (Teams' getFavoriteTeamIds: the teams your list shows; a hidden team's apps don't count.)
+        if (page === "apppermissions") Backends.appHost.loadPermissionApps(JSON.stringify((Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []).filter(t => t.favorite).map(t => t.thread_id).filter(t => !!t)))
     }
     // (Teams unmounts Settings when you leave it: Find in Settings starts
     // empty next time.)
@@ -3110,7 +3113,8 @@ Rectangle {
                     width: parent.width; height: 36
                     SettingsParts.Toggle {
                         x: 8; anchors.verticalCenter: parent.verticalCenter
-                            on: ddvPage.st.enabled === true
+                        stateLabel: false
+                        on: ddvPage.st.enabled === true
                         usable: root.orgPolicy.feedback !== false
                         accessibleName: qsTr("Enable data viewing")
                         onToggled: v => Backends.core.setDdvEnabled(v)
@@ -5595,7 +5599,8 @@ Rectangle {
                                     Text { anchors.verticalCenter: parent.verticalCenter; text: dayCol.modelData.enabled ? qsTr("Available") : qsTr("Unavailable"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                                     SettingsParts.Toggle {
                                         anchors.verticalCenter: parent.verticalCenter
-                                                            on: dayCol.modelData.enabled
+                                        stateLabel: false
+                                        on: dayCol.modelData.enabled
                                         accessibleName: qsTr("%1 availability").arg(dayCol.modelData.day)
                                         onToggled: v => { const l = JSON.parse(JSON.stringify(fuCard.hours)); l[dayCol.index].enabled = v; if (v && !l[dayCol.index].timeSlots.length) l[dayCol.index].timeSlots = [{ start: 540, end: 1020 }]; fuCard.saveHours(l) }
                                     }
@@ -5775,8 +5780,10 @@ Rectangle {
                 id: appPerms
                 visible: root.page === "apppermissions"
                 readonly property var data_: Backends.appHost.permissionAppsJson ? JSON.parse(Backends.appHost.permissionAppsJson) : ({ apps: [] })
-                property string open: ""
+                /// The apps that are open, by id: each is an accordion of its own, as Teams'.
+                property var open: ({})
                 property int rev: 0
+                function flip(id) { const o = Object.assign({}, open); if (o[id]) delete o[id]; else o[id] = true; open = o }
                 width: parent ? parent.width : 790
                 height: 64.7 + permList.height + 10
                 radius: 8; color: "transparent"
@@ -5802,33 +5809,67 @@ Rectangle {
                             id: permAppRow
                             required property var modelData
                             required property int index
-                            readonly property bool expanded: appPerms.open === modelData.id
+                            readonly property bool expanded: !!appPerms.open[modelData.id]
                             width: permList.width
-                            height: expanded ? 94.6 + permCol.height + 2.5 + 13 : 65.33
+                            height: expanded ? permCol.y + permCol.height + 2.5 + 13 : 65.33
+                            /// A permission is on only because Teams turns this app's on (none of your own yet).
+                            readonly property bool preapproved: {
+                                appPerms.rev
+                                const own = expanded && modelData.preapproved ? JSON.parse(Backends.settings.setting("appDevicePermissions") || "{}")[modelData.id] || {} : null
+                                return !!own && modelData.permissions.some(p => own[p.kind] === undefined)
+                            }
                             Rectangle {
                                 visible: permAppRow.index > 0
                                 x: 18.6; y: -5.3; width: parent.width - 37.2; height: root.th.tableBorder
-                                color: root.th.pick("#EBEBEB", "#3D3D3D", "#000000")
+                                color: root.th.pick("#F0F0F0", "#3D3D3D", "#000000")
                             }
+                            // Teams' accordion header: a button named "<app> app device
+                            // permissions panel", expanded or collapsed; Tab reaches it,
+                            // Enter and Space turn it (TASK-0678).
                             Item {
+                                id: permHead
                                 width: parent.width; height: 65.33
+                                function flip() { appPerms.flip(permAppRow.modelData.id) }
+                                activeFocusOnTab: true
+                                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) permHead.flip() }
+                                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) permHead.flip() }
+                                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) permHead.flip() }
+                                Rectangle { visible: permHead.activeFocus; anchors.fill: parent; anchors.margins: 2; radius: 4; color: "transparent"; border.width: 2; border.color: root.th.focusRing(null) }
                                 Image {
+                                    id: permIcon
                                     x: 18.6; y: 16.6; width: 32; height: 32
                                     source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(permAppRow.modelData.icon || "") }
                                     sourceSize: Qt.size(64, 64); fillMode: Image.PreserveAspectFit; asynchronous: true
+                                    // (Teams' Apps icon where the app has no picture, or it can't be read.)
+                                    FluentIcon { visible: !permAppRow.modelData.icon || permIcon.status === Image.Error; anchors.centerIn: parent; size: 20; name: "apps-20"; color: root.th.text }
                                     Rectangle { anchors.fill: parent; radius: 6; color: "transparent"; border.width: 0.67; border.color: root.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
                                 }
                                 Text { x: 68.6; y: 22.6; width: parent.width - 68.6 - 60; elide: Text.ElideRight; textFormat: Text.PlainText; text: permAppRow.modelData.name; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
                                 FluentIcon { x: parent.width - 34.6; y: 22.6; size: 20; name: permAppRow.expanded ? "chevron-up-20" : "chevron-down-20"; color: root.th.textStrong }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: appPerms.open = permAppRow.expanded ? "" : permAppRow.modelData.id }
+                                TapHandler { onTapped: permHead.flip() }
                                 Accessible.role: Accessible.Button
-                                Accessible.name: qsTr("App permissions for %1").arg(permAppRow.modelData.name)
+                                // (aria-expanded, which Qt's Accessible lacks, is spoken here.)
+                                Accessible.name: (permAppRow.expanded ? qsTr("%1, expanded") : qsTr("%1, collapsed")).arg(qsTr("%1 app device permissions panel").arg(permAppRow.modelData.name))
+                                Accessible.onPressAction: permHead.flip()
+                            }
+                            // (Teams' preapproved apps: 10 over the text, 20 under it, then
+                            // the 30 that lie over the permissions of every app.)
+                            Text {
+                                id: permPre
+                                visible: permAppRow.preapproved
+                                x: 58.6; y: 75.3; width: parent.width - 58.6 - 40
+                                wrapMode: Text.Wrap; textFormat: Text.RichText
+                                text: "<style>a { color: " + root.th.brandLink + "; text-decoration: none; }</style>" + qsTr("This app has permissions enabled by default for your convenience. Adjust these permissions at any time. <0>%1</0>").arg(qsTr("Learn more")).replace("<0>", "<a href=\"https://go.microsoft.com/fwlink/?linkid=2166702&clcid=0x409\">").replace("</0>", "</a>")
+                                font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                                color: root.th.text
+                                onLinkActivated: l => Backends.core.openExternal(l)
+                                HoverHandler { cursorShape: permPre.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                             }
                             Column {
                                 id: permCol
                                 visible: permAppRow.expanded
-                                x: 58.6; y: 94.6; width: parent.width - 58.6 - 40
+                                x: 58.6; y: permAppRow.preapproved ? permPre.y + permPre.height + 50 : 94.6; width: parent.width - 58.6 - 40
                                 Repeater {
                                     model: permAppRow.expanded ? permAppRow.modelData.permissions : []
                                     Item {
@@ -5845,8 +5886,9 @@ Rectangle {
                                         Text { id: permSub; visible: !!permRow.modelData.subtitle; x: 70.7; y: permTitle.height + 2.5; width: permRow.textWidth; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: permRow.modelData.subtitle; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.ExtraLight; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.text }
                                         SettingsParts.Toggle {
                                             x: parent.width - 49.9; y: 9.3
-                                                                    on: { appPerms.rev; return Backends.appHost.appPermission(permAppRow.modelData.id, permRow.modelData.kind) }
-                                            accessibleName: qsTr("%1 for %2").arg(permRow.modelData.title).arg(permAppRow.modelData.name)
+                                            stateLabel: false
+                                            on: { appPerms.rev; return Backends.appHost.appPermission(permAppRow.modelData.id, permRow.modelData.kind) }
+                                            accessibleName: [permRow.modelData.title, permRow.modelData.subtitle].filter(t => t).join(", ")
                                             onToggled: v => { Backends.appHost.setAppPermission(permAppRow.modelData.id, permRow.modelData.kind, v); appPerms.rev++ }
                                         }
                                     }

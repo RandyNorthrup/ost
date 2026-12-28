@@ -113,7 +113,6 @@
 "Animals"		EmojiPicker.qml:38 OutlookFormPane.qml:118	
 "Annotation is available when you share your screen"		SharingControlBar.qml:226	
 "Anyone with the link can also access this Loop component"		LoopAccessPopover.qml:88	
-"App permissions for %1"		SettingsView.qml:4763	
 "Are you sure you want to delete the <0>%1</0> channel? All conversations will be deleted."		ChannelMenu.qml:318	
 "Ask a question"		EventStagePreview.qml:131	
 "Ask me about call quality after calls"		SettingsView.qml:2397	

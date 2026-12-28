@@ -654,6 +654,7 @@ async fn app_permissions_list_your_apps_that_ask_for_devices() {
         json!({"value": {"userEntitlements": {"p": [
             {"id": "CAT-A", "state": "Installed"},
             {"id": "cat-b", "state": "Installed"},
+            {"id": "uploaded", "state": "Installed"},
         ]}}}),
     );
     server.json(
@@ -661,17 +662,17 @@ async fn app_permissions_list_your_apps_that_ask_for_devices() {
         &format!("{MT}/beta/teams/apps/aggregatedEntitlements"),
         200,
         json!({"value": {
-            "teamsEntitlements": {"19:team@thread.tacv2": [{"id": "team-app"}, {"id": "fetched"}]},
+            "teamsEntitlements": {"19:team@thread.tacv2": [{"id": "team-app", "state": "NotInstalled"}, {"id": "no-definition"}]},
             "definitions": {"team-app": {"id": "team-app", "name": "Zeta team app",
                 "largeImageUrl": "https://res.cdn.office.net/z.png", "devicePermissions": ["notifications", "midi"]}},
         }}),
     );
-    // Apps outside the catalog and your teams' answer: their own definitions.
+    // An app of yours outside the catalog: its own definition.
     let defs = format!("{MT}/beta/users/apps/batchedDefinitions");
     server.on("POST", &defs, |req| match req.json()[0].as_str() {
-        Some("fetched") => Reply::json(
+        Some("uploaded") => Reply::json(
             200,
-            json!({"value": [{"id": "fetched", "name": "beta fetched", "devicePermissions": ["OpenExternal"]}]}),
+            json!({"value": [{"id": "uploaded", "name": "beta uploaded", "devicePermissions": ["OpenExternal"]}]}),
         ),
         _ => Reply::status(500),
     });
@@ -690,7 +691,7 @@ async fn app_permissions_list_your_apps_that_ask_for_devices() {
         rows,
         [
             ("cat-a", "Alpha"),
-            ("fetched", "beta fetched"),
+            ("uploaded", "beta uploaded"),
             ("cat-c", "Gamma"),
             ("team-app", "Zeta team app"),
         ]
@@ -714,6 +715,45 @@ async fn app_permissions_list_your_apps_that_ask_for_devices() {
     let asked: Vec<serde_json::Value> =
         server.requests_to(&defs).iter().map(|r| r.json()).collect();
     assert!(asked.contains(&json!(["changed-gone"])));
+    // A team's app without a definition in its teams' answer isn't: Teams leaves it out.
+    assert!(!asked.contains(&json!(["no-definition"])));
+}
+
+/// Teams takes the first hundred as they come and only then sorts them.
+#[tokio::test]
+async fn app_permissions_are_the_first_hundred_then_by_name() {
+    let server = MockServer::start();
+    let client = sign_in(&server);
+    catalog_pages(&server);
+    server.json(
+        "POST",
+        &format!("{MT}/beta/users/apps/aggregatedEntitlements"),
+        200,
+        json!({"value": {"userEntitlements": {}}}),
+    );
+    // Named backwards: the hundred and first would be first by name.
+    let ids: Vec<String> = (0..101).map(|n| format!("app-{n:03}")).collect();
+    let definitions: serde_json::Map<String, serde_json::Value> = ids
+        .iter()
+        .enumerate()
+        .map(|(n, id)| {
+            let d = json!({"id": id, "name": format!("App {:03}", 100 - n), "devicePermissions": ["media"]});
+            (id.clone(), d)
+        })
+        .collect();
+    let entitled: Vec<_> = ids.iter().map(|id| json!({ "id": id })).collect();
+    server.json(
+        "POST",
+        &format!("{MT}/beta/teams/apps/aggregatedEntitlements"),
+        200,
+        json!({"value": {"teamsEntitlements": {"19:team@thread.tacv2": entitled}, "definitions": definitions}}),
+    );
+    let got = permission_apps(&client, &["19:team@thread.tacv2".to_string()], &[])
+        .await
+        .unwrap();
+    assert_eq!(got.len(), 100);
+    assert_eq!(got[0].name, "App 001");
+    assert_eq!(got[99].name, "App 100");
 }
 
 #[tokio::test]
