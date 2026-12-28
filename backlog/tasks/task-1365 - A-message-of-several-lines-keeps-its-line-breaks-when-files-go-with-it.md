@@ -1,10 +1,10 @@
 ---
 id: TASK-1365
 title: A message of several lines keeps its line breaks when files go with it
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-28T00:27:00Z'
-updated_date: '2026-12-28T01:35:00Z'
+updated_date: '2026-12-28T10:43:00Z'
 labels:
   - bug
   - compose
@@ -27,5 +27,14 @@ Older than TASK-1030, the same in the released versions. TASK-1074 was this faul
 <!-- AC:BEGIN -->
 - [ ] #1 A message of three lines with a file arrives in Teams with its three lines, from a chat's box and from a chat's own window; looked at in Teams on a test account
 - [ ] #2 The same with a delivery option set
-- [ ] #3 A test of the HTML sent for a text of several lines with files, red without the fix; a text of one line goes as before
+- [x] #3 A test of the HTML sent for a text of several lines with files, red without the fix; a text of one line goes as before
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far (#1266): 2026-12-28, #3. api::files::send_with_files and send_with_files_marked write the text with outbox::plain_html, as the same text without files is: a <br> for each line end. A text of one line goes as before. A chat's own window and a message with a delivery option use the same two functions.
+Test: a_text_of_several_lines_keeps_them_with_files (src/api/files_net_tests.rs), red without the fix.
+
+Open: #1 and #2, the look in Teams on a test account.
+<!-- SECTION:NOTES:END -->

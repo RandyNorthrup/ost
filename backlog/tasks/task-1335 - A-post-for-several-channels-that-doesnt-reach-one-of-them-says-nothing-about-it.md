@@ -3,9 +3,10 @@ id: TASK-1335
 title: >-
   A post for several channels that doesn't reach one of them says nothing about
   it
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-27T17:53:00Z'
+updated_date: '2026-12-28T10:43:00Z'
 labels:
   - desktop
   - channels
@@ -23,7 +24,30 @@ What Teams shows then hasn't been seen: to read in its code, since it's hard to 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 What Teams shows for a post that didn't reach every channel is in the notes, with where it was read
-- [ ] #2 OST says which channels a post didn't reach, as Teams does
-- [ ] #3 A test with an answer that names a failed channel is red without the fix
+- [x] #1 What Teams shows for a post that didn't reach every channel is in the notes, with where it was read
+- [x] #2 OST says which channels a post didn't reach, as Teams does
+- [x] #3 A test with an answer that names a failed channel is red without the fix
+- [ ] #4 The line, its list of channels, Retry and Cancel are looked at beside Teams with a post that misses a channel
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+What Teams 26334 does, read in its code on 2026-12-28 (not seen live, it is hard to bring about):
+- The answers to a new post for several channels, to its edit, and to a post that is given other channels later all have failedChannelIds, the channels by id, each with its HTTP status (shared worker, module 93789; the jobs MessageCreateCrossPostJob, MessageEditCrossPostJob, MessageConvertToCrossPostJob). Teams keeps it with your own copy of the post, on this device.
+- That copy says "Failed to post in N channels.", an edit's "Failed to edit to N channels.", on its name line where a refused delete says so. Hovering it lists the channels by team under "Failed to post in" (page chunks 70380, module 957894, and 299105, module 652084).
+- The post's row of actions then has "Retry post in N channels" and "Cancel post in N channels" (an edit: "Retry for", "Cancel for") instead of its usual ones. Retry shows only when one of the statuses is 408, 409, 412, 429 or 500.
+- Retry of a post is POST users/me/crossposts/{id} without a body, its answer read the same way; Retry of an edit saves the post again to all of its channels. Meanwhile nothing is said. Cancel only takes the words away.
+
+Built so far (#1266): 2026-12-28, #1 to #3.
+- src/api/cross_post.rs keeps what each answer names, by the cross-post's id, in one state file of the account's (missed-channels). It goes at sign-out and when another account signs in; an answer that comes after that isn't kept.
+- MissedChannels.qml and MissedChannelsButtons.qml show it in a channel's posts and in a post's own view.
+
+Two differences from Teams, in the spec too: the channels are in a tooltip, not a popover; the post's replies line stays where it is, because hiding the way to the replies helps nobody.
+
+Not built: a delete that doesn't reach every channel. Teams has "Delete it from all channels" for such posts, which OST doesn't offer.
+
+Tests: src/api/cross_post_tests.rs (an answer that names a channel for a post, an edit and a retry; the list after a restart, a sign-out and a late answer), desktop/tests/tst_missed_channels.qml, and the sign-out's test, which now compares what is held by name. Each of the drills turned its own tests red.
+
+Open: the look beside Teams (#4). The words, the buttons and the requests come from its code.
+<!-- SECTION:NOTES:END -->

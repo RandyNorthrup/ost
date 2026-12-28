@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@close-out-agent'
 created_date: '2026-12-27T17:49:00Z'
-updated_date: '2026-12-28T02:18:00Z'
+updated_date: '2026-12-28T10:43:00Z'
 labels:
   - desktop
   - channels
@@ -46,4 +46,9 @@ First to find out: whether Teams' own composer lets a person put a Loop componen
 <!-- SECTION:NOTES:BEGIN -->
 Built so far (#1219): 2026-12-28, #1: post_body adds the banner picture's id after the pasted pictures' and the files' previews', each once. Test: a_banners_picture_joins_the_posts_others (no pasted picture, two, and two with a file; each posted and scheduled). 0.6.11 replaces the list too (read in its code, not run). What a recipient saw without the references wasn't tested.
 #2 is open, and with it its half of #3.
+
+Built so far (#1266): 2026-12-28, for #2 as far as the code of Teams 26334 tells (read, not seen live): Teams adds the banner's card to those the post already has. It takes the place of an earlier banner card, else it goes at the end, and readers find it by its type, not by its place. post_body (src/api/outbox.rs) set the banner's card alone, so a Loop component's card and an app's link card were lost; now they go along.
+Test: a_banners_card_joins_the_posts_others, red without the fix.
+
+Open: #2's look. Whether Teams' box offers a Loop component in an announcement wasn't found in its code; if it doesn't, OST has to say so before sending. #3 closes with it.
 <!-- SECTION:NOTES:END -->
