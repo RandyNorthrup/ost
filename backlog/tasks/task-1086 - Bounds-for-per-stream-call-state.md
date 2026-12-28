@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-24T09:35:00Z'
-updated_date: '2026-12-27T23:27:00Z'
+updated_date: '2026-12-28T02:18:00Z'
 labels:
   - calls
   - security
@@ -37,4 +37,12 @@ Some state a call keeps per media stream or per data channel peer has no fixed u
 - #1: open until every kind of per-stream and per-peer state is listed with its bound.
 - #2: tests for these bounds are in 0.6.10: a_line_keeps_what_teams_lets_anyone_type, a_new_line_takes_the_place_of_an_ended_one, a_live_rows_strings_are_kept_up_to_a_length, a_certificate_list_is_taken_up_to_the_limit_and_refused_past_it, a_peers_streams_up_to_the_limit_are_read_and_ours_goes_on, one_stream_more_than_the_limit_ends_the_channel. Not yet checked for wall-clock waits.
 - #3: open. 0.6.10 changed no fuzz target.
+
+Built so far (#1213): the part shipped in 0.6.10, ported to main.
+
+- The same bounds as above, and the certificate check in a call: the fingerprint in the call's setup alone decides, OpenSSL no longer builds a chain whose result was ignored.
+- Captions and transcript take in new text once a frame at most; a closed transcript pane is neither written nor read.
+- Tests on main 65f3c5324 together with #1211: teams-cli 5133 passed, ost-desktop 1612, ost-vfx 156, none failed. CI, CodeQL and Coverage passed at dc4df39e4.
+- Red drills, both as predicted: live rows never counted as the other side's turn words_say_whether_a_1_1_calls_other_side_sent_them red; a certificate limit of 8 KB doesn't compile.
+- Not tried in a live call on main. #1, #2 and #3 stay open for the reasons above.
 <!-- SECTION:NOTES:END -->
