@@ -3,11 +3,11 @@ id: TASK-1325
 title: >-
   Flatpak: screen sharing, the camera and the global call keys have no portal
   once the sign-in was read
-status: In Progress
+status: Done
 assignee:
   - '@ci-agent'
 created_date: '2026-12-27T16:58:00Z'
-updated_date: '2026-12-27T17:43:00Z'
+updated_date: '2026-12-28T11:44:00Z'
 labels:
   - desktop
   - flatpak
@@ -26,7 +26,7 @@ In OST's Flatpak the sign-in is sealed with the desktop's Secret portal. portal_
 <!-- AC:BEGIN -->
 - [x] #1 A portal call made after the secret was read is answered (test on a private bus, red without the fix)
 - [x] #2 No other place in OST makes a message-bus connection on a runtime that ends; the places looked at are listed
-- [ ] #3 Live in the Flatpak, signed in with the Secret portal: a camera list and a screen share reach the desktop's portal
+- [x] #3 Live in the Flatpak, signed in with the Secret portal: a camera list and a screen share reach the desktop's portal
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -42,5 +42,18 @@ All others are in tests.
 
 The command line's runtime (src/main.rs) lives as long as the program.
 
-Built so far: the Secret portal is asked on a connection of its own, closed after the answer (config/portal_secret.rs). Test: the secret is read from a stand-in portal on a private bus, then the Camera portal is asked in the same process, as OST does. With the old call put back it's red: no answer from the Camera portal within 10 s. A small program with zbus alone shows the same: a call on a connection whose runtime is gone ends with "the socket reader task was cancelled". #3, the look at the Flatpak, is open.
+Built so far: the Secret portal is asked on a connection of its own, closed after the answer (config/portal_secret.rs). Test: the secret is read from a stand-in portal on a private bus, then the Camera portal is asked in the same process, as OST does. With the old call put back it's red: no answer from the Camera portal within 10 s. A small program with zbus alone shows the same: a call on a connection whose runtime is gone ends with "the socket reader task was cancelled".
+
+Seen in the Flatpak (2026-12-28), on a private session bus with a stand-in for the desktop's portals, the sign-in sealed with its Secret portal:
+- The released 0.6.9 Flatpak lost its call keys at every start with a sealed sign-in (two starts, no request reached the portal); with a sign-in that wasn't sealed they were bound.
+- A test build without the fix, which can be driven, lost the camera list and the screen share too: neither reached the portal.
+- The same test build with the fix (#3): after the secret was read the call keys were bound, the camera was asked for and granted, and a share asked in a meeting reached the portal. No picture was sent: the stand-in has none to give and cancels the share.
+Not looked at: a real desktop's portal.
+The fix is in 0.6.12.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The Secret portal is asked on a connection of its own, so a sealed sign-in no longer takes screen sharing, the camera and the call keys outside OST's window from the Flatpak. In 0.6.12.
+<!-- SECTION:FINAL_SUMMARY:END -->
