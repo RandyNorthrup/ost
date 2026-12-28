@@ -2325,8 +2325,8 @@ mod tests {
     // TASK-1200: a consent change tagged for another call (one answered
     // while this one is still in the slot, such as a transfer's
     // replacement) is kept for that call: the call here isn't gated by it,
-    // and the other takes it once stored. Without a tag on either side, the
-    // call here takes it as before.
+    // and the other takes it once stored. So it is when the call here has no
+    // tag: its own updates have none either. One without a tag is taken here.
     #[test]
     fn another_calls_consent_change_is_kept_for_it_not_taken_here() {
         // A in the slot (tag a1b2c3d4e5f6); B being answered (bbbbbbbbbbbb).
@@ -2367,16 +2367,29 @@ mod tests {
             ..Default::default()
         };
         assert!(super::super::consent_event(&mut slot, None, &json, &asks).is_some());
-        // No tag on the call here: taken here, as before.
+        // No tag on the call here: B's is still B's. Taken here, B's mic and
+        // camera went on unasked, and this call was shut for a recording
+        // that isn't its own.
         let mut slot = CallSlot {
             active: Some(invited(false).tagged_for_tests(None)),
             ..Default::default()
         };
         assert!(
             super::super::consent_event(&mut slot, Some("bbbbbbbbbbbb".into()), &json, &asks)
-                .is_some()
+                .is_none(),
+            "a call without a tag took another call's consent"
         );
-        assert!(slot.early_consent.is_empty());
+        let a = slot.active.as_ref().unwrap();
+        assert!(!a.recording_consent_required() && !a.mic_muted_for_tests());
+        let mut b = invited(false).tagged_for_tests(Some("bbbbbbbbbbbb"));
+        super::super::adopt_early_consent(&mut slot, &mut b);
+        assert!(
+            b.recording_consent_required(),
+            "B never heard of its consent"
+        );
+        // Its own have no tag: it's asked by them.
+        assert!(super::super::consent_event(&mut slot, None, &json, &asks).is_some());
+        assert!(consent_blocks(&slot));
     }
 
     // TASK-1200: a camera or share the window hears of only after the
