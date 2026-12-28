@@ -540,6 +540,17 @@ fn what_changed_elsewhere_is_never_overwritten() {
             };
             assert_eq!(failed_json(), row.to_string(), "{kind:?} {how}");
             assert!(!path.exists(), "{kind:?} {how}: told once");
+            // (Cancel beside a dropped delete takes it off, an edit's stays;
+            // TASK-1253.)
+            if kind == Kind::Edit || how == "no time" {
+                forget_failed_delete(id);
+                let row = if kind == Kind::Edit {
+                    row
+                } else {
+                    serde_json::json!({})
+                };
+                assert_eq!(failed_json(), row.to_string(), "{kind:?} {how}: Cancel");
+            }
             // (A new attempt takes the row's failure off.)
             end(begin(pressed_on(Kind::Delete, id, &before)));
             assert_eq!(failed_json(), "{}");

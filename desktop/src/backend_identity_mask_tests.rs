@@ -1604,6 +1604,7 @@ const NO_PEOPLE_SIGNALS: &[&str] = &[
     "compose_copilot_update",
     "content_inking",
     "ctrl_pressed",
+    "delete_canceled",
     "delete_failed",
     "draft_arrived",
     "drive_upload_progress",

@@ -1945,6 +1945,14 @@ pub(crate) fn failed_json() -> String {
     serde_json::Value::Object(failed).to_string()
 }
 
+/// Cancel beside a kept delete that was dropped (TASK-1253): its row no
+/// longer says so. An edit's stays.
+pub(crate) fn forget_failed_delete(message: &str) {
+    lock()
+        .failed
+        .retain(|((_, m), kind)| m != message || *kind != Kind::Delete);
+}
+
 /// Keep a scheduled message's cancel, in place of one of the same message
 /// (memory only; [`flush`]).
 pub(crate) fn keep_cancel(p: Pending) {

@@ -436,6 +436,7 @@ fn main() {
         "qml/SeeMoreRules.qml",
         "qml/SeeMoreLink.qml",
         "qml/UndoDeleteButton.qml",
+        "qml/DeleteFailedButtons.qml",
         "qml/DeleteFailedNotice.qml",
         "qml/MissedChannels.qml",
         "qml/MissedChannelsButtons.qml",

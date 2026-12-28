@@ -112,6 +112,13 @@ Item {
     /// the view that asked (Teams' useMessageDelete, chats and channels).
     property var deletesAsked: Object.create(null)
     function deleteAsked(id) { root.deletesAsked[id] = true; root.clearDeleteFailed(id) }
+    /// Cancel beside a refused delete (TASK-1253): the message stays as it
+    /// was, and no view says any longer that its delete failed. Nothing is
+    /// asked of the service, as in Teams.
+    function cancelDelete(id) {
+        Backends.chat.cancelDelete(id)
+        root.announce(qsTr("Canceled delete", "messaging:k5gm7ra0u"))
+    }
     signal announce(string text)
     onAnnounce: text => root.Accessible.announce(text)
     onDeleteRequested: id => root.deleteAsked(id)
@@ -126,6 +133,7 @@ Item {
             delete root.deletesAsked[id]
             root.announce(qsTr("Message deletion failed. Please try again", "messaging:k6wgd5o3n"))
         }
+        function onDeleteCanceled(id) { root.clearDeleteFailed(id) }
     }
     function replyWithQuote(m) { root.quoteRequested(m) }
     /// Quick views ▸ Discover's cards: their ··· adds "Don't show …"
