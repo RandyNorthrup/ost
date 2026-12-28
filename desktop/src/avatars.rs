@@ -131,6 +131,10 @@ pub fn socket() -> String {
     .clone()
 }
 
+/// Tests: how often the server has asked for the camera's next request.
+#[cfg(test)]
+static ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 async fn serve(stream: tokio::net::TcpStream, path: &str) -> anyhow::Result<()> {
     use futures::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::Message;
@@ -147,6 +151,8 @@ async fn serve(stream: tokio::net::TcpStream, path: &str) -> anyhow::Result<()> 
         let mut after = 0u64;
         let mut lip_sync = false;
         loop {
+            #[cfg(test)]
+            ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let r = tokio::task::spawn_blocking(move || {
                 ost_vfx::avatar::next_request(after, Duration::from_millis(500))
             })

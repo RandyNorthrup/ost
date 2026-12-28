@@ -875,6 +875,10 @@ fn answer_to(sent: u64, b: &[u8]) -> Option<ost_vfx::filter::Frame> {
     })
 }
 
+/// Tests: how often the server has asked for the camera's next frame.
+#[cfg(test)]
+static ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 async fn serve_filter_page(stream: tokio::net::TcpStream, path: &str) -> anyhow::Result<()> {
     use futures::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::Message;
@@ -888,6 +892,8 @@ async fn serve_filter_page(stream: tokio::net::TcpStream, path: &str) -> anyhow:
     let (mut ws, _busy) = crate::loopback_ws::accept(stream, path, origin_ok, &FILTER_BUSY).await?;
     let mut after = 0u64;
     loop {
+        #[cfg(test)]
+        ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // The page is heard while no frame comes too: once it's gone the
         // next one can connect, and an answer it sends late is still used.
         let mut next = tokio::task::spawn_blocking(move || {

@@ -12,8 +12,21 @@ use tokio_tungstenite::tungstenite::{Error, Message};
 /// The filters app's origin in these tests.
 const APP: &str = "https://filters.example";
 
-/// The socket takes one page at a time: so do the tests that connect one.
-static ONE_PAGE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// The socket takes one page at a time: so do the tests that connect one,
+/// each once the page of the test before is gone.
+async fn one_page() -> tokio::sync::MutexGuard<'static, ()> {
+    static ONE_PAGE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let one = ONE_PAGE.lock().await;
+    let end = std::time::Instant::now() + Duration::from_secs(10);
+    while FILTER_BUSY.load(std::sync::atomic::Ordering::SeqCst) {
+        assert!(
+            std::time::Instant::now() < end,
+            "the last test's page still has the socket"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    one
+}
 
 #[tokio::test]
 async fn only_the_secret_path_is_served() {
@@ -34,7 +47,7 @@ async fn only_the_secret_path_is_served() {
 /// sequence; the page's answer replaces the next camera frame.
 #[tokio::test]
 async fn frames_go_to_the_page_and_come_back_processed() {
-    let _one = ONE_PAGE.lock().await;
+    let _one = one_page().await;
     // (A size no other test uses: the filter path is the process's.)
     let (w, h) = (6u32, 4u32);
     let n = ost_vfx::yuv420_len(w, h).unwrap();
@@ -107,7 +120,7 @@ async fn frames_go_to_the_page_and_come_back_processed() {
 /// connection, and there is only one.
 #[tokio::test]
 async fn a_page_gone_between_frames_frees_the_socket() {
-    let _one = ONE_PAGE.lock().await;
+    let _one = one_page().await;
     let url = filter_socket_for(APP);
     let connect = async |what: &str| {
         let end = std::time::Instant::now() + Duration::from_secs(10);
@@ -132,4 +145,23 @@ async fn a_page_gone_between_frames_frees_the_socket() {
         let _ = again.close(None).await;
     }
     ost_vfx::filter::set_active(false);
+}
+
+/// With the filter off, asking for the camera's next frame doesn't wait: the
+/// server rests between two askings, or it takes about a processor core for
+/// as long as the page is there.
+#[tokio::test]
+async fn the_server_rests_while_the_filter_is_off() {
+    let _one = one_page().await;
+    ost_vfx::filter::set_active(false);
+    let mut ws = crate::loopback_ws::connect_as(&filter_socket_for(APP), APP)
+        .await
+        .unwrap();
+    let asked = || ASKED.load(std::sync::atomic::Ordering::Relaxed);
+    let before = asked();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let n = asked() - before;
+    // (Ten with the rest, thousands without.)
+    assert!((1..=40).contains(&n), "asked {n} times in a second");
+    let _ = ws.close(None).await;
 }
