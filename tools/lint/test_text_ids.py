@@ -90,6 +90,67 @@ class Tree(unittest.TestCase):
         self.assertIn('"Leave"', out)
         self.assertNotIn("pears", out)
 
+    def test_a_rust_text_behind_a_variable_is_read_where_its_written(self):
+        self.put("qml/A.qml", 'Text { text: qsTr("Join") }')
+        cases = {
+            # (file, source): the texts it must name
+            "failed_actions.rs": (
+                '/// ("Couldn\'t …")\nfn action() { match x { A => "Couldn\'t add it",'
+                ' B => {\n "Couldn\'t drop it" } } }\n'
+                "fn told(action: &str) { tr(action) }",
+                ["Couldn't add it", "Couldn't drop it"],
+            ),
+            "settings_search.rs": (
+                'e(T("One"), F("Two %1", P1), P("Three", "Four"), I("Five", "calling:k5"));\nfn text() { tr(s) }',
+                ["Five", "Four", "One", "Three", "Two %1"],
+            ),
+            "autosuggest.rs": ('d(("Six", "autosuggest:k6"),);\ntr_id(d.heading.0, d.heading.1)', ["Six"]),
+            "b.rs": (
+                'tr(match (a, b) { (true, "x") => { "Seven" } _ => "Eight (8)" }); tr(if a { "Nine" } else { "Ten" });'
+                ' failed_actions::told(\n "Eleven", e)',
+                ["Eight (8)", "Eleven", "Nine", "Seven", "Ten"],
+            ),
+        }
+        for name, (src, texts) in cases.items():
+            self.put(f"src/{name}", src)
+            code, out = self.run_it()
+            self.assertEqual(code, 1, name)
+            named = [x.split(": ", 1)[1].split("\t")[0] for x in out.splitlines() if "\t" in x]
+            self.assertEqual(sorted(map(json.loads, named)), texts, name)
+            self.assertNotIn("variable", out, name)
+            self.put(f"src/{name}", "")
+
+    def test_a_variable_nobody_can_follow_fails_with_its_place(self):
+        self.put("qml/A.qml", 'Text { text: qsTr("Join") }')
+        self.put("src/a.rs", "fn tr(s: &str) {}\n// tr(comment)\nfn a(line: &str) { tr(line) }\n")
+        code, out = self.run_it()
+        self.assertEqual(code, 1)
+        self.assertIn("a.rs:3: tr() gets a variable", out)
+        self.assertEqual(out.count("gets a variable"), 1)
+        # (In a test file it shows nothing to anybody.)
+        self.put("src/a.rs", "")
+        self.put("src/a_tests.rs", "fn a(line: &str) { tr(line) }")
+        self.assertEqual(self.run_it()[0], 0)
+
+    def test_quotes_and_brackets_that_are_no_texts_dont_mislead(self):
+        self.put("qml/A.qml", 'Text { text: qsTr("Join") }')
+        self.put(
+            "src/a.rs",
+            "fn a() { tr(match c { '\"' => \"One\", // it's a \"quote\n"
+            " ')' | '\\'' | '\\\\' => \"Two )\", /* ( \" */ _ => \"Three\" }); tr(x) }",
+        )
+        code, out = self.run_it()
+        self.assertEqual(code, 1)
+        for text in ('"One"', '"Two )"', '"Three"', "a.rs:2: tr() gets a variable"):
+            self.assertIn(text, out)
+        self.assertEqual(out.count("gets a variable"), 1)
+        # What can't be read is named with its place, not a crash.
+        for bad in ('tr(r"One")', 'tr(if a { r#"a "b" c"# } else { "Two" })', 'tr(if a { "Two" '):
+            self.put("src/a.rs", f"\nfn a() {{ {bad} }}")
+            code, out = self.run_it()
+            self.assertEqual(code, 1, bad)
+            self.assertIn("a.rs:2: tr() gets a variable (or a raw string)", out, bad)
+
     def test_a_new_text_cant_take_a_known_ones_place(self):
         self.known(("Leave", ""))
         self.put("qml/A.qml", 'Text { text: qsTr("Leave") }')

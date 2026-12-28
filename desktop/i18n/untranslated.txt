@@ -124,6 +124,23 @@
 "Blur options"		EffectTile.qml:127	
 "Couldn't load this background, so your video is still off. Please try again."		StyleMyRoomView.qml:176	
 "Beige"		OutlookNewCategory.qml:45	
+"Couldn't accept the message request"		failed_actions.rs:258	
+"Couldn't add the contact"		failed_actions.rs:251	
+"Couldn't add the contact to favorites"		failed_actions.rs:244	
+"Couldn't add the contact to speed dial"		failed_actions.rs:246	
+"Couldn't add the contact to the category"		failed_actions.rs:252	
+"Couldn't add the file to favorites"		failed_actions.rs:266	
+"Couldn't add your reaction"		failed_actions.rs:205	
+"Couldn't block the contact"		failed_actions.rs:248	
+"Couldn't block the message request"		failed_actions.rs:257	
+"Couldn't cancel the scheduled message"		failed_actions.rs:259	
+"Couldn't change the contact"		failed_actions.rs:254	
+"Couldn't change the files"		failed_actions.rs:265	
+"Couldn't create the folder"		failed_actions.rs:262	
+"Couldn't delete the contact"		failed_actions.rs:243	
+"Couldn't delete the file"		failed_actions.rs:264	
+"Couldn't delete the files for good"		failed_actions.rs:269	
+"Couldn't hide the chat"		failed_actions.rs:174	
 "Bike"		CalendarView.qml:267	
 "Books"		CalendarView.qml:266	
 "Bronze"		OutlookNewCategory.qml:36	
@@ -184,15 +201,34 @@
 "Couldn't load events."		EventsView.qml:1394	
 "Couldn't load the meeting options."		EventsView.qml:515	
 "Couldn't load this profile."		ProfileCard.qml:680	
+"Couldn't mark the chat as read"		failed_actions.rs:172	
+"Couldn't mark the chat as unread"		failed_actions.rs:171	
+"Couldn't mark the message as unread"		failed_actions.rs:173	
+"Couldn't mute the chat"		failed_actions.rs:255	
 "Couldn't open the event."		EventsView.qml:251 EventsView.qml:485 EventsView.qml:493	
 "Couldn't post your review"		backend.rs:20810	
 "Couldn't publish the event."		EventsView.qml:4263	
+"Couldn't remove the contact"		failed_actions.rs:250	
+"Couldn't remove the contact from favorites"		failed_actions.rs:245	
+"Couldn't remove the contact from speed dial"		failed_actions.rs:247	
+"Couldn't remove the contact from the category"		failed_actions.rs:253	
+"Couldn't remove the file from favorites"		failed_actions.rs:267	
+"Couldn't remove your reaction"		failed_actions.rs:207	
+"Couldn't rename the chat"		failed_actions.rs:49	
 "Couldn't report the review"		backend.rs:20775	
+"Couldn't restore the files"		failed_actions.rs:268	
+"Couldn't save the contact"		failed_actions.rs:242	
 "Couldn't save your setting. Try again."		SettingsView.qml:4991	
+"Couldn't schedule the message. It's back in its box."		backend_chat.rs:10621	
+"Couldn't send the message with files"		backend_chat.rs:3658	
 "Couldn't send the picture: %1"		backend.rs:26500	
 "Couldn't share to Outlook."		ShareToOutlookDialog.qml:38	
 "Couldn't start the call: %1"		backend.rs:10133	
+"Couldn't unblock the contact"		failed_actions.rs:249	
+"Couldn't unhide the chat"		failed_actions.rs:175	
+"Couldn't unmute the chat"		failed_actions.rs:256	
 "Couldn't update the link settings. Please try again."		CloudAttach.qml:69	
+"Couldn't upload the files"		failed_actions.rs:260	
 "Couldn't upload the picture: %1"		backend.rs:18048	
 "Create a team from %1"		CreateTeamPage.qml:237	
 "Create new folder"		OutlookUploadTo.qml:199 OutlookUploadTo.qml:203	

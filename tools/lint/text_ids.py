@@ -14,8 +14,11 @@ fails for each one in neither list, with where it is used. A text is its
 English and its second argument: qsTr("Join") and qsTr("Join", "calling:k1")
 are two. One whose second argument is "reply:..." takes its wording from
 Teams' answer and needs no list, nor does one that only a Rust test file
-(..._tests.rs) holds. Rust texts that reach tr() through a variable aren't
-seen, as l10n.py doesn't see them.
+(..._tests.rs) holds.
+
+A Rust text can reach tr() through a variable, written somewhere else. l10n.py
+reads those where they are written (its RUST_LATER). A tr() of a variable it
+can't follow fails too, or its texts would stay English unseen.
 
 The texts missing when this check began are named one by one in
 tools/lint/text-ids-baseline.txt. It may only shrink: a new text can't take
@@ -100,6 +103,7 @@ def main(argv=None):
     if not found:
         print("text_ids: no text read at all", file=sys.stderr)
         return 1
+    blind = [place for place in l10n.rust_blind() if not TEST_PLACE.search(place)]
     new, gone = judge(found, listed, baseline)
     if args.update and gone:
         with open(BASELINE, "w", encoding="utf-8") as f:
@@ -111,6 +115,12 @@ def main(argv=None):
             print(f"  {line_of(k)}")
     for k in new:
         print(f"{' '.join(found[k][:3])}: {line_of(k)}", file=sys.stderr)
+    for place in blind:
+        print(
+            f"{place}: tr() gets a variable (or a raw string) here, so its texts can't be checked."
+            " Name in l10n.py's RUST_LATER how this file writes them, or write a plain string.",
+            file=sys.stderr,
+        )
     if new:
         print(
             f"text_ids: {len(new)} text(s) in neither desktop/i18n/ids.json nor untranslated.txt, so English in every"
@@ -118,6 +128,7 @@ def main(argv=None):
             " Teams doesn't: a line in untranslated.txt, the text and its place as above.",
             file=sys.stderr,
         )
+    if new or blind:
         return 1
     print(f"text_ids: {len(found)} texts, none newly in neither list ({len(set(baseline)) - len(gone)} known)")
     return 0

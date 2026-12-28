@@ -327,8 +327,104 @@ def rust_unescape(text):
     return _RUST_ESC.sub(one, text)
 
 
+# Rust: tr("…") / tr_n("…", n) / tr_id("…", "ns:key") / tr_id_n("…", "ns:key", n),
+# and failed_actions::told("…"), which translates what it's given.
+_RUST_LIT = r'"((?:[^"\\]|\\.)*)"'
+_RUST_TR = re.compile(r"\b(?:tr(?:_n|_id|_id_n|_id_counts)?|failed_actions::told)\(")
+_RUST_ARGS = re.compile(r"\s*" + _RUST_LIT + r"(?:\s*,\s*" + r'"([^"]*)")?')
+# What a match or an if gives: `=> "…"`, `=> { "…"`, `{ "…" }`.
+_RUST_VALUE = re.compile(r"(?:=>\s*\{?|\{)\s*" + _RUST_LIT)
+
+# Texts written in one place and given to tr() in another, through a variable:
+# by the file that holds them, how they are written there (the text, then the
+# string id where it names one). text_ids.py fails for a tr() of a variable in
+# a file that isn't here.
+RUST_LATER = {
+    # Refused::action and told(): "The action, as the line starts".
+    "failed_actions.rs": [r'"(Couldn\'t (?:[^"\\]|\\.)*)"'],
+    # The index's Text: T(text), F(text, argument), I(text, id), P(work, personal).
+    "settings_search.rs": [
+        r"\b[TF]\(\s*" + _RUST_LIT,
+        r"\bI\(\s*" + _RUST_LIT + r'\s*,\s*"([^"]*)"',
+        r"\bP\(\s*" + _RUST_LIT,
+        r"\bP\(\s*" + _RUST_LIT.replace("((?:", "(?:(?:") + r"\s*,\s*" + _RUST_LIT,
+    ],
+    # A search domain's heading: (text, id).
+    "autosuggest.rs": [r"\(\s*" + _RUST_LIT + r'\s*,\s*"(autosuggest:[^"]*)"\s*,?\s*\)'],
+}
+# tr() itself, handed on under another path.
+RUST_WRAPPERS = {"backend.rs": ("source",)}
+
+
+def rust_sources():
+    """OST's Rust files without their inline tests: (name, text)."""
+    for root in RUST:
+        for d, _, files in os.walk(root):
+            for f in files:
+                if f.endswith(".rs"):
+                    src = open(os.path.join(d, f), encoding="utf-8").read()
+                    cut = src.find("#[cfg(test)]\nmod tests")
+                    yield f, src[:cut] if cut >= 0 else src
+
+
+# What may hold a bracket or a quote of its own: a raw string, a string, a
+# character, a comment.
+_RUST_SKIP = re.compile(r'''r(#*)".*?"\1|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\[^']+|\\')'|//[^\n]*|/\*.*?\*/''', re.S)
+
+
+def _rust_argument(src, a):
+    """The source from `a`, just behind a call's bracket, to the bracket's end.
+    None if it has no end or holds a raw string (whose text isn't read here)."""
+    depth, i = 1, a
+    while i < len(src):
+        m = _RUST_SKIP.match(src, i)
+        if m:
+            if m.group().startswith("r"):
+                return None
+            i = m.end()
+            continue
+        depth += (src[i] in "([{") - (src[i] in ")]}")
+        if not depth:
+            return src[a:i]
+        i += 1
+    return None
+
+
+def rust_texts(name, src):
+    """The texts a Rust file gives to tr(): ([(text, second argument, where)],
+    [where a tr() gets something whose texts can't be named here])."""
+    # (Comments quote texts too. Blanked, so that every place stays the same.)
+    code = re.sub(r"(?m)^[ \t]*//.*$", lambda m: " " * len(m.group()), src)
+    out, blind = [], []
+    for m in _RUST_TR.finditer(code):
+        if re.search(r"\bfn\s+$", code[max(0, m.start() - 20) : m.start()]):
+            continue
+        lit = _RUST_ARGS.match(code, m.end())
+        if lit:
+            out.append((rust_unescape(lit.group(1)), lit.group(2) or "", m.start()))
+            continue
+        arg = _rust_argument(code, m.end())
+        if arg is None:
+            blind.append(m.start())
+            continue
+        inline = [v for v in _RUST_VALUE.finditer(arg) if arg.lstrip().startswith(("match ", "if "))]
+        if inline:
+            out += [(rust_unescape(v.group(1)), "", m.end() + v.start(1)) for v in inline]
+        elif name not in RUST_LATER and arg.split(",")[0].strip() not in RUST_WRAPPERS.get(name, ()):
+            blind.append(m.start())
+    for pat in RUST_LATER.get(name, ()):
+        for m in re.finditer(pat, code):
+            out.append((rust_unescape(m.group(1)), (m.group(2) if m.re.groups > 1 else "") or "", m.start(1)))
+    return out, blind
+
+
+def rust_blind():
+    """The tr() calls whose texts rust_texts can't name: [file:line]."""
+    return [f"{f}:{src.count(chr(10), 0, a) + 1}" for f, src in rust_sources() for a in rust_texts(f, src)[1]]
+
+
 def qml_strings():
-    """qsTr calls in OST's QML: {(source, disambiguation): [file:line]}."""
+    """The texts of OST's QML and Rust: {(source, disambiguation): [file:line]}."""
     found = collections.defaultdict(list)
     for f in sorted(os.listdir(QML)):
         if not f.endswith(".qml"):
@@ -349,21 +445,9 @@ def qml_strings():
                 if i + 4 < len(toks) and toks[i + 3][1] == "," and toks[i + 4][0] == "str":
                     dis = toks[i + 4][1]
                 found[(toks[i + 2][1], dis)].append(f"{f}:{src.count(chr(10), 0, a) + 1}")
-    # Rust: tr("…") / tr_n("…", n) / tr_id("…", "ns:key") / tr_id_n("…", "ns:key", n)
-    pat = re.compile(r'\btr(?:_n|_id|_id_n|_id_counts)?\(\s*"((?:[^"\\]|\\.)*)"(?:\s*,\s*"([^"]*)")?')
-    for root in RUST:
-        for d, _, files in os.walk(root):
-            for f in files:
-                if not f.endswith(".rs"):
-                    continue
-                src = open(os.path.join(d, f), encoding="utf-8").read()
-                # not the tests' strings
-                cut = src.find("#[cfg(test)]\nmod tests")
-                if cut >= 0:
-                    src = src[:cut]
-                for m in pat.finditer(src):
-                    s = rust_unescape(m.group(1))
-                    found[(s, m.group(2) or "")].append(f"{f}:{src.count(chr(10), 0, m.start()) + 1}")
+    for f, src in rust_sources():
+        for s, dis, a in rust_texts(f, src)[0]:
+            found[(s, dis)].append(f"{f}:{src.count(chr(10), 0, a) + 1}")
     return found
 
 
