@@ -339,20 +339,21 @@ async fn serve_on(
         if began.elapsed() >= pace.most {
             gap = pace.first;
         }
-        // Until there is a bus again: it was there, so it's coming back.
+        // Until there is a bus again, if it's gone too: it was there, so it's
+        // coming back.
         let bus = loop {
             tokio::time::sleep(gap).await;
             gap = (gap * 2).min(pace.most);
+            if !connection.is_closed() {
+                break connection.clone();
+            }
             match portal.get().await {
                 Ok(bus) => break bus,
                 Err(e) => tracing::debug!("global call keys: no session bus: {e}"),
             }
         };
         portal_back(&bus, back).await;
-        if bus.unique_name() == connection.unique_name() && !connection.is_closed() {
-            // Another portal than the one this connection was named to.
-            portal.portal_is_new().await;
-        }
+        // (It names OST to the portal that is there now.)
         connection = portal.get().await.context("the session bus")?;
     }
 }

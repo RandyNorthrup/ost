@@ -79,6 +79,26 @@ async fn ost_is_named_to_a_portal_that_comes_later() {
     assert_eq!(now.unique_name(), early.unique_name());
 }
 
+/// The desktop's portal alone was restarted (an update does that): the new
+/// one is told whose the connection is, or it would refuse OST for the rest
+/// of the run.
+#[tokio::test]
+#[cfg_attr(
+    not(ost_coverage),
+    ignore = "needs dbus-daemon and Python's D-Bus bindings (the Coverage job's fixtures)"
+)]
+async fn ost_is_named_to_a_restarted_portal() {
+    let mut bus = Bus::start().await;
+    let portal = bus.portal_bus();
+    camera_asked(&portal).await.expect("before the restart");
+    let old = portal.get().await.unwrap();
+    bus.stop_portal().await;
+    bus.start_portal().await;
+    camera_asked(&portal).await.expect("the new portal");
+    let now = portal.get().await.unwrap();
+    assert_eq!(now.unique_name(), old.unique_name());
+}
+
 /// Whoever asks first may do so on a runtime that ends right after it, as
 /// the sign-in's Secret portal did (TASK-1325).
 #[tokio::test]
@@ -90,16 +110,22 @@ async fn the_connection_outlives_the_runtime_that_asked_first() {
     let bus = Bus::start().await;
     let portal = bus.portal_bus();
     let first = portal.clone();
-    std::thread::spawn(move || {
+    let made = std::thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .unwrap();
-        rt.block_on(first.get()).expect("the first connection");
+        rt.block_on(first.get()).expect("the first connection")
     })
     .join()
     .unwrap();
     camera_asked(&portal).await.expect("on another runtime");
+    let now = portal.get().await.unwrap();
+    assert_eq!(
+        now.unique_name(),
+        made.unique_name(),
+        "still open for whoever holds it"
+    );
 }
 
 /// Two callers that ask first at the same moment each make a runtime: one

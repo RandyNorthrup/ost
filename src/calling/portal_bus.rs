@@ -14,7 +14,7 @@
 use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::Duration;
 
-use ashpd::zbus;
+use ashpd::zbus::{self, names::OwnedUniqueName};
 
 use crate::message_bus::{Connect, session};
 
@@ -66,8 +66,9 @@ struct Inner {
 
 struct Kept {
     bus: zbus::Connection,
-    /// The portal knows whose it is, or never will.
-    named: bool,
+    /// The portal (its own name on the bus) that knows whose this is, or
+    /// never will: a restarted one is another, which knows no connection.
+    named_to: Option<OwnedUniqueName>,
 }
 
 impl PortalBus {
@@ -88,13 +89,6 @@ impl PortalBus {
         made.await
             .unwrap_or_else(|e| Err(std::io::Error::other(e).into()))
     }
-
-    /// A new portal took the old one's place: it knows no connection yet.
-    pub(super) async fn portal_is_new(&self) {
-        if let Some(kept) = self.0.kept.lock().await.as_mut() {
-            kept.named = false;
-        }
-    }
 }
 
 impl Inner {
@@ -104,11 +98,14 @@ impl Inner {
             Some(kept) => kept,
             None => Kept {
                 bus: (self.connect)().await?,
-                named: false,
+                named_to: None,
             },
         };
-        if !kept.named {
-            kept.named = name(&kept.bus).await;
+        let there = portal_on(&kept.bus).await;
+        if there.is_none() || there != kept.named_to {
+            name(&kept.bus).await;
+            // (Naming starts a portal that wasn't there.)
+            kept.named_to = portal_on(&kept.bus).await;
         }
         let bus = kept.bus.clone();
         *slot = Some(kept);
@@ -142,44 +139,27 @@ pub(super) fn portal_bus() -> PortalBus {
 /// call, so no request may come before this. A refusal (an older portal
 /// without the registry, one that knows the connection) is logged and
 /// otherwise ignored; a Flatpak or Snap is named by its sandbox, so there is
-/// nothing to do. False when no portal is there: the next request asks
-/// again.
-async fn name(bus: &zbus::Connection) -> bool {
+/// nothing to do.
+async fn name(bus: &zbus::Connection) {
     if ashpd::is_sandboxed() {
-        return true;
+        return;
     }
     let Ok(id) = ashpd::AppID::try_from(APP_ID) else {
-        return true;
+        return;
     };
     let register = ashpd::register_host_app_with_connection(bus.clone(), id);
     match tokio::time::timeout(REGISTER_TIMEOUT, register).await {
-        Ok(Ok(())) => {
-            tracing::info!("named to the desktop portal as {APP_ID}");
-            true
-        }
-        Ok(Err(e)) => {
-            tracing::info!("the desktop portal's host registry: {e}");
-            is_there(bus).await
-        }
-        Err(_) => {
-            tracing::info!("the desktop portal's host registry didn't answer");
-            true
-        }
+        Ok(Ok(())) => tracing::info!("named to the desktop portal as {APP_ID}"),
+        Ok(Err(e)) => tracing::info!("the desktop portal's host registry: {e}"),
+        Err(_) => tracing::info!("the desktop portal's host registry didn't answer"),
     }
 }
 
-/// Whether some portal has the portal's name on `bus`.
-async fn is_there(bus: &zbus::Connection) -> bool {
-    let asked = async {
-        let name = zbus::names::BusName::try_from(PORTAL_NAME)?;
-        zbus::Result::Ok(
-            zbus::fdo::DBusProxy::new(bus)
-                .await?
-                .name_has_owner(name)
-                .await?,
-        )
-    };
-    asked.await.unwrap_or(false)
+/// The portal that is on `bus` now, by its own name there; None without one.
+async fn portal_on(bus: &zbus::Connection) -> Option<OwnedUniqueName> {
+    let name = zbus::names::BusName::try_from(PORTAL_NAME).ok()?;
+    let daemon = zbus::fdo::DBusProxy::new(bus).await.ok()?;
+    daemon.get_name_owner(name).await.ok()
 }
 
 #[cfg(test)]
