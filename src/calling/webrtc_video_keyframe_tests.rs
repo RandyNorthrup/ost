@@ -210,10 +210,41 @@ fn a_relayed_one_to_one_keeps_the_one_to_one_rate() {
     assert!(!SendControl::for_call(true, true).one_to_one);
 }
 
+/// The first picture after our hold (TASK-1220) is a keyframe at once, even
+/// on a line that coalesces and right after a keyframe: that one may have
+/// been dropped on its way when the hold began. A request that waited, or
+/// that comes with the picture, is answered by it, and the window counts
+/// from there again.
+#[test]
+fn the_first_picture_after_our_hold_is_a_keyframe_whatever_the_window() {
+    for (waiting, requested) in [(false, false), (true, false), (false, true), (true, true)] {
+        let t0 = Instant::now();
+        let mut g = KeyframeGate::default();
+        g.made(t0);
+        if waiting {
+            assert_eq!(g.before_encode(true, t0 + ms(50), true), None, "held back");
+        }
+        g.resumed();
+        assert_eq!(
+            g.before_encode(requested, t0 + ms(100), true),
+            Some("request"),
+            "waiting {waiting} requested {requested}"
+        );
+        g.made(t0 + ms(110));
+        assert_eq!(g.before_encode(false, t0 + ms(140), true), None);
+        assert_eq!(g.before_encode(true, t0 + ms(200), true), None);
+        assert_eq!(g.before_encode(false, t0 + ms(620), true), Some("request"));
+    }
+}
+
 /// A sender on a line made as a call makes it, fed 30 fps of a moving
 /// picture; what it sent comes out as access units.
 struct Rig {
     keyframe: Arc<AtomicBool>,
+    /// The call's hold, as the session has it.
+    held: Arc<AtomicBool>,
+    /// What the sender's thread logs.
+    log: crate::test_support::LogLines,
     stop: Arc<AtomicBool>,
     frames: Option<mpsc::Sender<super::super::camera::YuvFrame>>,
     packets: tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
@@ -242,6 +273,9 @@ impl Rig {
         let keyframe = Arc::new(AtomicBool::new(true));
         let stop = Arc::new(AtomicBool::new(false));
         let (k, s) = (keyframe.clone(), stop.clone());
+        let held = Arc::new(AtomicBool::new(false));
+        let control = SendControl::for_call_held(meeting, false, held.clone());
+        let (log_tx, log_rx) = mpsc::channel();
         let cfg = SendConfig {
             fps: 30,
             kbps: 300,
@@ -254,6 +288,8 @@ impl Rig {
             fill,
         };
         let thread = std::thread::spawn(move || {
+            let (lines, _kept) = crate::test_support::log_lines();
+            log_tx.send(lines).unwrap();
             send_loop(
                 rx,
                 RtpOut {
@@ -265,11 +301,13 @@ impl Rig {
                 &s,
                 &k,
                 cfg,
-                Some(SendControl::for_call(meeting, false)),
+                Some(control),
             );
         });
         Self {
             keyframe,
+            held,
+            log: log_rx.recv().unwrap(),
             stop,
             frames: Some(frames),
             line: rig_line,
@@ -312,7 +350,13 @@ impl Rig {
 
     /// Keyframes (access units) sent since the last call.
     fn keyframes(&mut self) -> usize {
-        let mut n = 0;
+        self.units().into_iter().filter(|&key| key).count()
+    }
+
+    /// The access units sent since the last call: whether each is a
+    /// keyframe.
+    fn units(&mut self) -> Vec<bool> {
+        let mut units = Vec::new();
         while let Ok(p) = self.packets.try_recv() {
             let v = VideoPacket {
                 payload: p[12..].to_vec(),
@@ -321,11 +365,24 @@ impl Rig {
                 timestamp: 0,
                 ssrc: 1,
             };
-            if let Output::AccessUnit(_, true) = self.depacketizer.push(&v) {
-                n += 1;
+            if let Output::AccessUnit(_, key) = self.depacketizer.push(&v) {
+                units.push(key);
             }
         }
-        n
+        units
+    }
+
+    /// Feed frames until something comes out (at most 10 s): whether the
+    /// first of it is a keyframe.
+    fn first_unit(&mut self) -> Option<bool> {
+        let end = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < end {
+            self.frame();
+            if let Some(&key) = self.units().first() {
+                return Some(key);
+            }
+        }
+        None
     }
 
     /// Feed frames until `n` keyframes have come out (at most 10 s); how
@@ -362,6 +419,24 @@ fn a_resending_line_makes_no_keyframe_without_a_request_and_one_for_a_request() 
     assert_eq!(rig.keyframes(), 1);
     rig.keyframe.store(true, Ordering::Relaxed);
     assert_eq!(rig.wait_for_keyframes(1), 1);
+}
+
+/// The sender itself goes by it: held right after its first keyframe and
+/// let go as soon as it has seen the hold, well within the window, what it
+/// sends first is a keyframe.
+#[test]
+fn a_sender_let_go_within_the_window_starts_with_a_keyframe() {
+    let mut rig = Rig::new(false, true, None);
+    assert_eq!(rig.first_unit(), Some(true), "the start's");
+    rig.held.store(true, Ordering::Relaxed);
+    let end = Instant::now() + Duration::from_secs(10);
+    while !rig.log.text().contains("our pictures aren't sent") {
+        assert!(Instant::now() < end, "the sender never saw the hold");
+        rig.frame_then(ms(5));
+    }
+    rig.units();
+    rig.held.store(false, Ordering::Relaxed);
+    assert_eq!(rig.first_unit(), Some(true), "after the hold");
 }
 
 #[test]

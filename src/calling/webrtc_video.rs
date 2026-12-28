@@ -3500,6 +3500,16 @@ impl KeyframeGate {
         }
     }
 
+    /// Our hold of the call is over: the next picture is a keyframe,
+    /// however lately the last one was made. That one may have been dropped
+    /// on its way when the hold began (TASK-1220), so its window is over.
+    fn resumed(&mut self) {
+        *self = Self {
+            pending: true,
+            ..Self::default()
+        };
+    }
+
     /// Whether a keyframe is to be made at `now`, `interval` being the
     /// safety interval.
     fn due(&self, now: std::time::Instant, interval: std::time::Duration) -> bool {
@@ -3790,7 +3800,7 @@ fn send_loop(
             continue;
         }
         if std::mem::take(&mut was_held) {
-            keyframe.store(true, Ordering::Relaxed);
+            gate.resumed();
             tracing::info!(ssrc, "call resumed: a keyframe first");
         }
         if f.data.len() < (f.width * f.height * 3 / 2) as usize {
