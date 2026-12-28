@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-21T04:53:00Z'
-updated_date: '2026-12-28T02:33:00Z'
+updated_date: '2026-12-28T06:11:00Z'
 labels:
   - performance
   - chat
@@ -39,4 +39,6 @@ TASK-0917 live check (2026-12-21 04:17 UTC, linuxlt, ost-test1, release builds m
 Collection 2026-12-25: this file was only on compose-backlog-1221 and comes to main as it was there. Not a duplicate: TASK-0917 (main) keeps the newest page and the thread across opens; this task is the next step found in 0917s live check (the conversation, thread and drafts reads that 0917 leaves). Owner: compose.
 
 2026-12-28, open: OST reads a group chat's middle tier tabs only once its thread has a tabs etag, and an open takes the thread as kept while the row's version holds. A tab added from OST itself has the thread read again (covered by a test); one added by someone else shows only if the service moves the version or sends a push, which has not been measured for this kind of tab. A meeting's chat is not affected while Teams' enableAdminPrePinnedTabsInMeetings is on (its default): its middle tier tabs are then read at every open.
+
+2026-12-28, live on testpc2 (#1240 at 345b57c63, see TASK-0917's note of that day): warm opens 2 requests each against 4 on main; cold opens 6 each on both (the first 7, with the drafts), because the start's report of lost pushes left no kept thread to count. #1240 now has the list read once more for that report. #4 stays open: fewer than main on cold opens is to be measured with that, and OST sends more than Teams, which reads the read horizons alone.
 <!-- SECTION:NOTES:END -->
