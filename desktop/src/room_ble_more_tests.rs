@@ -143,3 +143,79 @@ fn the_beacon_advertises_microsofts_data() {
     );
     ad.release();
 }
+
+/// The tries after a lost connection come less often, but not later than a
+/// proximity check waits; once the bus answered a scan, the next loss starts
+/// again with the shortest pause.
+#[test]
+fn a_scan_is_tried_again_soon_after_each_loss() {
+    let (mut pace, start) = (message_bus::Pace::default(), tokio::time::Instant::now());
+    let mut lost = |answered: bool, secs: u64| {
+        let (say, pause) = scan_lost(&mut pace, answered, start + Duration::from_secs(secs));
+        (say, pause.as_secs())
+    };
+    let mut tries = |answered: &[bool], from: u64| -> Vec<(bool, u64)> {
+        (from..).zip(answered).map(|(s, a)| lost(*a, s)).collect()
+    };
+    // No bus: said once.
+    assert_eq!(
+        tries(&[false; 6], 0),
+        [
+            (true, 1),
+            (false, 2),
+            (false, 4),
+            (false, 5),
+            (false, 5),
+            (false, 5)
+        ]
+    );
+    // It was back meanwhile, and lost again a while later.
+    assert_eq!(
+        tries(&[true, false, false, false, false], 100),
+        [(true, 1), (false, 1), (false, 2), (false, 4), (false, 5)]
+    );
+}
+
+/// A scan says whether the bus answered it before the connection was lost.
+#[tokio::test]
+async fn a_scan_knows_whether_the_bus_answered() {
+    let _scans = SCANS_LOCK.lock().await;
+    // A scan task is "running" for a room remote's check.
+    {
+        let mut s = shared();
+        (s.task, s.remote_scans) = (true, s.remote_scans + 1);
+    }
+    let no_bus: message_bus::Connect =
+        Box::new(|| Box::pin(async { Err(zbus::Error::Failure("no bus".into())) }));
+    let mut answered = false;
+    let none = super::super::scan(&no_bus, &mut answered).await;
+    let without = (none.is_err(), answered);
+
+    // The other end answers with an empty object list, then goes away.
+    let bus: message_bus::Connect = Box::new(|| {
+        Box::pin(async {
+            let (ours, other) = message_bus::tests::pair().await;
+            other
+                .object_server()
+                .at("/", zbus::fdo::ObjectManager)
+                .await?;
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                let _ = other.close().await;
+            });
+            Ok(ours)
+        })
+    });
+    let lost = tokio::time::timeout(
+        Duration::from_secs(20),
+        super::super::scan(&bus, &mut answered),
+    )
+    .await;
+    {
+        let mut s = shared();
+        (s.task, s.remote_scans) = (false, s.remote_scans - 1);
+    }
+    assert_eq!(without, (true, false), "no connection, no answer");
+    assert!(lost.expect("noticed").is_err(), "the lost connection");
+    assert!(answered, "it had answered");
+}

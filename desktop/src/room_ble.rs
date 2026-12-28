@@ -45,11 +45,13 @@ fn spawn_scan() {
     crate::backend::runtime().spawn(async {
         let mut pace = message_bus::Pace::default();
         loop {
-            if let Err(e) = scan().await {
-                if pace.ended(false, tokio::time::Instant::now()).is_some() {
+            let mut answered = false;
+            if let Err(e) = scan(&message_bus::system(), &mut answered).await {
+                let (say, pause) = scan_lost(&mut pace, answered, tokio::time::Instant::now());
+                if say {
                     tracing::info!("Bluetooth discovery: {e}; trying again");
                 }
-                tokio::time::sleep(pace.pause()).await;
+                tokio::time::sleep(pause).await;
             }
             if !scan_task_ended() {
                 return;
@@ -82,14 +84,19 @@ async fn objects(bus: &zbus::Connection) -> zbus::Result<Objects> {
     reply.body().deserialize::<Objects>()
 }
 
-async fn scan() -> zbus::Result<()> {
-    let bus = zbus::Connection::system()
+/// Scan until nothing wants it any more. An error is the connection's to
+/// the message bus, which had `answered` before or not.
+async fn scan(connect: &message_bus::Connect, answered: &mut bool) -> zbus::Result<()> {
+    let bus = connect()
         .await
         .inspect_err(|_| set_state(BleState::default()))?;
     let mut adapter: Option<OwnedObjectPath> = None;
     loop {
         let wanted = scanning_wanted();
-        let objs = match objects(&bus).await {
+        let found = objects(&bus).await;
+        // (An error from the bus is an answer: no BlueZ here.)
+        *answered |= matches!(found, Ok(_) | Err(zbus::Error::MethodError(..)));
+        let objs = match found {
             Ok(o) => o,
             // The connection was lost, not BlueZ: scan again on a new one.
             Err(e) if bus.is_closed() => return Err(e),

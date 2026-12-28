@@ -161,7 +161,7 @@ impl Pace {
 
 #[cfg(test)]
 #[path = "message_bus_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 #[path = "message_bus_fixture_tests.rs"]

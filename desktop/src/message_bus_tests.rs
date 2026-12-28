@@ -10,7 +10,7 @@ use tokio::sync::mpsc;
 
 /// A connection as OST has one to a bus (a socket pair, no bus daemon), and
 /// its other end.
-pub(super) async fn pair() -> (zbus::Connection, zbus::Connection) {
+pub(crate) async fn pair() -> (zbus::Connection, zbus::Connection) {
     let (ours, other) = std::os::unix::net::UnixStream::pair().unwrap();
     let other = zbus::connection::Builder::unix_stream(other)
         .server(zbus::Guid::generate())
