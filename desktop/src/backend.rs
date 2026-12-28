@@ -12548,10 +12548,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // (But for a transferred call that would replace it: that one rings.)
     let replacement = teams_cli::calling::incoming::replacement_invitation(json);
     if replacement.is_none()
-        && call_slot()
-            .lock()
-            .await
-            .is_left_call_event(call_tag.as_deref())
+        && call_replacement::is_left_event(&*call_slot().lock().await, call_tag.as_deref(), json)
     {
         tracing::debug!(event = %json.chars().take(300).collect::<String>(), "event of a call we moved out of");
         return;

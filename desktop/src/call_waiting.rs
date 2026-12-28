@@ -3130,6 +3130,35 @@ mod tests {
         );
     }
 
+    /// A transferred call that would replace a call held meanwhile rings, and
+    /// the held call's events stay its own (it comes back with Resume).
+    #[test]
+    fn a_held_call_is_never_left_behind_for_its_replacement() {
+        let event = serde_json::json!({
+            "callAgentPath": "call/replacement/",
+            "body": {
+                "callInvitation": { "links": { "acceptance": "https://x" } },
+                "debugContent": { "callId": "n1" },
+            },
+        });
+        let call = teams_cli::calling::incoming::replacement_invitation(&event.to_string())
+            .expect("a replacement's invitation");
+        let a = ActiveCall::invited_for_tests(serde_json::json!({ "links": {} }), None);
+        let a = a.tagged_for_tests(Some("aaaaaaaaaaaa"));
+        let mut slot = CallSlot::default();
+        push_held(&mut slot, Held::for_tests(Some(a), None));
+        let tag = Some("aaaaaaaaaaaa");
+        let does = super::super::call_replacement::replacement(&mut slot, &call, tag, false);
+        assert!(matches!(
+            does,
+            super::super::call_replacement::Replacement::Rings
+        ));
+        assert!(
+            !slot.is_left_call_event(tag),
+            "the held call's events are lost when it's back"
+        );
+    }
+
     /// Up to three held calls (Teams desktop): the newest on top, then
     /// the others newest first; a waiting call rings only while fewer are
     /// held.

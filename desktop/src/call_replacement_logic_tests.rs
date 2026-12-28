@@ -47,14 +47,22 @@ fn rings(does: &Replacement) -> bool {
     matches!(does, Replacement::Rings)
 }
 
-/// Nothing of the slot was touched: the call shown goes on, and no answer
-/// is prepared.
+/// An event of a call: its end, naming the call `id`.
+fn end(id: Option<&str>) -> String {
+    json!({
+        "callAgentPath": "conversation/conversationEnd/",
+        "body": { "code": 0, "debugContent": { "callId": id } },
+    })
+    .to_string()
+}
+
+/// Nothing of the call shown was touched: it goes on, and no answer is
+/// prepared.
 fn untouched(slot: &CallSlot) -> bool {
     slot.ringing.is_none()
         && slot.replacement_muted.is_none()
         && slot.replaced_peer.is_none()
         && slot.left_calls.is_empty()
-        && slot.left_tags.is_empty()
 }
 
 #[test]
@@ -66,7 +74,7 @@ fn the_replacement_of_a_call_that_is_over_rings() {
         assert!(untouched(&slot));
     }
     // One we left keeps its tag here: still a ring, never an answer.
-    slot.left_tags.push(ANSWERED.into());
+    assert_eq!(slot.left_tags, [ANSWERED]);
     let does = replacement(&mut slot, &transferred("n1"), Some(ANSWERED), false);
     assert!(rings(&does), "answered for a call we left");
 }
@@ -140,6 +148,62 @@ fn the_call_shown_is_replaced_and_the_new_one_answered() {
     };
     assert!(replaced.outgoing.is_some() && slot.outgoing.is_none());
     assert_eq!(slot.left_tags, [PLACED]);
+}
+
+/// The replaced call's late end (sent by us as we leave it, with no call
+/// id) isn't the new call's, which rings on or is answered. An end that
+/// names the new call is, whatever callback it comes on.
+#[test]
+fn the_late_end_of_the_replaced_call_isnt_the_new_ones() {
+    let ringing = |mut slot: CallSlot, tag: &str, leaving: bool| {
+        let does = replacement(&mut slot, &transferred("n1"), Some(tag), leaving);
+        let rang = rings(&does);
+        // Being hung up, it's out of the slot by the time the new one rings.
+        slot.active = None;
+        slot.outgoing = None;
+        slot.ringing = Some(transferred("n1"));
+        (slot, rang)
+    };
+    for (slot, tag, leaving, what) in [
+        (answered(Some(ANSWERED)), ANSWERED, true, "hung up"),
+        (placed(), PLACED, true, "a placed one, hung up"),
+        (CallSlot::default(), ANSWERED, false, "gone"),
+        (answered(Some(ANSWERED)), ANSWERED, false, "replaced"),
+        (placed(), PLACED, false, "a placed one, replaced"),
+    ] {
+        let (mut slot, rang) = ringing(slot, tag, leaving);
+        assert_eq!(rang, leaving || what == "gone", "{what}");
+        let left = |slot: &CallSlot, id| is_left_event(slot, Some(tag), &end(id));
+        assert!(left(&slot, None), "its end stops the new call: {what}");
+        assert!(left(&slot, Some("c1")), "{what}");
+        assert!(
+            !left(&slot, Some("n1")),
+            "it rings on when it's over: {what}"
+        );
+        // Its answer out, or waiting over another call: the same.
+        slot.ringing = None;
+        assert!(left(&slot, Some("n1")), "{what}");
+        slot.answering = Some("n1".into());
+        assert!(!left(&slot, Some("n1")), "{what}");
+        slot.answering = None;
+        slot.waiting = Some(transferred("n1"));
+        assert!(!left(&slot, Some("n1")), "{what}");
+    }
+    // Another call shown goes on: its own events stay its own.
+    for (mut slot, own) in [(answered(Some(ANSWERED)), ANSWERED), (placed(), PLACED)] {
+        replacement(&mut slot, &transferred("n1"), Some(OTHER), false);
+        assert!(!is_left_event(&slot, Some(own), &end(None)));
+        assert!(is_left_event(&slot, Some(OTHER), &end(None)));
+    }
+    // The tag the new call would answer with is never left behind.
+    let call = transferred("n1");
+    let own = call.callback_tag().expect("a call with an id has a tag");
+    let mut slot = CallSlot::default();
+    replacement(&mut slot, &call, Some(&own), false);
+    assert!(
+        slot.left_tags.is_empty(),
+        "the new call's own events are lost"
+    );
 }
 
 #[test]
@@ -238,13 +302,9 @@ fn leaving_lasts_until_the_call_is_out_of_the_slot() {
     }
     // The replacement of a call we left isn't dropped with its events.
     let backend = include_str!("backend.rs");
-    let left = backend
-        .find(".is_left_call_event(call_tag.as_deref())")
-        .unwrap();
+    let left = backend.find("call_replacement::is_left_event(").unwrap();
     assert!(
-        backend[..left].ends_with(
-            "    if replacement.is_none()\n        && call_slot()\n            .lock()\n            .await\n            "
-        ),
+        backend[..left].ends_with("    if replacement.is_none()\n        && "),
         "a call we left: its replacement is dropped, no ring"
     );
     // The event reads the generation before it looks for a hang-up, and

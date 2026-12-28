@@ -81,10 +81,50 @@ fn is_shown_calls(slot: &CallSlot, tag: Option<&str>) -> bool {
     }
 }
 
+/// The call with the callback tag `tag`, which `call` replaces, is over for
+/// us (left for it, being hung up, or gone already): its late events are its
+/// own. Its end, sent by us, may name neither, and stopped the new call's
+/// ringing. (Not a tag the new call answers with, nor a held call's.)
+fn leave_behind(slot: &mut CallSlot, call: &IncomingCall, tag: Option<&str>) {
+    let Some(tag) = tag else {
+        return;
+    };
+    let is = |t: Option<String>| t.is_some_and(|t| t.eq_ignore_ascii_case(tag));
+    if !is(call.callback_tag())
+        && !call_waiting::held_calls(slot).any(|h| is(h.tag()))
+        && !slot.is_left_call_event(Some(tag))
+    {
+        slot.left_tags.push(tag.to_string());
+    }
+}
+
+/// Whether an event (its callback tag `tag`) is a call's we left
+/// ([`CallSlot::is_left_call_event`]). Not one that names the call ringing,
+/// waiting or being answered: a replacement may still be told its end where
+/// it was told itself, on the replaced call's callback.
+pub(super) fn is_left_event(slot: &CallSlot, tag: Option<&str>, json: &str) -> bool {
+    if !slot.is_left_call_event(tag) {
+        return false;
+    }
+    let event = serde_json::from_str::<serde_json::Value>(json).unwrap_or_default();
+    let Some(id) = event
+        .pointer("/body/debugContent/callId")
+        .and_then(|i| i.as_str())
+    else {
+        return true;
+    };
+    let unanswered = [slot.ringing.as_ref(), slot.waiting.as_ref()];
+    slot.answering.as_deref() != Some(id)
+        && !unanswered
+            .into_iter()
+            .flatten()
+            .any(|c| c.call_id().as_deref() == Some(id))
+}
+
 /// What the replacement `call`, whose event has the callback tag `tag`,
 /// does with the slot as it is; `leaving`: Leave was pressed, and the call
 /// shown is only still here ([`Leaving`]). Only what it answers changes the
-/// slot.
+/// call shown; the one replaced is left behind either way.
 pub(super) fn replacement(
     slot: &mut CallSlot,
     call: &IncomingCall,
@@ -98,7 +138,9 @@ pub(super) fn replacement(
     {
         return Replacement::Again;
     }
-    if leaving || !is_shown_calls(slot, tag) {
+    let shown = is_shown_calls(slot, tag);
+    leave_behind(slot, call, tag);
+    if leaving || !shown {
         return Replacement::Rings;
     }
     slot.note_replacement(id);
@@ -118,9 +160,6 @@ pub(super) fn replacement(
     let active = slot.active.take();
     let outgoing = slot.outgoing.take();
     slot.replacement_muted = start_muted.then(|| call_waiting::waiting_key(call));
-    if let Some(old) = &outgoing {
-        slot.left_tags.push(old.call_tag().to_string());
-    }
     Replacement::Answers {
         replaced: Box::new(Dropped { active, outgoing }),
         start_muted,
