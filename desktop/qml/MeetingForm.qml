@@ -318,6 +318,16 @@ Item {
         makingMeeting = true
         calendarCall("makeMeeting", { draft: personalDraft })
     }
+    /// Save, or the form's closing, ends a More options still on its way:
+    /// its late answer sets nothing and opens nothing. (Save books the
+    /// meeting once it's made; one still being made stays as one left
+    /// without a Save does, and Save makes its own.)
+    function dropMoreOptions() {
+        optionsWanted = false
+        if (!makingMeeting) return
+        makingMeeting = false
+        personalDraft++
+    }
     function moreOptionsFailed() { backend.statusText = qsTr("We ran into a problem. Try again later.", "calendar:k5sog7tgz") }
     /// The pane's picks are set first, so the dialog shows the meeting's
     /// values and nothing else.
@@ -552,7 +562,7 @@ Item {
     property bool teamsPage: false
     /// Back in the calendar from its own window: not popped out, and not
     /// Teams' page any more (that's Activity's).
-    function backFromPopOut() { root.poppedOut = false; root.teamsPage = false }
+    function backFromPopOut() { root.poppedOut = false; root.teamsPage = false; dropMoreOptions() }
     /// A channel meeting read from its team's calendar (not in yours: the
     /// Meetings pane's): Teams' channel event page, Add to calendar and
     /// Copy link in place of the answers.
@@ -1385,6 +1395,7 @@ Item {
     }
     function sendNow() {
         if (asksAudience()) { audienceDialog.open(); return }
+        dropMoreOptions()
         submit(form(primaryKind !== "save", 0))
     }
     Shortcut { sequence: "Ctrl+S"; enabled: root.visible && !root.readOnly; onActivated: root.primaryAction() }
