@@ -84,6 +84,8 @@ Window {
     property bool attendantTest: false
     signal leave()
     signal toggleMute()
+    /// Muted, whatever the window shows: an unmute may be on its way.
+    signal muteMic()
     /// Teams' audio escalation: in a call without audio (its content-only
     /// mode: "Don't use audio", a cast, phone audio) the computer's mic
     /// and speaker come on, unmuted.
@@ -6898,6 +6900,9 @@ Window {
         return String((s.props || {}).enablePushToTalk) !== "false"
     }
     property Item talkFocusBefore: null
+    /// The hold is over: muted, also while the window still shows it so (the
+    /// unmute may be on its way, or wait for the meeting to allow it).
+    function endTalk() { talkHeld = false; muteMic() }
     Shortcut {
         sequence: "Ctrl+Space"; autoRepeat: false
         // Not while the Mic is disabled (a hard mute, policy): as its button.
@@ -6911,11 +6916,11 @@ Window {
         id: talkCatcher
         Keys.onReleased: e => {
             if (!win.talkHeld || e.isAutoRepeat || (e.key !== Qt.Key_Space && e.key !== Qt.Key_Control)) return
-            win.talkHeld = false; if (!win.muted) win.toggleMute(); e.accepted = true
+            win.endTalk(); e.accepted = true
             if (win.talkFocusBefore) win.talkFocusBefore.forceActiveFocus()
         }
         // Focus lost mid-hold (another window): mute again.
-        onActiveFocusChanged: if (!activeFocus && win.talkHeld) { win.talkHeld = false; if (!win.muted) win.toggleMute() }
+        onActiveFocusChanged: if (!activeFocus && win.talkHeld) win.endTalk()
     }
     // Adding a meeting app from the Apps pane: its tab's configuration,
     // then its side panel (Teams opens the app it just added).

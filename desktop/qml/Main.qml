@@ -1952,6 +1952,7 @@ Window {
                 hasAudio: callBackend.callHasAudio
                 onLeave: { window.breakoutLeaving = true; window.breakoutMain = null; callBackend.hangUp() }
                 onToggleMute: callBackend.toggleMute()
+                onMuteMic: callBackend.muteMic()
                 onTurnAudioOn: callBackend.turnAudioOn()
                 canVideo: callBackend.callCanVideo
                 cameraOn: callBackend.callCameraOn

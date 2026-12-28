@@ -950,6 +950,10 @@ pub mod qobject {
         /// Mute or unmute the microphone in the current call.
         #[qinvokable]
         fn toggle_mute(self: Pin<&mut CallBackend>);
+        /// Mute the microphone, whatever the window shows: an unmute that
+        /// is still on its way opens nothing any more.
+        #[qinvokable]
+        fn mute_mic(self: Pin<&mut CallBackend>);
         /// Answer Teams' recording consent prompt: Yes (`agree`) or No;
         /// after Yes, `action` ("mic", "camera", "share") is done.
         #[qinvokable]
@@ -2536,6 +2540,9 @@ pub struct CallRust {
     /// The call the consent question was put in: the answer goes to that
     /// call only (`consent_answer_call`).
     pub(super) consent_question: Option<WindowCall>,
+    /// The mute click that was the newest as that question was put: after
+    /// Yes the mic opens only if none came since.
+    pub(super) consent_mute_turn: u64,
     /// How wide each person's tile is drawn ({mri: px}), for the size of
     /// video to ask for.
     pub(super) video_widths: std::collections::HashMap<String, f64>,
@@ -6314,6 +6321,7 @@ impl qobject::CallBackend {
         tracing::info!(action, "recording consent asked");
         let question = WindowCall::shown(self.rust());
         self.as_mut().rust_mut().consent_question = Some(question);
+        self.as_mut().rust_mut().consent_mute_turn = MUTE_TURNS.load(Ordering::SeqCst);
         self.recording_consent_asked(QString::from(action));
     }
 
@@ -6374,6 +6382,14 @@ impl qobject::CallBackend {
                 }
                 this.as_mut().show_recording_consent(state);
                 if !agree {
+                    return;
+                }
+                // Muted since the question (push-to-talk let go, the screen
+                // locked, a headset): the Yes only agrees.
+                let asked_at = this.rust().consent_mute_turn;
+                if action == "mic" && !mute_turn_stands(asked_at, MUTE_TURNS.load(Ordering::SeqCst))
+                {
+                    tracing::info!("recording consent: agreed; muted since the mic was asked for");
                     return;
                 }
                 match action.as_str() {
@@ -8163,6 +8179,10 @@ impl qobject::CallBackend {
         self.mute_to(muted);
     }
 
+    pub fn mute_mic(self: Pin<&mut Self>) {
+        self.mute_to(true);
+    }
+
     /// A mute click's work (the window's, or the lobby's switch): the
     /// call mutes or unmutes with every check a click in the window has
     /// (recording consent, the meeting's say, "Don't use audio" keeping
@@ -8202,6 +8222,10 @@ impl qobject::CallBackend {
                 window_shows_muted(true);
                 let _ = qt.queue(move |mut this| {
                     calling::set_call_muted_shown(true);
+                    // Muted since: there is no mic to ask for.
+                    if !mute_turn_stands(turn, MUTE_TURNS.load(Ordering::SeqCst)) {
+                        return;
+                    }
                     if call_generation() == generation {
                         this.as_mut().ask_recording_consent("mic");
                     }
@@ -8274,6 +8298,11 @@ impl qobject::CallBackend {
             // it, never under it (TASK-1131).
             let _ = qt.queue(move |mut this| {
                 if ask {
+                    // A mute (or any newer click) came since: nothing waits
+                    // for the meeting any more.
+                    if !mute_turn_stands(turn, MUTE_TURNS.load(Ordering::SeqCst)) {
+                        return;
+                    }
                     // Not if consent became required meanwhile.
                     if unmute_pends(can_ask, calling::call_recording_consent_required()) {
                         this.as_mut().rust_mut().unmute_pending = asked;

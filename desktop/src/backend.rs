@@ -14588,6 +14588,81 @@ mod meeting_mute_turn_tests {
         )));
     }
 
+    // Letting go of push-to-talk mutes, whatever the window shows: that is
+    // the newest click, so an unmute still on its way does nothing, one the
+    // meeting was asked for is forgotten, and none asked for before it is
+    // left waiting after it.
+    #[test]
+    fn letting_go_of_push_to_talk_ends_an_unmute_on_its_way() {
+        let calling = include_str!("backend_calling.rs");
+        let body = |name: &str| {
+            let b = &calling[calling.find(name).unwrap_or_else(|| panic!("{name}"))..];
+            &b[..b.find("\n    }\n").unwrap()]
+        };
+        assert!(body("    pub fn mute_mic(").contains("self.mute_to(true);"));
+        let mute_to = body("    fn mute_to(");
+        let at = |s: &str| mute_to.find(s).unwrap_or_else(|| panic!("no {s}"));
+        let forgets = at("unmute_pending = None;");
+        assert!(forgets < at("MUTE_TURNS.fetch_add(1, Ordering::SeqCst)"));
+        // The ask is left waiting on the window's thread, a hop later.
+        let leaves = at("unmute_pending = asked;");
+        let ask = mute_to[..leaves].rfind("if ask {").unwrap();
+        assert!(
+            mute_to[ask..leaves]
+                .contains("if !mute_turn_stands(turn, MUTE_TURNS.load(Ordering::SeqCst)) {"),
+            "an ask is left waiting after a newer mute"
+        );
+        let main = include_str!("../qml/Main.qml");
+        assert!(main.contains("onMuteMic: callBackend.muteMic()"));
+    }
+
+    // The recording's question that an unmute put doesn't outlive a mute:
+    // not put at all when the mute came first, and after a Yes the mic
+    // opens only if no mute came since it was put (the Yes only agrees).
+    #[test]
+    fn a_yes_opens_no_mic_that_was_muted_since_the_question() {
+        let calling = include_str!("backend_calling.rs");
+        let body = |name: &str| {
+            let b = &calling[calling.find(name).unwrap_or_else(|| panic!("{name}"))..];
+            &b[..b.find("\n    }\n").unwrap()]
+        };
+        let in_order = |text: &str, steps: &[&str]| {
+            let mut at = 0;
+            for step in steps {
+                let found = text[at..].find(step);
+                at += found.unwrap_or_else(|| panic!("{step}: missing, or too early")) + step.len();
+            }
+        };
+        in_order(
+            body("    fn mute_to("),
+            &[
+                "if !muted && consent_blocks(&slot) {",
+                "calling::set_call_muted_shown(true);",
+                "if !mute_turn_stands(turn, MUTE_TURNS.load(Ordering::SeqCst)) {",
+                "return;",
+                "ask_recording_consent(\"mic\")",
+                "if !muted && consult_blocks(&slot) {",
+            ],
+        );
+        in_order(
+            body("    pub(super) fn ask_recording_consent("),
+            &[
+                "consent_mute_turn = MUTE_TURNS.load(Ordering::SeqCst);",
+                "self.recording_consent_asked(",
+            ],
+        );
+        in_order(
+            body("    pub fn recording_consent("),
+            &[
+                "if !agree {",
+                "let asked_at = this.rust().consent_mute_turn;",
+                "if action == \"mic\" && !mute_turn_stands(asked_at, MUTE_TURNS.load(Ordering::SeqCst))",
+                "return;",
+                "match action.as_str() {",
+            ],
+        );
+    }
+
     // The meeting's unmute opens the mic only if it hasn't muted us again
     // and no newer click came since it was decided.
     #[test]
