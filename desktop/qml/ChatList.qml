@@ -3718,7 +3718,11 @@ Rectangle {
         signal seeReadRequested(Item anchor)
         function openKeyMenu() { sh.menuRequested(hcFill4.x, hcFill4.y + hcFill4.height) }
         readonly property bool seeReadOpen: seeReadPopup.opened && !!root.seeReadSection && "sec:" + root.sectionKey(root.seeReadSection) === sh.navId
-        readonly property bool showButtons: shHover.hovered || root.kbOn(sh.navId) || seeReadOpen
+        /// Its ··· menu is up: the buttons stay, as a row's (TASK-1249).
+        readonly property bool moreOpen: sectionMenu.opened && !!root.menuSection && "sec:" + root.sectionKey(root.menuSection) === sh.navId
+        readonly property bool showButtons: shHover.hovered || root.kbOn(sh.navId) || seeReadOpen || moreOpen
+        readonly property Item moreForTest: hcFill4
+        readonly property Item moreIconForTest: hcIcon4
         width: list.width; height: 28
         // (Teams 26334, testpc2 2026-12-22: a section header hovers as every
         // tree row, its fui-TreeItemLayout white at 0.7 in Light over the
@@ -3797,7 +3801,7 @@ Rectangle {
             visible: sh.hasMenu && sh.showButtons
             x: parent.width - 16 - 32; y: 2; width: 24; height: 23.3; radius: 4
             color: smHover.hovered ? root.th.hover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFill4, root.th.textStrong) }
+            FluentIcon { id: hcIcon4; anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFill4, sh.moreOpen ? root.th.brand : root.th.textStrong) }
             FocusRing { visible: root.moreRingOn(sh.navId) }
             HoverHandler { id: smHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: sh.menuRequested(parent.x, parent.y + parent.height) }
