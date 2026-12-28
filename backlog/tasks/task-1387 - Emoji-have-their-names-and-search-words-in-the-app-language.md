@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@ci-agent'
 created_date: '2026-12-28T06:13:00Z'
-updated_date: '2026-12-28T10:56:00Z'
+updated_date: '2026-12-28T14:11:00Z'
 labels:
   - enhancement
   - chat
@@ -31,10 +31,19 @@ Seen on the public CDN on 2026-12-28 for OST's catalogue version: 52 of the 71 l
 - [x] #4 The language is chosen in one place, and the cached catalogue of another language is never used
 <!-- AC:END -->
 
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Read which language Teams asks for and what it does when it has none.
+2. load_catalog takes the language OST's texts are in; the default catalogue after a 404; one kept file per language.
+3. Search words compared without capitals and stray spaces.
+4. Tests with a stand-in for the download, drills, and the real app with made-up catalogues.
+<!-- SECTION:PLAN:END -->
+
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-load_catalog no longer takes a language. It asks teams_cli::i18n::locale(), the language OST's texts are in, once and for both callers in backend.rs. Without a catalogue in that language it takes Teams' default.json, as Teams does. Without any answer (offline) it takes nothing new and tries again with the next name asked for.
+load_catalog no longer takes a language. It asks teams_cli::i18n::locale(), the language OST's texts are in, once and for both callers in backend.rs. Without a catalogue in that language (Teams' server says 404) it takes Teams' default.json, as Teams does, and keeps it as that language's. Offline, or with the server at fault, it takes nothing and tries again with the next name asked for.
 
 Seen on 2026-12-28 in a cloud run at the code of this change (Qt 6.10.2): 7,130 Rust tests, 326 QML files and 885 Node tests passed, format and both clippys clean. Then the real app, without an account or network, with made-up catalogues in its cache whose names say which file they come from, on this code and on the code before.
 
@@ -43,7 +52,15 @@ Seen on 2026-12-28 in a cloud run at the code of this change (Qt 6.10.2): 7,130 
 - #3: in German a word of the German file finds its emoji after the colon, one with a capital and a leading space too, as the real files have them (in German 10,864 of 15,111 words have capitals). The shortcut still finds it. Before, neither word was found. The picker's search is tested in tst_emoji_panel_keys.
 - #4: the language is chosen in load_catalog only. Each language has a cache file of its own, and with files of other languages lying beside it the app took its own language's in German and in English, and the default one in Malay.
 
-Drills, each seen red in the tests named for it and in no other: search words compared as written, no default file, the default file taken while offline too, one cache file for all languages.
+Changed after a review (#1280): the default file used to be kept under a name of its own, and offline it stood in for a language that has a catalogue, until the next start. a_failed_catalogue_is_asked_for_again tests it. The other side of it: when Teams adds a catalogue for a language that had none, OST takes it with the next ASSET_VERSION (emoticons.rs, part of the file's address and of the kept file's name), not before. The app hasn't been run again since; what #2 says of Malay was seen with the default file kept under its own name.
+
+Drills on the code before that change, each seen red in the tests named for it and in no other: search words compared as written, no default file, the default file taken while offline too, one cache file for all languages.
 
 Not seen: the real German catalogue in the running app. Its names and words were counted from the file on Teams' public server.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Emoji have their names, tooltips, picker headings and search words in the app language, for a screen reader too. A language Teams has none for (12 of 63) gets Teams' default file, which is English. Without a network nothing is settled: the next name asked for tries again.
+<!-- SECTION:FINAL_SUMMARY:END -->
