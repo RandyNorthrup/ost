@@ -3,9 +3,11 @@ id: TASK-0734
 title: >-
   Settings: a failed settings request's message overlaps App permissions'
   Loading line
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@calendar-agent'
 created_date: '2026-12-12T04:40:00Z'
+updated_date: '2026-12-28T04:43:00Z'
 labels:
   - desktop
   - settings
@@ -23,6 +25,13 @@ With the account's /users/ME/properties answering HTTP 429 (API calls quota exce
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The message never overlaps other text on any page
-- [ ] #2 A failed read and a failed save are told apart as Teams does (read Teams' settings-app error handling first)
+- [x] #1 The message never overlaps other text on any page
+- [x] #2 A failed read and a failed save are told apart as Teams does (read Teams' settings-app error handling first)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-28 (calendar agent): nothing to build. The message is gone since TASK-0728 (7bbcf92a16, 2026-12-11): SettingsView.qml has no text for a failed save or a failed read any more, so nothing can lie over App permissions' Loading line or any other text.
+#2: TASK-0728 read in Teams 26304's settings app that a refused save is only logged while the control goes back. Teams 26334's settings texts (its bundle, read again today) have no general text for a failed save or a failed read either. A few controls say it themselves: following a person's presence and Compose's automatic capitals (both 'Something went wrong. Please try again.'), shared sections (to screen readers only: 'Couldn't update this section. Try again.'), the parental controls and the cloud storage card. Read from the bundle, nothing run.
+<!-- SECTION:NOTES:END -->

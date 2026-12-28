@@ -222,7 +222,6 @@
 "Couldn't report the review"		backend.rs:20775	
 "Couldn't restore the files"		failed_actions.rs:268	
 "Couldn't save the contact"		failed_actions.rs:242	
-"Couldn't save your setting. Try again."		SettingsView.qml:4991	
 "Couldn't schedule the message. It's back in its box."		backend_chat.rs:10621	
 "Couldn't send the message with files"		backend_chat.rs:3658	
 "Couldn't send the picture: %1"		backend.rs:26500	
