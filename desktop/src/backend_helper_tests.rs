@@ -213,23 +213,56 @@ fn a_one_to_one_calls_peer_comes_from_its_chat_when_it_has_no_id() {
     assert_eq!(one_to_one_peer("", &["", "19:g@thread.v2"], me), "");
 }
 
-/// Only group chats (`@thread.v2`) of the chat list, in order.
+/// Only group chats of the chat list, in order: one made in Skype as well
+/// (TASK-1352), no channel with the same suffix and no meeting's chat.
 #[test]
-fn group_chat_ids_are_the_thread_v2_chats() {
+fn group_chat_ids_are_the_group_chats() {
+    const SKYPE: &str = "19:1352forwardgroup@thread.skype";
+    teams_cli::test_support::chat_list_names_skype_group(SKYPE);
     let chats = json!([
         {"id": "19:a@thread.v2"},
         {"id": "19:b@unq.gbl.spaces"},
         {"id": "19:c@thread.tacv2"},
         {"name": "no id"},
         {"id": 5},
+        {"id": SKYPE},
+        {"id": "19:1352oldchannel@thread.skype"},
+        {"id": "19:meeting_1352@thread.v2"},
         {"id": "19:d@thread.v2"},
     ]);
     assert_eq!(
         group_chat_ids(&chats.to_string()),
-        ["19:a@thread.v2", "19:d@thread.v2"]
+        ["19:a@thread.v2", SKYPE, "19:d@thread.v2"]
     );
     assert!(group_chat_ids("not json").is_empty());
     assert!(group_chat_ids("{}").is_empty());
+}
+
+/// The chats a one-to-one call can go on in when someone is added: group
+/// chats without a name of their own, one made in Skype as well (TASK-1352).
+#[test]
+fn a_call_goes_on_in_an_unnamed_group_chat() {
+    const SKYPE: &str = "19:1352callgroup@thread.skype";
+    const NAMED: &str = "19:1352callnamed@thread.skype";
+    for id in [SKYPE, NAMED] {
+        teams_cli::test_support::chat_list_names_skype_group(id);
+    }
+    let chat = |id: &str, is_group, named| api::ChatInfo {
+        id: id.into(),
+        is_group,
+        named,
+        ..Default::default()
+    };
+    let chats = [
+        chat("19:a@thread.v2", true, false),
+        chat("19:b@thread.v2", true, true),
+        chat("19:uni01_c@thread.v2", false, false),
+        chat("19:meeting_1352@thread.v2", true, false),
+        chat("19:1352oldchannel@thread.skype", true, false),
+        chat(NAMED, true, true),
+        chat(SKYPE, true, false),
+    ];
+    assert_eq!(unnamed_group_chats(&chats), ["19:a@thread.v2", SKYPE]);
 }
 
 #[test]

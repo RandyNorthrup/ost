@@ -7531,13 +7531,14 @@ async fn picked_conversation(
 }
 
 /// Your group chats' ids (for finding an existing chat with exactly some
-/// people).
+/// people), one made in Skype too. Never a meeting's chat: Teams takes only
+/// chats of the type "Chat" (TASK-1352).
 fn group_chat_ids(chats_json: &str) -> Vec<String> {
     serde_json::from_str::<Vec<serde_json::Value>>(chats_json)
         .unwrap_or_default()
         .into_iter()
         .filter_map(|c| c.get("id").and_then(|i| i.as_str()).map(str::to_string))
-        .filter(|i| i.ends_with("@thread.v2"))
+        .filter(|i| api::is_group_chat_id(i))
         .collect()
 }
 
@@ -9175,6 +9176,16 @@ fn profile_card_shown(card: &str) -> Option<String> {
 /// go on in (Teams' chatsWithUsers searches its whole local store).
 static UNNAMED_GROUP_CHATS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
+/// The chat list's chats for [`UNNAMED_GROUP_CHATS`], one made in Skype too
+/// (TASK-1352).
+fn unnamed_group_chats(chats: &[api::ChatInfo]) -> Vec<String> {
+    chats
+        .iter()
+        .filter(|c| c.is_group && !c.named && api::is_group_chat_id(&c.id))
+        .map(|c| c.id.clone())
+        .collect()
+}
+
 /// A meeting chat's row once Teams' answer to what you did in it has been
 /// written (api::meeting_wake, TASK-0894): unmuted (its alerts say
 /// something now, so your settings no longer mute it), and listed again
@@ -9235,16 +9246,7 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
         }
     }
     if let Ok(mut g) = UNNAMED_GROUP_CHATS.lock() {
-        *g = chats
-            .iter()
-            .filter(|c| {
-                c.is_group
-                    && !c.named
-                    && c.id.ends_with("@thread.v2")
-                    && !c.id.starts_with("19:meeting_")
-            })
-            .map(|c| c.id.clone())
-            .collect();
+        *g = unnamed_group_chats(&chats);
     }
     // Channels' last activity (the new chat form's local channel search
     // orders by it; readers look up only listed channels in teams_json).

@@ -273,7 +273,7 @@ pub fn is_channel_thread(id: &str) -> bool {
 /// Whether a conversation id is a group chat's: not a meeting's, a
 /// one-on-one's or a channel's. One made in Skype is, once the chat list has
 /// named it ([`is_channel_thread`]).
-fn is_group_chat_id(id: &str) -> bool {
+pub fn is_group_chat_id(id: &str) -> bool {
     id.starts_with("19:")
         && !id.starts_with("19:meeting_")
         && (id.ends_with("@thread.v2") || (id.ends_with("@thread.skype") && !is_channel_thread(id)))
