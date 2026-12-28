@@ -271,6 +271,7 @@
 ["%1, availability %2", "", "calendar:k4yqolrlu", ["attendeeName", "availabilityStatus"]],
 ["%1, change status", "", "nova:kcli5lqcq", ["availability"]],
 ["%1, select to change the month", "", "x.owacal:xAyPK", ["0"]],
+["%1, work location %2, %3", "", "x.owacal:cMfQac", ["0", "1", "2"]],
 ["%1/%2", "", "extensibility:kaio1hnvz", ["current", "max"]],
 ["%1/%2 characters", "", "calling:kam7jajit", ["current", "max"]],
 ["%1/%2 maximum characters", "", "calling:k75hylk33", ["current", "max"]],

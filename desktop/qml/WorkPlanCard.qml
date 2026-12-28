@@ -102,9 +102,11 @@ Item {
                 HoverHandler { id: ppH; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: planMenu.openFor(planPick) }
                 Accessible.role: Accessible.ComboBox
-                Accessible.name: card.th.fmtDate(planCard.day, "ddd M/d/yyyy") + ", " + qsTr("work location %1").arg(planCard.place)
+                // (Outlook's: the day, the place and the hours; with no hours the place alone.)
+                Accessible.name: planCard.seg ? qsTr("%1, work location %2, %3").arg(card.th.fmtDate(planCard.day, "ddd M/d/yyyy")).arg(planCard.place).arg(planHours.text) : planCard.place
             }
             Text {
+                id: planHours
                 x: 46; y: body.afterHours ? 87.5 : 74 + body.lift
                 textFormat: Text.PlainText
                 text: planCard.seg ? card.th.time(new Date(planCard.seg.start)) + " - " + card.th.time(new Date(planCard.seg.end)) : ""

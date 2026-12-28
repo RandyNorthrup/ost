@@ -364,7 +364,6 @@
 "of %1 GB (%2%)"	
 "sent by %1"	
 "template item %1 of 3 - %2"	
-"work location %1"	
 "“%1” no longer exists or no longer has a Teams meeting, so its options can't be set."	
 "“%1” was created without a Teams meeting, so its options weren't set."	
 "“%1” was created, but these options weren't set: %2."	
