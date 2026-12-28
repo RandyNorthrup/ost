@@ -65,7 +65,7 @@ pub(crate) fn setting_effects(name: &str) -> SettingEffects {
 }
 
 /// settings_json with a change_setting shown at once (before the service
-/// answers; the caller puts `before` back if the save fails): `kind` is
+/// answers; ShownSettings takes it back if the save fails): `kind` is
 /// "personal" (a personal account's own settings), "mt" (the middle tier's:
 /// calling, voicemail, delegates, bookings…) or "prop" (user properties).
 pub(crate) fn settings_shown(before: &str, kind: &str, name: &str, value: &Value) -> Value {
@@ -128,6 +128,163 @@ pub(crate) fn settings_shown(before: &str, kind: &str, name: &str, value: &Value
     all
 }
 
+/// A change to the account's settings, as change_setting was given it.
+#[derive(Debug, Clone)]
+struct SettingChange {
+    kind: String,
+    name: String,
+    value: Value,
+}
+
+impl SettingChange {
+    /// `all` with this change in it.
+    fn over(&self, all: &Value) -> Value {
+        settings_shown(&all.to_string(), &self.kind, &self.name, &self.value)
+    }
+}
+
+/// Something the service has since a load was asked for.
+#[derive(Debug, Clone)]
+enum Since {
+    /// What a change changed.
+    Change(SettingChange),
+    /// A whole value, as a change's answer gave it: the section ("props" or
+    /// "mt"), the name and the value.
+    Whole(&'static str, String, Value),
+}
+
+impl Since {
+    /// `all` with this in it.
+    fn over(&self, all: &Value) -> Value {
+        match self {
+            Since::Change(change) => change.over(all),
+            Since::Whole(section, name, value) => {
+                let mut all = all.clone();
+                all[*section][name] = value.clone();
+                all
+            }
+        }
+    }
+}
+
+/// The account's settings as they're shown (settings_json): what the
+/// service has, as far as it said, and over it the changes on their way.
+/// A load's answer is older than a change saved while it was on its way
+/// (it takes up to 20 s), so what was saved since goes over it; a change
+/// that isn't saved takes only itself back; and of two changes to one
+/// setting the later one shows, whichever is answered first.
+///
+/// All one account's: a sign-in as another one restarts OST before
+/// anything of it loads (account_restart::load_begins, after_sign_in).
+#[derive(Debug, Default)]
+pub(crate) struct ShownSettings {
+    /// As loaded, with what was saved since (null: nothing yet).
+    service: Value,
+    /// The changes over it, in the order they were made, each with whether
+    /// it was saved: those on their way, and the ones made after them.
+    changes: Vec<(u64, SettingChange, bool)>,
+    /// The loads on their way, the oldest first, each with what the service
+    /// has since it was asked for.
+    loads: Vec<(u64, Vec<Since>)>,
+    /// The last number given to a change or a load.
+    begun: u64,
+}
+
+impl ShownSettings {
+    /// The settings to show ("" until something was loaded or changed).
+    pub(crate) fn json(&self) -> String {
+        if self.service.is_null() && self.changes.is_empty() {
+            return String::new();
+        }
+        self.changes
+            .iter()
+            .fold(self.service(), |all, (_, change, _)| change.over(&all))
+            .to_string()
+    }
+
+    fn service(&self) -> Value {
+        if self.service.is_null() {
+            json!({ "props": {}, "mt": {} })
+        } else {
+            self.service.clone()
+        }
+    }
+
+    /// The service has `new`: also in what a load on its way answers.
+    fn has(&mut self, new: Since) {
+        self.service = new.over(&self.service());
+        for (_, since) in &mut self.loads {
+            since.push(new.clone());
+        }
+    }
+
+    /// The saved changes no earlier one is on its way of: the service's.
+    fn settle(&mut self) {
+        while let Some((_, _, true)) = self.changes.first() {
+            let (_, change, _) = self.changes.remove(0);
+            self.has(Since::Change(change));
+        }
+    }
+
+    /// A change shown, its request on its way (`kind`, `name` and `value`
+    /// as [`settings_shown`] takes them): its number.
+    pub(crate) fn change(&mut self, kind: &str, name: &str, value: &Value) -> u64 {
+        self.begun += 1;
+        let change = SettingChange {
+            kind: kind.to_string(),
+            name: name.to_string(),
+            value: value.clone(),
+        };
+        self.changes.push((self.begun, change, false));
+        self.begun
+    }
+
+    /// Change `n` was saved. `whole`: the user property (or the booking
+    /// page) as the service has it now, when its answer says.
+    pub(crate) fn saved(&mut self, n: u64, whole: Option<Value>) {
+        let Some((_, change, saved)) = self.changes.iter_mut().find(|(m, _, _)| *m == n) else {
+            return;
+        };
+        *saved = true;
+        let section = if change.kind == "mt" { "mt" } else { "props" };
+        let name = change.name.clone();
+        if let Some(whole) = whole {
+            self.has(Since::Whole(section, name, whole));
+        }
+        self.settle();
+    }
+
+    /// Change `n` wasn't saved.
+    pub(crate) fn failed(&mut self, n: u64) {
+        self.changes.retain(|(m, _, _)| *m != n);
+        self.settle();
+    }
+
+    /// The settings are asked for: this load's number.
+    pub(crate) fn load(&mut self) -> u64 {
+        self.begun += 1;
+        self.loads.push((self.begun, Vec::new()));
+        self.begun
+    }
+
+    /// Load `n` answered with `settings`. False when it's too late: one
+    /// asked for after it has answered.
+    pub(crate) fn loaded(&mut self, n: u64, settings: Value) -> bool {
+        let Some(at) = self.loads.iter().position(|(m, _)| *m == n) else {
+            return false;
+        };
+        let (_, since) = self.loads.remove(at);
+        self.loads.retain(|(m, _)| *m > n);
+        self.service = since.iter().fold(settings, |all, new| new.over(&all));
+        true
+    }
+
+    /// Load `n` failed: the settings stay as they are.
+    pub(crate) fn load_failed(&mut self, n: u64) {
+        self.loads.retain(|(m, _)| *m != n);
+    }
+}
+
 /// Your RSVP flags (api::rsvp_settings), each one `overrides` (JSON, for
 /// the harness) names replaced: chatNotifications, rsvpDropdowns, v2,
 /// v2Declined, v2FollowFallback.
@@ -185,6 +342,201 @@ mod tests {
         let own = api::rsvp_settings();
         assert_eq!(rsvp_flags(r#"{"v2": "no", "rsvpDropdowns": 0}"#), own);
         assert_eq!(rsvp_flags("not JSON"), own);
+    }
+
+    fn shown(s: &ShownSettings) -> Value {
+        serde_json::from_str(&s.json()).unwrap()
+    }
+
+    /// The settings asked for before a change answer after it: the change
+    /// stays shown, as saved, and the rest is as loaded.
+    #[test]
+    fn a_late_load_keeps_what_was_saved_since() {
+        let mut s = ShownSettings::default();
+        assert_eq!(s.json(), "");
+        let load = s.load();
+        let previews = json!({ "toastSettings": { "ShowPreviewInToasts": "Off" } });
+        let n = s.change("prop", "userPersonalSettings", &previews);
+        assert_eq!(shown(&s)["props"]["userPersonalSettings"], previews);
+        let voicemail = s.change("mt", "voicemail", &json!({ "b": 2 }));
+        let away = s.change("mt", "oof", &json!({ "status": "Enabled" }));
+        // (Saved beside what another device changed.)
+        let whole = json!({
+            "toastSettings": { "ShowPreviewInToasts": "Off" },
+            "chatSettings": { "mruChatHeaderCallOption": "VIDEO_CALL" },
+        });
+        s.saved(n, Some(whole.clone()));
+        assert_eq!(shown(&s)["props"]["userPersonalSettings"], whole);
+        s.saved(voicemail, None);
+        let old = json!({ "chatSettings": { "mruChatHeaderCallOption": "VOICE_CALL" } });
+        assert!(s.loaded(
+            load,
+            json!({
+                "props": { "userPersonalSettings": old, "messageDensity": "COMFY" },
+                "mt": { "vm": { "a": 1 }, "oof": { "status": "Disabled" }, "voice": 5 },
+                "loaded": true,
+            }),
+        ));
+        let after = json!({
+            "props": { "userPersonalSettings": whole, "messageDensity": "COMFY" },
+            "mt": { "vm": { "a": 1, "b": 2 }, "oof": { "status": "Enabled" }, "voice": 5 },
+            "loaded": true,
+        });
+        assert_eq!(shown(&s), after);
+        s.saved(away, None);
+        assert_eq!(shown(&s), after);
+        // The next load was asked for after them: as it says.
+        let load = s.load();
+        let next = json!({ "props": { "a": "1" }, "mt": {}, "loaded": true });
+        assert!(s.loaded(load, next.clone()));
+        assert_eq!(shown(&s), next);
+    }
+
+    /// What another device changed is as the load says, in every setting
+    /// not changed here: beside a change saved while it was on its way, and
+    /// inside a setting whose change is still on its way.
+    #[test]
+    fn a_load_brings_what_another_device_changed() {
+        let mut s = ShownSettings::default();
+        let settings = |density: &str, call: &str, vm: u32| {
+            json!({
+                "props": {
+                    "messageDensity": density,
+                    "callViewMode": "normal",
+                    "userPersonalSettings": { "call": call, "sounds": "On" },
+                },
+                "mt": { "vm": { "a": vm, "b": 1 }, "allowAutoDndSettings": vm == 1 },
+                "loaded": true,
+            })
+        };
+        let load = s.load();
+        assert!(s.loaded(load, settings("COMFY", "voice", 1)));
+        let load = s.load();
+        let view = s.change("prop", "callViewMode", &json!("minimized"));
+        s.saved(view, Some(json!("minimized")));
+        s.change("prop", "userPersonalSettings", &json!({ "sounds": "Off" }));
+        s.change("mt", "voicemail", &json!({ "b": 2 }));
+        assert!(s.loaded(load, settings("COMPACT", "video", 7)));
+        assert_eq!(
+            shown(&s),
+            json!({
+                "props": {
+                    "messageDensity": "COMPACT",
+                    "callViewMode": "minimized",
+                    "userPersonalSettings": { "call": "video", "sounds": "Off" },
+                },
+                "mt": { "vm": { "a": 7, "b": 2 }, "allowAutoDndSettings": false },
+                "loaded": true,
+            })
+        );
+    }
+
+    /// A change that isn't saved takes only itself back: not one made after
+    /// it, nor the settings loaded meanwhile.
+    #[test]
+    fn a_failed_change_takes_only_itself_back() {
+        let mut s = ShownSettings::default();
+        let first = s.change("prop", "messageDensity", &json!("COMPACT"));
+        s.failed(first);
+        assert_eq!(s.json(), "");
+        let load = s.load();
+        let first = s.change("prop", "messageDensity", &json!("COMPACT"));
+        let away = s.change("mt", "oof", &json!({ "status": "Enabled" }));
+        let second = s.change("prop", "callViewMode", &json!("minimized"));
+        let settings = json!({
+            "props": { "messageDensity": "COMFY" },
+            "mt": { "oof": { "status": "Disabled" }, "vm": { "a": 1 } },
+            "loaded": true,
+        });
+        assert!(s.loaded(load, settings));
+        s.failed(first);
+        let props = json!({ "messageDensity": "COMFY", "callViewMode": "minimized" });
+        assert_eq!(shown(&s)["props"], props);
+        assert_eq!(shown(&s)["mt"]["oof"]["status"], "Enabled");
+        s.saved(second, Some(json!("minimized")));
+        s.failed(away);
+        let after = json!({
+            "props": props,
+            "mt": { "oof": { "status": "Disabled" }, "vm": { "a": 1 } },
+            "loaded": true,
+        });
+        assert_eq!(shown(&s), after);
+        // (Answered already: nothing more to save or to take back.)
+        s.saved(first, Some(json!("COMPACT")));
+        s.failed(second);
+        assert_eq!(shown(&s), after);
+    }
+
+    /// One setting changed twice, the second change answered first: the
+    /// second one shows, before and after the first one's answer and over a
+    /// load asked for before them.
+    #[test]
+    fn the_later_of_two_changes_shows_whichever_is_answered_first() {
+        let sounds = |v: &str| json!({ "sounds": v });
+        for (kind, name, section, key, whole) in [
+            (
+                "prop",
+                "userPersonalSettings",
+                "props",
+                "userPersonalSettings",
+                true,
+            ),
+            ("mt", "voicemail", "mt", "vm", false),
+        ] {
+            for first_saved in [true, false] {
+                let mut s = ShownSettings::default();
+                let load = s.load();
+                let first = s.change(kind, name, &sounds("Off"));
+                let second = s.change(kind, name, &sounds("Some"));
+                s.saved(second, whole.then(|| sounds("Some")));
+                assert_eq!(shown(&s)[section][key], sounds("Some"), "{name}");
+                if first_saved {
+                    s.saved(first, whole.then(|| sounds("Off")));
+                } else {
+                    s.failed(first);
+                }
+                assert_eq!(shown(&s)[section][key], sounds("Some"), "{name}");
+                let mut old = json!({ "props": {}, "mt": {}, "loaded": true });
+                old[section][key] = json!({ "sounds": "On", "other": 1 });
+                assert!(s.loaded(load, old));
+                assert_eq!(shown(&s)[section][key]["sounds"], "Some", "{name}");
+            }
+        }
+    }
+
+    /// Of two loads the one asked for last shows, whichever answers first;
+    /// a failed one leaves the settings as they are.
+    #[test]
+    fn an_older_load_doesnt_replace_a_newer_one() {
+        let settings = |v: &str| json!({ "props": { "a": v }, "mt": {}, "loaded": true });
+        let mut s = ShownSettings::default();
+        let (old, new) = (s.load(), s.load());
+        assert!(s.loaded(new, settings("new")));
+        assert!(!s.loaded(old, settings("old")));
+        assert_eq!(shown(&s), settings("new"));
+        let (first, second, third) = (s.load(), s.load(), s.load());
+        assert!(s.loaded(first, settings("first")));
+        s.load_failed(second);
+        assert_eq!(shown(&s), settings("first"));
+        assert!(s.loaded(third, settings("third")));
+        assert_eq!(shown(&s), settings("third"));
+    }
+
+    /// The follow-up booking page, read when its card opens, stays over a
+    /// load asked for before it.
+    #[test]
+    fn the_booking_page_read_meanwhile_stays() {
+        let mut s = ShownSettings::default();
+        let load = s.load();
+        let read = s.change("mt", "bookings", &json!({ "op": "load" }));
+        assert_eq!(shown(&s), json!({ "props": {}, "mt": {} }));
+        s.saved(read, Some(json!({ "p": 1 })));
+        assert_eq!(shown(&s)["mt"], json!({ "bookings": { "p": 1 } }));
+        assert!(s.loaded(
+            load,
+            json!({ "props": {}, "mt": { "x": 1 }, "loaded": true })
+        ));
+        assert_eq!(shown(&s)["mt"], json!({ "x": 1, "bookings": { "p": 1 } }));
     }
 
     #[test]

@@ -189,6 +189,9 @@ pub(crate) fn set_setting(name: &QString, value: &QString) {
 #[derive(Default)]
 pub struct SettingsRust {
     settings_json: QString,
+    /// What settings_json shows: as loaded and saved, and the changes on
+    /// their way.
+    shown: settings_logic::ShownSettings,
     settings_error: QString,
     rsvp_flags_json: QString,
     url_previews_blocked: bool,
@@ -551,7 +554,15 @@ impl qobject::SettingsBackend {
         });
     }
 
-    pub fn load_settings(self: Pin<&mut Self>) {
+    /// settings_json as [`settings_logic::ShownSettings`] has it now.
+    fn show_settings(mut self: Pin<&mut Self>) {
+        let json = self.rust().shown.json();
+        self.as_mut()
+            .set_settings_json(QString::from(json.as_str()));
+    }
+
+    pub fn load_settings(mut self: Pin<&mut Self>) {
+        let load = self.as_mut().rust_mut().shown.load();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -666,13 +677,17 @@ impl qobject::SettingsBackend {
                     // Account settings the organization's policy locks show
                     // as it sets them.
                     with_policy_account_settings(&mut v["props"], &teams_cli::policy::current().locked_account_settings());
-                    this.as_mut().set_settings_json(QString::from(v.to_string().as_str()));
+                    if !this.as_mut().rust_mut().shown.loaded(load, v) {
+                        return;
+                    }
+                    this.as_mut().show_settings();
                     // The meeting policy is known now: a call's camera or
                     // share it doesn't allow stops (TASK-0642).
                     calling::enforce_media_policy();
                 }
                 Err(e) => {
                     tracing::warn!("settings unavailable: {}", short_error(&e));
+                    this.as_mut().rust_mut().shown.load_failed(load);
                     this.as_mut().set_settings_error(QString::from(short_error(&e).as_str()));
                 }
             });
@@ -699,14 +714,12 @@ impl qobject::SettingsBackend {
             tracing::info!(setting = name, "not changed: managed by your organization");
             return;
         }
-        // Shown at once; put back if the save fails.
+        // Shown at once; taken back if the save fails.
         let before = self.rust().settings_json.to_string();
-        let all = settings_logic::settings_shown(&before, &kind, &name, &value);
-        self.as_mut()
-            .set_settings_json(QString::from(all.to_string().as_str()));
+        let change = (self.as_mut().rust_mut().shown).change(&kind, &name, &value);
+        self.as_mut().show_settings();
         self.as_mut().set_settings_error(QString::default());
         let qt = self.qt_thread();
-        let load_qt = qt.clone();
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
@@ -887,22 +900,13 @@ impl qobject::SettingsBackend {
                     if value["op"].as_str() == Some("load") {
                         let details =
                             cd::bookings_service(&client, &email, &service, &code).await?;
-                        let _ = load_qt.queue(move |mut this| {
-                            let mut all: serde_json::Value =
-                                serde_json::from_str(&this.rust().settings_json.to_string())
-                                    .unwrap_or_else(|_| json!({ "props": {}, "mt": {} }));
-                            all["mt"]["bookings"] = details;
-                            this.as_mut()
-                                .set_settings_json(QString::from(all.to_string().as_str()));
-                        });
-                    } else {
-                        let mut next = current["mt"]["bookings"].clone();
-                        for (k, v) in value.as_object().cloned().unwrap_or_default() {
-                            next[&k] = v;
-                        }
-                        cd::update_bookings_service(&client, &email, &service, &code, &next)
-                            .await?;
+                        return anyhow::Ok(Some(details));
                     }
+                    let mut next = current["mt"]["bookings"].clone();
+                    for (k, v) in value.as_object().cloned().unwrap_or_default() {
+                        next[&k] = v;
+                    }
+                    cd::update_bookings_service(&client, &email, &service, &code, &next).await?;
                     anyhow::Ok(None)
                 } else if kind == "mt" && name == "voicemail" {
                     let current: serde_json::Value =
@@ -935,19 +939,11 @@ impl qobject::SettingsBackend {
             }
             .await;
             let _ = qt.queue(move |mut this| match result {
-                Ok(Some(saved)) => {
-                    let mut all: serde_json::Value =
-                        serde_json::from_str(&this.rust().settings_json.to_string())
-                            .unwrap_or_else(|_| json!({ "props": {}, "mt": {} }));
-                    all["props"][&name] = saved;
-                    this.as_mut()
-                        .set_settings_json(QString::from(all.to_string().as_str()));
-                    this.as_mut().setting_saved(
-                        QString::from(name.as_str()),
-                        QString::from(raw_value.as_str()),
-                    );
-                }
-                Ok(None) => {
+                // `whole`: the user property (or the booking page) as the
+                // service has it now.
+                Ok(whole) => {
+                    this.as_mut().rust_mut().shown.saved(change, whole);
+                    this.as_mut().show_settings();
                     if kind == "personal" && name == "verify" {
                         this.as_mut().load_settings();
                     }
@@ -962,8 +958,8 @@ impl qobject::SettingsBackend {
                         QString::from(name.as_str()),
                         QString::from(raw_value.as_str()),
                     );
-                    this.as_mut()
-                        .set_settings_json(QString::from(before.as_str()));
+                    this.as_mut().rust_mut().shown.failed(change);
+                    this.as_mut().show_settings();
                     this.as_mut()
                         .set_settings_error(QString::from(name.as_str()));
                 }

@@ -21,4 +21,9 @@ rc watch settingsBackend settingSaved
 rc js settingsBackend.changeSetting("prop", "userPersonalSettings", JSON.stringify({ toastSettings: { PlaySoundsForUrgentAndPriorityContact: "Off" } }))
 wait 20 RC signal settingsBackend\.settingSaved \["userPersonalSettings",.*PlaySoundsForUrgentAndPriorityContact
 expect 20 (s => [(s.toastSettings || {}).ShowPreviewInToasts, (s.toastSettings || {}).PlaySoundsForUrgentAndPriorityContact, (s.chatSettings || {}).mruChatHeaderCallOption])((JSON.parse(settingsBackend.settingsJson || "{}").props || {}).userPersonalSettings || {}) == ["Off","Off","VIDEO_CALL"]
+# The settings asked for as the app started answer only now (they wait up to
+# 20 s for ECS, which has no answer here), with what they read before the
+# changes: those stay shown.
+expect 45 JSON.parse(settingsBackend.settingsJson || "{}").loaded == true
+expect 5 (s => [(s.toastSettings || {}).ShowPreviewInToasts, (s.toastSettings || {}).PlaySoundsForUrgentAndPriorityContact, (s.chatSettings || {}).mruChatHeaderCallOption])((JSON.parse(settingsBackend.settingsJson || "{}").props || {}).userPersonalSettings || {}) == ["Off","Off","VIDEO_CALL"]
 requests PUT https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties?name=userPersonalSettings == 2
