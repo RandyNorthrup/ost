@@ -12785,25 +12785,21 @@ impl qobject::ChatBackend {
         // TASK-1188.)
         let held = crate::account_restart::hold(crate::account_restart::HoldKind::Unkept);
         runtime().spawn(async move {
-            let result = async {
-                // (The chat it goes to is picked once, outside the wait:
-                // picking several people can make a new group chat, which a
-                // second try mustn't make again; TASK-1179.)
-                let client = TeamsClient::new().await?;
-                let target = picked_conversation(&client, &targets, &group_chats).await?;
-                let note_html = if note.trim().is_empty() {
-                    String::new()
-                } else {
-                    api::outbox::plain_html(&note)
-                };
-                crate::user_actions::run_as(waiting, |client| {
-                    let (source, ids, target, note_html) = (&source, &ids, &target, &note_html);
-                    async move {
-                        api::msgactions::forward(&client, source, ids, target, note_html).await
-                    }
-                })
-                .await
-            }
+            let note_html = if note.trim().is_empty() {
+                String::new()
+            } else {
+                api::outbox::plain_html(&note)
+            };
+            // (The chat it goes to is found, or made, in the wait too, and
+            // once for all its tries; TASK-1179.)
+            let picked = tokio::sync::OnceCell::new();
+            let result = crate::user_actions::run_as(waiting, |client| {
+                let (source, ids, note_html) = (&source, &ids, &note_html);
+                let (targets, groups, picked) = (&targets, &group_chats, &picked);
+                async move {
+                    forward_picked(&client, source, ids, targets, groups, picked, note_html).await
+                }
+            })
             .await;
             let _ = qt.queue(move |_| {
                 // (Ends once this has run.)

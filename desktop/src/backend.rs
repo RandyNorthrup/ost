@@ -7551,14 +7551,41 @@ async fn picked_conversation(
     want.sort();
     want.dedup();
     for chat in group_chats {
-        if let Ok(mut members) = api::thread_member_ids(client, chat).await {
-            members.sort();
-            if members == want {
-                return Ok(chat.clone());
+        match api::thread_member_ids(client, chat).await {
+            Ok(mut members) => {
+                members.sort();
+                if members == want {
+                    return Ok(chat.clone());
+                }
             }
+            // (Held: this may be the very chat, and a new one would be a
+            // second group with the same people; TASK-1179.)
+            Err(e) if api::client::is_throttled(&e) => return Err(e),
+            Err(_) => {}
         }
     }
     api::create_group_chat(client, &want, "").await
+}
+
+/// Forward the messages `ids` of `source`, with a note, to the conversation
+/// of the picked `targets` ([`picked_conversation`]): one try of it. That is
+/// found, or a new group chat made, once: `picked` keeps it for the tries
+/// after a hold, so that none makes a second group. (A 429 to making one
+/// says none was made: asked again. A failure that may have made one isn't
+/// a hold and ends the forward; TASK-1179.)
+pub(crate) async fn forward_picked(
+    client: &TeamsClient,
+    source: &str,
+    ids: &[String],
+    targets: &[serde_json::Value],
+    group_chats: &[String],
+    picked: &tokio::sync::OnceCell<String>,
+    note_html: &str,
+) -> anyhow::Result<Vec<String>> {
+    let target = picked
+        .get_or_try_init(|| picked_conversation(client, targets, group_chats))
+        .await?;
+    api::msgactions::forward(client, source, ids, target, note_html).await
 }
 
 /// Your group chats' ids (for finding an existing chat with exactly some

@@ -265,112 +265,492 @@ async fn open_gate() {
     chat_gate::note(&url, 200, None);
 }
 
-/// One of each kind of action, made once through `run` against `server`.
-/// `expect_writes`: the requests the server saw (None: not counted, a
-/// dropped connection's can be asked again by the HTTP client itself); the
-/// tries are counted either way.
+/// A post's edit in the other channels it's in goes to the teams service.
+const CSA: &str = "https://teams.microsoft.com/api/csa/amer/api/v1/";
+/// The message the actions below are made on.
+const ID: &str = "1798000011790";
+
+type Act = fn(
+    teams_cli::api::client::TeamsClient,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<()>>>>;
+
+/// Something a person does: the call its press makes, and what that sends
+/// to the service once each, in order (CHAT and ID: the chat and the
+/// message).
+struct Made {
+    kind: Kind,
+    what: &'static str,
+    act: Act,
+    sends: &'static [&'static str],
+}
+
+/// Every kind of action, each of the ways it's called.
+fn every_action() -> Vec<Made> {
+    use teams_cli::api::messages as m;
+    use teams_cli::api::msgactions::{self as a, HorizonChange, RequestAnswer, SharedHistory};
+    use teams_cli::api::url_preview::{UrlPreview, remove_from_message};
+    macro_rules! made {
+        ($kind:ident, $what:literal, |$c:ident| $call:expr, $sends:expr) => {
+            Made {
+                kind: Kind::$kind,
+                what: $what,
+                act: |$c| Box::pin(async move { $call.await.map(|_| ()) }),
+                sends: &$sends,
+            }
+        };
+    }
+    vec![
+        made!(
+            Edit,
+            "a plain edit",
+            |c| m::edit_message(&c, CHAT, ID, "the new words"),
+            ["PUT users/ME/conversations/CHAT/messages/ID"]
+        ),
+        made!(
+            Edit,
+            "an edit from the box",
+            |c| m::edit_message_html(&c, CHAT, ID, "<p>the new words</p>", None, Some(&[])),
+            ["PUT users/ME/conversations/CHAT/messages/ID"]
+        ),
+        made!(
+            Edit,
+            "an edit with extras",
+            |c| m::edit_message_with(
+                &c,
+                CHAT,
+                ID,
+                "<p>the new words</p>",
+                None,
+                Some(&[]),
+                &EditExtras {
+                    importance: Some("high".into()),
+                    ..Default::default()
+                }
+            ),
+            ["PUT users/ME/conversations/CHAT/messages/ID"]
+        ),
+        made!(
+            Edit,
+            "a post's edit, in another channel too",
+            |c| m::edit_message_with(
+                &c,
+                CHAT,
+                ID,
+                "<p>the new words</p>",
+                None,
+                Some(&[]),
+                &EditExtras {
+                    cross_channels: Some(vec!["19:b@thread.tacv2".into()]),
+                    team_id: "TEAM".into(),
+                    ..Default::default()
+                }
+            ),
+            ["POST teams/TEAM/channels/CHAT/posts/ID/crosspost"]
+        ),
+        made!(
+            Delete,
+            "a delete",
+            |c| m::delete_message(&c, CHAT, ID),
+            ["DELETE users/ME/conversations/CHAT/messages/ID?behavior=softDelete"]
+        ),
+        made!(
+            Undelete,
+            "an undone delete",
+            |c| m::undelete_message(&c, CHAT, ID),
+            ["DELETE users/ME/conversations/CHAT/messages/ID/properties?name=deletetime"]
+        ),
+        made!(
+            Reaction,
+            "a reaction",
+            |c| m::set_reaction(&c, CHAT, ID, "like", true),
+            ["PUT users/ME/conversations/CHAT/messages/ID/properties?name=emotions"]
+        ),
+        made!(
+            Reaction,
+            "a reaction taken back",
+            |c| m::set_reaction(&c, CHAT, ID, "like", false),
+            ["DELETE users/ME/conversations/CHAT/messages/ID/properties?name=emotions"]
+        ),
+        made!(
+            Pin,
+            "a pin",
+            |c| a::set_pinned(&c, CHAT, ID, true),
+            ["PUT threads/CHAT/properties?name=pinnedItems"]
+        ),
+        made!(
+            Unpin,
+            "an unpin",
+            |c| a::set_pinned(&c, CHAT, ID, false),
+            ["PUT threads/CHAT/properties?name=pinnedItems"]
+        ),
+        made!(
+            MarkUnread,
+            "a message marked unread",
+            |c| a::mark_unread(&c, CHAT, 1_000, "7", 2_000),
+            ["PUT users/ME/conversations/CHAT/properties?name=consumptionHorizonBookmark"]
+        ),
+        made!(
+            MarkUnread,
+            "a thread marked unread",
+            |c| a::set_thread_horizon(&c, CHAT, ID, HorizonChange::UnreadFrom(1_000)),
+            ["PUT users/ME/conversations/CHAT/rcmetadata/ID"]
+        ),
+        made!(
+            MarkRead,
+            "a thread marked read",
+            |c| a::set_thread_horizon(&c, CHAT, ID, HorizonChange::ReadTo(1_000)),
+            ["PUT users/ME/conversations/CHAT/rcmetadata/ID"]
+        ),
+        made!(
+            RemovePreview,
+            "a link's preview removed",
+            |c| remove_from_message(&c, CHAT, ID, &UrlPreview::default()),
+            ["PUT users/ME/conversations/CHAT/messages/ID/properties?name=links"]
+        ),
+        made!(
+            Save,
+            "a message saved",
+            |c| a::set_saved(&c, CHAT, "", ID, true),
+            ["PUT users/ME/conversations/CHAT/rcmetadata/ID"]
+        ),
+        made!(
+            Follow,
+            "a thread followed",
+            |c| a::set_following(&c, CHAT, ID, true),
+            [
+                "PUT users/ME/conversations/CHAT/rcmetadata/ID",
+                "PUT users/ME/conversations/CHAT/messages/ID/properties?name=emotions",
+            ]
+        ),
+        made!(
+            Rename,
+            "a chat's name",
+            |c| a::set_chat_topic(&c, CHAT, "Plans"),
+            ["PUT threads/CHAT/properties?name=topic"]
+        ),
+        made!(
+            Mute,
+            "a chat muted",
+            |c| a::set_chat_muted(&c, CHAT, true),
+            ["PUT users/ME/conversations/CHAT/properties?name=alerts"]
+        ),
+        made!(
+            Hide,
+            "a chat hidden",
+            |c| a::set_chat_hidden(&c, CHAT, true, 2_000),
+            [
+                "PUT users/ME/conversations/CHAT/properties?name=unpinnedTime",
+                "PUT users/ME/conversations/CHAT/properties?name=historyHiddenTime",
+            ]
+        ),
+        made!(
+            Leave,
+            "a chat left",
+            |c| a::leave_chat(&c, CHAT, "8:orgid:me"),
+            ["DELETE threads/CHAT/members/8%3Aorgid%3Ame"]
+        ),
+        made!(
+            ClearHistory,
+            "a chat's history removed",
+            |c| a::clear_chat_history(&c, CHAT, 2_000),
+            ["PUT users/ME/conversations/CHAT/properties?name=clearHistoryTime"]
+        ),
+        made!(
+            AddMembers,
+            "people added",
+            |c| a::add_chat_members(
+                &c,
+                CHAT,
+                &["8:orgid:ann".to_string()],
+                SharedHistory::None,
+                2_000
+            ),
+            ["PUT threads/CHAT/members"]
+        ),
+        made!(
+            RemoveMember,
+            "somebody removed",
+            |c| a::remove_chat_member(&c, CHAT, "8:orgid:ann"),
+            ["DELETE threads/CHAT/members/8%3Aorgid%3Aann"]
+        ),
+        made!(
+            Forward,
+            "a message forwarded",
+            |c| a::forward(&c, CHAT, &[ID.to_string()], "19:b@thread.v2", ""),
+            ["POST users/ME/conversations/CHAT/messages/forward"]
+        ),
+        // (A personal account's: a work account's goes to the middle tier,
+        // which has no hold.)
+        made!(
+            AnswerRequest,
+            "a group's request accepted",
+            |c| a::answer_chat_request(&c, CHAT, "8:live:.cid.ann", RequestAnswer::Accept),
+            ["PUT threads/CHAT/members/8:live:.cid.me"]
+        ),
+    ]
+}
+
+/// The wait a 429 asks for below: longer than Teams' own before a first
+/// retry (1 s), so that it shows which was kept.
+const ASKED: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// A 429 that asks for it.
+fn throttled() -> teams_cli::test_support::Reply {
+    teams_cli::test_support::Reply::status(429).header("Retry-After", "3")
+}
+
+/// A hold's wait, which takes no real time: tokio's clock (the wait's and
+/// the gate's) runs ahead by itself from when it starts to the next try.
+#[derive(Default)]
+struct Hold(Mutex<Option<tokio::time::Instant>>);
+
+impl Hold {
+    fn starts(&self) {
+        *self.0.lock().unwrap() = Some(tokio::time::Instant::now());
+        tokio::time::pause();
+    }
+
+    /// How long it was (None: no wait before this try).
+    fn ends(&self) -> Option<std::time::Duration> {
+        let since = self.0.lock().unwrap().take()?;
+        let waited = since.elapsed();
+        tokio::time::resume();
+        Some(waited)
+    }
+}
+
+/// The test account of an action: a personal one for a request's answer.
+fn account_for(kind: Kind) -> teams_cli::config::Config {
+    use teams_cli::identity::{AccountIdentity, AccountKind};
+    let mut c = teams_cli::test_support::signed_in_config();
+    if kind == Kind::AnswerRequest {
+        c.set_identity(AccountIdentity {
+            kind: AccountKind::Personal,
+            mri: "8:live:.cid.me".into(),
+            object_id: "00000000-0000-0000-0000-000000000abc".into(),
+            tenant_id: None,
+            display_name: Some("Pat".into()),
+            upn: Some("pat@example.test".into()),
+        });
+        c.tenant_id = None;
+    }
+    c
+}
+
+/// What changed something at the services (a GET only reads), as
+/// [`Made::sends`] has it.
+fn sent(server: &teams_cli::test_support::MockServer) -> Vec<String> {
+    let requests = server.requests();
+    let to = |r: &teams_cli::test_support::Request| {
+        let path = [CHAT_SERVICE, CSA]
+            .iter()
+            .find_map(|s| r.url.strip_prefix(s))?;
+        let path = path
+            .replace("19%3Aa%40thread.v2", "CHAT")
+            .replace(CHAT, "CHAT");
+        Some(format!("{} {}", r.method, path.replace(ID, "ID")))
+    };
+    requests
+        .iter()
+        .filter(|r| r.method != "GET")
+        .filter_map(to)
+        .collect()
+}
+
+/// What an action sends, from what it sends once each.
+type Sends = fn(&[&'static str]) -> Vec<&'static str>;
+
+/// Every action, made once through the waiting run against a service that
+/// gives `answer`. `expect`: what it sends, from what it sends once each
+/// (None: not looked at, a dropped connection's can be asked again by the
+/// HTTP client itself); the tries are counted either way.
 async fn each_kind(
     answer: impl Fn() -> Vec<teams_cli::test_support::Reply>,
     expect_ok: bool,
     expect_tries: usize,
-    expect_writes: Option<usize>,
+    expect: Option<Sends>,
 ) {
-    use teams_cli::api;
     use teams_cli::test_support::MockServer;
-    type Act = fn(
-        teams_cli::api::client::TeamsClient,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<()>>>>;
-    let kinds: [(Kind, Act); 5] = [
-        (Kind::Delete, |c| {
-            Box::pin(async move {
-                api::messages::delete_message(&c, "19:a@thread.v2", "1798000011790")
-                    .await
-                    .map(|_| ())
-            })
-        }),
-        (Kind::Rename, |c| {
-            Box::pin(
-                async move { api::msgactions::set_chat_topic(&c, "19:a@thread.v2", "Plans").await },
-            )
-        }),
-        (Kind::Mute, |c| {
-            Box::pin(
-                async move { api::msgactions::set_chat_muted(&c, "19:a@thread.v2", true).await },
-            )
-        }),
-        (Kind::Pin, |c| {
-            Box::pin(async move {
-                api::msgactions::set_pinned(&c, "19:a@thread.v2", "1798000011790", true)
-                    .await
-                    .map(|_| ())
-            })
-        }),
-        (Kind::Reaction, |c| {
-            Box::pin(async move {
-                api::messages::set_reaction(&c, "19:a@thread.v2", "1798000011790", "like", true)
-                    .await
-            })
-        }),
-    ];
-    for (kind, act) in kinds {
+    for made in every_action() {
+        let (kind, act) = (made.kind, made.act);
+        let what = format!("{kind:?}, {}", made.what);
         let server = MockServer::start();
-        server.sign_in();
+        server.sign_in_with(account_for(kind));
+        server.mint_tokens();
         for method in ["PUT", "POST", "DELETE", "PATCH"] {
             server.sequence(method, CHAT_SERVICE, answer());
+            server.sequence(method, CSA, answer());
         }
-        // (Pin reads the chat's pinned list first: GET /v1/threads/<id>.)
-        server.json("GET", CHAT_SERVICE, 200, serde_json::json!({}));
+        // (An edit reads its message first, a pin the chat's pinned list:
+        // GET /v1/threads/<id>.)
+        server.json(
+            "GET",
+            CHAT_SERVICE,
+            200,
+            serde_json::json!({
+                "id": ID,
+                "conversationid": CHAT,
+                "messagetype": "RichText/Html",
+                "content": "<p>the old words</p>",
+                "properties": {},
+            }),
+        );
         let path = temp_path();
         reset_for_test(Some(path.clone()));
         let tries = std::sync::atomic::AtomicUsize::new(0);
         let waits = std::sync::atomic::AtomicUsize::new(0);
+        let hold = Hold::default();
         let r = run_telling(
             press(Some(kept(kind))),
             || {
                 waits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                hold.starts();
             },
             |c| {
                 tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if let Some(waited) = hold.ends() {
+                    assert!(waited >= ASKED, "{what}: again after {waited:?}");
+                }
                 act(c)
             },
         )
         .await;
-        assert_eq!(r.is_ok(), expect_ok, "{kind:?}: {r:?}");
-        assert_eq!(tries.into_inner(), expect_tries, "{kind:?}: {r:?}");
+        assert_eq!(r.is_ok(), expect_ok, "{what}: {r:?}");
+        assert_eq!(tries.into_inner(), expect_tries, "{what}: {r:?}");
         // (Told it waits once per hold: Teams' Retrying on an edit or a
         // delete.)
-        assert_eq!(waits.into_inner(), expect_tries - 1, "{kind:?}: waits told");
-        if let Some(n) = expect_writes {
-            assert_eq!(writes(&server), n, "{kind:?}: {r:?}");
+        assert_eq!(waits.into_inner(), expect_tries - 1, "{what}: waits told");
+        if let Some(expect) = expect {
+            assert_eq!(sent(&server), expect(made.sends), "{what}: {r:?}");
         }
-        assert!(
-            waiting().is_empty() && !path.exists(),
-            "{kind:?}: still kept"
-        );
+        assert!(waiting().is_empty() && !path.exists(), "{what}: still kept");
         open_gate().await;
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 }
 
-// A person's action through the chat service's 429 goes again after the
-// wait it asks for, and goes through; kept meanwhile, forgotten once it has
+// Each kind of action has its own run below (criterion 4 of TASK-1179): a
+// new one can't be left out.
+#[test]
+fn every_kind_of_action_is_tried() {
+    let kinds = item(
+        include_str!("user_actions.rs"),
+        "pub(crate) enum Kind {",
+        "\n}\n",
+    );
+    let named: std::collections::BTreeSet<&str> = kinds
+        .lines()
+        .skip(1)
+        .filter_map(|l| l.trim().strip_suffix(','))
+        .collect();
+    let tried: Vec<String> = every_action()
+        .iter()
+        .map(|m| format!("{:?}", m.kind))
+        .collect();
+    let tried: std::collections::BTreeSet<&str> = tried.iter().map(String::as_str).collect();
+    assert_eq!(named.len(), 20, "{named:?}");
+    assert_eq!(tried, named);
+}
+
+// A person's action through the service's 429 goes again after the wait it
+// asks for, and goes through: the refused request once more, and each of
+// its requests taken once; kept meanwhile, forgotten once it has. A post's
+// edit in other channels too: its error had left out the wait asked for
 // (TASK-1179).
 #[tokio::test]
 async fn each_kind_waits_out_a_429_and_goes_through() {
     use teams_cli::test_support::Reply;
     let _one = TEST_LOCK.lock().await;
     each_kind(
-        || {
-            vec![
-                Reply::status(429).header("Retry-After", "1"),
-                Reply::status(200),
-            ]
-        },
+        || vec![throttled(), Reply::status(200)],
         true,
         2,
-        Some(2),
+        Some(|sends| [&sends[..1], sends].concat()),
     )
     .await;
+}
+
+// A message forwarded to people picked by name waits out a hold too: the
+// chat they share is found although its members couldn't be read at first,
+// and no second group is made with them; where there is none, one group is
+// made, however many tries the forward takes (TASK-1179).
+#[tokio::test]
+async fn a_forward_to_people_makes_no_second_group() {
+    use teams_cli::test_support::{ME_OID, MockServer, Reply};
+    let _one = TEST_LOCK.lock().await;
+    open_gate().await;
+    let (ann, ben) = (
+        "00000000-0000-0000-0000-00000000000a",
+        "00000000-0000-0000-0000-00000000000b",
+    );
+    let targets = [ann, ben].map(|o| serde_json::json!({ "kind": "person", "oid": o }));
+    let of = |oids: &[&str]| {
+        let ids = oids.iter().map(|o| format!("8:orgid:{o}"));
+        let members: Vec<_> = ids.map(|id| serde_json::json!({ "id": id })).collect();
+        Reply::json(200, serde_json::json!({ "members": members }))
+    };
+    let made = || Reply::json(201, serde_json::json!({ "id": "19:new@thread.v2" }));
+    // (What each case reads of its one group chat, the answers to making
+    // another, where the message goes, and what the service gets. The first
+    // hold is a short one: a call waits out its last two seconds and goes,
+    // as making a group did after the read it had refused.)
+    let forward = "POST users/ME/conversations/CHAT/messages/forward";
+    for (what, members, another, to, sends) in [
+        (
+            "their group, its members held at first",
+            vec![
+                Reply::status(429).header("Retry-After", "1"),
+                of(&[ME_OID, ann, ben]),
+            ],
+            vec![made()],
+            "19:theirs@thread.v2",
+            vec![forward, forward],
+        ),
+        (
+            "no group of theirs, the new one held at first",
+            vec![of(&[ME_OID, ann])],
+            vec![throttled(), made()],
+            "19:new@thread.v2",
+            vec!["POST threads", "POST threads", forward, forward],
+        ),
+    ] {
+        let server = MockServer::start();
+        server.sign_in();
+        server.sequence("GET", &format!("{CHAT_SERVICE}threads/"), members);
+        server.sequence("POST", &format!("{CHAT_SERVICE}threads"), another);
+        let taken = Reply::json(200, serde_json::json!([]));
+        server.sequence(
+            "POST",
+            &format!("{CHAT_SERVICE}users/ME/conversations/"),
+            vec![throttled(), taken],
+        );
+        let path = temp_path();
+        reset_for_test(Some(path.clone()));
+        let groups = ["19:theirs@thread.v2".to_string()];
+        let picked = tokio::sync::OnceCell::new();
+        let hold = Hold::default();
+        let r = run_telling(
+            press(Some(kept(Kind::Forward))),
+            || hold.starts(),
+            |c| {
+                hold.ends();
+                let (targets, groups, picked) = (&targets, &groups, &picked);
+                async move {
+                    let ids = [ID.to_string()];
+                    crate::backend::forward_picked(&c, CHAT, &ids, targets, groups, picked, "")
+                        .await
+                }
+            },
+        )
+        .await;
+        assert!(r.is_ok(), "{what}: {r:?}");
+        assert_eq!(sent(&server), sends, "{what}");
+        for f in server.requests_to(&format!("{CHAT_SERVICE}users/ME/conversations/")) {
+            assert_eq!(f.json()["targetThreadIds"][0], to, "{what}");
+        }
+        open_gate().await;
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
 }
 
 // A 500 or a dropped connection isn't a hold: one request, the error back,
@@ -379,7 +759,13 @@ async fn each_kind_waits_out_a_429_and_goes_through() {
 async fn a_failure_that_isnt_a_hold_is_one_request() {
     use teams_cli::test_support::Reply;
     let _one = TEST_LOCK.lock().await;
-    each_kind(|| vec![Reply::status(500)], false, 1, Some(1)).await;
+    each_kind(
+        || vec![Reply::status(500)],
+        false,
+        1,
+        Some(|sends| sends[..1].to_vec()),
+    )
+    .await;
     each_kind(|| vec![Reply::hang_up()], false, 1, None).await;
 }
 
@@ -562,7 +948,7 @@ fn a_persons_actions_wait_out_a_hold() {
         "api::msgactions::clear_chat_history(&client, id, at",
         "api::msgactions::leave_chat(&client",
         "api::url_preview::remove_from_message(&client",
-        "api::msgactions::forward(&client",
+        "forward_picked(&client",
         "api::msgactions::set_saved(&client, thread",
         "api::msgactions::set_following(&client, thread",
     ] {

@@ -563,6 +563,22 @@ async fn cross_post_calls_report_csas_refusal() {
         .unwrap_err();
     assert!(e.to_string().starts_with("Cross-post: 400"), "{e:#}");
 
+    // Throttled: with the wait it asked for, which an edit waits out
+    // before it goes again (TASK-1179).
+    server.on(
+        "POST",
+        &format!("{CSA}/v1/teams/users/me/crossposts"),
+        |_| crate::test_support::Reply::status(429).header("Retry-After", "7"),
+    );
+    let e = new_cross_post(&client, &json!({}), "19:c@thread.tacv2", &[])
+        .await
+        .unwrap_err();
+    let h = e.downcast_ref::<crate::api::client::HttpError>().unwrap();
+    assert_eq!(
+        (h.status, h.retry_after),
+        (429, Some(std::time::Duration::from_secs(7)))
+    );
+
     server.json(
         "POST",
         &format!("{CSA}/v1/teams/users/me/crossposts"),

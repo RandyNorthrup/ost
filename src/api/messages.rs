@@ -6511,7 +6511,8 @@ pub async fn cross_post_channels(client: &TeamsClient, cross_post_id: &str) -> R
 
 /// One CSA cross-post request; its reply's JSON. A refusal's error has its
 /// status ([`super::client::HttpError`]): it says whether the post may have
-/// gone all the same (a message with files asks).
+/// gone all the same (a message with files asks), and how long the service
+/// asked to wait (an edit held by a 429 goes again after it, TASK-1179).
 async fn cross_post_request(
     client: &TeamsClient,
     method: reqwest::Method,
@@ -6528,6 +6529,7 @@ async fn cross_post_request(
         .send()
         .await?;
     let status = resp.status();
+    let retry_after = super::client::retry_after(resp.headers());
     let text = resp.text().await.unwrap_or_default();
     if !status.is_success() {
         let start: String = text.chars().take(200).collect();
@@ -6535,7 +6537,7 @@ async fn cross_post_request(
             status: status.as_u16(),
             url,
             body: text,
-            retry_after: None,
+            retry_after,
         })
         .context(format!("Cross-post: {status} {start}")));
     }
