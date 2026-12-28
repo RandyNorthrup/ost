@@ -3,11 +3,11 @@ id: TASK-1346
 title: >-
   In other app languages 866 texts stay English although Teams has them: the
   list of Teams' text ids is out of date
-status: In Progress
+status: Done
 assignee:
   - '@ci-agent'
 created_date: '2026-12-27T20:04:00Z'
-updated_date: '2026-12-28T05:01:00Z'
+updated_date: '2026-12-28T13:52:00Z'
 labels:
   - desktop
   - bug
@@ -39,7 +39,7 @@ Order: first a lint check, so that no new text is missed; then the two points ab
 - [x] #1 A lint check in CI fails for a text that is in neither ids.json nor untranslated.txt; the texts missing today are named one by one in a baseline that can only shrink; tests cover it and it was seen red
 - [x] #2 Written in the notes: which Teams build the app reads its texts from, and how many of the ids found exist there
 - [x] #3 Written in the notes: how many of the missing texts have several ids whose translations differ, how each was settled, and the list of those left undecided; none is guessed. (The rule tried first was dropped: it was wrong for 33 of the 89 texts it decided. Each text was settled at its place in Teams' code.)
-- [ ] #4 Pages in German and in one right-to-left language are looked at in the running app
+- [x] #4 Pages in German and in one right-to-left language are looked at in the running app
 - [x] #5 Rust texts that reach tr() through a variable are counted and are in one of the lists
 - [x] #6 Written in the notes, id by id: what becomes of the 8 ids of ids.json that Teams 26304 (the build the app reads) lacks, and of the 14 texts whose id is gone or reads differently in German in 26334
 - [x] #7 The texts Teams' main tables have no wording for (410 on 2026-12-27) are searched once in Teams' other bundles (OneDrive, Loop, the recorder), counted and listed
@@ -112,5 +112,18 @@ livePersonaCard:kaizvwslp (the same note) -> presence:k47ys67d4
 Which one is right where there are several is read at the place in Teams' code when the build is raised.
 Other German in 26334, the id stays: podcast:k16zjnflc, calling:kbui3zdhb, calling:k9qx8olwl, feedback:kadql8pc3, calling:k1y9gz2u1, framework:k5644ea7n, nova:k2mjpkpv, calling:kbjlgk6c8, calling:kdx8zg3pb (better or first translations of the same English); calling:kdnwuns27, calling:k3yy0bti0, calling:k2v3hxs42, calling:k952tp0sp (Teams changed the English too: "Call Monitor" became "floating window" and "Minimized meetings", so OST's English is to be looked at then).
 
-Open: #4, the look in German and in a right-to-left language.
+#4: looked at in the running app on 2026-12-28, 13:43 to 13:46 UTC, on linuxlt (KDE Plasma, 1920x1080), without an account, in German, Polish and Arabic: Settings (General and Privacy), People, Meet, the plans page, the keyboard shortcuts, the report about a person, and a meeting's recap with and without a recording. 20 pictures for each language. The build was main of 2026-12-28 00:45 UTC with work that wasn't merged yet on top: the texts of TASK-1346, OneDrive's filter field (TASK-1313) and the recap window's pills and High contrast colors.
+- The texts are translated. English is left where it has to be: OST's own sentences (Teams has none for them), "Topics" in Arabic (Teams' own Arabic has it in English), and "Meet", "Upgrade" and "Find a contact", which are among the texts left open above.
+- Arabic is laid out from right to left on every page, the recap window and the dialogs included.
+- The recap's pills never overlap in any of the three, with and without a recording, whichever is chosen.
+Faults seen, none of them in the choice of a text; each gets a fix of its own:
+- Longer words run out of their place: on the plans page over the card's edge (all three languages), in the shortcuts window "Apply" (German), in the report a reason (Polish), and there the link comes close to the buttons (German).
+- In Arabic the hint of an empty field stands at the left end, while the icon and the cursor are on the right: the search on People, the filter in the shortcuts window, the details box of the report. The search in Settings is right.
+- The low quotation mark that German, Polish and 14 more languages open a quotation with is drawn too far left, on the word before it. That comes from OST's font: the glyph's stored box, wrong already in Selawik, covers only the second of its two strokes.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+804 of the texts that stayed English in other app languages now come from Teams' own translations, and so do 106 more from Teams' other bundles. A lint check (tools/lint/text_ids.py) fails for every new text that is in neither list, texts in Rust included, so the list can't go out of date again. 57 texts whose place needs two ids or can't be settled stay named in its baseline (#1209, #1228 and #1241). Looked at in the running app in German, Polish and Arabic.
+<!-- SECTION:FINAL_SUMMARY:END -->
