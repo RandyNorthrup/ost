@@ -145,6 +145,17 @@ renderer: on a software-rendered KWin the self-test skips the screenshot). Clien
 `run` never inherit the caller's `DISPLAY` or `WAYLAND_SOCKET`; with `--xwayland` they get the
 sandbox's own X display (wlroots needs a sticky `/tmp/.X11-unix`, which WSLg's isn't).
 
+The sandbox's D-Bus session starts no services: a desktop portal, a keyring or the accessibility bus
+answers `ServiceUnknown` there. A test that needs one starts the sandbox with `--services`; the
+machine's own services then start on demand inside it, with the sandbox's runtime directory and
+display but with your home directory (give `start` a `HOME` of its own if they mustn't write there).
+`stop` ends whatever the bus started and unmounts what it mounted (a document portal's
+`$XDG_RUNTIME_DIR/doc`) before anything is deleted, and exits 1 if a process or a mount stays; `start`
+deletes nothing below a folder that still has a mount in it.
+
 Self-test: `compositor-sandbox/sandbox.sh selftest sway` (and `kwin`, `hyprland`) starts a sandbox
 with two outputs, injects a move, click, wheel, keys and text into `wev` and checks every event
 arrived, plus a screenshot.
+`compositor-sandbox/test_sandbox.py` tests the private bus and `stop` with a stand-in compositor and
+a made-up caller's session (dbus-daemon only; its mount tests are skipped where there is no
+unprivileged user namespace).
