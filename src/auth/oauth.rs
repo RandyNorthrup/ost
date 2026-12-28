@@ -1752,6 +1752,7 @@ fn remove_desktop_account_files(
         "account",
         "scheduled-cancels",
         "user-actions",
+        "draft-deletes",
     ] {
         let f = state.join(format!("{stem}{suffix}.json"));
         match std::fs::remove_file(&f) {

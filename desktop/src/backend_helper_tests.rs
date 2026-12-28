@@ -2558,13 +2558,14 @@ fn a_busy_camera_shows_from_its_fifth_failed_start_in_the_call() {
 /// comes in later isn't kept.
 #[test]
 fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
-    use crate::{edit_drafts, scheduled_cancels, timeline_cache, user_actions};
+    use crate::{draft_deletes, edit_drafts, scheduled_cancels, timeline_cache, user_actions};
     let _opens = net_tests::KEPT_OPEN_TURN.blocking_lock();
     let _actions = user_actions::TEST_LOCK.blocking_lock();
     let turn = |lock: &'static std::sync::Mutex<()>| lock.lock().unwrap_or_else(|e| e.into_inner());
     let _account = turn(&beyond_latest_tests::ACCOUNT_TURN);
     let _cancels = turn(&scheduled_cancels::TEST_LOCK);
     let _edits = turn(&edit_drafts::TEST_LOCK);
+    let _deletes = turn(&draft_deletes::TEST_LOCK);
     let effects = crate::video_effects::test_roots::held();
     let dir = std::env::temp_dir().join(format!("ost-account-held-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -2600,6 +2601,14 @@ fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
     user_actions::reset_for_test(Some(actions.clone()));
     let edit = user_actions::Waiting::new(user_actions::Kind::Edit, chat, "A's chat", a);
     user_actions::persist(user_actions::begin(edit.on_message("1")));
+    let deletes = dir.join("draft-deletes.json");
+    draft_deletes::open(Some(deletes.clone()), 0);
+    draft_deletes::add(draft_deletes::Kept {
+        id: "1381".into(),
+        chat: chat.into(),
+        account: a.into(),
+        ..Default::default()
+    });
     edit_drafts::keep(chat, "1", edit_drafts::EditBack::default());
     answered_requests()
         .lock()
@@ -2655,6 +2664,8 @@ fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
                 !user_actions::waiting().is_empty(),
             ),
             ("the waiting actions' file", actions.exists()),
+            ("a draft to delete", !draft_deletes::kept().is_empty()),
+            ("its file", deletes.exists()),
             ("an unsaved edit", edit_drafts::draft(chat, "1").is_some()),
             ("an answered request", request_listed(chat, true)),
             (
@@ -2689,7 +2700,7 @@ fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
         }
         v
     };
-    assert_eq!(held().len(), 20, "all of it to begin with: {:?}", held());
+    assert_eq!(held().len(), 22, "all of it to begin with: {:?}", held());
     let ended = forget_what_is_held(&outbox);
     let ended: Vec<_> = ended.iter().map(|w| w.message.as_str()).collect();
     assert_eq!(ended, ["1"], "what was waiting is handed back, to say so");
@@ -2701,6 +2712,7 @@ fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
 
     scheduled_cancels::reset_for_test(None);
     user_actions::reset_for_test(None);
+    draft_deletes::open(None, 0);
     *timeline_cache::TEST_DIR.lock().unwrap() = None;
     let _ = std::fs::remove_dir_all(listings_dir().unwrap());
     std::fs::remove_dir_all(&dir).unwrap();

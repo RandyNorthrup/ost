@@ -13796,16 +13796,13 @@ impl qobject::ChatBackend {
     pub(super) fn drafts_mut(self: Pin<&mut Self>) -> &mut HashMap<String, Draft> {
         self.rust_mut().get_mut().drafts.get_or_insert_with(|| {
             let all = load_drafts();
-            // The roaming tasks start from the ids kept with the drafts.
-            let mut slots = roam_slots().lock().unwrap();
-            for (chat, d) in &all {
-                if let Some(r) = d.roam.as_ref().filter(|r| !r.id.is_empty()) {
-                    slots
-                        .entry(chat.clone())
-                        .or_default()
-                        .id
-                        .get_or_insert_with(|| r.id.clone());
-                }
+            // The roaming tasks start from the ids kept with the drafts, and
+            // those of the drafts still to be deleted.
+            let now = teams_cli::clock::now_ms();
+            let kept = crate::draft_deletes::open(state_file(DRAFT_DELETES_STEM), now);
+            let again = places_at_start(&all, kept, &mut roam_slots().lock().unwrap());
+            for id in again {
+                crate::draft_deletes::forget(&id);
             }
             all
         })
@@ -13995,6 +13992,10 @@ impl qobject::ChatBackend {
         let (generation, busy) = {
             let mut slots = roam_slots().lock().unwrap();
             let slot = slots.entry(chat.clone()).or_default();
+            // (From now on: OST may be closed before the delete goes.)
+            if form.is_none() {
+                slot.keep_delete(&chat, &writer);
+            }
             (slot.begin(), slot.busy.clone())
         };
         let current = move |chat: &str| {
@@ -14010,11 +14011,13 @@ impl qobject::ChatBackend {
             if !current(&chat) {
                 return;
             }
-            let id = roam_slots()
-                .lock()
-                .unwrap()
-                .get_mut(&chat)
-                .and_then(|s| s.turn(form.is_some()));
+            let id = roam_slots().lock().unwrap().get_mut(&chat).and_then(|s| {
+                // (Its first save may have been answered only now.)
+                if form.is_none() {
+                    s.keep_delete(&chat, &writer);
+                }
+                s.turn(form.is_some())
+            });
             let result: anyhow::Result<Option<String>> = async {
                 let client = TeamsClient::new().await?;
                 // After every wait (the 400 ms, the chat's turn, the
@@ -14060,9 +14063,17 @@ impl qobject::ChatBackend {
             }
             .await;
             let id = match result {
-                Ok(id) => {
+                Ok(there) => {
+                    // (Deleted, or the chat's new text is there.)
+                    if let Some(id) = &id {
+                        crate::draft_deletes::forget(id);
+                    }
+                    let id = there;
                     if let Some(slot) = roam_slots().lock().unwrap().get_mut(&chat) {
                         slot.placed(id.clone());
+                        if let Some((content, _)) = &form {
+                            slot.text = api::drafts::text_mark(content);
+                        }
                     }
                     id
                 }
@@ -14108,6 +14119,7 @@ impl qobject::ChatBackend {
             .flatten()
             .filter_map(|m| Some((m["id"].as_str()?.to_string(), m.clone())))
             .collect();
+        self.as_mut().resume_draft_deletes(page);
         let roamed = drafts_read(page, &roam_slots().lock().unwrap());
         let now = teams_cli::clock::now_ms() as u64;
         let view = |r: &api::drafts::Roamed| remote_draft(r, raw.get(&r.id)?, &me, &name);
@@ -14278,8 +14290,7 @@ impl qobject::ChatBackend {
                 .unwrap()
                 .entry(chat.clone())
                 .or_default()
-                .gone
-                .insert(id.clone());
+                .discard(&id, false);
             runtime().spawn(async move {
                 let result = async {
                     let client = TeamsClient::new().await?;
@@ -14292,12 +14303,66 @@ impl qobject::ChatBackend {
                         tracing::warn!("DRAFT conflict delete failed: {}", short_error(&e));
                         // (Still there: the next list offers it again.)
                         if let Some(slot) = roam_slots().lock().unwrap().get_mut(&chat) {
-                            slot.gone.remove(&id);
+                            slot.discard(&id, true);
                         }
                     }
                 }
             });
         }
+    }
+
+    /// The drafts sent or cleared here in an earlier run whose delete wasn't
+    /// answered: the first drafts list after the start (`page`) has them
+    /// deleted once more, each only with its own account's sign-in; until
+    /// then, and where it fails again, no list brings them back. One that
+    /// another device wrote in since is that device's, and arrives.
+    fn resume_draft_deletes(mut self: Pin<&mut Self>, page: &serde_json::Value) {
+        use crate::draft_deletes::{AtStart, at_start, forget, kept};
+        static RESUMED: AtomicBool = AtomicBool::new(false);
+        // (Reads what is kept.)
+        self.as_mut().drafts_mut();
+        if RESUMED.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let list = api::drafts::roamed_from(page);
+        let mut deletes = kept();
+        deletes.retain(|k| {
+            let step = at_start(k, &list);
+            tracing::info!("DRAFT {} to delete at start: {step:?}", k.id);
+            match step {
+                AtStart::Delete => return true,
+                AtStart::Gone => {}
+                AtStart::Theirs => {
+                    if let Some(slot) = roam_slots().lock().unwrap().get_mut(&k.chat) {
+                        slot.discard(&k.id, true);
+                    }
+                }
+            }
+            forget(&k.id);
+            false
+        });
+        if deletes.is_empty() {
+            return;
+        }
+        runtime().spawn(async move {
+            for k in deletes {
+                let result = async {
+                    let client = TeamsClient::new().await?;
+                    anyhow::ensure!(
+                        draft_roams_as(client.identity(), &k.account, drafts_sealed()),
+                        DRAFTS_LEFT_ALONE
+                    );
+                    api::drafts::delete(&client, &k.id).await
+                }
+                .await;
+                match result {
+                    Ok(()) => forget(&k.id),
+                    Err(e) => {
+                        tracing::warn!("DRAFT {} not deleted: {}", k.id, short_error(&e));
+                    }
+                }
+            }
+        });
     }
 
     pub fn send_refusal(

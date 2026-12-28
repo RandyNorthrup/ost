@@ -371,6 +371,7 @@ fn a_sign_out_removes_only_this_profiles_desktop_files() {
         "account",
         "scheduled-cancels",
         "user-actions",
+        "draft-deletes",
     ] {
         for p in ["", "-work2"] {
             std::fs::write(state.join(format!("{stem}{p}.json")), "[]").unwrap();
@@ -391,6 +392,7 @@ fn a_sign_out_removes_only_this_profiles_desktop_files() {
         "account",
         "scheduled-cancels",
         "user-actions",
+        "draft-deletes",
     ] {
         assert!(!state.join(format!("{stem}.json")).exists());
         assert!(state.join(format!("{stem}-work2.json")).exists());

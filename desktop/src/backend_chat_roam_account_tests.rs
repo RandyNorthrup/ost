@@ -185,7 +185,50 @@ fn a_save_holds_the_lists_back_until_its_answer_is_in() {
     // A conflict's draft deleted from here, back only if that fails.
     let f = body("pub fn resolve_draft_conflict(", "pub fn send_refusal(");
     assert!(
-        at(f, ".insert(id.clone());") < at(f, "runtime().spawn(")
-            && at(f, "Err(e) =>") < at(f, "slot.gone.remove(&id)")
+        at(f, ".discard(&id, false);") < at(f, "runtime().spawn(")
+            && at(f, "Err(e) =>") < at(f, "slot.discard(&id, true)")
     );
+}
+
+/// What is sent is kept to be deleted before anything waits, and until the
+/// answer; a start's first list deletes it once more, before that list is
+/// taken in, and only with its own account's sign-in (TASK-1381).
+#[test]
+fn a_sent_draft_is_kept_from_the_send_and_deleted_after_a_start() {
+    let f = body("pub(super) fn roam_draft(", "pub(super) fn apply_roamed(");
+    let steps = [
+        "slot.keep_delete(&chat, &writer)",
+        "runtime().spawn(",
+        "s.keep_delete(&chat, &writer)",
+        "s.turn(form.is_some())",
+        "api::drafts::delete(",
+        "api::drafts::create(",
+        "draft_deletes::forget(id)",
+        "slot.placed(id.clone())",
+    ];
+    for pair in steps.windows(2) {
+        assert!(at(f, pair[0]) < at(f, pair[1]), "{pair:?}");
+    }
+    let read = body(
+        "pub(super) fn apply_roamed(",
+        "pub(super) fn sync_roamed_drafts(",
+    );
+    assert!(at(read, "resume_draft_deletes(page);") < at(read, "drafts_read(page"));
+    let resume = body("fn resume_draft_deletes(", "pub fn send_refusal(");
+    let steps = [
+        "self.as_mut().drafts_mut();",
+        "RESUMED.swap(true",
+        "at_start(k, &list)",
+        "runtime().spawn(",
+        "TeamsClient::new().await?",
+        "draft_roams_as(client.identity(), &k.account, drafts_sealed())",
+        "api::drafts::delete(&client, &k.id)",
+        "Ok(()) => forget(&k.id)",
+    ];
+    for pair in steps.windows(2) {
+        assert!(at(resume, pair[0]) < at(resume, pair[1]), "{pair:?}");
+    }
+    let backend = include_str!("backend.rs");
+    let stems = &backend[at(backend, "const PROFILE_STATE_STEMS")..];
+    assert!(at(stems, "DRAFT_DELETES_STEM,") < at(stems, "];"));
 }

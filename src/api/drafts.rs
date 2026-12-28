@@ -42,6 +42,18 @@ pub fn roaming_enabled() -> bool {
         .unwrap_or(false)
 }
 
+/// What tells a draft's text apart (`content`: its HTML; its quote and
+/// whitespace aside, as the service writes both its own way), without
+/// holding the text: a digest of it, in hex.
+pub fn text_mark(content: &str) -> String {
+    use sha2::Digest;
+    let (_, text) = super::messages::split_quote(content);
+    let text = text.replace("&nbsp;", " ");
+    let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let hash = sha2::Sha256::digest(words.as_bytes());
+    hash[..16].iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// A draft as it roams: what the chat service keeps for it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Roamed {
@@ -293,6 +305,28 @@ pub async fn delete(client: &TeamsClient, id: &str) -> Result<()> {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// A draft's text is told apart by its words: whitespace and the quote
+    /// before it, which Teams writes its own way, aside; and the mark says
+    /// nothing of them.
+    #[test]
+    fn a_drafts_mark_is_its_words() {
+        let mark = text_mark("<p>on my way</p>");
+        assert_eq!(mark.len(), 32);
+        assert!(mark.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert_eq!(text_mark("<p>on&nbsp;my\n  way</p>"), mark);
+        let quote = super::super::messages::Quote {
+            message_id: "1797953783192".into(),
+            sender_mri: "8:orgid:aaaa".into(),
+            sender_name: "OST Test 1".into(),
+            preview: "the question".into(),
+        };
+        let card = super::super::draft_quote::html(&quote);
+        assert_eq!(text_mark(&(card + "<p>on my way</p>")), mark);
+        for other in ["<p>on my way home</p>", "<p><b>on</b> my way</p>", ""] {
+            assert_ne!(text_mark(other), mark, "{other}");
+        }
+    }
 
     const CHAT: &str = "19:4287e791-1b98-4963-8b94-281c50472683_9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5@unq.gbl.spaces";
 

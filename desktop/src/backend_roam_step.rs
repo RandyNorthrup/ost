@@ -12,6 +12,40 @@ use super::{
 };
 use api::drafts::Roamed;
 
+/// The roaming places at a start: the ids kept with the drafts (`all`), and
+/// those of drafts sent or cleared here in an earlier run whose delete
+/// wasn't answered (`kept`), which no list brings back (TASK-1381). One of
+/// those that a draft has now isn't to be deleted: these are given back.
+pub(super) fn places_at_start(
+    all: &HashMap<String, Draft>,
+    kept: Vec<crate::draft_deletes::Kept>,
+    slots: &mut HashMap<String, RoamSlot>,
+) -> Vec<String> {
+    for (chat, d) in all {
+        let Some(r) = d.roam.as_ref().filter(|r| !r.id.is_empty()) else {
+            continue;
+        };
+        let slot = slots.entry(chat.clone()).or_default();
+        if slot.id.is_none() {
+            slot.id = Some(r.id.clone());
+            // (Changed here since, it is another text there.)
+            if d.time <= r.synced {
+                slot.text = api::drafts::text_mark(&draft_teams_form(d).0);
+            }
+        }
+    }
+    let mut again = Vec::new();
+    for k in kept {
+        let slot = slots.entry(k.chat).or_default();
+        if slot.id.as_deref() == Some(k.id.as_str()) {
+            again.push(k.id);
+        } else {
+            slot.gone.insert(k.id);
+        }
+    }
+    again
+}
+
 /// The drafts in a drafts list (`page`), newest first, a channel reply's by
 /// "{channel};messageid={post}" (Teams' -4.{post} reply chain), as the
 /// thread view keeps it. Without a chat's whose last save here still waits

@@ -30,6 +30,7 @@ mod clip_mask;
 mod compose_pictures;
 mod desktop_dnd;
 mod device_lists;
+mod draft_deletes;
 mod edit_drafts;
 mod event_forms_kept;
 mod failed_actions;

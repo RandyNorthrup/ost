@@ -9952,6 +9952,8 @@ const REQUESTS_STEM: &str = "chat-requests";
 const ACCOUNT_STEM: &str = "account";
 /// Scheduled messages' cancels still on their way (TASK-1178).
 pub(crate) const CANCELS_STEM: &str = "scheduled-cancels";
+/// The drafts sent or cleared here whose delete isn't answered (TASK-1381).
+const DRAFT_DELETES_STEM: &str = "draft-deletes";
 /// The sign-in's own account (its token's identity, lowercased as my_mri
 /// is), or None while none is known (TASK-1178). Not my_mri: that copy
 /// may lag behind an account change.
@@ -9988,6 +9990,7 @@ const PROFILE_STATE_STEMS: &[&str] = &[
     USER_ACTIONS_STEM,
     ACCOUNT_STEM,
     CANCELS_STEM,
+    DRAFT_DELETES_STEM,
 ];
 
 /// The chat requests you answered here, by chat id ("Accepted" or
@@ -12177,6 +12180,8 @@ fn forget_what_is_held(outbox: &api::outbox::Outbox) -> Vec<crate::user_actions:
     // (Its own actions still waiting out a hold: forgotten, the file too, and
     // a worker on its way writes nothing again, TASK-1179.)
     let ended = crate::user_actions::forget();
+    // (Its drafts still to be deleted: nor those, TASK-1381.)
+    crate::draft_deletes::clear();
     if let Ok(mut m) = answered_requests().lock() {
         m.clear();
     }
@@ -18796,14 +18801,16 @@ fn taken_draft(rd: &RemoteDraft, local: Option<&Draft>, time: u64, now: u64) -> 
 #[path = "backend_roam_step.rs"]
 mod roam_step;
 use roam_step::{
-    RoamStep, drafts_read, remote_draft, roam_step, roaming_its_quote, with_their_quote,
+    RoamStep, drafts_read, places_at_start, remote_draft, roam_step, roaming_its_quote,
+    with_their_quote,
 };
 
 /// What each chat's draft last roamed as, for the roaming tasks: its
 /// service id and a save counter (a newer save makes an older one moot).
 /// `pending` while the last save (a delete too) waits for its answer, and
 /// `gone` the drafts deleted from here: a drafts list may still have what
-/// was sent or cleared here meanwhile (`drafts_read`).
+/// was sent or cleared here meanwhile (`drafts_read`). `text` is what it
+/// last roamed with (`text_mark`).
 #[derive(Default)]
 struct RoamSlot {
     id: Option<String>,
@@ -18811,6 +18818,7 @@ struct RoamSlot {
     busy: std::sync::Arc<tokio::sync::Mutex<()>>,
     pending: bool,
     gone: HashSet<String>,
+    text: String,
 }
 
 impl RoamSlot {
@@ -18837,6 +18845,31 @@ impl RoamSlot {
             self.gone.remove(id);
         }
         self.id = id;
+    }
+
+    /// The draft there, `id`, is discarded here: out of the lists while its
+    /// delete is on its way or done, back in where that failed (`stays`).
+    fn discard(&mut self, id: &str, stays: bool) {
+        if stays {
+            self.gone.remove(id);
+        } else {
+            self.gone.insert(id.to_string());
+        }
+    }
+
+    /// The chat's draft there, sent or cleared here, is kept to be deleted
+    /// until that is answered, over a restart too (TASK-1381).
+    fn keep_delete(&self, chat: &str, account: &str) {
+        let Some(id) = &self.id else {
+            return;
+        };
+        crate::draft_deletes::add(crate::draft_deletes::Kept {
+            id: id.clone(),
+            chat: chat.to_string(),
+            account: account.to_string(),
+            at_ms: teams_cli::clock::now_ms(),
+            text: self.text.clone(),
+        });
     }
 
     /// Save `number` was answered, or failed, and its draft here says so:

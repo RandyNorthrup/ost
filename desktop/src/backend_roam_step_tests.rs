@@ -492,6 +492,81 @@ fn an_overtaken_saves_answer_brings_no_text_back() {
     assert!(drafts_read(&gone, &slots)[0].deleted);
 }
 
+/// A message sent, and OST closed before its draft's delete was answered:
+/// after the next start no list brings the text back, while that delete goes
+/// once more. Another device's own draft of the chat arrives, and so does
+/// what one wrote in the same draft since the send.
+#[test]
+fn a_text_sent_before_a_restart_comes_back_from_no_list() {
+    use crate::draft_deletes::{self, AtStart};
+    let _one = draft_deletes::TEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("ost-sent-restart-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("draft-deletes.json");
+    let now = teams_cli::clock::now_ms();
+    let start = |all: &HashMap<String, Draft>| {
+        let kept = draft_deletes::open(Some(path.clone()), now);
+        let mut slots = HashMap::new();
+        let again = places_at_start(all, kept, &mut slots);
+        (slots, again)
+    };
+    // The run it's written in: roamed as "7", then sent.
+    let all = HashMap::from([(CHAT.to_string(), shared("mine", 40, None, None))]);
+    let (slots, again) = start(&all);
+    assert_eq!(again, [""; 0]);
+    slots[CHAT].keep_delete(CHAT, "8:orgid:aaaa");
+    // The next one: its draft is gone here.
+    let none = HashMap::new();
+    let (mut slots, again) = start(&none);
+    assert_eq!(again, [""; 0]);
+    let mine = page(&[("7", 60, "<p>mine</p>")]);
+    let phones = page(&[("7", 60, "<p>mine</p>"), ("9", 70, "<p>theirs</p>")]);
+    assert_eq!(list_does(&slots[CHAT], None, &mine), Leave);
+    assert_eq!(list_does(&slots[CHAT], None, &phones), Adopt(0));
+    let kept = draft_deletes::kept().remove(0);
+    assert_eq!(kept.account, "8:orgid:aaaa");
+    // Its own text, also where the service's clock is ahead: deleted.
+    let late = page(&[("7", now + 60_000, "<p>mine</p>")]);
+    let list = api::drafts::roamed_from(&late);
+    assert_eq!(draft_deletes::at_start(&kept, &list), AtStart::Delete);
+    // Written on elsewhere since: that arrives.
+    let on = page(&[("7", now + 60_000, "<p>mine, and more</p>")]);
+    let list = api::drafts::roamed_from(&on);
+    assert_eq!(draft_deletes::at_start(&kept, &list), AtStart::Theirs);
+    slots.get_mut(CHAT).unwrap().discard("7", true);
+    assert_eq!(list_does(&slots[CHAT], None, &on), Adopt(0));
+    // A draft that goes there now isn't one to delete.
+    let (slots, again) = start(&all);
+    assert_eq!(again, ["7"]);
+    assert!(slots[CHAT].gone.is_empty());
+    // Changed here since it roamed: what is there isn't known by its text.
+    let edited = HashMap::from([(CHAT.to_string(), shared("mine", 50, None, None))]);
+    let (slots, _) = start(&edited);
+    assert_eq!(
+        (slots[CHAT].id.as_deref(), &*slots[CHAT].text),
+        (Some("7"), "")
+    );
+    draft_deletes::open(None, now);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A conflict's draft discarded here is offered by no list read before it
+/// was deleted, and offered again where the delete failed.
+#[test]
+fn a_discarded_conflict_is_offered_again_only_if_it_stays() {
+    let mine = typed("mine", None);
+    let list = page(&[("9", 60, "<p>theirs</p>")]);
+    let mut slot = RoamSlot::default();
+    assert_eq!(list_does(&slot, Some(&mine), &list), Conflict(0));
+    slot.discard("9", false);
+    assert_eq!(list_does(&slot, Some(&mine), &list), Leave);
+    slot.discard("9", true);
+    assert_eq!(list_does(&slot, Some(&mine), &list), Conflict(0));
+}
+
 /// A channel reply's draft is its thread's, and the newest comes first.
 #[test]
 fn a_drafts_list_is_by_thread_newest_first() {

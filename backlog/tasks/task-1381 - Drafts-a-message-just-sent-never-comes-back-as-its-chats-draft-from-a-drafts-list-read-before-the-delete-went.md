@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-28T04:06:00Z'
-updated_date: '2026-12-28T04:59:00Z'
+updated_date: '2026-12-28T05:05:00Z'
 labels:
   - compose
   - drafts
@@ -47,4 +47,6 @@ Where drafts roam (messaging.enableRoamMessageDraft; off in our tenant, on with 
 2026-12-28, #1 to #3 (cloud run t1034 on f25739a475): desktop tests 1687 passed, 0 failed; clippy clean both ways. The sequences are in backend_roam_step_tests.rs (a_text_sent_here_comes_back_from_no_list, an_overtaken_saves_answer_brings_no_text_back, a_drafts_list_is_by_thread_newest_first), the wiring in backend_chat_roam_account_tests.rs (a_save_holds_the_lists_back_until_its_answer_is_in). Six red drills, each at its predicted assertion: a waiting save not looked at, the deleted ids not looked at or not noted, an id kept gone after its text was written again, an overtaken save's answer counted, another device's delete left out. #4 stays open for one case: a discarded conflict's id being gone, and back when its delete fails, is checked in the source's order only, without a drill.
 
 Built so far (#1238): #1 to #3, and #4 but for the discarded conflict's drill. While a chat's own save or delete of its draft waits for its answer, a drafts list changes nothing for it, and a draft deleted from here stays gone for the run. Open: that drill, and #5, the ids to delete kept on disk and the delete tried once more after a restart.
+
+2026-12-28, #5 as built (follow-up): draft_deletes.rs keeps {id, chat, account, time, a digest of the text} in draft-deletes.json from the send until the delete is answered. After a start no list brings such a draft back, and the first drafts list has it deleted once more, with its own account's sign-in only. A draft another device wrote on in since the send (its text differs and it is newer) is not deleted and arrives: this goes beyond Teams, where a delete always wins for 24 hours, so that nobody's later text is lost. teams-cli logout now also removes this file and scheduled-cancels.json, which it had left until the desktop's next start.
 <!-- SECTION:NOTES:END -->
