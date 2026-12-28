@@ -142,6 +142,7 @@ impl Chat {
         let row = RowNow {
             last: Some(last.into()),
             thread: Some(stamp.into()),
+            read_at: list_read_at(),
         };
         self.select_row(row).await
     }
@@ -515,6 +516,7 @@ async fn a_changed_thread_shows_on_the_next_open() {
                     let row = RowNow {
                         last: Some(M2.into()),
                         thread: Some(was.clone()),
+                        read_at: list_read_at(),
                     };
                     load_messages(id.clone(), false, false, row).await.unwrap();
                     other.select(M2, "1/1").await;
@@ -945,6 +947,7 @@ async fn an_open_no_load_follows_is_over() {
         let row = RowNow {
             last: Some(M2.into()),
             thread: Some("5/7".into()),
+            read_at: list_read_at(),
         };
         drop(begin(id, &row));
         assert_eq!(topic().await.as_deref(), Some("Plans"));
@@ -970,6 +973,7 @@ async fn a_chat_opened_again_while_it_loads_is_still_the_same_open() {
     let row = RowNow {
         last: Some(M2.into()),
         thread: Some("5/7".into()),
+        read_at: list_read_at(),
     };
     let read = |what: &'static str| {
         let (client, reader) = (&client, thread_read::reader(id, what));
@@ -1097,6 +1101,7 @@ async fn another_accounts_chat_of_the_same_id_is_its_own() {
         &RowNow {
             last: None,
             thread: Some("5/7".into()),
+            read_at: list_read_at(),
         },
     );
     read_at_open().lock().unwrap().remove(id);
@@ -1105,6 +1110,7 @@ async fn another_accounts_chat_of_the_same_id_is_its_own() {
         &RowNow {
             last: None,
             thread: Some("5/7".into()),
+            read_at: list_read_at(),
         },
     ));
     let tabs = api::tab_add::thread_properties(&client, id).await.unwrap();

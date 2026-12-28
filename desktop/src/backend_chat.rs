@@ -9880,9 +9880,35 @@ impl qobject::ChatBackend {
     /// Reload the chat list quietly (new chats, new order), keeping unread
     /// flags. Pushes arriving while a reload runs are folded into it.
     pub(super) fn reload_chats(self: Pin<&mut Self>) {
+        self.read_chat_list(false);
+    }
+
+    /// Pushes may have been lost: the chat list is read once more, so what
+    /// is kept of the chats counts again where nothing changed (TASK-1376).
+    pub(super) fn reload_chats_after_loss(self: Pin<&mut Self>) {
+        let Some(wait) = super::loss_read::take_turn() else {
+            return;
+        };
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            if !super::loss_read::due(wait).await
+                || qt.queue(|this| this.read_chat_list(true)).is_err()
+            {
+                super::loss_read::over();
+            }
+        });
+    }
+
+    /// `after_loss`: [`Self::reload_chats_after_loss`]'s.
+    fn read_chat_list(self: Pin<&mut Self>, after_loss: bool) {
         static AGAIN: AtomicBool = AtomicBool::new(false);
         if CHAT_RELOAD_RUNNING.swap(true, Ordering::SeqCst) {
-            AGAIN.store(true, Ordering::SeqCst);
+            // (One begun since the report: it serves that too.)
+            if after_loss {
+                super::loss_read::over();
+            } else {
+                AGAIN.store(true, Ordering::SeqCst);
+            }
             return;
         }
         list_read_plan()
@@ -9902,18 +9928,24 @@ impl qobject::ChatBackend {
                 client.wait_for_chat_gate().await;
             }
             let started = std::time::Instant::now();
-            let result = load_overview().await;
+            let result = super::load_overview_as(after_loss).await;
             let read_ms = started.elapsed().as_millis() as u64;
             let _ = qt.queue(move |mut this| {
                 CHAT_RELOAD_RUNNING.store(false, Ordering::SeqCst);
+                if after_loss {
+                    super::loss_read::over();
+                }
                 match result {
-                    Ok((_, chats)) => {
+                    Ok(super::Overview { chats, losses, .. }) => {
                         let shown = std::time::Instant::now();
                         clear_status_after_success();
                         // (Untitled chats a throttle left unnamed: named by
                         // a read after the hold, TASK-0868, TASK-1031.)
                         this.as_mut().reload_chats_after_hold();
                         this.as_mut().rust_mut().chats = chats;
+                        if let Some(losses) = losses {
+                            super::note_list_read(losses);
+                        }
                         for w in api::meeting_wake::woken_since(teams_cli::auth::session(), since) {
                             apply_woken(&mut this.as_mut().rust_mut().chats, &w);
                         }
@@ -13762,6 +13794,7 @@ impl qobject::ChatBackend {
             .map(|c| super::RowNow {
                 last: c["lastId"].as_str().map(str::to_string),
                 thread: c["threadVersion"].as_str().map(str::to_string),
+                read_at: super::list_read_at(),
             })
             .unwrap_or_default()
     }

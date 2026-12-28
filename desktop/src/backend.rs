@@ -9965,7 +9965,25 @@ fn is_group_thread(id: &str) -> bool {
         && !api::known_one_on_one_thread(id)
 }
 
-async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
+/// What [`load_overview`] read.
+struct Overview {
+    /// Your name.
+    name: String,
+    chats: Vec<serde_json::Value>,
+    /// How many times pushes had been lost when the list's read began (None:
+    /// the list wasn't read). Noted ([`note_list_read`]) once its rows are the
+    /// window's: until then an open goes by the rows before it (TASK-1376).
+    losses: Option<u64>,
+}
+
+async fn load_overview() -> anyhow::Result<Overview> {
+    load_overview_as(false).await
+}
+
+/// `after_loss`: the read more after a report of lost pushes (`loss_read`):
+/// your favorites as last read, so it asks nothing of the settings, which the
+/// service gives an account only so many times.
+async fn load_overview_as(after_loss: bool) -> anyhow::Result<Overview> {
     let client = TeamsClient::new().await?;
     // (This account's kept ECS settings before the list is decided: its
     // meeting chats' RSVP mode reads them. Codex on #823.)
@@ -9977,14 +9995,12 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
     let personal = client.identity().is_some_and(|i| i.is_personal());
     // (Read whole with no push lost meanwhile: the rows' newest messages
     // say which kept timelines are current, TASK-0917.)
-    let losses = losses_now();
+    let mut losses = Some(losses_now());
     let mut chats = match api::list_chats_data(&client, CHAT_LIMIT).await {
-        Ok(c) => {
-            note_list_read(losses);
-            chat_logic::recover_cached_titles(c, client.self_mri()).await?
-        }
+        Ok(c) => chat_logic::recover_cached_titles(c, client.self_mri()).await?,
         Err(e) if personal => {
             tracing::warn!("personal account's chats: {}", short_error(&e));
+            losses = None;
             Vec::new()
         }
         Err(e) => return Err(e),
@@ -10009,10 +10025,14 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
             m.insert(c.id.clone(), c.activity_ms);
         }
     }
-    let favorites = api::messages::favorites(&client).await.unwrap_or_else(|e| {
-        tracing::debug!("favorites unavailable: {}", short_error(&e));
-        Vec::new()
-    });
+    let favorites = if after_loss {
+        api::messages::favorites_known(&client)
+    } else {
+        api::messages::favorites(&client).await.unwrap_or_else(|e| {
+            tracing::debug!("favorites unavailable: {}", short_error(&e));
+            Vec::new()
+        })
+    };
     let fav_rank = |id: &str| favorites.iter().position(|f| f == id);
     // Your own chat (Teams' "notes" thread), listed as "<you> (You)".
     let notes = chats.iter().find(|c| c.id == "48:notes");
@@ -10117,7 +10137,11 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
         })
         .collect();
     list.extend(rest);
-    Ok((me.display_name, list))
+    Ok(Overview {
+        name: me.display_name,
+        chats: list,
+        losses,
+    })
 }
 
 /// The newest message each chat was last marked read up to, so a reload
@@ -13172,7 +13196,7 @@ fn regional_in_effect() -> &'static (String, api::regional::Formats) {
 /// ~/.cache/ost/i18n/<locale>.json. Until it has them (offline, say) OST
 /// shows its English, as Teams does without its strings, left to right.
 /// The start's chat list load, begun before the window is made.
-type OverviewLoad = tokio::task::JoinHandle<anyhow::Result<(String, Vec<serde_json::Value>)>>;
+type OverviewLoad = tokio::task::JoinHandle<anyhow::Result<Overview>>;
 static OVERVIEW_PREFETCH: std::sync::Mutex<Option<OverviewLoad>> = std::sync::Mutex::new(None);
 
 /// Start reading the chat list (the overview: you, your chats and their
@@ -14146,6 +14170,9 @@ fn keep_timeline(key: &str) {
 #[path = "backend_open_kept.rs"]
 mod open_kept;
 
+#[path = "backend_loss_read.rs"]
+mod loss_read;
+
 /// What a chat's open read besides its page, kept for a page-only read
 /// (TASK-0849): its facts, Seen rule (moved by pushed read receipts),
 /// rcmetadata and pins.
@@ -14223,6 +14250,18 @@ const KEPT_OPEN_FOR: std::time::Duration = std::time::Duration::from_secs(24 * 6
 pub(crate) struct RowNow {
     pub(crate) last: Option<String>,
     pub(crate) thread: Option<String>,
+    /// How many times pushes had been lost when the list this row is of was
+    /// read ([`list_read_at`]).
+    pub(crate) read_at: Option<u64>,
+}
+
+impl RowNow {
+    /// Whether the row is as the service has it: no push was lost since its
+    /// list was read. (A newer list that has come since the row was taken says
+    /// nothing for this one: TASK-1376.)
+    fn is_current(&self) -> bool {
+        self.read_at == Some(losses_now())
+    }
 }
 
 /// Pushes the open's kept copy can't follow (TASK-0917): which chats a push
@@ -14274,14 +14313,19 @@ pub(crate) fn note_pushes_lost() {
     api::thread_read::pushes_lost();
 }
 
-/// The chat list was read in full; `losses_before` is what
-/// [`losses_now`] said when its read began.
+/// The chat list was read in full and its rows are the window's now;
+/// `losses_before` is what [`losses_now`] said when its read began. (Rows of
+/// an older read that come after a newer one's take its word back.)
 pub(crate) fn note_list_read(losses_before: u64) {
     let mut f = open_freshness().lock().unwrap();
-    if f.losses == losses_before {
-        f.list_read_at_losses = Some(losses_before);
-    }
+    f.list_read_at_losses = Some(losses_before);
     api::thread_read::list_read_again();
+}
+
+/// How many times pushes had been lost when the read of the chat list's rows
+/// now shown began; None: none shown in this run yet.
+pub(crate) fn list_read_at() -> Option<u64> {
+    open_freshness().lock().unwrap().list_read_at_losses
 }
 
 pub(crate) fn losses_now() -> u64 {

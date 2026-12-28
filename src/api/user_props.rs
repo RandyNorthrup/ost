@@ -456,6 +456,9 @@ mod tests {
             200,
             json!({}),
         );
+        // (As last read: nothing before the first read, and no request.)
+        let known = || crate::api::messages::favorites_known(&client);
+        assert!(known().is_empty());
         let (favorites, receipts, channels, all, settings) = tokio::join!(
             crate::api::messages::favorites(&client),
             crate::api::messages::read_receipts_enabled(&client),
@@ -488,6 +491,8 @@ mod tests {
             .at = Instant::now()
             .checked_sub(KEPT_FOR + Duration::from_secs(1))
             .unwrap();
+        assert_eq!(known(), ["19:fav@thread.v2"], "however old");
+        assert_eq!(reads(&server), 1);
         crate::api::messages::favorites(&client).await.unwrap();
         assert_eq!(reads(&server), 2);
     }

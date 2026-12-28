@@ -8,6 +8,10 @@ log teams_cli::api::chat_sync=info
 expect 40 chatList.chats.length == 5
 expect 40 JSON.parse(settingsBackend.settingsJson || "{}").loaded == true
 wait 20 chat sync read \(after a message loss\)
+# (Trouter's first connect reports lost pushes, one report for each of its five
+# tags: the chat list is read once more for all of them, and nothing else is;
+# TASK-1376.)
+wait 30 chat list reloaded
 expect 20 rail.barApps.length == 2
 expect 20 rail.barApps.filter(a => a.bot_chat).length == 1
 # The Activity feed, each stream and the chat list (the unread states are a
@@ -17,8 +21,8 @@ request GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48
 request GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:threads/messages
 request GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:mentions/messages
 request GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:reminders/messages
-once GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/
-requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats == 1
+once GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/ https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats == 2
 # A bot's chat: the listed one's thread, and nothing for the bot with none.
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3A11111111-2222-3333-4444-555555555555_77777777-0000-4000-8000-000000000001 == 1
 norequest GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3A77777777-0000-4000-8000-000000000001
@@ -31,5 +35,5 @@ requests GET https://teams.microsoft.com/api/mt/amer/beta/users/automaticReplies
 # once for the chat's name and its picture, the teams once.
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties == 1
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowuntitled%40thread.v2 == 1
-once GET https://amer.ng.msg.teams.microsoft.com/
+once GET https://amer.ng.msg.teams.microsoft.com/ https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats
 once GET https://teams.microsoft.com/api/csa/

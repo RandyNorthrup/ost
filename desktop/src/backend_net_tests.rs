@@ -2443,7 +2443,11 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
         forget_run_loads(chat);
     };
     let newest = Some("1797800000101".to_string());
-    let row = |last: Option<String>| RowNow { last, thread: None };
+    let row = |last: Option<String>| RowNow {
+        last,
+        thread: None,
+        read_at: list_read_at(),
+    };
     // (Each on the heap: this many loads in one test's own state overflow
     // its thread's stack in a debug build.)
     let open = |last: Option<String>| Box::pin(load_messages(chat.into(), false, false, row(last)));
@@ -2850,6 +2854,7 @@ async fn a_push_made_ready_during_a_warm_open_is_in_the_chat() {
     let row = || RowNow {
         last: Some("1797800000201".to_string()),
         thread: None,
+        read_at: list_read_at(),
     };
     let edited = |text: &str| api::messages::MessageView {
         id: "1797800000200".into(),
@@ -3074,6 +3079,7 @@ async fn a_first_open_after_a_start_reads_what_changed_since_the_kept_copy() {
     let row = |last: &str, thread: &str| RowNow {
         last: Some(last.into()),
         thread: Some(thread.into()),
+        read_at: list_read_at(),
     };
     let open = |r: RowNow| load_messages(chat.into(), false, false, r);
     note_list_read(losses_now());
@@ -3342,6 +3348,7 @@ async fn a_chat_dropped_from_the_kept_timelines_opens_in_full() {
     let row = || RowNow {
         last: newest.clone(),
         thread: None,
+        read_at: list_read_at(),
     };
     note_list_read(losses_now());
 
@@ -3415,7 +3422,8 @@ fn a_copy_cut_by_the_disk_reads_the_newest_page_again_for_older_messages() {
 /// (the 1:1 its pins too: its thread version can't be trusted), then, its
 /// messages on screen, the conversation and the saved marks; warm, only the
 /// read horizons. No page either time. (A later change that brings the page
-/// read back fails here.)
+/// read back fails here.) And what the group's cold open asks once pushes were
+/// lost: whether the list was read again since, and for whose row (TASK-1376).
 #[tokio::test]
 async fn cold_and_warm_opens_send_exactly_these_requests() {
     let _turn = KEPT_OPEN_TURN.lock().await;
@@ -3538,6 +3546,7 @@ async fn cold_and_warm_opens_send_exactly_these_requests() {
     let row = |last: &str, thread: &str| RowNow {
         last: Some(last.into()),
         thread: (!thread.is_empty()).then(|| thread.to_string()),
+        read_at: list_read_at(),
     };
     let new_start = |chat: &str| {
         server_timelines().lock().unwrap().remove(chat);
@@ -3607,8 +3616,140 @@ async fn cold_and_warm_opens_send_exactly_these_requests() {
         );
     }
 
+    // The push service's report of lost pushes, after the start's list read
+    // (TASK-1376): nothing kept of the group counts until the list is read
+    // again, and then by the new list's stamp, not by a row from before it.
+    let (_, chat, last, thread) = &chats[0];
+    let all = [
+        "delta 1",
+        "conversation 1",
+        "thread 1",
+        "read horizons 1",
+        "saved marks 1",
+    ];
+    let kept = ["delta 1", "read horizons 1"];
+    let read_again = ["delta 1", "thread 1", "read horizons 1"];
+    // (What, the row's stamp, whether the list is read again before the row
+    // is taken, or after it, or an older read's rows come last; what goes out.)
+    let cases: [(&str, &str, [bool; 3], &[&str]); 5] = [
+        ("not read again", thread, [false, false, false], &all),
+        (
+            "a row from before the new list",
+            thread,
+            [false, true, false],
+            &all,
+        ),
+        (
+            "the new list, nothing changed",
+            thread,
+            [true, false, false],
+            &kept,
+        ),
+        (
+            "an older list's rows after it",
+            thread,
+            [true, false, true],
+            &all,
+        ),
+        (
+            "the new list, changed",
+            "3/4",
+            [true, false, false],
+            &read_again,
+        ),
+    ];
+    for (what, stamp, [before, after, older], want) in cases {
+        new_start(chat);
+        read_at_open().lock().unwrap().remove(chat);
+        api::messages::remember_read_position(chat, 1);
+        note_pushes_lost();
+        if before {
+            note_list_read(losses_now());
+        }
+        if older {
+            note_list_read(losses_now() - 1);
+        }
+        let r = row(last, stamp);
+        if after {
+            note_list_read(losses_now());
+        }
+        let then = reads(chat);
+        Box::pin(load_messages(chat.clone(), false, false, r))
+            .await
+            .unwrap();
+        assert_eq!(sent(then, chat), want, "after lost pushes: {what}");
+        // (Its late reads made, and its copy on disk written, before the next
+        // one's start.)
+        if open_kept::loaded(chat) {
+            open_kept::after_load(chat).await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    }
+    note_list_read(losses_now());
+
     *crate::timeline_cache::TEST_DIR.lock().unwrap() = None;
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// TASK-1376: the chat list's read more after lost pushes asks for the list
+/// once and for nothing of your settings, which the service gives an account
+/// only so many times; your favorites stay as last read.
+#[tokio::test]
+async fn the_list_read_after_lost_pushes_reads_no_settings() {
+    let _turn = KEPT_OPEN_TURN.lock().await;
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let chat = "19:after-loss-net1376@thread.v2";
+    let list = format!("{CHAT_SVC}/v1/users/ME/conversations?view=mychats");
+    let settings = format!("{CHAT_SVC}/v1/users/ME/properties");
+    server.json(
+        "GET",
+        "https://graph.microsoft.com/v1.0/me",
+        200,
+        json!({ "id": ME_OID, "displayName": "Test Me" }),
+    );
+    server.json(
+        "GET",
+        &list,
+        200,
+        json!({ "conversations": [{
+            "id": chat,
+            "threadProperties": { "threadType": "chat", "topic": "After a loss", "version": "3", "rosterVersion": "2" },
+            "properties": {},
+            "lastMessage": {
+                "id": "1797900000100", "messagetype": "Text", "content": "hello",
+                "from": "https://x/v1/users/ME/contacts/8:orgid:bbbb", "imdisplayname": "Bee",
+                "originalarrivaltime": "2026-12-20T10:00:00.000Z", "version": "1797900000100"
+            }
+        }] }),
+    );
+    server.json(
+        "GET",
+        &settings,
+        200,
+        json!({ "favorites": format!("{{\"{chat}\":1}}") }),
+    );
+    let asked = || {
+        (
+            server.requests_to(&list).len(),
+            server.requests_to(&settings).len(),
+        )
+    };
+    let row = |o: &Overview| {
+        let c = o.chats.iter().find(|c| c["id"] == chat).expect("its row");
+        (c["favorite"].clone(), c["threadVersion"].clone())
+    };
+    let want = (json!(true), json!("3/2"));
+    let start = load_overview().await.unwrap();
+    assert_eq!(row(&start), want);
+    assert_eq!(asked(), (1, 1));
+    note_pushes_lost();
+    let again = load_overview_as(true).await.unwrap();
+    assert_eq!(row(&again), want);
+    assert_eq!(asked(), (2, 1), "the list alone");
+    // (Which read each list's rows are of.)
+    assert_eq!(again.losses, Some(losses_now()));
+    assert_eq!(start.losses, Some(losses_now() - 1));
 }
 
 /// 0.6.1 (S4): a rich message goes to the chat it was sent in, with what
