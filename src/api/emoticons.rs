@@ -685,53 +685,36 @@ pub async fn load_catalog(cache_dir: &Path) -> Result<Catalog> {
     .await
 }
 
-fn catalog_file(cache_dir: &Path, name: &str) -> PathBuf {
-    cache_dir.join(format!("emoticons-{ASSET_VERSION}-{name}.json"))
-}
-
-fn kept_catalog(cache_dir: &Path, name: &str) -> Option<Catalog> {
-    Catalog::from_json(&std::fs::read(catalog_file(cache_dir, name)).ok()?).ok()
-}
-
-/// Downloads the catalogue `name` through `fetch` and keeps it.
-async fn download_catalog<F, D>(cache_dir: &Path, name: &str, fetch: &F) -> Result<Catalog>
-where
-    F: Fn(String) -> D,
-    D: Future<Output = Result<Vec<u8>>>,
-{
-    let url = format!("{STATICS}{METADATA_PATH}{ASSET_VERSION}/{name}.json");
-    let bytes = fetch(url).await.context("emoticon metadata")?;
-    let catalog = Catalog::from_json(&bytes)?;
-    crate::private_fs::write_private(&catalog_file(cache_dir, name), &bytes)?;
-    Ok(catalog)
-}
-
-/// [`load_catalog`] for `locale`, downloading through `fetch`.
+/// [`load_catalog`] for `locale`, downloading through `fetch`. The file kept
+/// for a language is always Teams' answer for that language: its catalogue,
+/// or the default one after a 404. Without a network, or when the server is at
+/// fault, nothing is kept, so the next name asked for tries again.
 async fn load_catalog_with<F, D>(cache_dir: &Path, locale: &str, fetch: F) -> Result<Catalog>
 where
     F: Fn(String) -> D,
     D: Future<Output = Result<Vec<u8>>>,
 {
-    if let Some(c) = kept_catalog(cache_dir, locale) {
+    let file = cache_dir.join(format!("emoticons-{ASSET_VERSION}-{locale}.json"));
+    if let Ok(b) = std::fs::read(&file)
+        && let Ok(c) = Catalog::from_json(&b)
+    {
         return Ok(c);
     }
-    let e = match download_catalog(cache_dir, locale, &fetch).await {
-        Ok(c) => return Ok(c),
-        Err(e) => e,
-    };
-    if let Some(c) = kept_catalog(cache_dir, DEFAULT_CATALOG) {
-        return Ok(c);
+    let url = |name: &str| format!("{STATICS}{METADATA_PATH}{ASSET_VERSION}/{name}.json");
+    let mut answer = fetch(url(locale)).await;
+    let has_none = answer
+        .as_ref()
+        .err()
+        .and_then(|e| e.downcast_ref::<reqwest::Error>())
+        .is_some_and(|e| e.status() == Some(reqwest::StatusCode::NOT_FOUND));
+    if has_none {
+        tracing::info!("no emoticon names in {locale}: the default ones");
+        answer = fetch(url(DEFAULT_CATALOG)).await;
     }
-    // No answer at all (offline) says nothing about the language: the next
-    // name asked for tries again.
-    let answered = e
-        .downcast_ref::<reqwest::Error>()
-        .is_some_and(|e| e.status().is_some());
-    if !answered {
-        return Err(e);
-    }
-    tracing::info!("no emoticon names in {locale}: the default ones");
-    download_catalog(cache_dir, DEFAULT_CATALOG, &fetch).await
+    let bytes = answer.context("emoticon metadata")?;
+    let catalog = Catalog::from_json(&bytes)?;
+    crate::private_fs::write_private(&file, &bytes)?;
+    Ok(catalog)
 }
 
 /// The most a remote card picture (or bot icon) may weigh. Teams' own

@@ -217,35 +217,36 @@ async fn the_catalogue_is_read_from_its_cache_file() {
     assert_eq!(c.get("smile").unwrap().description, "Smile");
 }
 
-/// Teams' servers for one test: what they were asked for, and a catalogue
-/// for each of `has`; any other language is answered 404, and with
-/// `offline` there's no answer.
+/// What Teams' server says to a language it wasn't given a catalogue for.
+const MISSING: &str = "HTTP/1.1 404 Not Found\r\ncontent-length: 0";
+const AT_FAULT: &str = "HTTP/1.1 503 Service Unavailable\r\ncontent-length: 0";
+/// (No answer at all.)
+const OFFLINE: &str = "";
+
+/// Teams' servers for one test: the name in the catalogue that `locale` got,
+/// and what they were asked for. They have a catalogue for each of `has`; any
+/// other is answered with `else_say`.
 async fn catalog_from(
     dir: &TempDir,
     locale: &str,
     has: &'static [&'static str],
-    offline: bool,
+    else_say: &'static str,
 ) -> (Result<String>, Vec<String>) {
     use crate::net::mock::{client, serve};
-    let missing = serve(
-        "HTTP/1.1 404 Not Found\r\ncontent-length: 0",
-        vec![],
-        std::time::Duration::from_millis(1),
-    )
-    .await;
+    let refusing = serve(else_say, vec![], std::time::Duration::from_millis(1)).await;
     let asked = std::sync::Mutex::new(Vec::new());
     let out = load_catalog_with(&dir.0, locale, |url| {
         let folder = format!("{STATICS}{METADATA_PATH}{ASSET_VERSION}/");
         let name = url.strip_prefix(&folder).unwrap().to_string();
         asked.lock().unwrap().push(name.clone());
-        let missing = missing.clone();
+        let refusing = refusing.clone();
         async move {
-            anyhow::ensure!(!offline, "no network");
             let name = name.strip_suffix(".json").unwrap();
             if has.contains(&name) {
                 return Ok(catalog_named(name));
             }
-            fetch_capped(&client(), &format!("{missing}{name}"), 100).await
+            anyhow::ensure!(else_say != OFFLINE, "no network");
+            fetch_capped(&client(), &format!("{refusing}{name}"), 100).await
         }
     })
     .await;
@@ -257,39 +258,50 @@ async fn catalog_from(
 async fn the_catalogue_is_in_the_app_language_else_the_default_one() {
     // A language Teams has: its own, downloaded once.
     let dir = TempDir::new("catalog-de");
-    let (name, asked) = catalog_from(&dir, "de-de", &["de-de", "default"], false).await;
+    let (name, asked) = catalog_from(&dir, "de-de", &["de-de", "default"], MISSING).await;
     assert_eq!(name.unwrap(), "de-de");
     assert_eq!(asked, ["de-de.json"]);
-    let (name, asked) = catalog_from(&dir, "de-de", &[], true).await;
+    let (name, asked) = catalog_from(&dir, "de-de", &[], OFFLINE).await;
     assert_eq!(name.unwrap(), "de-de");
     assert!(asked.is_empty(), "{asked:?}");
     // Another language never gets the one that is kept.
-    let (name, asked) = catalog_from(&dir, "fr-fr", &["fr-fr"], false).await;
+    let (name, asked) = catalog_from(&dir, "fr-fr", &["fr-fr"], MISSING).await;
     assert_eq!(name.unwrap(), "fr-fr");
     assert_eq!(asked, ["fr-fr.json"]);
-    assert!(catalog_path(&dir, "de-de").exists() && catalog_path(&dir, "fr-fr").exists());
 
-    // A language without one: the default, kept under its own name, also
-    // without a network the next time.
+    // A language without one: the default, which is then that language's,
+    // without a network too.
     let dir = TempDir::new("catalog-ms");
-    let (name, asked) = catalog_from(&dir, "ms-my", &["default"], false).await;
+    let (name, asked) = catalog_from(&dir, "ms-my", &["default"], MISSING).await;
     assert_eq!(name.unwrap(), "default");
     assert_eq!(asked, ["ms-my.json", "default.json"]);
-    assert!(!catalog_path(&dir, "ms-my").exists());
-    let (name, asked) = catalog_from(&dir, "ms-my", &[], true).await;
+    let (name, asked) = catalog_from(&dir, "ms-my", &[], OFFLINE).await;
     assert_eq!(name.unwrap(), "default");
-    assert_eq!(asked, ["ms-my.json"]);
-    // Teams adds the language later: it is used from then on.
-    let (name, _) = catalog_from(&dir, "ms-my", &["ms-my", "default"], false).await;
-    assert_eq!(name.unwrap(), "ms-my");
+    assert!(asked.is_empty(), "{asked:?}");
+}
 
-    // Offline with nothing kept: an error, and nothing is kept either, so
-    // the next name asked for tries again.
-    let dir = TempDir::new("catalog-offline");
-    let (name, asked) = catalog_from(&dir, "de-de", &[], true).await;
+/// Offline, or with the server at fault: an error, and nothing is kept, so the
+/// next name asked for tries again. The default catalogue kept for a language
+/// without its own doesn't stand in either: the names would stay English until
+/// the next start (Codex on #1280).
+#[tokio::test]
+async fn a_failed_catalogue_is_asked_for_again() {
+    let dir = TempDir::new("catalog-again");
+    let (name, _) = catalog_from(&dir, "ms-my", &["default"], MISSING).await;
+    assert_eq!(name.unwrap(), "default");
+    for down in [OFFLINE, AT_FAULT] {
+        let (name, asked) = catalog_from(&dir, "de-de", &["default"], down).await;
+        assert!(name.is_err(), "{down:?}");
+        assert_eq!(asked, ["de-de.json"], "{down:?}");
+        assert!(!catalog_path(&dir, "de-de").exists(), "{down:?}");
+    }
+    // Neither the language's nor the default one: nothing kept.
+    let (name, asked) = catalog_from(&dir, "sq-al", &[], MISSING).await;
     assert!(name.is_err());
-    assert_eq!(asked, ["de-de.json"]);
-    assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 0);
+    assert_eq!(asked, ["sq-al.json", "default.json"]);
+    assert!(!catalog_path(&dir, "sq-al").exists());
+    let (name, _) = catalog_from(&dir, "de-de", &["de-de", "default"], MISSING).await;
+    assert_eq!(name.unwrap(), "de-de");
 }
 
 #[tokio::test]
