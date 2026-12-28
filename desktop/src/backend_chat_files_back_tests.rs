@@ -140,6 +140,25 @@ fn the_status_says_where_it_is_and_never_that_a_sent_one_wasnt() {
     );
 }
 
+/// Its files were up but couldn't be shared with the chat (TASK-1373): it
+/// says that, and why.
+#[test]
+fn a_message_whose_files_couldnt_be_shared_says_so() {
+    use teams_cli::api::{client::HttpError, files::NotShared};
+    let refused = anyhow::Error::new(HttpError {
+        status: 403,
+        url: "https://graph.microsoft.com/v1.0/me/drive/items/1/invite".into(),
+        body: String::new(),
+        retry_after: None,
+    })
+    .context(NotShared);
+    assert_eq!(
+        files_not_sent_text(Returned::Box, false, true, &[], false, Some(&refused)),
+        "The message wasn't sent, because its files couldn't be shared with the chat: \
+         You don't have access to this. It's back in its box."
+    );
+}
+
 /// A message with files that surely didn't go says why, as every refused
 /// action does (TASK-1013's reason, kept through the 0.6.4 merge); one
 /// that may have gone doesn't guess, and no reason known keeps the plain
@@ -375,6 +394,54 @@ fn files_uploaded_before_a_failure_come_back_as_their_records() {
     // A record from an earlier try stays as it is.
     let again = returned_file_lines(&back[..1], &[json!({ "fileName": "a.txt" })], &[None]);
     assert_eq!(again, back[..1].to_vec());
+    // Shared on this try, then the post failed: with its link, so the next
+    // Send doesn't share it again (TASK-1373).
+    let linked = json!({ "fileName": "a.txt", "fileInfo": { "shareUrl": "https://l/a" } });
+    let again = returned_file_lines(&back[..1], std::slice::from_ref(&linked), &[None]);
+    let v: serde_json::Value =
+        serde_json::from_str(again[0].strip_prefix(UPLOADED_LINE).unwrap()).unwrap();
+    assert_eq!(v["record"], linked);
+    assert_eq!(
+        (&v["path"], &v["size"], &v["mtime"]),
+        (&a["path"], &a["size"], &a["mtime"])
+    );
+}
+
+/// TASK-1373: a file is shared with its chat at Send, once every file is up
+/// and before the message goes, never as it's attached; an edit's new files
+/// the same way at Done.
+#[test]
+fn files_are_shared_after_the_uploads_and_before_the_message() {
+    let src = include_str!("backend_chat.rs");
+    let body = |head: &str| {
+        let b = &src[src.find(head).unwrap()..];
+        &b[..b.find("\n    }\n").unwrap()]
+    };
+    let attach = body("    pub fn start_attach_upload(");
+    assert!(attach.contains("api::files::upload_for_chat("));
+    assert!(!attach.contains("share_with_chat("));
+    for (head, last) in [
+        ("    pub(super) fn send_files_in(", "message.send(&client"),
+        (
+            "    pub fn edit_message_with(",
+            "api::messages::edit_message_with(",
+        ),
+    ] {
+        let b = body(head);
+        let order: Vec<usize> = [
+            "api::files::upload_for_chat(",
+            "api::files::share_with_chat(",
+            "api::cloud_attach::send_record_in(",
+            last,
+        ]
+        .iter()
+        .map(|w| {
+            assert_eq!(b.matches(w).count(), 1, "{head} {w}");
+            b.find(w).unwrap()
+        })
+        .collect();
+        assert!(order.is_sorted(), "{head} {order:?}");
+    }
 }
 
 #[test]

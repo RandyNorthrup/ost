@@ -94,9 +94,22 @@ async fn a_chat_file_is_uploaded_linked_and_recorded_as_teams_free_does() {
     let client = personal(&server, "fd1a00000001");
     mock_upload(&server, "ost-tperF-test-1.txt");
     // Through the chat's own upload, which hands a personal account here.
-    let rec = super::super::files::upload_for_chat(&client, "19:p1@thread.v2", &path)
+    let mut recs = [
+        super::super::files::upload_for_chat(&client, "19:p1@thread.v2", &path)
+            .await
+            .unwrap(),
+    ];
+    // No link before Send (TASK-1373).
+    assert_eq!(recs[0]["fileInfo"]["shareUrl"], "");
+    assert!(
+        server
+            .requests_to(&format!("{GRAPH}/drive/items/"))
+            .is_empty()
+    );
+    super::super::files::share_with_chat(&client, "19:p1@thread.v2", &mut recs)
         .await
         .unwrap();
+    let [rec] = recs;
 
     // The drive is named in personalFileSite first.
     let drive = server.requests_to(&format!("{GRAPH}/me/drive"));
@@ -196,7 +209,7 @@ async fn a_picture_also_goes_to_the_media_store_for_its_preview() {
     server.json("POST", &format!("{AMS}/v1/objects/"), 500, json!({}));
     let rec = upload(&client, "19:p2@thread.v2", &path).await.unwrap();
     assert_eq!(rec["filePreview"]["previewUrl"], "");
-    assert_eq!(rec["fileInfo"]["shareUrl"], LINK);
+    assert_eq!(rec["fileInfo"]["itemId"], ITEM);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

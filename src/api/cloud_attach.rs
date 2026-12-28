@@ -360,9 +360,10 @@ pub async fn send_record_in(
     if channel {
         return Ok(record(f, ("", ""), true));
     }
+    // (Unread, the message mustn't go: nobody could open its file.)
     let emails = super::files::member_emails(client, chat_id)
         .await
-        .unwrap_or_default();
+        .context(super::files::NotShared)?;
     let mut share = (String::new(), String::new());
     if !emails.is_empty() && !f.site_url.is_empty() && !f.unique_id.is_empty() {
         // Teams' headers: getDefaultLink shares through the default link
@@ -381,7 +382,7 @@ pub async fn send_record_in(
             &json,
         )
         .await
-        .context("Sharing the file with the chat")?;
+        .context(super::files::NotShared)?;
         share = invited_link(&reply);
     }
     Ok(record(f, (&share.0, &share.1), false))

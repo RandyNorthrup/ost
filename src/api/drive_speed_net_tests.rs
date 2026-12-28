@@ -69,6 +69,45 @@ async fn a_batch_answered_with_something_else_reads_as_none() {
     assert_eq!(got, [None, None]);
 }
 
+/// Where a gap would go unseen (who a file is shared with): a refusal for
+/// good is a None, anything that may pass is an error.
+#[tokio::test]
+async fn a_batch_that_must_be_whole_fails_on_a_gap() {
+    use crate::api::client::is_throttled;
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let batch = "https://graph.microsoft.com/v1.0/$batch";
+    let two = ["/a".to_string(), "/b".to_string()];
+    let answers = |second: Value| json!({ "responses": [{ "id": "0", "status": 200, "body": { "n": 1 } }, second] });
+    server.json(
+        "POST",
+        batch,
+        200,
+        answers(json!({ "id": "1", "status": 404, "body": {} })),
+    );
+    let got = graph_gets_or_fail(&client, &two).await.unwrap();
+    assert_eq!(got, [Some(json!({ "n": 1 })), None]);
+    for (status, throttled) in [(429, true), (503, false)] {
+        let second = json!({ "id": "1", "status": status, "body": {} });
+        server.json("POST", batch, 200, answers(second));
+        let e = graph_gets_or_fail(&client, &two).await.unwrap_err();
+        assert_eq!(is_throttled(&e), throttled, "{e:#}");
+    }
+    // One answer missing, something else than answers, a refused batch.
+    for (status, body) in [
+        (200, answers(json!({ "id": "7", "status": 200 }))),
+        (200, json!([])),
+        (500, json!({})),
+    ] {
+        server.json("POST", batch, status, body);
+        assert!(graph_gets_or_fail(&client, &two).await.is_err());
+    }
+    // Nothing to ask: no batch.
+    let before = server.requests_to(batch).len();
+    assert!(graph_gets_or_fail(&client, &[]).await.unwrap().is_empty());
+    assert_eq!(server.requests_to(batch).len(), before);
+}
+
 #[tokio::test]
 async fn timed_hands_back_the_answer() {
     let out = timed("load:test", |v: &Vec<u32>| v.len(), async { vec![1, 2, 3] }).await;

@@ -395,9 +395,11 @@ fn ext_of(name: &str) -> String {
 /// Upload a file to your Teams chat files and make the chat's record for
 /// it, as Teams free does (a picture also goes to the media store for its
 /// preview). A name that is taken gets a new one from OneDrive ("x 1.txt"),
-/// as the compose box's upload does.
+/// as the compose box's upload does. The record has no link yet: Send makes
+/// it ([`super::files::share_with_chat`], TASK-1373).
 pub async fn upload(client: &TeamsClient, chat_id: &str, path: &Path) -> Result<Value> {
-    upload_as(client, chat_id, path, None, Conflict::Rename).await
+    let (item, preview) = put_file(client, chat_id, path, None, Conflict::Rename).await?;
+    Ok(upload_record(&item, ("", ""), preview.as_ref()))
 }
 
 /// What an upload does when the chat files folder already has a file of
@@ -604,8 +606,9 @@ pub fn reshared_record(item: &Value, link: (&str, &str)) -> Value {
     r
 }
 
-/// [`upload`] under `name` (the picked file's own name when `None`) with
-/// the given conflict behaviour.
+/// The Files tab's upload, posted at once: [`upload`] under `name` (the
+/// picked file's own name when `None`) with the given conflict behaviour,
+/// and its link.
 pub async fn upload_as(
     client: &TeamsClient,
     chat_id: &str,
@@ -613,6 +616,26 @@ pub async fn upload_as(
     name: Option<&str>,
     conflict: Conflict,
 ) -> Result<Value> {
+    let (item, preview) = put_file(client, chat_id, path, name, conflict).await?;
+    let id = item["id"].as_str().context("Upload reply has no id")?;
+    let (url, share_id) = create_link(client, &format!("/drive/items/{id}")).await?;
+    let record = upload_record(&item, (&url, &share_id), preview.as_ref());
+    Ok(if conflict == Conflict::Rename {
+        record
+    } else {
+        tab_record(record)
+    })
+}
+
+/// Put a file in your Teams chat files, shared with nobody: its Graph item
+/// and, for a picture, its preview in the media store.
+async fn put_file(
+    client: &TeamsClient,
+    chat_id: &str,
+    path: &Path,
+    name: Option<&str>,
+    conflict: Conflict,
+) -> Result<(Value, Option<Preview>)> {
     let name = match name.filter(|n| !n.trim().is_empty()) {
         Some(n) => n.to_string(),
         None => path
@@ -694,7 +717,9 @@ pub async fn upload_as(
         }
         Err(e) => return Err(e),
     };
-    let id = item["id"].as_str().context("Upload reply has no id")?;
+    if item["id"].as_str().is_none_or(str::is_empty) {
+        bail!("Upload reply has no id");
+    }
     let preview = match preview_bytes {
         Some(b) => {
             let size = image_size(&b).unwrap_or((0, 0));
@@ -713,13 +738,7 @@ pub async fn upload_as(
         }
         None => None,
     };
-    let (url, share_id) = create_link(client, &format!("/drive/items/{id}")).await?;
-    let record = upload_record(&item, (&url, &share_id), preview.as_ref());
-    Ok(if conflict == Conflict::Rename {
-        record
-    } else {
-        tab_record(record)
-    })
+    Ok((item, preview))
 }
 
 /// The Files tab posts a slightly different record from the compose box's

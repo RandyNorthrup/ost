@@ -12,10 +12,11 @@
 use std::future::Future;
 use std::time::Instant;
 
+use anyhow::{Context, Result, bail};
 use futures::StreamExt;
 use serde_json::{Value, json};
 
-use super::client::TeamsClient;
+use super::client::{HttpError, TeamsClient};
 
 /// The log target of the timing lines.
 pub const TARGET: &str = "ost_drive";
@@ -106,6 +107,55 @@ pub async fn graph_gets(client: &TeamsClient, paths: &[String]) -> Vec<Option<Va
     .into_iter()
     .flatten()
     .collect()
+}
+
+/// As [`graph_gets`], where a gap can't be told from an answer later (who a
+/// file is shared with, TASK-1373): an error when a batch fails, or one of
+/// its requests does for now (throttled, a server error, no answer). None
+/// only where Graph refused for good (404: nobody there).
+pub async fn graph_gets_or_fail(
+    client: &TeamsClient,
+    paths: &[String],
+) -> Result<Vec<Option<Value>>> {
+    let chunks: Vec<Vec<String>> = paths.chunks(BATCH_SIZE).map(<[String]>::to_vec).collect();
+    let answers: Vec<Result<Vec<Option<Value>>>> = ordered(chunks, IN_FLIGHT, |chunk| async move {
+        let resp = client.graph_post("/$batch", &batch_body(&chunk)).await?;
+        let reply: Value = resp.json().await.context("Graph batch")?;
+        whole_answers(&reply, chunk.len())
+    })
+    .await;
+    let mut out = Vec::with_capacity(paths.len());
+    for a in answers {
+        out.extend(a?);
+    }
+    Ok(out)
+}
+
+/// [`batch_answers`], or an error if one of the `n` failed for now.
+fn whole_answers(reply: &Value, n: usize) -> Result<Vec<Option<Value>>> {
+    for i in 0..n {
+        let id = i.to_string();
+        let status = reply["responses"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|r| r["id"].as_str() == Some(id.as_str()))
+            .and_then(|r| r["status"].as_u64());
+        match status {
+            Some(s) if (200..300).contains(&s) || ((400..500).contains(&s) && s != 429) => {}
+            // (As any error answer, so a throttle is known as one.)
+            Some(s) => {
+                return Err(anyhow::Error::new(HttpError {
+                    status: u16::try_from(s).unwrap_or(500),
+                    url: "/$batch".to_string(),
+                    body: String::new(),
+                    retry_after: None,
+                }));
+            }
+            None => bail!("No answer in a Graph batch"),
+        }
+    }
+    Ok(batch_answers(reply, n))
 }
 
 /// Listings kept to show again at once, newest last (TASK-0470): a folder,

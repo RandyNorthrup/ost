@@ -345,8 +345,20 @@ async fn sending_in_a_chat_invites_its_members() {
         .await
         .unwrap_err();
     assert_eq!(e.to_string(), "Sharing the file with the chat");
-    // No one to invite (Graph can't name them): the record alone.
+    assert!(e.is::<super::super::files::NotShared>());
+    // Who it's for can't be read: it mustn't go (TASK-1373).
     server.json("POST", &format!("{GRAPH}/$batch"), 500, json!({}));
+    let e = send_record(&client, &one_to_one(), &cloud(host))
+        .await
+        .unwrap_err();
+    assert!(e.is::<super::super::files::NotShared>(), "{e:#}");
+    // No one to invite (Graph doesn't know them): the record alone.
+    server.json(
+        "POST",
+        &format!("{GRAPH}/$batch"),
+        200,
+        json!({"responses": [{"id": "0", "status": 404, "body": {}}]}),
+    );
     let r = send_record(&client, &one_to_one(), &cloud(host))
         .await
         .unwrap();

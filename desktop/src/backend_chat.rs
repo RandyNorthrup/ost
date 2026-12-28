@@ -3605,6 +3605,17 @@ pub(super) fn returned_file_lines(
         .iter()
         .enumerate()
         .map(|(i, l)| {
+            // (Uploaded for an earlier try: with its link, if this one
+            // shared it.)
+            if let (Some(j), Some(r)) = (
+                l.strip_prefix(UPLOADED_LINE),
+                records.get(i).filter(|r| r.is_object()),
+            ) && let Ok(mut v) = serde_json::from_str::<serde_json::Value>(j)
+                && v.is_object()
+            {
+                v["record"] = r.clone();
+                return format!("{UPLOADED_LINE}{v}");
+            }
             let local = !["cloud:", "reshare:", UPLOADED_LINE]
                 .iter()
                 .any(|p| l.starts_with(p));
@@ -3668,11 +3679,13 @@ pub(super) fn files_not_sent_text(
     let first = match why {
         _ if maybe_sent => tr("Couldn't confirm that the message with files was sent."),
         Some(e) => {
-            let told = crate::failed_actions::told(
-                "Couldn't send the message with files",
-                e,
-                &short_error,
-            );
+            // (Its files are up, but nobody could have opened them.)
+            let action = if e.is::<api::files::NotShared>() {
+                "The message wasn't sent, because its files couldn't be shared with the chat"
+            } else {
+                "Couldn't send the message with files"
+            };
+            let told = crate::failed_actions::told(action, e, &short_error);
             format!("{}.", told.trim_end().trim_end_matches('.'))
         }
         None => tr("Couldn't send the message with files."),
@@ -8620,7 +8633,7 @@ impl qobject::ChatBackend {
             extras: extras_json.to_string(),
             ..Default::default()
         };
-        // (A file uploaded by a try isn't uploaded again by the next.)
+        // (A file uploaded or shared by a try isn't again by the next.)
         let uploaded =
             std::sync::Arc::new(tokio::sync::Mutex::new(Vec::<serde_json::Value>::new()));
         let (sent, its_quote, people, changes) = (
@@ -8655,32 +8668,38 @@ impl qobject::ChatBackend {
                 let (mut extras, qt, uploaded) = (extras.clone(), qt.clone(), uploaded.clone());
                 Box::pin(async move {
                     // New files as a send makes them: uploaded to your chat
-                    // files (a channel's folder for a channel), or a cloud
-                    // file shared with the chat.
+                    // files (a channel's folder for a channel), and once all
+                    // are up shared with the chat, as a cloud file is.
                     let mut done = uploaded.lock().await;
-                    for l in lines.iter().skip(done.len()) {
-                        let entry = match l.strip_prefix("cloud:") {
-                            Some(j) => {
-                                let f: api::cloud_attach::CloudFile = serde_json::from_str(j)?;
-                                api::cloud_attach::send_record_in(&client, &chat, &f, in_channel)
-                                    .await
-                            }
-                            None => {
+                    let added = async {
+                        for l in lines.iter().skip(done.len()) {
+                            done.push(if l.starts_with("cloud:") {
+                                serde_json::Value::Null
+                            } else {
                                 let p = crate::link_gate::file_url_to_path(l);
-                                api::files::upload_for_chat(&client, &chat, &p).await
-                            }
-                        };
-                        match entry {
-                            Ok(e) => done.push(e),
-                            Err(e) => {
-                                if busy {
-                                    let _ = qt.queue(|_| {
-                                        with_core(|b| b.set_busy(false));
-                                    });
-                                }
-                                return Err(e);
+                                api::files::upload_for_chat(&client, &chat, &p).await?
+                            });
+                        }
+                        api::files::share_with_chat(&client, &chat, &mut done).await?;
+                        for (l, entry) in lines.iter().zip(done.iter_mut()) {
+                            if let Some(j) = l.strip_prefix("cloud:").filter(|_| entry.is_null()) {
+                                let f: api::cloud_attach::CloudFile = serde_json::from_str(j)?;
+                                *entry = api::cloud_attach::send_record_in(
+                                    &client, &chat, &f, in_channel,
+                                )
+                                .await?;
                             }
                         }
+                        anyhow::Ok(())
+                    }
+                    .await;
+                    if let Err(e) = added {
+                        if busy {
+                            let _ = qt.queue(|_| {
+                                with_core(|b| b.set_busy(false));
+                            });
+                        }
+                        return Err(e);
                     }
                     extras.added_files.extend(done.iter().cloned());
                     drop(done);
@@ -17083,17 +17102,34 @@ impl qobject::ChatBackend {
                             Some((_, record)) => record.clone(),
                             None => api::files::upload_for_chat(&client, &chat_id, p).await?,
                         },
-                        // Shared with the chat as Teams does (a channel
-                        // post invites no one).
+                        Part::Uploaded(r) => r.clone(),
+                        // (Below: nothing is shared before every upload
+                        // is there.)
+                        Part::Cloud(_) | Part::Reshare(_) => serde_json::Value::Null,
+                    });
+                }
+                // Only now the files are shared with the chat, as Teams does
+                // at Send (a channel post invites no one). One that can't be
+                // shared stops the message, its uploads kept (TASK-1373).
+                message.still_ours()?;
+                api::files::share_with_chat(&client, &chat_id, &mut files).await?;
+                for (i, (_, p)) in parts.iter().enumerate() {
+                    message.still_ours()?;
+                    match p {
                         Part::Cloud(f) => {
-                            api::cloud_attach::send_record_in(&client, &conversation, f, in_channel)
-                                .await?
+                            files[i] = api::cloud_attach::send_record_in(
+                                &client,
+                                &conversation,
+                                f,
+                                in_channel,
+                            )
+                            .await?;
                         }
                         Part::Reshare(id) => {
-                            api::personal_files::reshare_record(&client, id).await?
+                            files[i] = api::personal_files::reshare_record(&client, id).await?;
                         }
-                        Part::Uploaded(r) => r.clone(),
-                    });
+                        Part::Local(_) | Part::Uploaded(_) => {}
+                    }
                 }
                 message.send(&client, files.clone(), &mut posted).await
             }
