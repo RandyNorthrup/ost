@@ -333,9 +333,9 @@ Item {
                 activeFocusOnTab: true
                 onTextChanged: findDebounce.restart()
                 Keys.onEscapePressed: text = ""
-                Text { visible: !findInput.text; text: qsTr("Find a contact"); color: root.th.textSecondary; font: findInput.font }
+                Text { visible: !findInput.text; text: qsTr("Find a contact", "jana:kd1scwjgo"); color: root.th.textSecondary; font: findInput.font }
                 Accessible.role: Accessible.EditableText
-                Accessible.name: qsTr("Find a contact")
+                Accessible.name: qsTr("Find a contact", "jana:kd1scwjgo")
             }
             Timer { id: findDebounce; interval: 500; onTriggered: root.keyword = findInput.text }
             Rectangle {
@@ -422,9 +422,9 @@ Item {
                     Keys.onSpacePressed: e => { if (KeyPress.acts(e)) colButton.openByKeys() }
                     FocusOutline {}
                     Accessible.onPressAction: colButton.openByKeys()
-                    ToolTip.visible: cbh.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Manage column view")
+                    ToolTip.visible: cbh.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Manage column view", "jana:k3nmvuf4n")
                     Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Manage column view")
+                    Accessible.name: qsTr("Manage column view", "jana:kcccvkqyg")
                     Popup {
                         id: colMenu
                         /// Opened by keyboard it takes the focus, on its

@@ -174,7 +174,7 @@ Popup {
         Text {
             x: 46; y: 20
             textFormat: Text.PlainText
-            text: tl.team ? qsTr("%n members", "", tl.team.people || 0) : ""
+            text: tl.team ? qsTr("%n members", "teamsAndChannels:k9ag36v5v_mf", tl.team.people || 0) : ""
             font.family: dlg.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
             color: dlg.th.onFill(tl.fill, tl.dim ? dlg.th.textSecondary : dlg.th.text)
         }

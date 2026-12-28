@@ -5226,7 +5226,10 @@ impl qobject::ChatBackend {
                         // before returning.
                         unsafe { ost_set_clipboard(t.as_ptr(), c"".as_ptr()) };
                     }
-                    core_toast(&tr("Link copied to clipboard"), "success");
+                    core_toast(
+                        &teams_cli::i18n::tr_id("Link copied to clipboard", "contacts:k8gh7vtlb"),
+                        "success",
+                    );
                 }
                 Err(e) => {
                     tracing::warn!("Invite link: {}", short_error(&e));
@@ -5275,7 +5278,7 @@ impl qobject::ChatBackend {
                     with_core(|b| {
                         b.toast_with(
                             &tr("A reminder could not be set."),
-                            &tr("Try again later."),
+                            &teams_cli::i18n::tr_id("Try again later.", "messaging:kdwbrz6gr"),
                             "error",
                             "",
                         )
@@ -5310,7 +5313,7 @@ impl qobject::ChatBackend {
                     with_core(|b| {
                         b.toast_with(
                             &tr("A reminder could not be removed."),
-                            &tr("Try again later."),
+                            &teams_cli::i18n::tr_id("Try again later.", "messaging:k3b97m367"),
                             "error",
                             "",
                         )
@@ -5938,7 +5941,7 @@ impl qobject::ChatBackend {
                     with_core(|b| {
                         b.toast_with(
                             &tr("A reminder could not be set."),
-                            &tr("Try again later."),
+                            &teams_cli::i18n::tr_id("Try again later.", "messaging:kdwbrz6gr"),
                             "error",
                             "",
                         )
@@ -6012,7 +6015,7 @@ impl qobject::ChatBackend {
                         with_core(|b| {
                             b.toast_with(
                                 &tr("A reminder could not be removed."),
-                                &tr("Try again later."),
+                                &teams_cli::i18n::tr_id("Try again later.", "messaging:k3b97m367"),
                                 "error",
                                 "",
                             )

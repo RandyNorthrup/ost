@@ -1462,7 +1462,7 @@ Item {
     readonly property var morePillDefs: {
         const L = [{ id: "FluidNote", label: "OneNote", icon: "brand-onenote-20" }, { id: "GenericList", label: qsTr("Lists"), icon: "brand-lists-20", aria: qsTr("Filter by Microsoft Lists") },
                    { id: "Video", label: qsTr("Videos"), icon: "ft-video-20" }, { id: "Fluid", label: "Loop", icon: "brand-loop-20" }]
-        if (view === "shared") L.push({ id: "Image", label: qsTr("Photos"), icon: "ft-photo-20" })
+        if (view === "shared") L.push({ id: "Image", label: qsTr("Photos", "x.odsp.fb.o:4334.p"), icon: "ft-photo-20" })
         L.push({ id: "Whiteboard", label: "Whiteboard", icon: "brand-whiteboard-20" }, { id: "PowerBI", label: "PowerBI", icon: "brand-powerbi-20" },
                { id: "Markdown", label: qsTr("Markdown"), icon: "ft-md-20" }, { id: "Html", label: "HTML", icon: "ft-html-20" })
         // (Home's More lists Agent too: Teams on winpc, 2026-11-30.) Its icon

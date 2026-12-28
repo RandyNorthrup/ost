@@ -452,9 +452,9 @@ Rectangle {
         }
         HoverHandler { id: uh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.upgradeRequested() }
-        ToolTipLabel { text: qsTr("Upgrade"); shown: uh.hovered }
+        ToolTipLabel { text: qsTr("Upgrade", "framework:k1bcnngye"); shown: uh.hovered }
         Accessible.role: Accessible.Button
-        Accessible.name: qsTr("Upgrade")
+        Accessible.name: qsTr("Upgrade", "framework:k1bcnngye")
         Accessible.onPressAction: root.upgradeRequested()
     }
     function upgradeForTest() { return upgrade }

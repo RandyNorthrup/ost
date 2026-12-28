@@ -552,7 +552,7 @@ Rectangle {
             Text {
                 visible: !field.text
                 textFormat: Text.PlainText
-                text: root.slashCmd ? qsTr("Person") : root.gotoOn ? qsTr("Type a chat or channel")
+                text: root.slashCmd ? qsTr("Person") : root.gotoOn ? qsTr("Type a chat or channel", "autosuggest:k96lbvm4g")
                     : root.copilotSearch
                     ? (field.activeFocus ? qsTr("Look for people, messages, files and more or ask Copilot") : qsTr("Search or ask Copilot (%1)").arg("Ctrl+E"))
                     : field.activeFocus ? qsTr("Press %1 to go right to a chat or channel").arg("Ctrl+G") : qsTr("Search (%1)").arg("Ctrl+E")
@@ -757,13 +757,13 @@ Rectangle {
     // then for a message, sent as a quick message.
     readonly property var slashBuiltins: [
         { kind: "slash", name: "goto", desc: qsTr("Go right to a chat or channel %1").arg("(Ctrl+G)") },
-        { kind: "slash", name: "available", status: "Available", desc: qsTr("Set your status to available"), done: qsTr("Your status is being set to available") },
+        { kind: "slash", name: "available", status: "Available", desc: qsTr("Set your status to available", "autosuggest:k963hmr6t"), done: qsTr("Your status is being set to available") },
         { kind: "slash", name: "chat", desc: qsTr("Send quick message to a person") },
         { kind: "slash", name: "call", desc: qsTr("Call someone") },
-        { kind: "slash", name: "away", status: "Away", desc: qsTr("Set your status to away"), done: qsTr("Your status is being set to away") },
-        { kind: "slash", name: "busy", status: "Busy", desc: qsTr("Set your status to busy"), done: qsTr("Your status is being set to busy") },
-        { kind: "slash", name: "dnd", status: "DoNotDisturb", desc: qsTr("Set your status to do not disturb"), done: qsTr("Your status is being set to do not disturb") },
-        { kind: "slash", name: "brb", status: "BeRightBack", desc: qsTr("Set your status to be right back"), done: qsTr("Your status is being set to be right back") },
+        { kind: "slash", name: "away", status: "Away", desc: qsTr("Set your status to away", "autosuggest:ka40wqd40"), done: qsTr("Your status is being set to away") },
+        { kind: "slash", name: "busy", status: "Busy", desc: qsTr("Set your status to busy", "autosuggest:k9gkm95tb"), done: qsTr("Your status is being set to busy") },
+        { kind: "slash", name: "dnd", status: "DoNotDisturb", desc: qsTr("Set your status to do not disturb", "autosuggest:k6lw5kurq"), done: qsTr("Your status is being set to do not disturb") },
+        { kind: "slash", name: "brb", status: "BeRightBack", desc: qsTr("Set your status to be right back", "autosuggest:k68ekj1ha"), done: qsTr("Your status is being set to be right back") },
         { kind: "slash", name: "offline", status: "Offline", desc: qsTr("Set your status to appear offline"), done: qsTr("Your status is being set to offline") }
     ]
     /// The apps the / list offers: yours, then the ones your organization
@@ -1462,7 +1462,7 @@ Rectangle {
                 // this one, started by restarting.
                 MenuRow { id: updateRow; visible: moreMenu.updateStaged; icon: "arrow-sync-20"; label: qsTr("Update and restart OST"); onPicked: root.be.restartApp() }
                 MenuDivider { visible: updateRow.visible }
-                        MenuRow { visible: Backends.core.personalAccount; icon: "premium-24"; label: qsTr("Upgrade"); onPicked: root.openUpgrade() }
+                        MenuRow { visible: Backends.core.personalAccount; icon: "premium-24"; label: qsTr("Upgrade", "framework:k1bcnngye"); onPicked: root.openUpgrade() }
                         MenuDivider { visible: Backends.core.personalAccount }
                         MenuRow { visible: root.premiumMenu === "unlock" && !Backends.core.personalAccount; icon: "premium-20"; label: qsTr("Unlock Teams Premium"); onPicked: root.openPremium("offer") }
                         MenuRow { visible: root.premiumMenu === "get" && !Backends.core.personalAccount; icon: "premium-20"; label: qsTr("Get Teams Premium"); onPicked: root.openPremium("get") }

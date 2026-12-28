@@ -524,8 +524,8 @@ Rectangle {
                     textFormat: Text.StyledText
                     readonly property string who: card.hiddenAs ? "<b>" + card.th.esc(card.hiddenAs.name || "") + "</b>" : ""
                     text: !card.hiddenAs ? ""
-                        : card.hiddenAs.kind === "AUTHOR" ? qsTr("You won't see posts from the") + " " + who + " " + qsTr("again in Discover.")
-                        : card.hiddenAs.kind === "CHANNEL" ? qsTr("You won't see posts from the") + " " + who + " " + qsTr("channel again in Discover.")
+                        : card.hiddenAs.kind === "AUTHOR" ? qsTr("You won't see posts from the", "discoverSurface:ksjmnekd") + " " + who + " " + qsTr("again in Discover.")
+                        : card.hiddenAs.kind === "CHANNEL" ? qsTr("You won't see posts from the", "discoverSurface:k373dst3") + " " + who + " " + qsTr("channel again in Discover.")
                         : qsTr("You won't see this post again in Discover.")
                     font.family: card.th.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight
                     color: card.th.text

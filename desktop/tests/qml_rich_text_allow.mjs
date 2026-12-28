@@ -105,7 +105,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "DetailsPane.qml", id: "d6271fac7d", why: "Rust item_details escapes the comment and activity text and the names in it" }, // parent.modelData.text
   { file: "DetailsPane.qml", id: "690e8d8d5d", why: "Rust item_details escapes the comment and activity text and the names in it" }, // activityRow.modelData.text
   // DiscoverView.qml
-  { file: "DiscoverView.qml", id: "336f77ac11", why: "every outside string in it is escaped in QML first" }, // !card.hiddenAs ? "" : card.hiddenAs.kind === "AUTHOR" ? qsTr("You won'
+  { file: "DiscoverView.qml", id: "bdc2eca692", why: "every outside string in it is escaped in QML first" }, // !card.hiddenAs ? "" : card.hiddenAs.kind === "AUTHOR" ? qsTr("You won'
   // EnrollmentDone.qml
   { file: "EnrollmentDone.qml", id: "be10bd25ae", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // sec.body + (sec.enrolled ? "" : " <a href=\"privacy\">" + qsTr("Privac
   // EventPeoplePicker.qml

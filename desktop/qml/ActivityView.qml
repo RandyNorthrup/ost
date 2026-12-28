@@ -70,7 +70,7 @@ Rectangle {
             : k === "offReactions" ? { key: k, label: qsTr("Turn off all likes and reactions"), icon: "prohibited-20", iconColor: red }
             : k === "offMentions" ? { key: k, label: qsTr("Turn off all channel and team mentions"), icon: "prohibited-20", iconColor: red }
             : k === "offApp" ? { key: k, label: qsTr("Turn off %1").arg(item.app_name || ""), icon: "prohibited-20", iconColor: red }
-            : k === "callBack" ? { key: k, label: qsTr("Call back"), icon: "call-20" }
+            : k === "callBack" ? { key: k, label: qsTr("Call back", "activity:kb7iz4dsi"), icon: "call-20" }
             : { key: k, label: qsTr("Chat"), icon: "chat-20" })
     }
     /// Older items to read (Teams' 30 days), and the ask for them.
@@ -272,7 +272,7 @@ Rectangle {
             HoverHandler { id: clh; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { actFilter.text = ""; actFilter.forceActiveFocus() } }
             Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Clear filter text")
+            Accessible.name: qsTr("Clear filter text", "activity:k6xrbr099")
         }
     }
 

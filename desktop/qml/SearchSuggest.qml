@@ -221,7 +221,7 @@ FluentSurface {
         const mins = Math.floor((s - now) / 60000)
         if (s > now && mins <= 15)
             return "<font color=\"" + soon + "\">" + (mins > 1 ? qsTr("in %1 minutes").arg(mins) : qsTr("in %1 minute").arg(mins)) + "</font>"
-        return root.th.esc(qsTr("%1 %2 - %3").arg(root.th.fmtDate(s, "dddd")).arg(root.th.time(s)).arg(root.th.time(en)))
+        return root.th.esc(qsTr("%1 %2 - %3", "autosuggest:k70tpqct7").arg(root.th.fmtDate(s, "dddd")).arg(root.th.time(s)).arg(root.th.time(en)))
     }
     // A message's date: the time today, else the day (and year before this one).
     function messageDate(iso) {

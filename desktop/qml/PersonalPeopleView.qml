@@ -153,7 +153,7 @@ Item {
                 MenuPopup {
                     id: meMenu
                     y: parent.height + 4; minRowWidth: 196
-                    items: [{ label: qsTr("Edit name"), icon: "edit-20", k: "name" }, { label: qsTr("Change profile picture"), icon: "camera-20", k: "picture" }]
+                    items: [{ label: qsTr("Edit name", "contacts:kbqr1s8nw"), icon: "edit-20", k: "name" }, { label: qsTr("Change profile picture", "contacts:k58wxe50x"), icon: "camera-20", k: "picture" }]
                     onPicked: i => { if (items[i].k === "name") editNameDialog.open(); else pictureDialog.open() }
                 }
             }
@@ -201,9 +201,9 @@ Item {
                 activeFocusOnTab: true
                 onTextChanged: findDebounce.restart()
                 Keys.onEscapePressed: text = ""
-                Text { visible: !findInput.text; text: qsTr("Find a contact"); color: root.th.textSecondary; font: findInput.font }
+                Text { visible: !findInput.text; text: qsTr("Find a contact", "contacts:k3wsharul"); color: root.th.textSecondary; font: findInput.font }
                 Accessible.role: Accessible.EditableText
-                Accessible.name: qsTr("Find a contact")
+                Accessible.name: qsTr("Find a contact", "contacts:k3wsharul")
             }
             Timer { id: findDebounce; interval: 300; onTriggered: root.keyword = findInput.text }
         }
@@ -595,9 +595,9 @@ Item {
         id: blockDialog
         property var person: null
         dialogWidth: 600
-        title: qsTr("Block this person?")
-        body: qsTr("When you block someone, they can't see your status and you won't receive any Teams communications from them. They'll still be able to see your messages in group chats.")
-              + "\n\n" + qsTr("To delete this person, go to Settings > People > Blocked users.")
+        title: qsTr("Block this person?", "contacts:kcr59srgj")
+        body: qsTr("When you block someone, they can't see your status and you won't receive any Teams communications from them. They'll still be able to see your messages in group chats.", "contacts:k6ua0oq6j")
+              + "\n\n" + qsTr("To delete this person, go to Settings > People > Blocked users.", "contacts:k8wfolyko")
         confirmText: qsTr("Block")
         onConfirmed: if (person) root.op("tflBlock", { mri: person.mri, on: true })
     }
@@ -605,7 +605,7 @@ Item {
     // Microsoft account's profile (msa-profile-name-update-dialog v2).
     ConfirmDialog {
         id: editNameDialog
-        title: qsTr("Edit name")
+        title: qsTr("Edit name", "people:kb3g1k4uz")
         body: qsTr("To update your name, go to your Microsoft account.")
         confirmText: qsTr("Manage account")
         confirmIcon: "open-20"

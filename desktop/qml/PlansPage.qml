@@ -116,11 +116,11 @@ Item {
                 id: upgradeBtn
                 x: 42; y: 408 + root.extra; width: 265; height: 32; radius: 4
                 color: uh.pressed ? root.th.brandPressed : uhh.hovered ? root.th.brandHover : root.th.brandFill
-                Text { anchors.centerIn: parent; text: qsTr("Upgrade"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(upgradeBtn, "#FFFFFF") }
+                Text { anchors.centerIn: parent; text: qsTr("Upgrade", "premiumBenefits:k1jagupom"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(upgradeBtn, "#FFFFFF") }
                 HoverHandler { id: uhh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { id: uh; onTapped: root.upgrade() }
                 Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Upgrade")
+                Accessible.name: qsTr("Upgrade", "premiumBenefits:k1jagupom")
                 Accessible.onPressAction: root.upgrade()
             }
             Text { y: 456 + root.extra; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Already have a subscription?"); font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }

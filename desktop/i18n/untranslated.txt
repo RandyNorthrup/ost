@@ -116,6 +116,7 @@
 "Are you sure you want to delete the <0>%1</0> channel? All conversations will be deleted."		ChannelMenu.qml:318	
 "Ask a question"		EventStagePreview.qml:131	
 "Ask me about call quality after calls"		SettingsView.qml:2397	
+"Assign"		KeyboardShortcuts.qml:371	Teams' two ids for it are for seats and for homework
 "At time of event"		MeetingForm.qml:1000 OutlookEmailReminder.qml:57 OutlookEmailReminder.qml:61	
 "Attach my last message to help OST analyze my feedback. It will be public."		SmartReplyFeedback.qml:156	
 "Attachments"		OutlookUploadTo.qml:90	
