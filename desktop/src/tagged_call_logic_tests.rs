@@ -202,9 +202,10 @@ fn consent(asked: bool) -> Value {
 /// what a newer one said of it stays.
 #[test]
 fn a_late_update_that_asks_for_consent_still_asks() {
+    type Make = fn() -> CallSlot;
     let _server = MockServer::start();
     // (Made one at a time, as in each_call_has_its_own_newest_update.)
-    let slots: [(Option<&str>, fn() -> CallSlot); 3] = [
+    let slots: [(Option<&str>, Make); 3] = [
         (Some(TAG), || CallSlot {
             outgoing: Some(test_call::call()),
             ..Default::default()
