@@ -40,7 +40,7 @@ priority: high
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Built (2026-12-28, together with TASK-1030):
+Built so far (#1219): 2026-12-28, together with TASK-1030.
 - #3: a_chats_and_a_threads_files_are_scheduled, a_files_message_takes_what_its_box_set, a_chat_windows_message_takes_its_schedule and every_way_with_files_takes_its_time (reads the source: each way a message with files goes hands on the time); in QML test_every_path_carries_a_set_schedule, test_a_scheduled_reply_takes_its_files, test_a_window_schedules_and_its_box_is_empty_after and test_a_windows_draft_keeps_its_time. Our own drills: a window's message without its time, the box's time kept for the next message, and a window's files without their time turned exactly the tests red that were named before. The other paths' drills are listed as red in the report of the cloud agent that wrote the code.
 - #2 is built for what is known so far, and stays open until #1 is measured: files with a time are taken in a chat, a channel, a reply and a chat's own window; a chat with a bot no longer offers Schedule message. A Loop component with files and a time is refused, because it would go at once.
 - #1 is open, and nothing was sent to Microsoft's servers.

@@ -52,7 +52,7 @@ Closing pass 2026-12-25 (meetx, main d32e915dd; code and tests read, nothing run
 
 Backlog collection 2026-12-25 (meetx): not a duplicate of TASK-1024 (a post coming back to its box keeps its fields); this one is a new post with files sent with them. Both stay.
 
-Built (2026-12-28, together with the scheduling of messages with files):
+Built so far (#1219): 2026-12-28, together with the scheduling of messages with files.
 - #2: a_posts_files_go_with_each_of_its_fields (subject, headline, banner in a colour and as a picture, reply setting, Threads subject), a_post_with_files_goes_once (one cross-post call and nothing else), and in QML test_files_go_with_a_posts_fields, test_a_posts_files_go_with_its_fields and test_files_go_with_a_threads_subject. A message with files alone goes out with the same bytes as before (a_message_with_files_alone_is_the_same_bytes_as_ever, green on main's code first).
 - #3: a_files_message_comes_back_whole, a_failure_at_each_step_says_whether_it_may_have_gone, a_channel_post_that_comes_back_keeps_its_post_fields and test_a_post_that_couldnt_go_is_back_whole.
 - #4 is open for the live look only. Tests and drills are there: in our own run of 6738 tests with none red, five changes put in together turned exactly the eight tests red that were named before, two of the changes for this task (the Threads subject lost, the cross-post's status lost). More drills, one for each step, are listed as red in the report of the cloud agent that wrote the code; that run came before the last rebases.

@@ -44,6 +44,6 @@ First to find out: whether Teams' own composer lets a person put a Loop componen
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-#1 (2026-12-28, with #1219): post_body adds the banner picture's id after the pasted pictures' and the files' previews', each once. Test: a_banners_picture_joins_the_posts_others (no pasted picture, two, and two with a file; each posted and scheduled). 0.6.11 replaces the list too (read in its code, not run). What a recipient saw without the references wasn't tested.
+Built so far (#1219): 2026-12-28, #1: post_body adds the banner picture's id after the pasted pictures' and the files' previews', each once. Test: a_banners_picture_joins_the_posts_others (no pasted picture, two, and two with a file; each posted and scheduled). 0.6.11 replaces the list too (read in its code, not run). What a recipient saw without the references wasn't tested.
 #2 is open, and with it its half of #3.
 <!-- SECTION:NOTES:END -->
