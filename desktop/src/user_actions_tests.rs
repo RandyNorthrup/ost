@@ -1506,7 +1506,7 @@ fn an_edits_text_comes_back_after_a_renewal_moved_the_session() {
         assert_eq!(
             crate::edit_drafts::draft(CHAT, id).is_some(),
             tell,
-            "{account}"
+            "the text is back exactly when it's told"
         );
         tell
     };
