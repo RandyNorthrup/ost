@@ -12992,6 +12992,14 @@ mod net_tests;
 mod groups_net_tests;
 
 #[cfg(test)]
+#[path = "calendar_people_and_plan_net_tests.rs"]
+mod people_and_plan_net_tests;
+
+#[cfg(test)]
+#[path = "calendar_update_times_tests.rs"]
+mod update_times_tests;
+
+#[cfg(test)]
 #[path = "calendar_invitees_net_tests.rs"]
 mod invitees_net_tests;
 
