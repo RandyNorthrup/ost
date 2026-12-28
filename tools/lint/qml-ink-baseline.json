@@ -3,7 +3,7 @@
  "desktop/qml/EventsView.qml": 15,
  "desktop/qml/MeetingForm.qml": 27,
  "desktop/qml/MeetingRecapsView.qml": 32,
- "desktop/qml/OutlookEmailReminder.qml": 3,
+ "desktop/qml/OutlookEmailReminder.qml": 2,
  "desktop/qml/OutlookFormPane.qml": 6,
  "desktop/qml/OutlookNewCategory.qml": 3,
  "desktop/qml/PersonalEventPage.qml": 7
