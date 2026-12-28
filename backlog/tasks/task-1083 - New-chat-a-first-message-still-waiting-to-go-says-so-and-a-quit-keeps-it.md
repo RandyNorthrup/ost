@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@finisher-agent'
 created_date: '2026-12-24T07:06:00Z'
-updated_date: '2026-12-28T11:35:00Z'
+updated_date: '2026-12-28T12:06:00Z'
 labels:
   - desktop
   - chat
@@ -118,4 +118,9 @@ Decided with the coordinator (2026-12-24, plan on 0.6.5's send paths): #1's line
 - Codex's security review of 8f513d6a1 found the window the notes above call known: where a held file leads was asked of its path, and the upload opened the path again. Closed: the file is opened once (held::opened), asked where the open file is, and that one is uploaded (upload_opened_for_chat), its size and time taken from it. A pipe in its place is refused, not waited for. Tried before the fix, in a small program: with the check on the path, a link swapped in was read within a millisecond.
 - Tests for it: three in held_tests.rs (one swaps the file and a link all the time while it's opened), one each for a work and a personal account's upload. Red when they should be: with the check, the hand-over and the upload back on the path, 4 tests (the swap, both uploads, and the one that reads the order in the source); without O_NONBLOCK, without O_NOFOLLOW and with the path's size and time, one test each.
 - Joined with #1245, which shares a file only once all are up: run on Ubuntu 26.04 on main 1f160b7ea6: 1865 desktop, 156 ost-vfx and 5257 engine tests passed, clippy with and without the desktop's test feature, format. The run before, on main 1b77822186, had one desktop test red, files_are_shared_after_the_uploads_and_before_the_message: it reads the source and looked for the upload under its old name in send_files_in; it names the new one now. returned_files.test.mjs, which reads the same place, was corrected after the run: a file uploaded already still goes as its record (red with the lookup, the record or the single upload taken out).
+
+2026-12-28, after Codex's review of the head with the one open handle:
+- In a chat where files can't go (somebody outside the org), a held message came back without its files, cloud files and clip, nothing said so, and Send sent the text alone and let the held message go. Closed: it comes back whole, Send refuses with the chat's sentence until what can't go is taken out (as a new chat's message does), and its clip goes up only where files can go: later, once, if the chat's row had only not loaded yet.
+- Tests: seven new rows in tst_held_messages.qml, all red on the code before. Faults put in: files or cloud files left out again, the clip sent up without asking the chat, not sent up once files can go, or not sent up on coming back to the chat: exactly the rows predicted went red. One check stays without a red test: that the clip belongs to the chat shown now, asked before it goes up. Qt lets go of the held message first today, so nothing reaches it.
+- The test file counts plain text as sent now. It goes by a signal of its own, which the tests didn't listen to, so "nothing was sent" said nothing about it. All rows still hold.
 <!-- SECTION:NOTES:END -->
