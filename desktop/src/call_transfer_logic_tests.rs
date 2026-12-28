@@ -63,19 +63,26 @@ fn a_transfer_is_placed_only_for_the_call_shown() {
             "placed with no call there ({tag:?})"
         );
     }
-    for slot in [answered(Some(ANSWERED)), placed()] {
+    // Made one at a time: a slot has tens of KB, and a test thread's stack
+    // is small for several of them in a debug build.
+    let taken: fn() -> CallSlot = || answered(Some(ANSWERED));
+    let made: fn() -> CallSlot = placed;
+    let untagged: fn() -> CallSlot = || answered(None);
+    for slot in [taken, made] {
+        let slot = slot();
         assert!(refused(&slot, Some(OTHER)), "placed for another call");
         assert!(refused(&slot, None), "placed for an untagged event");
     }
     assert!(
-        refused(&answered(None), Some(OTHER)),
+        refused(&untagged(), Some(OTHER)),
         "a tagged event, the call shown has no tag"
     );
     for (slot, tag) in [
-        (answered(Some(ANSWERED)), Some(ANSWERED)),
-        (placed(), Some(PLACED)),
-        (answered(None), None),
+        (taken, Some(ANSWERED)),
+        (made, Some(PLACED)),
+        (untagged, None),
     ] {
+        let slot = slot();
         let (placing, mut cancelled) = places(&slot, tag);
         assert!(!placing.is_off() && !is_muted(&placing));
         assert!(cancelled.try_recv().is_err());

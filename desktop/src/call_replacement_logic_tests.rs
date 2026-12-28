@@ -155,23 +155,28 @@ fn the_call_shown_is_replaced_and_the_new_one_answered() {
 /// names the new call is, whatever callback it comes on.
 #[test]
 fn the_late_end_of_the_replaced_call_isnt_the_new_ones() {
-    let ringing = |mut slot: CallSlot, tag: &str, leaving: bool| {
-        let does = replacement(&mut slot, &transferred("n1"), Some(tag), leaving);
-        let rang = rings(&does);
+    // Made one at a time: a slot has tens of KB, and all of them at once
+    // don't fit a test thread's stack in a debug build.
+    let taken: fn() -> CallSlot = || answered(Some(ANSWERED));
+    let made: fn() -> CallSlot = placed;
+    let none: fn() -> CallSlot = CallSlot::default;
+    let ringing = |slot: &mut CallSlot, tag: &str, leaving: bool| {
+        let does = replacement(slot, &transferred("n1"), Some(tag), leaving);
         // Being hung up, it's out of the slot by the time the new one rings.
         slot.active = None;
         slot.outgoing = None;
         slot.ringing = Some(transferred("n1"));
-        (slot, rang)
+        rings(&does)
     };
     for (slot, tag, leaving, what) in [
-        (answered(Some(ANSWERED)), ANSWERED, true, "hung up"),
-        (placed(), PLACED, true, "a placed one, hung up"),
-        (CallSlot::default(), ANSWERED, false, "gone"),
-        (answered(Some(ANSWERED)), ANSWERED, false, "replaced"),
-        (placed(), PLACED, false, "a placed one, replaced"),
+        (taken, ANSWERED, true, "hung up"),
+        (made, PLACED, true, "a placed one, hung up"),
+        (none, ANSWERED, false, "gone"),
+        (taken, ANSWERED, false, "replaced"),
+        (made, PLACED, false, "a placed one, replaced"),
     ] {
-        let (mut slot, rang) = ringing(slot, tag, leaving);
+        let mut slot = slot();
+        let rang = ringing(&mut slot, tag, leaving);
         assert_eq!(rang, leaving || what == "gone", "{what}");
         let left = |slot: &CallSlot, id| is_left_event(slot, Some(tag), &end(id));
         assert!(left(&slot, None), "its end stops the new call: {what}");
@@ -190,7 +195,8 @@ fn the_late_end_of_the_replaced_call_isnt_the_new_ones() {
         assert!(!left(&slot, Some("n1")), "{what}");
     }
     // Another call shown goes on: its own events stay its own.
-    for (mut slot, own) in [(answered(Some(ANSWERED)), ANSWERED), (placed(), PLACED)] {
+    for (slot, own) in [(taken, ANSWERED), (made, PLACED)] {
+        let mut slot = slot();
         replacement(&mut slot, &transferred("n1"), Some(OTHER), false);
         assert!(!is_left_event(&slot, Some(own), &end(None)));
         assert!(is_left_event(&slot, Some(OTHER), &end(None)));
