@@ -717,18 +717,22 @@ impl Mask {
         names.retain(|n| {
             !n.is_empty() && *n != self.attendee && (n.chars().count() >= 2 || !n.is_ascii())
         });
-        names.sort_by_key(|n| std::cmp::Reverse(n.chars().count()));
+        names.sort_by_cached_key(|n| std::cmp::Reverse(read_len(n)));
         names.dedup();
         if !names.is_empty() {
+            let mut letters = HashMap::new();
             let text = Text {
                 names: &names,
+                words: words(&names, &mut letters),
                 permitted: &self.named,
                 attendee: &self.attendee,
                 // (Once for every string: TASK-0903, timed.)
                 odd_names: names
                     .iter()
                     .chain(&self.named)
-                    .any(|n| !decomposed(n) || n.chars().any(looks_like_another)),
+                    .any(|n| !decomposed(n) || n.chars().any(looks_like_another))
+                    || names.iter().any(|n| n.chars().any(left_out_mark)),
+                letters: letters.into(),
             };
             self.scrub_names(v, &text);
         }
@@ -940,17 +944,50 @@ impl Mask {
 }
 
 /// Every string in `v` with the whole-word occurrences of `names` (and
-/// their HTML-escaped forms), ignoring case, replaced by `attendee`.
+/// their HTML-escaped forms), ignoring case and accents, replaced by
+/// `attendee`.
 /// The hidden names to take out of text, the permitted names to leave in
 /// it, and what replaces them.
 struct Text<'a> {
     names: &'a [String],
+    /// The names as the plain pass looks for them ([`words`]).
+    words: Vec<Word<'a>>,
     permitted: &'a [String],
     attendee: &'a str,
     /// Whether some name (hidden or permitted) is written in another
     /// canonical form, or has a letter that looks like another: then every
     /// text is matched in full.
     odd_names: bool,
+    /// The letters the plain pass has read ([`plain_letter`]): kept for all
+    /// of a view's strings, as text repeats them.
+    letters: std::cell::RefCell<HashMap<char, char>>,
+}
+
+/// A hidden name as the plain pass looks for it: its letters as
+/// [`plain_letters`] reads them.
+struct Word<'a> {
+    name: &'a str,
+    letters: Vec<char>,
+}
+
+/// Each of `names` as it is written, and as HTML writes it where that is
+/// another way.
+fn words<'a>(names: &'a [String], seen: &mut HashMap<char, char>) -> Vec<Word<'a>> {
+    let mut words = Vec::with_capacity(names.len());
+    for name in names {
+        let escaped = html_escape(name);
+        let mut add = |written: &str| {
+            words.push(Word {
+                name,
+                letters: letters_of(written, seen),
+            });
+        };
+        add(name);
+        if escaped != *name {
+            add(&escaped);
+        }
+    }
+    words
 }
 
 impl Text<'_> {
@@ -981,23 +1018,10 @@ impl Text<'_> {
         // text around it (no word edges in CJK): the mention's own text
         // (Codex).
         let mut out = if html {
-            self.mentions(s)
+            map_html_text(&self.mentions(s), |t| self.plain_pass(t))
         } else {
-            s.to_string()
+            self.plain_pass(s)
         };
-        for n in self.names {
-            let escaped = html_escape(n);
-            for w in [n.as_str(), escaped.as_str()] {
-                out = if html {
-                    map_html_text(&out, |t| self.replace(t, w))
-                } else {
-                    self.replace(&out, w)
-                };
-                if escaped == *n {
-                    break;
-                }
-            }
-        }
         // A name split by markup or written with entities ("Ann&nbsp;Lee",
         // a mention per word: <span>Ann</span>&nbsp;<span>Lee</span>) is
         // found in the text as shown, across tags (Codex).
@@ -1007,7 +1031,7 @@ impl Text<'_> {
         // a line end) inside a name (Codex). (A lone "<" there is text.)
         // Or a name, or the text, written in another canonical form than
         // the other: "é" as one character or as "e" and a mark (Codex
-        // security review).
+        // security review), or without its accents (TASK-0928).
         // Or letters that look like others, or letters spaced out (TASK-0903),
         // found in the same pass over the characters (timed: no slower than
         // main for plain ASCII text).
@@ -1023,7 +1047,8 @@ impl Text<'_> {
             if c.is_ascii() {
                 odd = c.is_ascii_control();
             } else {
-                odd = invisible(c) || c.is_whitespace() || looks_like_another(c);
+                odd =
+                    invisible(c) || c.is_whitespace() || left_out_mark(c) || looks_like_another(c);
                 if !odd && mark(c) {
                     continue;
                 }
@@ -1077,10 +1102,7 @@ impl Text<'_> {
     /// `piece` (some of a tag's inside, no address in it) without the
     /// hidden names, read as plain text.
     fn scrub_tag_piece(&self, piece: &str) -> String {
-        let mut t = piece.to_string();
-        for n in self.names {
-            t = self.replace(&t, n);
-        }
+        let t = self.plain_pass(piece);
         // (Read as shown only when it could be drawn otherwise than it is
         // written: most tags are plain ASCII words.)
         let plain = t.is_ascii()
@@ -1096,7 +1118,9 @@ impl Text<'_> {
 
     /// `html` with each mention (`<span class="mention">` or
     /// `"mention-me"`, as the sanitizer writes them) whose text is one of
-    /// the hidden names (fold) given the attendee label.
+    /// the hidden names (looks_alike) given the attendee label, unless it is
+    /// a permitted name just as it is written: a hidden "Zoë" stays hidden
+    /// beside a "Zoe" shown (TASK-0928).
     fn mentions(&self, html: &str) -> String {
         let mut out = String::with_capacity(html.len());
         let mut rest = html;
@@ -1112,7 +1136,7 @@ impl Text<'_> {
             out.push_str(&rest[..open_end]);
             if !inner.contains('<')
                 && self.names.iter().any(|n| looks_alike(n, shown.trim()))
-                && !self.permitted.iter().any(|p| looks_alike(p, shown.trim()))
+                && !self.permitted.contains(&fold(shown.trim()))
             {
                 out.push_str(&html_escape(self.attendee));
             } else {
@@ -1124,16 +1148,34 @@ impl Text<'_> {
         out
     }
 
-    /// `text` with `word` replaced, except inside a permitted name.
-    fn replace(&self, text: &str, word: &str) -> String {
-        // (Spans of `text` itself: its lower case can be longer.)
-        let keep: Vec<(usize, usize)> = self
-            .permitted
-            .iter()
-            .filter(|p| p.chars().count() > word.chars().count())
-            .flat_map(|p| word_spans(text, p))
-            .collect();
-        replace_word_except(text, word, self.attendee, &keep)
+    /// `text` as it is written without the hidden names, except inside a
+    /// permitted name, both read without case or accents ([`plain_letters`]).
+    fn plain_pass(&self, text: &str) -> String {
+        let mut seen = self.letters.borrow_mut();
+        let mut out = text.to_string();
+        let mut letters = plain_letters(&out, &mut seen);
+        for word in &self.words {
+            let mut hits = letter_hits(&out, &letters, &word.letters, &[]);
+            if hits.is_empty() {
+                continue;
+            }
+            let keep: Vec<(usize, usize)> = self
+                .permitted
+                .iter()
+                .map(|p| letters_of(p, &mut seen))
+                .filter(|p| p.len() > word.letters.len())
+                .flat_map(|p| letter_hits(&out, &letters, &p, &[]))
+                .collect();
+            if !keep.is_empty() {
+                hits = letter_hits(&out, &letters, &word.letters, &keep);
+            }
+            hits.retain(|(a, z)| may_be(word.name, &out[*a..*z]));
+            if !hits.is_empty() {
+                out = replaced(&out, &hits, self.attendee);
+                letters = plain_letters(&out, &mut seen);
+            }
+        }
+        out
     }
 }
 
@@ -1267,17 +1309,64 @@ pub(crate) fn fold(s: &str) -> String {
     nfkd.normalize(&folded).into_owned()
 }
 
+/// Whether `c` (as fold writes it) is a mark that a name is read without
+/// (TASK-0928): one that people leave out, or take another for, when they
+/// type a name. An accent, a letter's stroke ("Ø" looks like "O" and one:
+/// look_alike), an Arabic or Hebrew vowel point, a Hindi letter's dot.
+///
+/// Not a mark that makes another letter and is always written: the voicing
+/// of a Japanese kana ("が" isn't "か"; combining class 8), the sign that
+/// takes an Indic letter's vowel away (9), a Telugu vowel's second half (84,
+/// 91), and none of the scripts written without spaces (a Thai vowel or
+/// tone), where no edge keeps a name out of other words ([`joins`]). Nor
+/// the small signs above Quranic text, which stand for a letter's own dots
+/// in look_alike ("ش" is "س" and three dots, another letter).
+fn left_out_mark(c: char) -> bool {
+    if c.is_ascii() {
+        return false;
+    }
+    let class = icu_normalizer::properties::CanonicalCombiningClassMapBorrowed::new().get_u8(c);
+    !matches!(class, 0 | 8 | 9 | 84 | 91)
+        && !matches!(c, '\u{610}'..='\u{617}' | '\u{6d6}'..='\u{6ed}')
+        && !unspaced(c)
+}
+
+/// `s` (as fold writes it) without the marks a name is read without.
+fn without_marks(s: &str) -> String {
+    s.chars().filter(|c| !left_out_mark(*c)).collect()
+}
+
 /// `s` as a name in text is matched (TASK-0903): folded (fold), with each
 /// letter from another script that looks like another letter as the one it
 /// looks like (its Unicode TR39 confusable skeleton: a Cyrillic "а" as "a"),
-/// folded again. ASCII is left as it is: a digit for a letter ("4nn") is
-/// out of scope (it would match ordinary text).
+/// folded again, and without its accents ("Zoë" is "zoe", "Søren" "soren":
+/// left_out_mark, TASK-0928). ASCII is left as it is: a digit for a letter
+/// ("4nn") is out of scope (it would match ordinary text).
 pub(crate) fn looks(s: &str) -> String {
-    let folded = fold(s);
+    let folded = without_marks(&fold(s));
     if folded.is_ascii() {
         return folded;
     }
-    fold(&folded.chars().flat_map(look_alike).collect::<String>())
+    let alike: String = folded.chars().flat_map(look_alike).collect();
+    without_marks(&fold(&alike))
+}
+
+/// How many characters `s` is as it is matched (looks): of two names, the
+/// longer one, however their accents are written.
+fn read_len(s: &str) -> usize {
+    if s.is_ascii() {
+        return s.len();
+    }
+    looks(s).chars().count()
+}
+
+/// Whether `shown`, found where `name` was looked for, may be that name: a
+/// name of one letter with an accent ("É", "Ø") is taken only as it is
+/// written, as without it it is any "e" or "o" of a text (TASK-0928).
+fn may_be(name: &str, shown: &str) -> bool {
+    read_len(name) > 1
+        || !fold(name).chars().flat_map(look_alike).any(left_out_mark)
+        || fold(name) == fold(shown)
 }
 
 /// `s` as a name in text is matched, case kept until each look-alike
@@ -1293,9 +1382,10 @@ pub(crate) fn looks_cased(s: &str) -> String {
     let shown: String = nfkd
         .normalize(s)
         .chars()
-        .filter(|c| !invisible(*c))
+        .filter(|c| !invisible(*c) && !left_out_mark(*c))
         .collect();
-    fold(&shown.chars().flat_map(look_alike).collect::<String>())
+    let alike: String = shown.chars().flat_map(look_alike).collect();
+    without_marks(&fold(&alike))
 }
 
 /// Whether `a` and `b` read as the same name (looks, or looks_cased).
@@ -1304,13 +1394,40 @@ fn looks_alike(a: &str, b: &str) -> bool {
 }
 
 /// `c` as the characters it looks like (its TR39 skeleton), when it's
-/// outside ASCII; else itself.
+/// outside ASCII; else itself. An "ð" is a "d" with a stroke, as its capital
+/// is there (the table has the sign "∂" for it).
+///
+/// A letter there with an accent stays itself where accents aren't left out
+/// of names (TASK-0928): it would be read without what makes it that letter
+/// (a Hindi "ं" is a dot there, a Telugu "భ" a "బ" with one).
 fn look_alike(c: char) -> Vec<char> {
     if c.is_ascii() {
         return vec![c];
     }
+    if c == 'ð' {
+        return vec!['d'];
+    }
     let mut buf = [0u8; 4];
-    unicode_security::confusable_detection::skeleton(c.encode_utf8(&mut buf)).collect()
+    let alike: Vec<char> =
+        unicode_security::confusable_detection::skeleton(c.encode_utf8(&mut buf)).collect();
+    let kept =
+        alike.iter().any(|m| left_out_mark(*m)) && !alike.first().is_some_and(|l| has_accents(*l));
+    if kept { vec![c] } else { alike }
+}
+
+/// Whether `c` is a letter of a script whose accents people leave out of
+/// names, or a sign of none (an empty set's "∅" for an "Ø").
+fn has_accents(c: char) -> bool {
+    use icu_properties::props::Script;
+    matches!(
+        icu_properties::CodePointMapData::<Script>::new().get(c),
+        Script::Latin
+            | Script::Greek
+            | Script::Cyrillic
+            | Script::Arabic
+            | Script::Hebrew
+            | Script::Common
+    )
 }
 
 /// Whether `c` (outside ASCII) looks like something else: text with one
@@ -1742,11 +1859,14 @@ fn across_html(
             if whole.as_ref().is_none_or(|w| *w == each_concat) {
                 for k in a..z {
                     let (mine, theirs) = pick(k);
+                    // (With the marks after it that it is read without: they
+                    // go with it; TASK-0928.)
+                    let end = (k + 1..z).find(|m| !pick(*m).0.is_empty()).unwrap_or(z);
                     let mine: Vec<char> = mine.chars().collect();
                     let theirs: Vec<char> = theirs.chars().collect();
                     for (n, l) in mine.iter().enumerate() {
                         text.push(*l);
-                        owner.push((k, k + 1));
+                        owner.push((k, end));
                         alt.push(
                             (theirs.len() == mine.len() && theirs[n] != *l).then(|| theirs[n]),
                         );
@@ -1776,7 +1896,7 @@ fn across_html(
     };
     // A word's edge: not in an address or a file name ("_", "@", "/" and
     // "\\" join, and so does a "." with more of the word beyond it), as the
-    // plain pass reads it (replace_word_except; Codex), [`joins`].
+    // plain pass reads it (letter_hits; Codex), [`joins`].
     let edge = |text: &[char], k: Option<usize>, step: isize, lone: bool, spaced: bool| -> bool {
         let Some(c) = k.and_then(|k| text.get(k)) else {
             return true;
@@ -1862,13 +1982,22 @@ fn across_html(
     };
     let mut cuts: Vec<(usize, usize)> = Vec::new();
     for name in names {
+        let found = find(name);
+        // (The permitted names are looked for only where a hidden one is:
+        // most texts hold none.)
+        if found.is_empty() {
+            continue;
+        }
+        let len = read_len(name);
         let keep: Vec<(usize, usize)> = permitted
             .iter()
-            .filter(|p| p.chars().count() > name.chars().count())
+            .filter(|p| read_len(p) > len)
             .flat_map(|p| find(p))
             .collect();
-        for (a, z) in find(name) {
-            if keep.iter().any(|(ka, kz)| a >= *ka && z <= *kz)
+        for (a, z) in found {
+            let written: String = shown[a..z].iter().map(|s| s.0).collect();
+            if !may_be(name, &written)
+                || keep.iter().any(|(ka, kz)| a >= *ka && z <= *kz)
                 || cuts.iter().any(|(ca, cz)| a < *cz && z > *ca)
             {
                 continue;
@@ -2042,34 +2171,78 @@ fn html_escape(s: &str) -> String {
         .replace('\'', "&#39;")
 }
 
-/// The byte spans of `text` where `word` stands as a whole word, ignoring
-/// case. (Found as replace_word_except finds them, not by a marker
-/// character that the text could hold itself.)
-fn word_spans(text: &str, word: &str) -> Vec<(usize, usize)> {
-    word_hits(text, word, &[])
+/// A letter of a text as the plain pass reads it, and the bytes it stands
+/// for, the marks it is read without among them.
+type Letter = (char, usize, usize);
+
+/// `text` as the plain pass reads it: letter by letter ([`plain_letter`]),
+/// each with the marks after it that a name is read without
+/// ([`left_out_mark`]). `seen` keeps the letters read.
+fn plain_letters(text: &str, seen: &mut HashMap<char, char>) -> Vec<Letter> {
+    let mut letters: Vec<Letter> = Vec::with_capacity(text.len());
+    for (at, c) in text.char_indices() {
+        let end = at + c.len_utf8();
+        if c.is_ascii() {
+            letters.push((c.to_ascii_lowercase(), at, end));
+            continue;
+        }
+        match letters.last_mut() {
+            Some(last) if left_out_mark(c) => last.2 = end,
+            _ => {
+                let read = *seen.entry(c).or_insert_with(|| plain_letter(c));
+                letters.push((read, at, end));
+            }
+        }
+    }
+    letters
 }
 
-/// `text` with each whole-word, case-insensitive occurrence of `word`
-/// replaced by `with`, except where it lies inside one of the `keep` byte
-/// spans.
-fn replace_word_except(text: &str, word: &str, with: &str, keep: &[(usize, usize)]) -> String {
+/// The letters of `text` alone, as the plain pass reads them.
+fn letters_of(text: &str, seen: &mut HashMap<char, char>) -> Vec<char> {
+    let read = plain_letters(text, seen);
+    read.into_iter().map(|(c, _, _)| c).collect()
+}
+
+/// `c` as the plain pass reads it: a letter as looks reads it when that is
+/// one letter ("É" is "e"), any other character in lower case. (Not a sign,
+/// nor a letter of a script written without spaces: either may be a name's
+/// edge, and what it looks like may not.)
+fn plain_letter(c: char) -> char {
+    let lower = lower(c).next().unwrap_or(c);
+    if !c.is_alphabetic() || unspaced(c) {
+        return lower;
+    }
+    let read = looks(c.encode_utf8(&mut [0u8; 4]));
+    let mut read = read.chars();
+    match (read.next(), read.next()) {
+        (Some(l), None) if l.is_alphanumeric() => l,
+        _ => lower,
+    }
+}
+
+/// `text` with each of the byte spans `hits` (in order and apart) replaced
+/// by `with`.
+fn replaced(text: &str, hits: &[(usize, usize)], with: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut copied = 0;
-    for (a, z) in word_hits(text, word, keep) {
-        out.push_str(&text[copied..a]);
+    for (a, z) in hits {
+        out.push_str(&text[copied..*a]);
         out.push_str(with);
-        copied = z;
+        copied = *z;
     }
     out.push_str(&text[copied..]);
     out
 }
 
-/// The byte spans of `text` where `word` stands as a whole word, ignoring
-/// case, none inside one of the `keep` byte spans, in order and apart.
-fn word_hits(text: &str, word: &str, keep: &[(usize, usize)]) -> Vec<(usize, usize)> {
-    let low = |c: char| lower(c).next().unwrap_or(c);
-    let t: Vec<(usize, char)> = text.char_indices().collect();
-    let w: Vec<char> = word.chars().map(low).collect();
+/// The byte spans of `text` (`t` as the plain pass reads it) where the name
+/// `w` stands as a whole word, ignoring case and accents, none inside one of
+/// the `keep` byte spans, in order and apart.
+fn letter_hits(
+    text: &str,
+    t: &[Letter],
+    w: &[char],
+    keep: &[(usize, usize)],
+) -> Vec<(usize, usize)> {
     if w.is_empty() || t.len() < w.len() {
         return Vec::new();
     }
@@ -2078,28 +2251,27 @@ fn word_hits(text: &str, word: &str, keep: &[(usize, usize)]) -> Vec<(usize, usi
     // of the word after it ("ann.lee", "ann_contoso_com", "ann@contoso");
     // nor does a letter of a script written without spaces, beside a name
     // that isn't one such letter ([`joins`]).
-    let lone = lone_unspaced(&w);
+    let lone = lone_unspaced(w);
     let spaced = w.iter().any(|c| c.is_whitespace());
     let boundary_at = |k: usize, step: isize, spaced: bool| -> bool {
-        let Some((_, c)) = t.get(k) else { return true };
+        let Some((c, _, _)) = t.get(k) else {
+            return true;
+        };
         if *c == '.' && !spaced {
             let beyond = k as isize + step;
             return beyond < 0
                 || t.get(beyond as usize)
-                    .is_none_or(|(_, d)| !joins(*d, lone, spaced));
+                    .is_none_or(|(d, _, _)| !joins(*d, lone, spaced));
         }
         !joins(*c, lone, spaced)
     };
     let mut hits = Vec::new();
     let mut i = 0;
     while i + w.len() <= t.len() {
-        let start = t[i].0;
-        let end = t.get(i + w.len()).map_or(text.len(), |(b, _)| *b);
-        let hit = !keep.iter().any(|(a, b)| *a <= start && end <= *b)
-            && t[i..i + w.len()]
-                .iter()
-                .zip(&w)
-                .all(|((_, c), d)| low(*c) == *d)
+        let (_, start, _) = t[i];
+        let (_, _, end) = t[i + w.len() - 1];
+        let hit = t[i..i + w.len()].iter().zip(w).all(|((c, _, _), d)| c == d)
+            && !keep.iter().any(|(a, b)| *a <= start && end <= *b)
             && {
                 // (In an address a name keeps the address's edges.)
                 let spaced = spaced && !in_address(text[..start].chars());
@@ -3725,3 +3897,8 @@ pub(super) use tests::SHARED as MASKING_TESTS;
 #[cfg_attr(ost_coverage, coverage(off))]
 #[path = "backend_identity_mask_branch_tests.rs"]
 mod branch_tests;
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+#[path = "backend_identity_mask_accent_tests.rs"]
+mod accent_tests;

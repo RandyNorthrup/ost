@@ -43,6 +43,22 @@ fn hidden() -> Masked {
     }
 }
 
+/// Where the plain pass finds the name `word` in `text`, but inside `keep`.
+fn word_hits(text: &str, word: &str, keep: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    let mut seen = HashMap::new();
+    let word = letters_of(word, &mut seen);
+    letter_hits(text, &plain_letters(text, &mut seen), &word, keep)
+}
+
+fn word_spans(text: &str, word: &str) -> Vec<(usize, usize)> {
+    word_hits(text, word, &[])
+}
+
+/// `text` as the plain pass leaves it, `with` for the name `word`.
+fn replace_word_except(text: &str, word: &str, with: &str, keep: &[(usize, usize)]) -> String {
+    replaced(text, &word_hits(text, word, keep), with)
+}
+
 #[test]
 fn an_attendee_sees_masked_people_as_attendee_with_no_identity() {
     let m = mask(true, "attendee");
@@ -2502,11 +2518,17 @@ fn a_name_with_a_multi_character_lower_case_is_masked_across_tags() {
     );
     assert!(!out.contains("pek") && !out.contains("Kaya"), "{out}");
     assert!(out.contains("Attendee") && out.contains("said hi"), "{out}");
-    // A name that ends inside a character's lower case isn't taken.
+    // An "İ" without its dot is an "i" (TASK-0928).
     let names = vec!["i".to_string()];
     assert_eq!(
         across_html("<p>İ</p>", &names, &[], "Attendee", true),
-        "<p>İ</p>"
+        "<p>Attendee</p>"
+    );
+    // A name that ends inside a character's lower case isn't taken.
+    let names = vec!["s".to_string()];
+    assert_eq!(
+        across_html("<p>\u{1e9e}</p>", &names, &[], "Attendee", true),
+        "<p>\u{1e9e}</p>"
     );
 }
 
@@ -3193,10 +3215,22 @@ fn canonical_forms_marks_and_final_sigma_are_matched_as_drawn() {
     let names = vec!["Ν\u{3af}κος Παππ\u{3ac}ς".to_string()];
     let out = across_html("ΝΊΚΟΣ ΠΑΠΠΆΣ said", &names, &[], "Attendee", false);
     assert_eq!(out, "Attendee said");
+    // An accent is left out (TASK-0928), but a name ending inside the letters
+    // of one character ("ﬁ" is "fi", "ß" "ss") isn't taken.
     let names = vec!["Jose".to_string()];
     assert_eq!(
         across_html("<p>Jos\u{e9}</p>", &names, &[], "Attendee", true),
-        "<p>Jos\u{e9}</p>"
+        "<p>Attendee</p>"
+    );
+    let names = vec!["f".to_string()];
+    assert_eq!(
+        across_html("<p>\u{fb01}</p>", &names, &[], "Attendee", true),
+        "<p>\u{fb01}</p>"
+    );
+    let names = vec!["Gros".to_string()];
+    assert_eq!(
+        across_html("<p>Gro\u{df}</p>", &names, &[], "Attendee", true),
+        "<p>Gro\u{df}</p>"
     );
 }
 
@@ -8996,9 +9030,9 @@ fn masking_time_for_a_message_and_a_history() {
 
 /// TASK-0903 (the coordinator): text all in ASCII takes the one-folding
 /// path, and masks as the full pass does. A hidden "Zoë Lee" written "Zoe
-/// Lee" is kept either way (an accent is part of a name, on main too); a
-/// hidden "Νick Moss" (a Greek capital in the name itself) written "Nick
-/// Moss" is masked either way.
+/// Lee" is masked either way (TASK-0928), a "Zoey Lee" kept; a hidden "Νick
+/// Moss" (a Greek capital in the name itself) written "Nick Moss" is masked
+/// either way.
 #[test]
 fn the_ascii_path_masks_as_the_full_pass_does() {
     let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
@@ -9024,6 +9058,7 @@ fn the_ascii_path_masks_as_the_full_pass_does() {
         // elsewhere (both foldings): the same outcome.
         for (ascii, full) in [
             ("Hi Zoe Lee", "Hi Zoe Lee \u{e9}"),
+            ("Hi Zoey Lee", "Hi Zoey Lee \u{e9}"),
             ("Hi Nick Moss", "Hi Nick Moss \u{e9}"),
         ] {
             let a = masked(ascii, html);
@@ -9034,7 +9069,8 @@ fn the_ascii_path_masks_as_the_full_pass_does() {
                 "{ascii}: {a} / {f}"
             );
         }
-        assert!(!masked("Hi Zoe Lee", html).contains("Attendee"));
+        assert!(masked("Hi Zoe Lee", html).contains("Attendee"));
+        assert!(!masked("Hi Zoey Lee", html).contains("Attendee"));
         assert!(masked("Hi Zo\u{eb} Lee", html).contains("Attendee"));
         assert!(masked("Hi Nick Moss", html).contains("Attendee"));
     }
