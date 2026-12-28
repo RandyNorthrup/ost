@@ -60,6 +60,29 @@ impl<S> ReofferStep<S> {
     }
 }
 
+/// What becomes of a call's sharing line that opened with nothing of ours on
+/// it (TASK-1369).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IdleLine {
+    /// The call is told now that we don't share.
+    Closes,
+    /// Still to be told: a re-offer of ours is out. It may be a newer
+    /// share's, which takes the line over only once it runs.
+    Waits,
+    /// Nothing to tell: a newer share runs on it.
+    Settled,
+}
+
+/// [`IdleLine`] for a call that a share of ours runs on (`sharing`) or that
+/// a re-offer of ours is out on (`waits`).
+pub(crate) fn idle_line(sharing: bool, waits: bool) -> IdleLine {
+    match (sharing, waits) {
+        (true, _) => IdleLine::Settled,
+        (false, true) => IdleLine::Waits,
+        (false, false) => IdleLine::Closes,
+    }
+}
+
 /// A re-offer of ours that failed with an error, `failed` what it asked for
 /// and `waited` whether a share still waited for it: our screen's, for a
 /// share we ended ourselves meanwhile, says nothing (TASK-1369); any other
@@ -581,6 +604,23 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// TASK-1369: a line left open is closed unless a newer share runs on
+    /// it; while a re-offer is out, that waits.
+    #[test]
+    fn an_idle_line_closes_unless_a_newer_share_runs() {
+        let says = [(false, false), (false, true), (true, false), (true, true)]
+            .map(|(sharing, waits)| idle_line(sharing, waits));
+        assert_eq!(
+            says,
+            [
+                IdleLine::Closes,
+                IdleLine::Waits,
+                IdleLine::Settled,
+                IdleLine::Settled
+            ]
+        );
     }
 
     /// TASK-1369: a re-offer that fails outright says so, but not our

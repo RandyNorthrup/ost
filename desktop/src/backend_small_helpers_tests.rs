@@ -249,7 +249,7 @@ fn a_share_that_ended_before_its_answer_is_taken_back() {
     // TASK-1369: whatever kept the share from starting (the consent, the
     // policy, a capture that doesn't start), asked once, of what came out.
     let line = pos("let line_open = step.as_ref().is_ok_and(ReofferStep::opens_share_line);");
-    let gone = pos("(line_open && !matches!(result, Ok((_, Some(true)))))");
+    let gone = pos("let runs = matches!(result, Ok((_, Some(true))));");
     for kept in [
         "Ok(ReofferStep::StartShare(_)) if blocked =>",
         "Ok(ReofferStep::StartShare(_)) if !share_still_allowed() =>",
@@ -257,47 +257,107 @@ fn a_share_that_ended_before_its_answer_is_taken_back() {
     ] {
         assert!(line < pos(kept) && pos(kept) < gone, "{kept}");
     }
-    assert!(reply[gone..].starts_with(
-        "(line_open && !matches!(result, Ok((_, Some(true))))).then(|| call.queue().clone());"
-    ));
+    // An earlier share's line still owed counts too: this answer settles it
+    // (its share runs) or it's closed now, after the acknowledgement.
+    let told = pos("let share_gone = ((line_open || line_owed) && !runs).then_some(queue);");
+    let owed = pos("let line_owed = take_line_owed(slot, &queue);");
+    assert!(gone < owed && owed < told);
     let glare = body("pub(crate) async fn resend_after_glare(");
     let pos = |s: &str| glare.find(s).unwrap_or_else(|| panic!("{s}"));
     assert!(pos("!share_waits_on(slot, queue)") < pos(".offer_media_op(&auth, change)"));
 }
 
-/// TASK-1369: the line is closed only while no newer share of ours is on
-/// that call: one waiting for its answer, or running, has its own offer.
+/// A share of ours that waits for the answer of the call of `queue`.
+fn waits_on(slot: &mut CallSlot, queue: &OpQueue) {
+    let (capture, frames, _) = teams_cli::calling::screencast::ScreenCapture::for_tests();
+    slot.share_pending = Some(PendingShare {
+        queue: queue.clone(),
+        media: (capture, frames),
+    });
+}
+
+/// TASK-1369: the line of a share that never ran is closed at once, unless
+/// a newer share waits on that call: then it stays owed, and is closed when
+/// that one comes to nothing (unanswered, refused, not sent: each lets the
+/// waiting share go), once.
 #[test]
-fn a_newer_share_keeps_its_line() {
-    use teams_cli::calling::screencast::ScreenCapture;
+fn a_line_left_open_is_closed_once_the_newer_share_fails() {
     let call = ActiveCall::answered_for_tests(json!({}));
     let queue = call.queue().clone();
     let mut slot = CallSlot {
         active: Some(call),
         ..Default::default()
     };
-    assert!(!shares_on(&mut slot, &queue), "nothing of ours is there");
-    let waits_on = |slot: &mut CallSlot, queue: &OpQueue| {
-        let (capture, frames, _) = ScreenCapture::for_tests();
-        slot.share_pending = Some(PendingShare {
-            queue: queue.clone(),
-            media: (capture, frames),
-        });
-    };
+    assert!(line_closes_now(&mut slot, &queue), "nothing is in the way");
+    assert!(slot.share_lines_owed.is_empty(), "nothing is owed");
     waits_on(&mut slot, &OpQueue::default());
-    assert!(!shares_on(&mut slot, &queue), "it waits in another call");
-    waits_on(&mut slot, &queue);
-    assert!(shares_on(&mut slot, &queue), "a newer share waits");
+    assert!(line_closes_now(&mut slot, &queue), "it waits elsewhere");
 
+    waits_on(&mut slot, &queue);
+    for _ in 0..2 {
+        assert!(!line_closes_now(&mut slot, &queue), "a newer share waits");
+        assert_eq!(slot.share_lines_owed.len(), 1, "owed, and only once");
+    }
+    assert!(share_lines_due(&mut slot).is_empty(), "it still waits");
+    assert_eq!(slot.share_lines_owed.len(), 1, "it stays owed");
+
+    slot.share_pending = None;
+    let due = share_lines_due(&mut slot);
+    assert!(
+        due.len() == 1 && due[0].same(&queue),
+        "the newer share came to nothing: the call is told now"
+    );
+    assert!(share_lines_due(&mut slot).is_empty(), "told once");
+}
+
+/// TASK-1369: a line owed is let go once a newer share runs on it (its
+/// answer takes the debt) or its call is gone, and only that call's.
+#[test]
+fn a_line_owed_ends_with_the_newer_shares_start_or_its_call() {
+    let call = ActiveCall::answered_for_tests(json!({}));
+    let queue = call.queue().clone();
+    let other = OpQueue::default();
+    let mut slot = CallSlot {
+        active: Some(call),
+        share_lines_owed: vec![queue.clone(), other.clone()],
+        ..Default::default()
+    };
+    assert!(take_line_owed(&mut slot, &queue), "it was owed");
+    assert!(!take_line_owed(&mut slot, &queue), "not any more");
+    assert_eq!(slot.share_lines_owed.len(), 1, "the other call's stays");
+    assert!(share_lines_due(&mut slot).is_empty(), "that call is gone");
+    assert!(slot.share_lines_owed.is_empty(), "nobody is left to tell");
+}
+
+/// TASK-1369: every holder of the slot closes the lines that are due as it
+/// lets go, so no way a newer share fails can miss one; what is in the way
+/// is looked at again in the lock that makes the request.
+#[test]
+fn a_line_owed_is_asked_for_each_time_the_slot_is_let_go() {
     let src = include_str!("backend.rs");
     let body = |name: &str| {
         let at = src.find(name).unwrap_or_else(|| panic!("{name}"));
         &src[at..at + src[at..].find("\n}\n").unwrap()]
     };
-    assert!(body("\nfn shares_on(").contains(".is_some_and(|c| c.is_sharing())"));
-    let close = body("async fn close_share_line(");
-    let asks = close.find("if shares_on(").unwrap();
-    assert!(asks < close.find("stop_screen_on(queue)").unwrap());
+    let drops = body("impl Drop for CallSlotGuard<'_>");
+    let gone = drops.find("end_share_of_a_gone_call(&mut self.0)").unwrap();
+    let due = drops
+        .find("for queue in share_lines_due(&mut self.0) {")
+        .unwrap();
+    assert!(gone < due, "a share whose call is gone waits no more");
+    assert!(drops[due..].contains("runtime().spawn(close_share_line(queue));"));
+
+    assert!(
+        body("async fn close_share_line(").contains("tell_share_ended(queue, line_closes_now)")
+    );
+    let tell = body("async fn tell_share_ended(");
+    let turn = tell.find("media_op_for(queue, |slot, queue| {").unwrap();
+    let asks = turn + tell[turn..].find("asked = now(slot, queue);").unwrap();
+    assert!(asks < tell.find("Reoffer::Share(false)").unwrap());
+
+    let line = body("\nfn idle_line_on(");
+    assert!(line.contains("starting || call.reoffer_pending() || call.glare_waiting()"));
+    assert!(line.contains("idle_line(call.is_sharing(), waits)"));
 }
 
 /// TASK-1369: a share we ended ourselves (Hold, Stop) isn't reported as
@@ -370,8 +430,10 @@ fn the_shares_end_goes_to_the_held_call_wherever_it_is() {
     let end = body("async fn end_share_for_hold(");
     assert!(end.contains("stop_screen_on(queue)"));
     assert!(!end.contains("stop_screen()"));
-    let on = body("async fn stop_screen_on(");
-    assert_eq!(on.matches("media_by_queue(").count(), 2);
+    let stops = body("async fn stop_screen_on(");
+    assert!(stops.contains("tell_share_ended(queue, |_, _| true)"));
+    let on = format!("{stops}{}", body("async fn tell_share_ended("));
+    assert_eq!(on.matches("media_by_queue(").count(), 3);
     assert!(on.contains("media_op_for(queue,"));
     assert!(on.contains("describe_call(&call)"));
     // Called by those names, not as the end of another's (the queue's own
