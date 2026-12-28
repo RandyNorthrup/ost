@@ -85,7 +85,12 @@ Item {
     /// chat's message says "Delete failed" (TASK-0616), a channel's post or
     /// reply shows a DeleteFailedNotice (TASK-1166).
     property var deleteFailedIds: ({})
-    function deleteFailed(m) { return !!m && root.deleteFailedIds[m.id] === true && !m.deleted }
+    /// Edits and deletes kept over a quit and then dropped: {message id:
+    /// "edit" | "delete"} (TASK-1204). A new attempt takes one out.
+    readonly property var keptFailed: JSON.parse(Backends.chat.failedActionsJson || "{}")
+    function deleteFailed(m) { return !!m && (root.deleteFailedIds[m.id] === true || root.keptFailed[m.id] === "delete") && !m.deleted }
+    /// The message says "Edit failed", a post or a reply "Failed to edit."
+    function editFailed(m) { return !!m && root.keptFailed[m.id] === "edit" && !m.deleted }
     /// A new attempt takes the mark off, as another chat does.
     function clearDeleteFailed(id) { if (root.deleteFailedIds[id]) { const o = Object.assign({}, root.deleteFailedIds); delete o[id]; root.deleteFailedIds = o } }
     /// Your posts for several channels that didn't reach each of them

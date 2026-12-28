@@ -4167,7 +4167,9 @@ Rectangle {
             // The name line shows for a failed message even within a group.
             // (A message whose delete failed shows it on its name line.)
             readonly property bool deleteFailed: msgHost.deleteFailed(modelData)
-            readonly property bool showMeta: (!grouped || sendFailed || deleteFailed) && !isRow && !scheduledMsg
+            // (An edit kept over a quit and then dropped too, TASK-1204.)
+            readonly property bool editFailed: msgHost.editFailed(modelData)
+            readonly property bool showMeta: (!grouped || sendFailed || deleteFailed || editFailed) && !isRow && !scheduledMsg
             // The "Last read" line, then the day divider, sit above the message.
             readonly property int dividerH: (modelData.dayDivider ? 30 : 0) + (modelData.lastRead ? 28 : 0)
             // Control and call rows sit flush, as in Teams (28 / 36 px rows).
@@ -4697,26 +4699,29 @@ Rectangle {
                 }
                 // Teams' "Delete failed" (436560 `Q`, data-tid
                 // message-delete-failed-title): small error text with the
-                // ErrorCircle icon, its tooltip the same (TASK-0616).
+                // ErrorCircle icon, its tooltip the same (TASK-0616). "Edit
+                // failed" the same way (TASK-1204).
                 Loader {
-                    active: msg.deleteFailed
+                    active: msg.deleteFailed || msg.editFailed
                     anchors.verticalCenter: metaText.verticalCenter
                     sourceComponent: Row {
+                    id: failedMeta
+                    readonly property string words: msg.deleteFailed ? qsTr("Delete failed") : qsTr("Edit failed")
                     spacing: 4
                     FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "error-circle-12"; size: 12; color: root.th.redForeground1 }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
-                        text: qsTr("Delete failed")
+                        text: failedMeta.words
                         font.family: root.th.font; font.pixelSize: root.th.small
                         color: root.th.redForeground1
                     }
                     HoverHandler { id: delFailHover }
                     ToolTip.visible: delFailHover.hovered
                     ToolTip.delay: 500
-                    ToolTip.text: qsTr("Delete failed")
+                    ToolTip.text: failedMeta.words
                     Accessible.role: Accessible.StaticText
-                    Accessible.name: qsTr("Delete failed")
+                    Accessible.name: failedMeta.words
                     }
                 }
                 // Teams' delivery option label: IMPORTANT / URGENT, 12 px

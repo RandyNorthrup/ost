@@ -25,6 +25,20 @@ fn on_disk(path: &std::path::Path) -> Vec<Waiting> {
         .unwrap_or_default()
 }
 
+/// Run `test` with the store and the kept edit drafts to itself: another
+/// test's sign-out empties them all.
+fn with_drafts(test: impl std::future::Future<Output = ()>) {
+    let _one = TEST_LOCK.blocking_lock();
+    let _drafts = crate::edit_drafts::TEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(test);
+}
+
 /// What a start of `account` takes: its left ones, read (no reads here)
 /// and told at once, in this sign-in.
 fn take_left(account: &str) -> Vec<Waiting> {
@@ -1279,123 +1293,164 @@ fn save_edit(stored: &Mutex<serde_json::Value>, r: &teams_cli::test_support::Req
 // Two edits of one message pressed in a row, the second only in its
 // formatting: the first is saved, the second gets a 429 and OST quits. The
 // message's edit time has changed and its words are the second's, by the
-// first's doing: the next start says the second may not have been saved, and
-// what was typed comes back as the draft. Each of the two things that tell
-// is enough alone (TASK-1179; Codex on #1155).
-#[tokio::test]
-async fn a_second_edit_isnt_taken_for_saved_by_the_first() {
-    use teams_cli::api;
-    use teams_cli::test_support::{MockServer, Reply};
-    let _one = TEST_LOCK.lock().await;
-    let server = MockServer::start();
-    let client = server.sign_in();
-    let me = client.self_mri().unwrap();
-    let stored = std::sync::Arc::new(Mutex::new(serde_json::json!({
-        "id": MESSAGE,
-        "conversationid": CHAT,
-        "messagetype": "RichText/Html",
-        "from": format!("https://x/v1/users/ME/contacts/{me}"),
-        "content": "<p>the old words</p>",
-        "properties": {},
-    })));
-    let read = stored.clone();
-    server.on("GET", CHAT_SERVICE, move |_| {
-        Reply::json(200, read.lock().unwrap().clone())
-    });
-    // (The first edit's request is taken; any after it is throttled.)
-    let (kept, taken) = (stored.clone(), std::sync::atomic::AtomicBool::new(false));
-    server.on("PUT", CHAT_SERVICE, move |r| {
-        if taken.swap(true, std::sync::atomic::Ordering::SeqCst) {
-            return Reply::status(429).header("Retry-After", "1");
-        }
-        save_edit(&kept, r);
-        Reply::status(200)
-    });
-    let path = temp_path();
-    reset_for_test(Some(path.clone()));
-    let before = api::messages::read_message(&client, CHAT, MESSAGE)
-        .await
-        .unwrap();
-    let extras = api::messages::EditExtras::default();
-    let pressed = |html: &'static str| {
-        let e = Edit {
-            back: crate::edit_drafts::EditBack {
-                html: html.into(),
-                ..Default::default()
-            },
-            content: html,
-            quote: None,
-            mentions: Some(&[]),
-            extras: &extras,
+// first's doing: the second is kept with the time the first left, so it
+// isn't taken for saved, nor the first for somebody else's, and the next
+// start sends it (TASK-1204). Had the run ended before that time was known,
+// each of the two things that tell is enough alone (TASK-1179; Codex on
+// #1155).
+#[test]
+fn a_second_edit_isnt_taken_for_saved_by_the_first() {
+    with_drafts(async {
+        use teams_cli::api;
+        use teams_cli::test_support::{MockServer, Reply};
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let me = client.self_mri().unwrap();
+        let stored = std::sync::Arc::new(Mutex::new(serde_json::json!({
+            "id": MESSAGE,
+            "conversationid": CHAT,
+            "messagetype": "RichText/Html",
+            "from": format!("https://x/v1/users/ME/contacts/{me}"),
+            "content": "<p>the old words</p>",
+            "properties": {},
+        })));
+        let read = stored.clone();
+        server.on("GET", CHAT_SERVICE, move |_| {
+            Reply::json(200, read.lock().unwrap().clone())
+        });
+        // (The first edit's request is taken; the one after it is throttled.)
+        let (kept, puts) = (stored.clone(), std::sync::atomic::AtomicUsize::new(0));
+        server.on("PUT", CHAT_SERVICE, move |r| {
+            if puts.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 1 {
+                return Reply::status(429).header("Retry-After", "1");
+            }
+            save_edit(&kept, r);
+            Reply::status(200)
+        });
+        let path = temp_path();
+        reset_for_test(Some(path.clone()));
+        let before = api::messages::read_message(&client, CHAT, MESSAGE)
+            .await
+            .unwrap();
+        let extras = api::messages::EditExtras::default();
+        let pressed = |html: &'static str| {
+            let e = Edit {
+                way: Way::Rich,
+                back: crate::edit_drafts::EditBack {
+                    html: html.into(),
+                    ..Default::default()
+                },
+                content: html,
+                quote: None,
+                mentions: Some(&[]),
+                extras: &extras,
+            };
+            let account = super::me().unwrap();
+            press(Some(
+                Waiting::new(Kind::Edit, CHAT, "Team A", &account)
+                    .on_message(MESSAGE)
+                    .edit(&e, Some(&before), &me),
+            ))
         };
-        let account = super::me().unwrap();
-        press(Some(
-            Waiting::new(Kind::Edit, CHAT, "Team A", &account)
-                .on_message(MESSAGE)
-                .edit(&e, Some(&before), &me),
-        ))
-    };
-    let (plain, bold) = ("<p>the new words</p>", "<p>the <b>new</b> words</p>");
-    let send = |html: &'static str| {
-        move |c: teams_cli::api::client::TeamsClient| async move {
-            api::messages::edit_message_html(&c, CHAT, MESSAGE, html, None, Some(&[])).await
+        let (plain, bold) = ("<p>the new words</p>", "<p>the <b>new</b> words</p>");
+        let send = |html: &'static str| {
+            move |c: teams_cli::api::client::TeamsClient| async move {
+                api::messages::edit_message_html(&c, CHAT, MESSAGE, html, None, Some(&[])).await
+            }
+        };
+        let (out, waits) = (tokio::sync::Notify::new(), tokio::sync::Notify::new());
+        let first = pressed(plain);
+        let both = async {
+            tokio::join!(
+                run_as(first, |c| {
+                    out.notify_one();
+                    send(plain)(c)
+                }),
+                async {
+                    // (The first's request is on its way: this one can't take
+                    // its place, TASK-1204.)
+                    out.notified().await;
+                    let second = pressed(bold);
+                    assert!(waiting()[1].after_edit);
+                    run_telling(second, || waits.notify_one(), send(bold)).await
+                }
+            )
+        };
+        // (OST quits while the second waits to go again.)
+        tokio::select! {
+            r = both => panic!("both ended: {r:?}"),
+            () = waits.notified() => {}
         }
-    };
-    let (first, second) = (pressed(plain), pressed(bold));
-    let waits = tokio::sync::Notify::new();
-    let both = async {
-        tokio::join!(
-            run_as(first, send(plain)),
-            run_telling(second, || waits.notify_one(), send(bold))
-        )
-    };
-    // (OST quits while the second waits to go again.)
-    tokio::select! {
-        r = both => panic!("both ended: {r:?}"),
-        () = waits.notified() => {}
-    }
-    reset_for_test(Some(path.clone()));
-    let left = to_tell(&super::me().unwrap(), teams_cli::auth::session()).expect("left");
-    assert_eq!(left.len(), 1, "the first is saved: {left:?}");
-    let w = left[0].clone();
-    assert!(w.sent && w.after_edit, "{w:?}");
+        reset_for_test(Some(path.clone()));
+        let left = on_disk(&path);
+        assert_eq!(left.len(), 1, "the first is saved: {left:?}");
+        let w = left[0].clone();
+        assert!(w.sent && !w.after_edit, "{w:?}");
 
-    open_gate().await;
-    let m = api::messages::read_message(&client, CHAT, MESSAGE)
-        .await
-        .unwrap();
-    assert_eq!(m.text, api::strip_html(bold), "its words are the second's");
-    assert!(m.edited && Some(m.edit_time) != w.edit_time_was, "{m:?}");
-    assert_eq!(settled(&w, Some(&m)), Settled::Unknown);
-    // By the formatting alone, with no other edit known of.
-    let alone = Waiting {
-        after_edit: false,
-        ..w.clone()
-    };
-    assert_eq!(settled(&alone, Some(&m)), Settled::Unknown, "not bold");
-    // By the other edit alone, should the message look the same.
-    let same = Waiting {
-        print: Some(shown_print(&m)),
-        ..w.clone()
-    };
-    assert_eq!(settled(&same, Some(&m)), Settled::Unknown, "either's doing");
+        open_gate().await;
+        let m = api::messages::read_message(&client, CHAT, MESSAGE)
+            .await
+            .unwrap();
+        assert_eq!(m.text, api::strip_html(bold), "its words are the second's");
+        assert!(m.edited && m.edit_time != before.edit_time, "{m:?}");
+        assert_eq!(
+            w.edit_time_was,
+            Some(m.edit_time),
+            "the time the first left"
+        );
+        assert_eq!(settled(&w, Some(&m)), Settled::NotSaved);
+        // As kept until the first's time was known.
+        let early = Waiting {
+            after_edit: true,
+            edit_time_was: Some(before.edit_time),
+            ..w.clone()
+        };
+        assert_eq!(settled(&early, Some(&m)), Settled::Unknown);
+        // By the formatting alone, with no other edit known of.
+        let alone = Waiting {
+            after_edit: false,
+            ..early.clone()
+        };
+        assert_eq!(settled(&alone, Some(&m)), Settled::Unknown, "not bold");
+        // By the other edit alone, should the message look the same.
+        let same = Waiting {
+            print: Some(shown_print(&m)),
+            ..early.clone()
+        };
+        assert_eq!(settled(&same, Some(&m)), Settled::Unknown, "either's doing");
 
-    let _drafts = crate::edit_drafts::TEST_LOCK
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    crate::edit_drafts::drop_draft(CHAT, MESSAGE);
-    let line = told(vec![(w, Some(m))], teams_cli::auth::session());
-    assert!(
-        line.contains("may not have been saved: your edit (Team A)"),
-        "{line}"
-    );
-    assert_eq!(
-        crate::edit_drafts::draft(CHAT, MESSAGE).map(|d| d.html),
-        Some(bold.to_string()),
-        "what was typed is back"
-    );
-    crate::edit_drafts::drop_draft(CHAT, MESSAGE);
-    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        // Kept so, it's dropped at the next start, and what was typed is back;
+        // kept with the time, it's sent.
+        let puts = || writes(&server);
+        let before = puts();
+        for (left, sent) in [(early, 0), (w, 1)] {
+            crate::edit_drafts::drop_draft(CHAT, MESSAGE);
+            reset_for_test(None);
+            forget();
+            std::fs::write(&path, serde_json::to_vec(&[left]).unwrap()).unwrap();
+            reset_for_test(Some(path.clone()));
+            let said = Mutex::new(String::new());
+            let me = super::me().unwrap();
+            send_and_tell(&me, &|line| *said.lock().unwrap() = line).await;
+            assert_eq!(puts() - before, sent);
+            let said = said.into_inner().unwrap();
+            assert_eq!(
+                said.contains("may not have been saved: your edit (Team A)"),
+                sent == 0,
+                "{said}"
+            );
+            assert_eq!(
+                crate::edit_drafts::draft(CHAT, MESSAGE).map(|d| d.html),
+                (sent == 0).then(|| bold.to_string()),
+                "what was typed is back"
+            );
+        }
+        let m = api::messages::read_message(&client, CHAT, MESSAGE)
+            .await
+            .unwrap();
+        assert!(m.html.contains("<b>new</b>"), "{}", m.html);
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    });
 }
 
 // Nobody signed in when it was pressed: a plain failure ("Not signed
@@ -2115,22 +2170,28 @@ fn the_note_names_five_then_counts() {
     assert!(line.ends_with("a delete (Team A) and 2 more"), "{line}");
 }
 
-// At every refresh, nothing left reads nothing more (not even the
-// config), and one reading goes at a time; nothing is written on the Qt
-// thread (to_tell takes a copy in memory); what is told is told after the
-// reading, and its toast only in the sign-in that read it (TASK-1179,
-// coordinator).
+// At every refresh, nothing left reads nothing more (not even the config),
+// and one worker goes at a time; nothing is written on the Qt thread (the
+// file is opened there, all else is the worker's); what isn't sent is told
+// after its reading, and its toast only while its account is signed in
+// (TASK-1179, coordinator; TASK-1204).
 #[test]
 fn telling_reads_nothing_when_nothing_is_left() {
     let backend = include_str!("backend.rs");
     let f = item(backend, "pub(crate) fn tell_left_actions()", "\n}\n");
     let at = |s: &str| f.find(s).unwrap_or_else(|| panic!("{s} in {f}"));
     assert!(at("crate::user_actions::any_left()") < at("crate::user_actions::me()"));
-    assert!(at("crate::user_actions::me()") < at("to_tell(&me, session)"));
-    assert!(at("to_tell(&me, session)") < at("runtime().spawn("));
-    assert!(at("read_message(") < at("crate::user_actions::told(read, session)"));
+    assert!(at("crate::user_actions::me()") < at("crate::user_actions::start(&me)"));
+    assert!(at("crate::user_actions::start(&me)") < at("runtime().spawn("));
+    assert!(at("runtime().spawn(") < at("crate::user_actions::run_left("));
+    for write in ["flush(", "persist(", "send_and_tell("] {
+        assert!(!f.contains(write), "{write} on the Qt thread: {f}");
+    }
+    let own = include_str!("user_actions.rs");
+    let tell = item(own, "async fn tell(", "\n}\n");
+    assert!(tell.find("read_message(").unwrap() < tell.find("told(read, session)").unwrap());
     let toast = &f[at("qt.queue(")..];
-    let checked = toast.find("teams_cli::auth::session() != session");
+    let checked = toast.find("signed_in_account().as_deref() != Some(me.as_str())");
     assert!(
         checked.is_some_and(|c| toast.find("toast_for(").is_some_and(|t| c < t)),
         "the toast checks the sign-in again: {toast}"
@@ -2239,6 +2300,7 @@ async fn an_edit_read_back_as_sent_is_saved() {
                    mentions: Option<&[OutMention]>,
                    extras: &EditExtras| {
         let e = Edit {
+            way: Way::Rich,
             back: box_held(),
             content,
             quote,
@@ -2373,3 +2435,7 @@ async fn an_edit_read_back_as_sent_is_saved() {
         "a file still to upload counts as added: {with}"
     );
 }
+
+// What the next start sends of it (TASK-1204).
+#[path = "user_actions_left_tests.rs"]
+mod left;

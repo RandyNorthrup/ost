@@ -3,14 +3,15 @@
 
 //! Scheduled messages' cancels on their way (TASK-1178). A cancel made
 //! while the chat service holds calls (a 429) waits the hold out, as
-//! Teams' does; meanwhile its row says "Cancelling…". It's kept in the
-//! profile's state folder with the account it was made in, so a quit
-//! doesn't lose it: the next start sends it if the message still waits.
-//! It's never sent with another account's sign-in (each account runs in
-//! its own process, and the file goes at sign-out and when another
-//! account signs in here). What a cancel came to shows on its row: still
-//! waiting to be cancelled, couldn't be cancelled (the message still
-//! goes), or sent before the cancel could reach Teams.
+//! Teams' does; meanwhile its row says "Cancelling…". It's kept with the
+//! account it was made in, in the one store and file of the person's own
+//! waiting actions ([`user_actions`], TASK-1204), and goes through its
+//! runner, so a quit doesn't lose it: the next start sends it if the
+//! message still waits. It's never sent with another account's sign-in
+//! (each account runs in its own process, and the file goes at sign-out and
+//! when another account signs in here). This module is what the rows say of
+//! it: still waiting to be cancelled, couldn't be cancelled (the message
+//! still goes), or sent before the cancel could reach Teams.
 //!
 //! An unsaved edit of the message (TASK-1001's) is held with its cancel,
 //! out of the kept edits while it waits (a list read then can't give the
@@ -19,7 +20,10 @@
 //! disk it's in the same owner-only file as the row, which already holds
 //! the message's words, cleared with it at sign-out and another account's
 //! sign-in, as the outbox and drafts files are.
+//!
+//! [`user_actions`]: crate::user_actions
 
+use crate::user_actions;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -79,9 +83,8 @@ impl State {
 
 #[derive(Default)]
 struct Store {
-    path: Option<PathBuf>,
+    /// The kept ones have their rows' states.
     loaded: bool,
-    pending: Vec<Pending>,
     /// Rows whose cancel came to something to say (by draft id), with
     /// the row as it was shown.
     states: HashMap<String, (State, Pending)>,
@@ -123,79 +126,47 @@ fn lock() -> std::sync::MutexGuard<'static, Store> {
     store().lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Where this profile's cancels are kept (`None`: memory only). Read once,
-/// before any row is shown: each kept cancel's row says "Cancelling…"
-/// (and offers no Edit) from the first list on, also while its resumed
-/// DELETE waits or the list can't be read.
+/// Where this profile's waiting actions are kept, the cancels among them
+/// (`None`: memory only). Read once, before any row is shown: each kept
+/// cancel's row says "Cancelling…" (and offers no Edit) from the first list
+/// on, also while its resumed DELETE waits or the list can't be read.
 pub(crate) fn open(path: Option<PathBuf>) {
+    user_actions::open(path);
     let mut s = lock();
     if s.loaded {
         return;
     }
     s.loaded = true;
-    let pending: Vec<Pending> = path
-        .as_deref()
-        .and_then(|p| std::fs::read(p).ok())
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
-    for p in &pending {
+    for p in user_actions::cancels() {
         s.states
             .entry(p.id.clone())
-            .or_insert_with(|| (State::Cancelling, p.clone()));
-    }
-    s.pending = pending;
-    s.path = path;
-}
-
-fn save(s: &Store) {
-    let Some(path) = &s.path else { return };
-    let saved = if s.pending.is_empty() {
-        match std::fs::remove_file(path) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
-        }
-    } else {
-        serde_json::to_vec(&s.pending)
-            .map_err(std::io::Error::other)
-            .and_then(|b| teams_cli::private_fs::write_private(path, &b))
-    };
-    if let Err(e) = saved {
-        tracing::warn!("scheduled cancels not saved: {e}");
+            .or_insert((State::Cancelling, p));
     }
 }
 
-/// A cancel starts: kept (memory and disk) until it's answered, its row
-/// saying "Cancelling…". One per message: a second replaces the first.
+/// A cancel starts: kept until it's answered (on disk once its worker
+/// writes it: never a synced write here, on the Qt thread), its row saying
+/// "Cancelling…". One per message: a second replaces the first.
 pub(crate) fn add(p: Pending) {
-    let mut s = lock();
-    s.pending.retain(|q| q.id != p.id);
-    s.states
+    lock()
+        .states
         .insert(p.id.clone(), (State::Cancelling, p.clone()));
-    s.pending.push(p);
-    save(&s);
+    user_actions::keep_cancel(p);
 }
 
 /// A cancel was answered: out of the kept ones; `state` what its row says
-/// from now on (`None`: nothing, it's gone).
+/// from now on (`None`: nothing, it's gone). Its runner wrote the file;
+/// settled without one, the next [`user_actions::flush`] does.
 pub(crate) fn settle(id: &str, state: Option<State>) {
     let mut s = lock();
-    let p = s
-        .pending
-        .iter()
-        .position(|q| q.id == id)
-        .map(|i| s.pending.remove(i));
-    match (
-        state,
-        p.or_else(|| s.states.get(id).map(|(_, p)| p.clone())),
-    ) {
-        (Some(st), Some(p)) => {
-            s.states.insert(id.to_string(), (st, p));
-        }
+    match (state, s.states.get_mut(id)) {
+        (Some(new), Some((st, _))) => *st = new,
         _ => {
             s.states.remove(id);
         }
     }
-    save(&s);
+    drop(s);
+    user_actions::drop_cancel(id);
 }
 
 /// A cancel's answer (`state` as for settle): a cancel that failed for
@@ -205,12 +176,9 @@ pub(crate) fn settle(id: &str, state: Option<State>) {
 pub(crate) fn answer(id: &str, state: Option<State>, session: u64) -> bool {
     let edit = {
         let mut s = lock();
-        let at = s.pending.iter().position(|q| q.id == id);
-        let held = at.and_then(|i| s.pending[i].edit.take());
-        if let Some((_, p)) = s.states.get_mut(id) {
-            p.edit = None;
-        }
-        held.map(|e| (e, at.map(|i| s.pending[i].send_at_ms).unwrap_or_default()))
+        s.states
+            .get_mut(id)
+            .and_then(|(_, p)| p.edit.take().map(|e| (e, p.send_at_ms)))
     };
     settle(id, state);
     match (state, edit) {
@@ -264,17 +232,14 @@ pub(crate) fn dismiss(id: &str) -> bool {
 
 /// The kept cancels `account` made (to send at a start).
 pub(crate) fn pending_of(account: &str) -> Vec<Pending> {
-    lock()
-        .pending
-        .iter()
-        .filter(|p| !account.is_empty() && p.account == account)
-        .cloned()
-        .collect()
+    let mut all = user_actions::cancels();
+    all.retain(|p| !account.is_empty() && p.account == account);
+    all
 }
 
 /// Whether a cancel of `id` is on its way.
 pub(crate) fn cancelling(id: &str) -> bool {
-    lock().pending.iter().any(|p| p.id == id)
+    matches!(lock().states.get(id), Some((State::Cancelling, _)))
 }
 
 /// A worker for `id`'s cancel starts: false (and none should start) if
@@ -357,13 +322,14 @@ pub(crate) fn forget_cancelled(page: &Value, started: u64, started_ms: i64) {
     });
 }
 
-/// Sign-out, or another account here: every kept cancel goes, in memory
-/// and on disk, never sent with another sign-in.
+/// Sign-out, or another account here: every kept cancel goes, never sent
+/// with another sign-in; from the disk with the rest of the store
+/// ([`user_actions::forget`], in the same step).
 pub(crate) fn clear() {
-    let mut s = lock();
-    s.pending.clear();
-    s.states.clear();
-    save(&s);
+    lock().states.clear();
+    for p in user_actions::cancels() {
+        user_actions::drop_cancel(&p.id);
+    }
 }
 
 /// Rows as scheduledJson shows them, given what their cancels came to:
@@ -418,16 +384,13 @@ pub(crate) fn decorate(rows: &mut Vec<Value>, stale: bool, shown: impl Fn(&str) 
     }
 }
 
-/// Tests that use the process's one store take this first.
-#[cfg(test)]
-pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
-
+/// A new process, its store at `path`: tests take user_actions' TEST_LOCK
+/// first (one store).
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) fn reset_for_test(path: Option<PathBuf>) {
-    let mut s = lock();
-    *s = Store::default();
-    drop(s);
+    *lock() = Store::default();
+    user_actions::reset_for_test(path.clone());
     open(path);
 }
 
@@ -445,6 +408,12 @@ mod tests {
 
     fn row(id: &str, conversation: &str) -> Value {
         json!({"id": id, "conversation": conversation, "send_at_ms": 5, "message": {"content": "x"}})
+    }
+
+    /// A cancel starts, its worker having written it.
+    fn add(p: Pending) {
+        super::add(p);
+        user_actions::flush();
     }
 
     fn pending(id: &str, account: &str) -> Pending {
@@ -466,7 +435,7 @@ mod tests {
     #[test]
     fn an_unsaved_edit_waits_with_its_cancel_and_comes_back_if_it_fails() {
         use crate::edit_drafts::{self, EditBack};
-        let _one = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _one = user_actions::TEST_LOCK.blocking_lock();
         let _edits = edit_drafts::TEST_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
@@ -475,7 +444,7 @@ mod tests {
             std::process::id(),
             uuid::Uuid::new_v4().simple()
         ));
-        let path = dir.join("scheduled-cancels.json");
+        let path = dir.join("user-actions.json");
         reset_for_test(Some(path.clone()));
         let (conv, at) = ("19:edit1178@thread.v2", 4_102_444_800_000_i64);
         let edit = || EditBack {
@@ -622,13 +591,13 @@ mod tests {
     // One test: the store is the process's own (TASK-1178).
     #[test]
     fn kept_cancels_rows_and_accounts() {
-        let _one = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _one = user_actions::TEST_LOCK.blocking_lock();
         let dir = std::env::temp_dir().join(format!(
             "ost-cancels-{}-{}",
             std::process::id(),
             uuid::Uuid::new_v4().simple()
         ));
-        let path = dir.join("scheduled-cancels.json");
+        let path = dir.join("user-actions.json");
         reset_for_test(Some(path.clone()));
 
         // A cancel on its way: kept on disk with its account, its row
@@ -639,8 +608,9 @@ mod tests {
         assert!(cancelling("1"));
         assert_eq!(pending_of("8:orgid:me"), vec![pending("1", "8:orgid:me")]);
         assert!(pending_of("").is_empty());
-        let saved: Vec<Pending> = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let saved: Vec<Value> = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(saved.len(), 2);
+        assert_eq!(saved[1]["cancel"]["account"], "8:orgid:other");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -695,6 +665,7 @@ mod tests {
 
         // Sign-out, or another account here: all of it goes, the file too.
         clear();
+        user_actions::flush();
         assert!(pending_of("8:orgid:other").is_empty());
         assert!(!path.exists());
         let mut rows = vec![];
@@ -708,13 +679,13 @@ mod tests {
     /// its resumed DELETE has gone (TASK-1178).
     #[test]
     fn a_kept_cancel_says_cancelling_from_the_first_list_after_a_start() {
-        let _one = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _one = user_actions::TEST_LOCK.blocking_lock();
         let dir = std::env::temp_dir().join(format!(
             "ost-cancels-start-{}-{}",
             std::process::id(),
             uuid::Uuid::new_v4().simple()
         ));
-        let path = dir.join("scheduled-cancels.json");
+        let path = dir.join("user-actions.json");
         reset_for_test(Some(path.clone()));
         let id = "1798000011785";
         add(pending(id, "8:orgid:me"));
@@ -740,7 +711,7 @@ mod tests {
     /// (TASK-1178).
     #[test]
     fn a_deleted_message_stays_out_until_a_later_list_has_it_gone() {
-        let _one = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _one = user_actions::TEST_LOCK.blocking_lock();
         reset_for_test(None);
         let (id, conv) = ("1798000011786", "19:a@thread.v2");
         let shown = |stale: bool| {
@@ -802,7 +773,7 @@ mod tests {
     /// one a sign-out cleared is nothing more.
     #[test]
     fn a_stopped_cancel_goes_again_once_and_only_for_its_own_account() {
-        let _one = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _one = user_actions::TEST_LOCK.blocking_lock();
         reset_for_test(None);
         let id = "1798000011787";
         add(pending(id, "8:orgid:me"));

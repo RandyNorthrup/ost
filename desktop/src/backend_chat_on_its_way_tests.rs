@@ -13,8 +13,8 @@ use serde_json::json;
 
 /// The tests that use the app's one list, one at a time (its rows are
 /// decorated with the cancels').
-fn alone() -> MutexGuard<'static, ()> {
-    let one = cancels::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+fn alone() -> tokio::sync::MutexGuard<'static, ()> {
+    let one = crate::user_actions::TEST_LOCK.blocking_lock();
     cancels::reset_for_test(None);
     one
 }

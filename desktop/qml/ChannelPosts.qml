@@ -912,7 +912,12 @@ Item {
                                 font.family: root.th.font; font.pixelSize: root.th.small
                                 color: root.th.textSecondary
                             }
-                            DeleteFailedNotice { visible: !!root.host && root.host.deleteFailed(card.post); th: root.th }
+                            DeleteFailedNotice {
+                                readonly property bool notDeleted: !!root.host && root.host.deleteFailed(card.post)
+                                visible: notDeleted || edit
+                                edit: !notDeleted && !!root.host && root.host.editFailed(card.post)
+                                th: root.th
+                            }
                             MissedChannels { th: root.th; missed: card.missed; names: root.host ? root.host.missedChannelNames(card.missed) : [] }
                             Text {
                                 visible: !!card.post && card.post.edited === true
@@ -1327,9 +1332,10 @@ Item {
                                 // "bottom" reply): "Edited" on a line of its
                                 // own where the name would be.
                                 readonly property bool groupedEdited: grouped && modelData.edited === true && !modelData.deleted
+                                readonly property bool editFailed: !!root.host && root.host.editFailed(modelData)
                                 readonly property bool deleteFailed: !!root.host && root.host.deleteFailed(modelData)
                                 // (And its Saved and reminder icons, and "Failed to delete.")
-                                readonly property bool groupedStatus: grouped && !modelData.deleted && (deleteFailed || modelData.edited === true || modelData.saved === true || (modelData.reminder_due || 0) > 0)
+                                readonly property bool groupedStatus: grouped && !modelData.deleted && (deleteFailed || editFailed || modelData.edited === true || modelData.saved === true || (modelData.reminder_due || 0) > 0)
                                 readonly property real headH: tomb ? 1 : grouped ? (groupedStatus ? 20 : 0) : root.compact ? 34.2 : 20
                                 // An Important reply (Teams on winpc 2026-12-01,
                                 // TASK-0420): "IMPORTANT" (12 bold, #DA3B01, 16
@@ -1392,7 +1398,7 @@ Item {
                                 Row {
                                     visible: rep.groupedStatus && !rep.editing
                                     x: 50; y: 1.4; spacing: 8
-                                    DeleteFailedNotice { visible: rep.deleteFailed; th: root.th }
+                                    DeleteFailedNotice { visible: rep.deleteFailed || rep.editFailed; edit: !rep.deleteFailed; th: root.th }
                                     Text { visible: rep.groupedEdited; text: qsTr("Edited"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.textSecondary }
                                     MessageStatusIcons { y: -1; message: rep.modelData }
                                 }
@@ -1408,7 +1414,7 @@ Item {
                                         spacing: 8
                                         // (A scheduled one: when it goes.)
                                         Text { textFormat: Text.PlainText; text: rep.modelData.scheduled_at ? root.th.scheduleLine(rep.modelData) : root.conversationStamp(rep.modelData.time); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.textSecondary }
-                                        DeleteFailedNotice { visible: rep.deleteFailed; th: root.th }
+                                        DeleteFailedNotice { visible: rep.deleteFailed || rep.editFailed; edit: !rep.deleteFailed; th: root.th }
                                         Text { visible: rep.modelData.edited === true; text: qsTr("Edited"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.textSecondary }
                                         MessageStatusIcons { y: -1; message: rep.modelData }
                                     }

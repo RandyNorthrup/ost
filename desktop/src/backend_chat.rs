@@ -98,6 +98,9 @@ pub mod qobject {
         /// [{id (the cross-post's), channel, post, edit, channels,
         /// can_retry}]; none that is being asked for again (TASK-1335).
         #[qproperty(QString, missed_channels_json)]
+        /// The messages whose edit or delete was kept over a quit and then
+        /// dropped, by id: {"<message id>": "edit" | "delete"} (TASK-1204).
+        #[qproperty(QString, failed_actions_json)]
         /// Teams' Write with Copilot in compose: {"allowed": a Microsoft 365
         /// Copilot licence and Teams' compose Copilot settings,
         /// "proofread": Proofread offered}.
@@ -1982,6 +1985,7 @@ pub struct ChatRust {
     scheduled_json: QString,
     window_scheduled_json: QString,
     missed_channels_json: QString,
+    failed_actions_json: QString,
     scheduled_loads: chat_logic::ScheduledLoads,
     /// The chat whose scheduled messages scheduledJson shows (TASK-1178):
     /// kept while that chat's list is read again, emptied for another.
@@ -8483,7 +8487,7 @@ impl qobject::ChatBackend {
             return;
         }
         let at = id.clone();
-        let content = api::messages::plain_content(&text);
+        let (typed, content) = (text.clone(), api::messages::plain_content(&text));
         // (Kept as the box's HTML: the text, escaped, its lines as breaks.)
         let back = crate::edit_drafts::EditBack {
             html: text
@@ -8497,6 +8501,7 @@ impl qobject::ChatBackend {
             &at,
             crate::user_actions::Kind::Edit,
             Some(crate::user_actions::Edit {
+                way: crate::user_actions::Way::Plain(&typed),
                 back,
                 content: &content,
                 quote: None,
@@ -8594,6 +8599,7 @@ impl qobject::ChatBackend {
             &at,
             crate::user_actions::Kind::Edit,
             Some(crate::user_actions::Edit {
+                way: crate::user_actions::Way::Rich,
                 back,
                 content: &sent,
                 quote: its_quote.as_ref(),
@@ -8778,6 +8784,7 @@ impl qobject::ChatBackend {
             &at,
             crate::user_actions::Kind::Edit,
             Some(crate::user_actions::Edit {
+                way: crate::user_actions::Way::With,
                 back,
                 content: &sent,
                 quote: its_quote.as_ref(),
@@ -8851,7 +8858,7 @@ impl qobject::ChatBackend {
         );
     }
 
-    pub fn delete_message(self: Pin<&mut Self>, message_id: &QString) {
+    pub fn delete_message(mut self: Pin<&mut Self>, message_id: &QString) {
         let id = message_id.to_string();
         deleted_here()
             .lock()
@@ -8865,6 +8872,7 @@ impl qobject::ChatBackend {
         // marks the message as Teams does ("Delete failed" by it) and it
         // shows again as it was (nobody signed in too: a plain failure).
         let waiting = self.waiting_action(crate::user_actions::Kind::Delete, &chat_id, &id);
+        self.as_mut().publish_failed_actions();
         let qt = self.qt_thread();
         // (It says it waits on the message, as an edit does.)
         let (tell, at_chat, at_id) = (qt.clone(), chat_id.clone(), id.clone());
@@ -9006,6 +9014,14 @@ impl qobject::ChatBackend {
         });
     }
 
+    /// failed_actions_json as the kept actions have it now (TASK-1204).
+    pub(super) fn publish_failed_actions(self: Pin<&mut Self>) {
+        let json = crate::user_actions::failed_json();
+        if self.rust().failed_actions_json.to_string() != json {
+            self.set_failed_actions_json(QString::from(json.as_str()));
+        }
+    }
+
     /// Run a message change in the open chat, then reload it: a person's
     /// own action, through a hold as Teams' (user_actions, TASK-1179).
     /// `act` makes one try.
@@ -9040,7 +9056,14 @@ impl qobject::ChatBackend {
         crate::user_actions::open(state_file(USER_ACTIONS_STEM));
         let account = crate::user_actions::me()?;
         let name = chat_logic::call_chat_name(&self.rust().chats, chat).unwrap_or_default();
-        Some(crate::user_actions::Waiting::new(kind, chat, &name, &account).on_message(message))
+        let w = crate::user_actions::Waiting::new(kind, chat, &name, &account).on_message(message);
+        // (A delete's and an undelete's message as it is now, for the next
+        // start to tell by; an edit's comes with its request. TASK-1204.)
+        use crate::user_actions::Kind::{Delete, Undelete};
+        Some(match kind {
+            Delete | Undelete => w.of_message(self.stored_message(chat, message).as_ref()),
+            _ => w,
+        })
     }
 
     /// [`waiting_of`](Self::waiting_of) pressed now, on the Qt thread: kept
@@ -9111,7 +9134,7 @@ impl qobject::ChatBackend {
     /// [`message_action`](Self::message_action) for an edit: when it fails,
     /// what the edit box held comes back with `edit_not_saved` (TASK-1012).
     pub(super) fn message_action_kept<F>(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
         message_id: &str,
         kind: crate::user_actions::Kind,
         edit: Option<crate::user_actions::Edit<'_>>,
@@ -9144,6 +9167,7 @@ impl qobject::ChatBackend {
                     None => w,
                 }
             }));
+        self.as_mut().publish_failed_actions();
         let qt = self.qt_thread();
         let message_id = message_id.to_string();
         // (An edit's sign-in session, taken as it starts.)
@@ -9174,6 +9198,15 @@ impl qobject::ChatBackend {
                 act(client, chat_id.clone())
             })
             .await;
+            // (A later edit of the message took its place while it waited:
+            // that one says what comes of both, TASK-1204.)
+            if result
+                .as_ref()
+                .err()
+                .is_some_and(crate::user_actions::replaced)
+            {
+                return;
+            }
             let _ = qt.queue(move |mut this| {
                 // (Ends once this has run.)
                 let _held = held;
@@ -9238,8 +9271,7 @@ impl qobject::ChatBackend {
             .flatten();
         // Adding one moves it to the front of Recent, which roams (Teams'
         // addEmojisInRecent).
-        static RECENT: crate::user_actions::RecentWrites = crate::user_actions::RecentWrites::new();
-        let recent = on.then(|| RECENT.press(&key));
+        let recent = on.then(|| crate::user_actions::RECENT.press(&key));
         if on {
             let now: Vec<String> =
                 serde_json::from_str(&core_get(|b| b.recent_reactions_json().to_string()))
@@ -9262,13 +9294,11 @@ impl qobject::ChatBackend {
         // (Kept from the press, before it waits its turn: TASK-1179.)
         let waiting = crate::user_actions::press(
             this.waiting_of(crate::user_actions::Kind::Reaction, &chat_id, &message_id)
-                .map(|w| w.reaction(&key, on)),
+                .map(|w| w.reaction(&key, on).replacing(replaces.clone())),
         );
         runtime().spawn(async move {
-            // One reaction write at a time: the service rejects concurrent
-            // changes to a message's emotions.
-            static WRITES: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
-            let one = WRITES.get_or_init(Default::default);
+            // One reaction write at a time, an earlier run's too.
+            let one = &crate::user_actions::REACTIONS;
             // (Through a hold, as Teams' (TASK-1179); a tone it replaces
             // is taken off once, not again by a later try.)
             let replaced_off = std::sync::atomic::AtomicBool::new(false);
@@ -10332,7 +10362,7 @@ impl qobject::ChatBackend {
         // "Cancelling…" from the first list on, also if this read fails;
         // and this read's start, after which a deleted message's row may
         // go once the list doesn't have it; TASK-1178.)
-        crate::scheduled_cancels::open(state_file(CANCELS_STEM));
+        crate::scheduled_cancels::open(state_file(USER_ACTIONS_STEM));
         let started = crate::scheduled_cancels::tick();
         let started_ms = teams_cli::clock::now_ms();
         // (Those on their way show now: under a hold the read waits too.)
@@ -10688,7 +10718,7 @@ impl qobject::ChatBackend {
         let Some(account) = signed_in_account() else {
             return;
         };
-        crate::scheduled_cancels::open(state_file(CANCELS_STEM));
+        crate::scheduled_cancels::open(state_file(USER_ACTIONS_STEM));
         let mut kept = row.clone();
         if let Some(o) = kept.as_object_mut() {
             o.remove("cancel");
@@ -10715,13 +10745,13 @@ impl qobject::ChatBackend {
     }
 
     /// Send a kept cancel (TASK-1178): through a hold and after a 429, as
-    /// Teams' does; its row says what it came to. One worker per cancel.
-    /// Each try goes with the sign-in as it is then (its tokens renewed if
-    /// they lapsed in a long wait), and only if that sign-in's own account
-    /// is the one the cancel was made in. The wait ends at a new sign-in
-    /// session: a sign-out or another account (the cancel goes with the
-    /// account's other kept state), or a renewal of the same account
-    /// (sent again with it: restart_stopped_cancel); a quit keeps it, sent
+    /// Teams' does; its row says what it came to. One worker per cancel, in
+    /// the kept actions' runner (user_actions::run_cancel). Each try goes
+    /// with the sign-in as it is then (its tokens renewed if they lapsed in
+    /// a long wait), and only if that sign-in's own account is the one the
+    /// cancel was made in. The wait ends when another account, or none, is
+    /// signed in (the cancel goes with the account's other kept state, or is
+    /// sent once it's back: restart_stopped_cancel); a quit keeps it, sent
     /// at the next start if the message still waits.
     /// (`clicked`: Delete chosen now, not a cancel kept from an earlier run.)
     fn run_cancel(self: Pin<&mut Self>, p: crate::scheduled_cancels::Pending, clicked: bool) {
@@ -10733,10 +10763,9 @@ impl qobject::ChatBackend {
         let session = teams_cli::auth::session();
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let still = move || teams_cli::auth::session() == session;
             let account = p.account.as_str();
-            let result = async {
-                let client = cancel_client(account).await?;
+            let (id, send_at) = (p.id.as_str(), p.send_at_ms);
+            let result = crate::user_actions::run_cancel(account, id, |client| async move {
                 // (A live check's hold, test-harness builds only.)
                 #[cfg(feature = "test-harness")]
                 if clicked {
@@ -10745,8 +10774,9 @@ impl qobject::ChatBackend {
                 #[cfg(not(feature = "test-harness"))]
                 let _ = clicked;
                 let renew = move || cancel_client(account);
-                api::scheduled::cancel_waiting(&client, renew, &p.id, p.send_at_ms, still).await
-            }
+                let still = crate::user_actions::still_in(account);
+                api::scheduled::cancel_waiting(&client, renew, id, send_at, still).await
+            })
             .await;
             if result
                 .as_ref()
@@ -10813,6 +10843,7 @@ impl qobject::ChatBackend {
                 // another account's sign-in.)
                 answer(&p.id, None, teams_cli::auth::session());
                 self.as_mut().redecorate_scheduled();
+                runtime().spawn(async { crate::user_actions::flush() });
             }
             Stopped::Later => self.as_mut().rust_mut().cancels_resumed = None,
             Stopped::Nothing => {}
@@ -10835,7 +10866,7 @@ impl qobject::ChatBackend {
             return;
         };
         self.as_mut().rust_mut().cancels_resumed = Some(session);
-        crate::scheduled_cancels::open(state_file(CANCELS_STEM));
+        crate::scheduled_cancels::open(state_file(USER_ACTIONS_STEM));
         let now = teams_cli::clock::now_ms();
         let mut said = false;
         for p in crate::scheduled_cancels::pending_of(&account) {
@@ -10859,6 +10890,8 @@ impl qobject::ChatBackend {
                 }
             }
         }
+        // (What was settled here goes from the file, off the Qt thread.)
+        runtime().spawn(async { crate::user_actions::flush() });
         if said {
             core_status(QString::from(tr(
                 "A message you canceled was sent before the cancel could reach Teams.",
