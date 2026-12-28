@@ -4,21 +4,22 @@
 //! A harness run's own config folder (test-harness builds, TASK-1047).
 //!
 //! OST keeps its settings per device, not per profile: desktop.json and
-//! ddv.json in `$XDG_CONFIG_HOME/ost`, and the autostart entry in
-//! `$XDG_CONFIG_HOME/autostart`. A harness mode that changes a setting (the
-//! theme, a meeting control, the notification corner...) would change it
-//! for every profile on the PC and for whoever runs OST there next, and
-//! putting it back at the end doesn't cover a crash, a kill or two runs at
-//! once.
+//! ddv.json in `$XDG_CONFIG_HOME/ost`, Qt's QML `Settings` files
+//! (calendar.ini and podcast.ini) in `$XDG_CONFIG_HOME/OST`, and the
+//! autostart entry in `$XDG_CONFIG_HOME/autostart`. A harness mode that
+//! changes a setting (the theme, a meeting control, the notification corner,
+//! calendar preferences, podcast badge state...) would change it for every
+//! profile on the PC and for whoever runs OST there next, and putting it
+//! back at the end doesn't cover a crash, a kill or two runs at once.
 //!
 //! So every harness run (`harness_guard::harness_flags`) starts here, in
 //! one place, before any thread: it gets a folder of its own
 //! (`OST_HARNESS_CONFIG`, in OST's runtime folder) that starts as a copy of
 //! the device's settings, and desktop.json (`OST_HARNESS_SETTINGS`),
-//! ddv.json and the autostart entry are read and written there. When the
-//! run ends, the device's own config files are compared with how they were
-//! at the start; any change is named (`HARNESS-CONFIG-CHANGED:`) and the run
-//! fails with [`CHANGED_STATUS`].
+//! ddv.json, calendar.ini, podcast.ini and the autostart entry are read and
+//! written there. When the run ends, the device's own config files are
+//! compared with how they were at the start; any change is named
+//! (`HARNESS-CONFIG-CHANGED:`) and the run fails with [`CHANGED_STATUS`].
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -26,8 +27,16 @@ use std::path::{Path, PathBuf};
 /// The exit status of a harness run that changed the device's config.
 pub const CHANGED_STATUS: i32 = 6;
 
-/// The device's settings files a run's folder starts with.
-const COPIED: &[&str] = &["desktop.json", "ddv.json"];
+/// The device's settings files a run's folder starts with: `(folder under
+/// $XDG_CONFIG_HOME, file name)`. `ost/` holds Rust's JSON files; `OST/`
+/// holds Qt's QML `Settings` files (`StandardPaths.AppConfigLocation`,
+/// TASK-1090).
+const COPIED: &[(&str, &str)] = &[
+    ("ost", "desktop.json"),
+    ("ost", "ddv.json"),
+    ("OST", "calendar.ini"),
+    ("OST", "podcast.ini"),
+];
 
 /// What a file under the device's config held at the start: its length
 /// and a hash of its bytes.
@@ -50,17 +59,19 @@ pub fn device_config_base() -> Option<PathBuf> {
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
 }
 
-/// What the check watches: OST's config folder and its autostart entry.
+/// What the check watches: OST's config folders (`ost` for desktop.json and
+/// ddv.json, `OST` for Qt's QML `Settings` files) and its autostart entry.
 fn watched(base: &Path) -> Vec<PathBuf> {
     vec![
         base.join("ost"),
+        base.join("OST"),
         base.join("autostart").join("ost-desktop.desktop"),
     ]
 }
 
 /// Every file under `paths` with its stamp. A watched path that is itself a
-/// link (`~/.config/ost` linked to a folder elsewhere) is followed; links
-/// further down are not, so a link can't make a cycle.
+/// link (`~/.config/ost` or `~/.config/OST` linked to a folder elsewhere) is
+/// followed; links further down are not, so a link can't make a cycle.
 pub fn snapshot(paths: &[PathBuf]) -> BTreeMap<PathBuf, Stamp> {
     let mut out = BTreeMap::new();
     let mut todo: Vec<(PathBuf, bool)> = paths.iter().map(|p| (p.clone(), true)).collect();
@@ -106,16 +117,17 @@ pub fn changes(before: &BTreeMap<PathBuf, Stamp>, now: &BTreeMap<PathBuf, Stamp>
 }
 
 /// Make the run's folder under `runtime` (a copy of the device's settings
-/// from `base/ost`) and take the snapshot. (A settings file the run was
-/// given, `OST_HARNESS_SETTINGS`, is kept by `isolate`; the folder is still
-/// made, for ddv.json and the autostart entry.)
+/// from `base/ost` and `base/OST`) and take the snapshot. (A settings file
+/// the run was given, `OST_HARNESS_SETTINGS`, is kept by `isolate`; the
+/// folder is still made, for ddv.json, calendar.ini, podcast.ini and the
+/// autostart entry.)
 pub fn prepare(base: &Path, runtime: &Path, tag: &str) -> std::io::Result<Isolation> {
     let watched = watched(base);
     let before = snapshot(&watched);
     let dir =
         teams_cli::private_files::private_dir(&runtime.join(format!("harness-config-{tag}")))?;
-    for name in COPIED {
-        if let Ok(bytes) = std::fs::read(base.join("ost").join(name)) {
+    for (folder, name) in COPIED {
+        if let Ok(bytes) = std::fs::read(base.join(folder).join(name)) {
             write_private(&dir.join(name), &bytes)?;
         }
     }
@@ -141,6 +153,25 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 pub fn own_path(name: &str) -> Option<PathBuf> {
     let dir = std::env::var_os("OST_HARNESS_CONFIG").filter(|v| !v.is_empty())?;
     Some(PathBuf::from(dir).join(name))
+}
+
+/// Where a QML `Settings` file (`name`: calendar.ini, podcast.ini) is kept in
+/// an isolated harness run, as the URL its `location` takes (TASK-1090); ""
+/// in any other process, whatever its environment holds: QML then uses Qt's
+/// `AppConfigLocation` (`~/.config/OST`).
+pub fn qml_settings_location(name: &str) -> cxx_qt_lib::QString {
+    location_for(
+        teams_cli::api::harness_guard::config_isolated(),
+        own_path(name),
+    )
+}
+
+/// [`qml_settings_location`] with its inputs given.
+fn location_for(isolated: bool, own: Option<PathBuf>) -> cxx_qt_lib::QString {
+    use cxx_qt_lib::{QString, QUrl};
+    own.filter(|_| isolated)
+        .map(|p| QUrl::from_local_file(&QString::from(&*p.to_string_lossy())).to_qstring())
+        .unwrap_or_default()
 }
 
 /// Set on another account's window that an isolated harness run starts (the
