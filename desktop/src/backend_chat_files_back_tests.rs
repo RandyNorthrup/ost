@@ -713,6 +713,8 @@ fn every_file_send_hands_a_failure_back() {
     // (Its post's fields and time with it: FilesWith::onto.)
     assert!(f.contains("with.onto(&mut back);"));
     assert!(f.contains("message.send(&client, files.clone(), &mut posted)"));
+    // Files that are gone are named, whatever else is said.
+    assert!(f.contains("message.with_gone_files(to, message.not_sent_words(to, said), &gone)"));
     // A changed file's upload isn't sent: its record only while current.
     assert!(f.contains("match current_upload(&v) {"));
     assert!(f.contains("files_may_have_gone(&e, posted)"));

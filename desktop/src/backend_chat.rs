@@ -17629,14 +17629,7 @@ impl qobject::ChatBackend {
                 }
                 let why = Some(&e).filter(|_| gone.is_empty());
                 let said = files_not_sent_text(to, reply, in_drafts, &names, maybe_sent, why);
-                let mut told = message.not_sent_words(to, said);
-                if !gone.is_empty() {
-                    let gone = file_line_names(&gone).join(", ");
-                    told = format!(
-                        "{told} {}",
-                        tr("No longer on this device: %1").replace("%1", &gone)
-                    );
-                }
+                let told = message.with_gone_files(to, message.not_sent_words(to, said), &gone);
                 core_status(QString::from(told.as_str()));
             });
         });
