@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@close-out-agent'
 created_date: '2026-12-23T14:06:00Z'
-updated_date: '2026-12-28T01:34:00Z'
+updated_date: '2026-12-28T02:18:00Z'
 labels:
   - compose
   - channels
@@ -63,4 +63,10 @@ What it does: such a post is sent once and never waits in the outbox. Other chan
 Known limits: a channel that a cross-post couldn't reach isn't named, with files or without. A post that comes back to a box where another post is being written keeps only the newer one's fields.
 
 About the drill with the cross-post's status lost: the note written before the run said that a_failure_at_each_step_says_whether_it_may_have_gone would fail at a 429, with "may have gone" where it hadn't. It fails at the 503 instead, the other way round: without a status OST takes every failure for "not gone", so a post that may have reached the channels would come back as if it hadn't. The 429 case reads the same with and without the status there; the lost 429 itself is caught by a_post_with_files_goes_once.
+
+Also for #3 (2026-12-28, after the review of #1219): a message kept for its channel's box has to be there when you come back, too.
+- A half-written post, or one that couldn't go while another chat was open, came back without its subject, headline, banner, reply setting and other channels when you came to its Posts channel from a chat or a Threads channel; the box's next save, 0.4 s later, took them out of the draft as well. From another Posts channel it was right. Cause: the box asked the open channel's layout, which still is the last chat's while the chat changes. Now the kept draft itself says what it is. Measured on main 2f6a9b293 with the real Conversation.qml on stand-in backends, not in a running OST.
+- A Threads channel's subject wasn't kept with the draft at all: one typed by hand, or back with a message that couldn't go, was gone after opening another chat. It is kept now, also after a restart.
+- 0.6.11 has the same condition and the same order of the chat and its layout in its code (since 0.6.4); read, not run there.
+- Tests: test_a_kept_post_comes_back_from_anywhere (the four ways, each a second after coming back) and test_a_threads_subject_is_kept_with_its_draft.
 <!-- SECTION:NOTES:END -->
