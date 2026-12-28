@@ -302,6 +302,26 @@ async fn a_setting_isnt_written_when_the_fresh_read_fails() {
     }
 }
 
+/// The chat list's Retry: the next reader asks again within the minute, and
+/// what was known of a property stays known till its answer.
+#[tokio::test]
+async fn a_retry_reads_the_properties_again() {
+    keep_in_this_test();
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let props = keep_properties(&server, json!({"readReceiptsEnabled": "false"}));
+    let receipts = || known(&client, "readReceiptsEnabled");
+    user_properties(&client).await.unwrap();
+    props.lock().unwrap()["readReceiptsEnabled"] = json!("true");
+    user_properties(&client).await.unwrap();
+    assert_eq!(asked(&server).len(), 1, "kept for the minute");
+    read_again();
+    assert_eq!(receipts().as_deref(), Some("false"));
+    user_properties(&client).await.unwrap();
+    assert_eq!(asked(&server).len(), 2, "asked again");
+    assert_eq!(receipts().as_deref(), Some("true"));
+}
+
 /// An account that never saved a property (404): its first order is the one
 /// shown, its first recent reaction goes before Teams' own list, and its
 /// first settings are saved.

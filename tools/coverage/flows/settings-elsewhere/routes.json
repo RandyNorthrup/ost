@@ -1,0 +1,48 @@
+[
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats",
+  "json": {
+   "conversations": [],
+   "_metadata": {}
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=msnp24Equivalent",
+  "json": {
+   "conversations": [],
+   "_metadata": {}
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties",
+  "json": {
+   "userPersonalSettings": "{\"chatSettings\":{\"mruChatHeaderCallOption\":\"VOICE_CALL\"}}"
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties",
+  "phase": "pinned",
+  "json": {
+   "userPersonalSettings": "{\"chatSettings\":{\"mruChatHeaderCallOption\":\"VOICE_CALL\"}}",
+   "favorites": "{\"48:notes\":1}"
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties",
+  "phase": "called",
+  "json": {
+   "userPersonalSettings": "{\"chatSettings\":{\"mruChatHeaderCallOption\":\"VIDEO_CALL\"}}",
+   "favorites": "{\"48:notes\":1}"
+  }
+ },
+ {
+  "method": "PUT",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties",
+  "json": {}
+ }
+]

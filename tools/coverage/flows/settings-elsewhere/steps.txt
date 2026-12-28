@@ -1,0 +1,15 @@
+# What another device changes within the minute the account's properties are
+# kept here (TASK-1371): Retry on the chat list reads them again, and a
+# setting changed here is saved beside the others as they are there now.
+timeout 90
+expect 40 chatList.chats.map(c => [c.id, c.favorite]) == [["48:notes",false]]
+# Your own chat is pinned there.
+phase pinned
+rc js chatBackend.retryChats()
+expect 20 chatList.chats.map(c => [c.id, c.favorite]) == [["48:notes",true]]
+# A video call is placed there, which Teams remembers for the header's call
+# button; here the previews in notifications are turned off.
+phase called
+rc js settingsBackend.changeSetting("prop", "userPersonalSettings", JSON.stringify({ toastSettings: { ShowPreviewInToasts: "Off" } }))
+expect 20 (s => [(s.toastSettings || {}).ShowPreviewInToasts, (s.chatSettings || {}).mruChatHeaderCallOption])((JSON.parse(settingsBackend.settingsJson || "{}").props || {}).userPersonalSettings || {}) == ["Off","VIDEO_CALL"]
+requests PUT https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties?name=userPersonalSettings == 1

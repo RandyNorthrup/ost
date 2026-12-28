@@ -17,7 +17,8 @@
 //! throttle, a server error or a failed connection isn't kept at all. A
 //! write made from what a property holds (the team order, the recent
 //! reactions, a setting changed in its JSON object) starts from a read of
-//! its own ([`change`], TASK-1371).
+//! its own ([`change`]), and the chat list's Retry reads them again
+//! ([`read_again`], TASK-1371).
 
 use super::client::{HttpError, TeamsClient};
 use anyhow::{Context, Result};
@@ -133,6 +134,20 @@ pub fn forget() {
         // (In tests, this test's server's alone.)
         let mine = scope();
         slots.retain(|key, _| !key.ends_with(&mine));
+    }
+}
+
+/// The next read asks the service again, whatever is kept (the chat list's
+/// Retry). What's known of each property ([`known`]) stays till its answer.
+pub fn read_again() {
+    let mine = scope();
+    let slots = SLOTS.lock().unwrap_or_else(|e| e.into_inner());
+    for (_, slot) in slots
+        .iter()
+        .flatten()
+        .filter(|(key, _)| key.ends_with(&mine))
+    {
+        slot.writes.fetch_add(1, Ordering::SeqCst);
     }
 }
 

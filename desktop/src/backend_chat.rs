@@ -9847,6 +9847,8 @@ impl qobject::ChatBackend {
     }
 
     pub fn retry_chats(self: Pin<&mut Self>) {
+        // (What's pinned too: not from the minute's kept answer, TASK-1371.)
+        api::user_props::read_again();
         self.reload_chats();
     }
 
