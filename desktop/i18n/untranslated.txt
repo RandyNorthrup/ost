@@ -217,6 +217,7 @@
 "Draft to %1"		DraftsView.qml:119	
 "Drag and drop files here or paste an image from your clipboard"		FeedbackWindow.qml:137	
 "Duplicate menu."		ClipEditOverlay.qml:322	
+"End date, %1"		MeetingForm.qml:5296	
 "Failed to save background: OST can't write to %1."		StyleMyRoomView.qml:179	
 "Failed to save background: the disk is full. Free up some space, then try again."		StyleMyRoomView.qml:178	
 "Earlier post"		ChannelPosts.qml:296	
