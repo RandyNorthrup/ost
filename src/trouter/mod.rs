@@ -1894,7 +1894,17 @@ async fn handle_call_event(json_str: &str, http: &reqwest::Client, skype_token: 
     }
     let video = call.has_video();
     println!("  Auto-answering call (video: {video})...");
-    match calling::incoming::answer(http, skype_token, call, video, true).await {
+    // On the heap: the listener's own future holds this one several times
+    // over (each socket's loop, joined or alone), and a debug build's stack
+    // has no room for that.
+    let answer = Box::pin(calling::incoming::answer(
+        http,
+        skype_token,
+        call,
+        video,
+        true,
+    ));
+    match answer.await {
         Ok(active) => {
             tokio::spawn(async move {
                 loop {
