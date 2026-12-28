@@ -967,3 +967,26 @@ fn a_message_back_without_its_apps_card_says_so() {
     assert!(b.contains("\"error\""), "{b}");
     assert!(!b.contains("core_status"), "{b}");
 }
+
+/// A link's app card goes to the box of the chat it was asked from: every
+/// answer names the link, that chat and the card, in the signal's order (all
+/// three are strings; ComposeBox.onAppLinkCardFetched, TASK-1068).
+#[test]
+fn a_links_card_is_answered_with_the_chat_it_was_asked_from() {
+    let src = include_str!("backend_chat.rs");
+    let flat = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let src = flat(src);
+    assert_eq!(
+        src.matches(".app_link_card_fetched(").count(),
+        src.matches(
+            ".app_link_card_fetched( QString::from(url.as_str()), \
+             QString::from(chat.as_str()), QString::from(json.as_str()), )"
+        )
+        .count(),
+    );
+    assert_eq!(src.matches(".app_link_card_fetched(").count(), 2);
+    assert!(src.contains(
+        "fn app_link_card_fetched( self: Pin<&mut ChatBackend>, \
+         url: QString, chat_id: QString, json: QString, );"
+    ));
+}

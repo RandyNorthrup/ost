@@ -571,8 +571,11 @@ Item {
         if (!root.authWindow) root.authWindow = Qt.createComponent("AppAuthWindow.qml")
         const w = root.authWindow.createObject(null, { url: u, validDomains: domains })
         lastAuthWindow = w
+        // (The link and chat it was opened for: the box may show another
+        // chat by the time you're signed in.)
+        const link = root.previewUrl, chat = root.chatId
         w.finished.connect((ok, result) => {
-            if (ok) Backends.chat.appLinkAction("requery", root.previewUrl, root.chatId, result)
+            if (ok) Backends.chat.appLinkAction("requery", link, chat, result)
             Qt.callLater(() => w.destroy())
         })
         w.show()
@@ -614,6 +617,7 @@ Item {
             const url = root.firstLink()
             if (url === root.previewUrl) return
             root.previewUrl = url
+            root.autoPopupNext = false
             // A file in SharePoint or OneDrive: Teams' file card, not a
             // link preview (TASK-0639).
             root.urlPreview = null
@@ -628,8 +632,10 @@ Item {
             if (url !== root.previewUrl || !json) return
             try { root.urlPreview = JSON.parse(json) } catch (e) {}
         }
-        function onAppLinkCardFetched(url, json) {
-            if (url !== root.previewUrl || !json || (root.appCard && root.appCard.fromApp)) return
+        // (Asked in another chat, by this box before a switch or by another
+        // window's: not this box's, the same link or not; TASK-1068.)
+        function onAppLinkCardFetched(url, chat, json) {
+            if (url !== root.previewUrl || chat !== root.chatId || !json || (root.appCard && root.appCard.fromApp)) return
             try { root.appCard = JSON.parse(json) } catch (e) {}
             // Teams (707715): after Show Preview installed the app, a
             // sign-in or setup answer opens the app's window by itself

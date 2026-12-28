@@ -1207,7 +1207,8 @@ pub mod qobject {
         /// A link's preview for compose as Teams makes it: the card of the
         /// app that unfurls the link (app_link_card_fetched), else Teams'
         /// URL preview (url_preview_fetched). `chat_id` is the
-        /// conversation the app is asked from.
+        /// conversation the app is asked from; its card comes back with it,
+        /// for that conversation's box alone (TASK-1068).
         #[qinvokable]
         fn fetch_link_preview(self: Pin<&mut ChatBackend>, url: &QString, chat_id: &QString);
         /// An app link card's permission card: "install" (Show Preview:
@@ -1430,7 +1431,12 @@ pub mod qobject {
         #[qsignal]
         fn url_preview_fetched(self: Pin<&mut ChatBackend>, url: QString, json: QString);
         #[qsignal]
-        fn app_link_card_fetched(self: Pin<&mut ChatBackend>, url: QString, json: QString);
+        fn app_link_card_fetched(
+            self: Pin<&mut ChatBackend>,
+            url: QString,
+            chat_id: QString,
+            json: QString,
+        );
 
     }
 
@@ -16031,6 +16037,7 @@ impl qobject::ChatBackend {
             let _ = qt.queue(move |mut this| {
                 this.as_mut().app_link_card_fetched(
                     QString::from(url.as_str()),
+                    QString::from(chat.as_str()),
                     QString::from(json.as_str()),
                 )
             });
@@ -16059,6 +16066,7 @@ impl qobject::ChatBackend {
                     let _ = qt.queue(move |mut this| {
                         this.as_mut().app_link_card_fetched(
                             QString::from(url.as_str()),
+                            QString::from(chat.as_str()),
                             QString::from(json.as_str()),
                         )
                     });
