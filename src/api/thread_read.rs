@@ -32,6 +32,7 @@ use anyhow::{Context, Result};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 /// A read's answer as the readers waiting on it get it.
 #[derive(Clone)]
@@ -242,6 +243,8 @@ struct KeptThread {
     stamp: String,
     /// When it was asked for ([`Kept::seq`]; 0: in an earlier run).
     asked: u64,
+    /// When it was read (None: in an earlier run).
+    read: Option<Instant>,
     /// How often pushes had been lost then ([`Kept::losses`]).
     losses: u64,
     /// A call goes on in it: its liveness entry runs out by itself, so it
@@ -492,6 +495,20 @@ fn kept_for_open(client: &TeamsClient, thread: &str) -> Option<Arc<serde_json::V
     })
 }
 
+/// When the `view` of `thread` that a reader was just given was read: a kept
+/// one then (None: in an earlier run), any other now.
+pub(super) fn read_at(
+    client: &TeamsClient,
+    thread: &str,
+    view: &Arc<serde_json::Value>,
+) -> Option<Instant> {
+    let key = key(client, &thread_url(client, thread));
+    with_kept(|k| match k.threads.get(&key) {
+        Some(t) if Arc::ptr_eq(&t.view, view) => t.read,
+        _ => Some(Instant::now()),
+    })
+}
+
 /// Whether a call goes on in `thread` by its liveness entries.
 fn has_live_call(thread: &serde_json::Value) -> bool {
     thread["properties"].as_object().is_some_and(|p| {
@@ -518,6 +535,7 @@ fn keep(client: &TeamsClient, thread: &str, a: Ask, view: &Arc<serde_json::Value
                 view: view.clone(),
                 stamp,
                 asked: a.seq,
+                read: Some(Instant::now()),
                 losses: a.losses,
                 live: has_live_call(view),
             },
@@ -547,6 +565,7 @@ pub fn restore(client: &TeamsClient, thread: &str, stamp: &str, view: serde_json
                 view: Arc::new(view),
                 stamp: stamp.to_string(),
                 asked: 0,
+                read: None,
                 losses,
                 live: false,
             },
@@ -962,6 +981,42 @@ mod tests {
     async fn topic(client: &TeamsClient, thread: &str) -> String {
         let v = thread_view(client, thread).await.unwrap();
         v["properties"]["topic"].as_str().unwrap().to_string()
+    }
+
+    /// A kept thread names the picture its chat had when it was read: no new
+    /// look at it (TASK-1087 draws a picture from a thread read moments ago),
+    /// and never in the place of a newer one.
+    #[tokio::test]
+    async fn a_kept_threads_picture_is_as_old_as_its_read() {
+        use crate::api::chat::picture_member_ids;
+        let _turn = OPENS.lock().await;
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let thread = "19:kept-picture-net0935@thread.v2";
+        let address = |picture: &str| format!("https://example.test/{picture}");
+        let with = |picture: &str| {
+            json!({ "members": [{ "id": "8:orgid:aaaa" }],
+                    "properties": { "picture": format!("URL@{}", address(picture)) } })
+        };
+        let now = || {
+            let picture = crate::api::thread_picture(thread).unwrap_or_default();
+            (server.requests_to(&url_of(thread)).len(), picture)
+        };
+        restore(&client, thread, "5/7", with("old"));
+        for before in ["old", "new"] {
+            // (As kept, whatever the open asks: nothing answers.)
+            server.on("GET", &url_of(thread), |_| Reply::hang_up());
+            begin_opening(thread, "5/7", true).ready();
+            let members = crate::api::thread_member_ids(&client, thread).await;
+            assert_eq!(members.unwrap(), ["8:orgid:aaaa"]);
+            opened(thread);
+            let (asked, picture) = now();
+            assert_eq!(picture, address(before), "opened as kept");
+            server.json("GET", &url_of(thread), 200, with("new"));
+            picture_member_ids(&client, thread).await.unwrap();
+            let reads = asked + usize::from(before == "old");
+            assert_eq!(now(), (reads, address("new")), "its picture drawn");
+        }
     }
 
     /// TASK-0935: an open takes the thread as it was read for an earlier one
