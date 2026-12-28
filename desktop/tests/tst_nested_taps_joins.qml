@@ -41,9 +41,11 @@ Item {
             const c = Qt.createComponent(Qt.resolvedUrl("../qml/CalendarView.qml"))
             compare(c.status, Component.Ready, c.errorString())
             // A Monday at 10:00 (the default work week shows it), the
-            // meeting started a minute before: joinable.
-            const mon = new Date(2026, 11, 28)
-            const at = new Date(2026, 11, 28, 10, 0)
+            // meeting started a minute before: joinable. A past one: in
+            // the real today's week the view scrolls to the real time,
+            // whatever `now` it's given (TASK-1363).
+            const mon = new Date(2026, 11, 14)
+            const at = new Date(2026, 11, 14, 10, 0)
             const ev = { id: "e1", subject: "Standup", organizer: "Ada", start_utc: new Date(at.getTime() - 60000).toISOString(),
                          end_utc: new Date(at.getTime() + 3600000).toISOString(), join_url: "https://teams.microsoft.com/l/meetup-join/x", is_online_meeting: true }
             top.cal = createTemporaryObject(c, top, { width: 1500, height: 900, start: mon, now: at, events: [ev] })
@@ -90,7 +92,7 @@ Item {
     Ost.ScheduledMeetingCard {
         id: scheduled
         x: 20; y: 20; width: 420
-        meeting: ({ title: "Design review", start: new Date(2026, 11, 28, 10, 0).toISOString() })
+        meeting: ({ title: "Design review", start: new Date(2026, 11, 14, 10, 0).toISOString() })
     }
 
     // A channel's Calendar tab, on a Monday with a meeting going on (at
@@ -100,8 +102,8 @@ Item {
         Ost.ChannelCalendarTab {
             width: 1400; height: 800
             teamId: "t1"; channelId: "19:general@thread.tacv2"
-            anchor: new Date(2026, 11, 28)
-            now: new Date(2026, 11, 28, 1, 0)
+            anchor: new Date(2026, 11, 14)
+            now: new Date(2026, 11, 14, 1, 0)
         }
     }
     TestCase {
@@ -117,7 +119,7 @@ Item {
         function test_join_on_a_channel_calendar_tile_joins_only() {
             const tab = createTemporaryObject(channelTabComponent, top)
             verify(tab)
-            tab.meetings = [{ id: "m1", title: "Sprint review", start: new Date(2026, 11, 28, 0, 59).toISOString(), end: new Date(2026, 11, 28, 2, 0).toISOString(),
+            tab.meetings = [{ id: "m1", title: "Sprint review", start: new Date(2026, 11, 14, 0, 59).toISOString(), end: new Date(2026, 11, 14, 2, 0).toISOString(),
                               join_url: "https://teams.microsoft.com/l/meetup-join/y" }]
             const joins = createTemporaryObject(anySpy, top, { target: tab, signalName: "joinMeeting" })
             const opens = createTemporaryObject(anySpy, top, { target: tab, signalName: "openMeeting" })

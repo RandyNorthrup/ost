@@ -230,10 +230,12 @@ Item {
         }
 
         function test_calls_view_more_and_call_do_not_open_details_without_hover() {
+            // (Two days ago: from the eighth day on its row says the date,
+            // in the account's format, which this test hasn't, TASK-1363.)
             const cv = createTemporaryObject(callsViewComp, top, {
                 calls: [{
                     message_id: "call1", peer_mri: "8:orgid:ann", peer_name: "Ann Lee",
-                    direction: "missed", is_group: false, start_time: "2026-12-20T10:00:00Z", duration: 0, unread: true
+                    direction: "missed", is_group: false, start_time: new Date(Date.now() - 2 * 86400000).toISOString(), duration: 0, unread: true
                 }]
             })
             verify(cv)
