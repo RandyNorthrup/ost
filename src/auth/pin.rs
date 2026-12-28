@@ -20,8 +20,13 @@
 //! The command line tool and the terminal UI record nothing, so nothing is
 //! refused there. A sign-in itself is never refused: it takes its tokens
 //! from its own code, not from the sign-in stored.
+//!
+//! A silent renewal isn't a sign-in: nobody chose an account. It is for the
+//! one account it renews ([`Renewed`]), and an answer for another is refused
+//! before anything of it is stored ([`crate::auth::oauth::begin_renewal`]).
 
 use crate::config::Config;
+use crate::identity::AccountIdentity;
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// What the window's first load recorded.
@@ -50,21 +55,40 @@ impl Loaded {
 /// None before anything was loaded.
 type Shown = Option<Loaded>;
 
-static SHOWN_FOR: Mutex<Shown> = Mutex::new(None);
+/// The accounts this process knows of besides the one stored.
+struct Known {
+    shown: Shown,
+    /// The one whose sign-in ended last because its refresh token was
+    /// refused, until the next sign-in or a sign-out ([`ended`]).
+    ended: Option<Renewed>,
+}
+
+impl Known {
+    const NOBODY: Known = Known {
+        shown: None,
+        ended: None,
+    };
+}
+
+static KNOWN: Mutex<Known> = Mutex::new(Known::NOBODY);
 
 #[cfg(any(test, feature = "test-support"))]
 thread_local! {
     /// The record of a test thread with a sign-in of its own: tests sign
     /// different accounts in on many threads at once.
-    static SHOWN_HERE: std::cell::RefCell<Shown> = const { std::cell::RefCell::new(None) };
+    static KNOWN_HERE: std::cell::RefCell<Known> = const { std::cell::RefCell::new(Known::NOBODY) };
+}
+
+fn with_known<T>(f: impl FnOnce(&mut Known) -> T) -> T {
+    #[cfg(any(test, feature = "test-support"))]
+    if crate::config::test_config::isolated() {
+        return KNOWN_HERE.with(|k| f(&mut k.borrow_mut()));
+    }
+    f(&mut KNOWN.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
 fn with_shown<T>(f: impl FnOnce(&mut Shown) -> T) -> T {
-    #[cfg(any(test, feature = "test-support"))]
-    if crate::config::test_config::isolated() {
-        return SHOWN_HERE.with(|s| f(&mut s.borrow_mut()));
-    }
-    f(&mut SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()))
+    with_known(|k| f(&mut k.shown))
 }
 
 fn normal(oid: Option<&str>) -> Option<String> {
@@ -151,18 +175,85 @@ pub(crate) fn checked(config: Arc<Config>) -> Result<Arc<Config>, AnotherAccount
     Err(AnotherAccount)
 }
 
+/// The account a silent renewal is for: whom it asks Microsoft for, and
+/// whom an answer must be of. (No Debug: it names a person.)
+#[derive(Clone)]
+pub(crate) struct Renewed {
+    /// Its object ID (lower case).
+    oid: String,
+    /// Its tenant (lower case), when known; a personal account has none.
+    tenant: Option<String>,
+    /// Its sign-in name, when known: the sign-in's `login_hint`.
+    pub(crate) upn: Option<String>,
+}
+
+impl Renewed {
+    /// `config`'s account; None when it can't be told.
+    fn of(config: &Config) -> Option<Self> {
+        Some(Self {
+            oid: normal(config.object_id().as_deref())?,
+            tenant: normal(config.tenant_id().as_deref()),
+            upn: config.user_principal_name(),
+        })
+    }
+
+    /// Whether `now` is surely another account: another object ID, or the
+    /// same one in another tenant. Not when it isn't known.
+    pub(crate) fn another(&self, now: Option<&AccountIdentity>) -> bool {
+        let Some(oid) = now.and_then(|n| normal(Some(&n.object_id))) else {
+            return false;
+        };
+        let tenant = normal(now.and_then(|n| n.tenant_id.as_deref()));
+        oid != self.oid || matches!((&self.tenant, &tenant), (Some(was), Some(now)) if was != now)
+    }
+}
+
+/// `config`'s sign-in ends because its refresh token was refused. Its
+/// identity goes with its tokens, and a silent renewal follows
+/// ([`renewed`]). An end of nothing stored keeps the one before.
+pub(crate) fn ended(config: &Config) {
+    if let Some(account) = Renewed::of(config) {
+        with_known(|k| k.ended = Some(account));
+    }
+}
+
+/// A sign-in was stored, or the user signed out: nobody is waiting for a
+/// renewal of what ended before.
+pub(crate) fn forget_ended() {
+    with_known(|k| k.ended = None);
+}
+
+/// Whom a silent renewal is for now: the account `stored`; with none, the
+/// one whose refresh token was just refused; else the window's, of which
+/// only the object ID is known. None when none of them can be told.
+pub(crate) fn renewed(stored: &Config) -> Option<Renewed> {
+    Renewed::of(stored).or_else(|| {
+        with_known(|k| {
+            let window = || {
+                let oid = k.shown.as_ref()?.oid.clone()?;
+                Some(Renewed {
+                    oid,
+                    tenant: None,
+                    upn: None,
+                })
+            };
+            k.ended.clone().or_else(window)
+        })
+    })
+}
+
 /// Tests: nothing loaded yet.
 #[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(ost_coverage, coverage(off))]
 pub fn forget_for_tests() {
-    with_shown(|shown| *shown = None);
+    with_known(|k| *k = Known::NOBODY);
 }
 
 /// Tests: the record of this thread goes with its test sign-in.
 #[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) fn forget_this_threads() {
-    SHOWN_HERE.with(|s| *s.borrow_mut() = None);
+    KNOWN_HERE.with(|k| *k.borrow_mut() = Known::NOBODY);
 }
 
 #[cfg(test)]

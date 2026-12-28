@@ -12,6 +12,7 @@ use super::aad::{AadClient, DeviceCode, TokenSet};
 use super::skype::{AuthzKind, exchange_skype_token};
 use super::{AuthConfig, TokenStore};
 use crate::config::Config;
+use crate::identity::AccountIdentity;
 
 /// Audience scopes, each paired with `offline_access` so a refresh token is kept.
 const SKYPE_SCOPE: &str = "https://api.spaces.skype.com/.default offline_access";
@@ -1146,6 +1147,19 @@ pub(crate) fn browser_session_of(config: &Config) -> Option<bool> {
     }
 }
 
+/// A silent renewal of the stored browser sign-in (`prompt=none`), for its
+/// own account only: [`finish_browser_sign_in`] refuses an answer for
+/// another. Also right after its refresh token was refused, when nothing of
+/// it is stored any more ([`super::pin::renewed`]). None for a sign-in that
+/// doesn't renew in a browser, and beside another account's than the
+/// window's, for which OST restarts.
+pub fn begin_renewal() -> Option<super::spa::BrowserSignIn> {
+    let config = Config::of_window().ok()?;
+    let personal = browser_session_of(&config)?;
+    let account = super::pin::renewed(&config);
+    Some(super::spa::BrowserSignIn::renewal(account, personal))
+}
+
 /// Whether the stored sign-in is a personal account's (in OST's web view
 /// or with `teams-cli login --personal`).
 pub fn personal_session() -> bool {
@@ -1241,6 +1255,8 @@ pub async fn finish_browser_sign_in(
         )
         .await
         .context("Failed to redeem the sign-in")?;
+    // (Before any other request with its tokens, and before the store.)
+    pending.answered_for(AccountIdentity::from_work_token(&tokens.access_token).as_ref())?;
     store_sign_in(&client, &tokens, Some(super::TEAMS_WEB_FLOW)).await
 }
 
@@ -1268,6 +1284,9 @@ async fn finish_personal_sign_in(
         )
         .await
         .context("Failed to redeem the sign-in")?;
+    let id_token = tokens.id_token.as_deref();
+    let now = id_token.and_then(AccountIdentity::from_personal_id_token);
+    pending.answered_for(now.as_ref())?;
     store_personal_sign_in(&client, tokens, super::TEAMS_LIVE_FLOW).await
 }
 
@@ -1285,7 +1304,7 @@ async fn store_personal_sign_in(
     let identity = tokens
         .id_token
         .as_deref()
-        .and_then(crate::identity::AccountIdentity::from_personal_id_token)
+        .and_then(AccountIdentity::from_personal_id_token)
         .context("The sign-in didn't name a personal Microsoft account")?;
     let mut config = Config::load()?;
     drop_earlier_sign_in(&mut config);
@@ -1338,6 +1357,7 @@ fn commit_sign_in(config: &Config) -> Result<()> {
     let saved = save_sign_in(&SESSION, config);
     forget_session_tokens();
     if saved.is_ok() {
+        super::pin::forget_ended();
         REFRESHING.renewed();
     }
     saved
@@ -1671,7 +1691,12 @@ fn drop_refused_tokens() -> Result<()> {
 /// names kept for the next start are set aside for the same account's
 /// sign-in within 15 minutes (TASK-0886, `kept_aside`).
 fn end_stored_sign_in() -> Result<()> {
-    let mri = Config::load().ok().and_then(|c| c.self_mri());
+    let ending = Config::load().ok();
+    // (Its silent renewal is for this account: TASK-1205.)
+    if let Some(account) = &ending {
+        super::pin::ended(account);
+    }
+    let mri = ending.and_then(|c| c.self_mri());
     let cleared = clear_tokens();
     super::kept_aside::set_aside(mri.as_deref());
     cleared
@@ -1692,6 +1717,7 @@ fn clear_tokens() -> Result<()> {
 /// then forget every token kept from it, also when the save failed.
 fn clear_stored_sign_in() -> Result<()> {
     let cleared = clear_tokens();
+    super::pin::forget_ended();
     // What the desktop keeps of the account for its next start (the chat
     // list and group chats' names) goes with the sign-in, from the CLI's
     // logout too.

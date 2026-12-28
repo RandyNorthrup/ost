@@ -18,11 +18,11 @@ pub mod token_hosts;
 pub mod tokens;
 
 pub use oauth::{
-    DeviceSignInFailure, PendingSignIn, begin_personal_sign_in, begin_sign_in, brokered_token,
-    brokered_tokens, browser_renewal_due, browser_renewal_due_within, browser_session,
-    browser_sign_in, device_sign_in_failure, drop_refused_sign_in, finish_browser_sign_in,
-    finish_sign_in, has_credentials, login, logout, personal_session, renewal_saved,
-    save_in_session, session, sign_in, sign_out, status, take_sign_in_refused,
+    DeviceSignInFailure, PendingSignIn, begin_personal_sign_in, begin_renewal, begin_sign_in,
+    brokered_token, brokered_tokens, browser_renewal_due, browser_renewal_due_within,
+    browser_session, browser_sign_in, device_sign_in_failure, drop_refused_sign_in,
+    finish_browser_sign_in, finish_sign_in, has_credentials, login, logout, personal_session,
+    renewal_saved, save_in_session, session, sign_in, sign_out, status, take_sign_in_refused,
 };
 pub use tokens::{StoredToken, TokenStore};
 
