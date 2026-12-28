@@ -16,6 +16,11 @@
 //! only when the message has no text: Teams puts a label before any text,
 //! which OST doesn't follow until it is measured live.
 //!
+//! The in-call chat bubble has its own function (calling-app
+//! `onChatServiceEvent`): the text first, then "Sent a file", "🎙 Audio
+//! message" or "📍 Location" for a message with none, and no bubble for
+//! anything else ([`bubble_words`]).
+//!
 //! Teams' string ids are computed: `k` + base 36 of the 131-polynomial
 //! hash mod 2^40 of "namespace:readable_id" (async-entry module 709638);
 //! e.g. toastNotifications:toast_messaging_sent_an_image → kahnxyft0.
@@ -145,6 +150,19 @@ pub fn toast_words(kind: &Kind) -> Words {
             "Message has no preview",
             "toastNotifications:kcqeg7ug",
         )),
+    }
+}
+
+/// Teams' words in the call's chat bubble for a message with no text: a
+/// file, a voice message and a location have some; a picture, a video, a
+/// card or an empty message gets no bubble (empty here).
+pub fn bubble_words(kind: &Kind) -> String {
+    use crate::i18n::tr_id;
+    match kind {
+        Kind::File => tr_id("Sent a file", "messaging:k8dmr6j2d"),
+        Kind::Voice => tr_id("🎙 Audio message", "messaging:k71ajif3e"),
+        Kind::Location => tr_id("📍 Location", "messaging:k9murfeyx"),
+        Kind::Picture | Kind::Video | Kind::Gif | Kind::BotCard(_) | Kind::Nothing => String::new(),
     }
 }
 

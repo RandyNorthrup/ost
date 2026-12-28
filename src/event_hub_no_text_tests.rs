@@ -40,6 +40,36 @@ fn a_picture_without_text_carries_teams_words() {
     assert_eq!((m.text.as_str(), m.label), ("look", false));
 }
 
+/// The call's chat bubble has Teams' own words for it: a file, a voice
+/// message and a location have a name, a picture, a video and an empty
+/// message get no bubble (calling-app `onChatServiceEvent`).
+#[test]
+fn the_bubble_names_a_file_and_is_silent_for_a_picture() {
+    let files = serde_json::json!({ "files": "[{\"itemid\":\"1\",\"fileName\":\"Report.docx\"}]" });
+    let voice = serde_json::json!({ "cards": "[{\"contentType\":\"application/vnd.microsoft.card.audio\"}]" });
+    let place =
+        serde_json::json!({ "cards": "[{\"cardClientId\":\"bfb101ece45946be988be560a74322f2\"}]" });
+    let none = serde_json::json!({});
+    let edited = serde_json::json!({ "edittime": "1798190000500" });
+    let gif = r#"<p><img src="https://media1.giphy.com/media/a/giphy.gif"></p>"#;
+    for (content, properties, words) in [
+        ("", &files, "Sent a file"),
+        ("", &voice, "🎙 Audio message"),
+        ("", &place, "📍 Location"),
+        ("<p>look</p>", &files, "look"),
+        (gif, &none, "📷 GIF"),
+        (PICTURE_IN_P, &none, ""),
+        ("<p><video src=\"x\"></video></p>", &none, ""),
+        ("<p>&nbsp;</p>", &none, ""),
+        ("<p>&nbsp;</p>", &edited, ""),
+    ] {
+        let m = one(serde_json::json!({
+            "messagetype": "RichText/Html", "content": content, "properties": properties,
+        }));
+        assert_eq!(m.bubble, words, "{content} {properties}");
+    }
+}
+
 #[test]
 fn an_empty_message_has_no_preview() {
     let m = one(serde_json::json!({ "messagetype": "RichText/Html", "content": "<p>&nbsp;</p>" }));

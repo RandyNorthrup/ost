@@ -7184,14 +7184,14 @@ impl qobject::ChatBackend {
             .as_deref()
             .is_some_and(|me| me.eq_ignore_ascii_case(&m.sender_mri))
             || (!m.sender_name.is_empty() && m.sender_name == core_user_name());
-        if mine || m.text.trim().is_empty() {
+        if mine || m.bubble.is_empty() {
             return;
         }
-        // Teams previews the first 200 characters.
-        let text: String = m.text.chars().take(200).collect();
-        // As the meeting allows (TASK-0642).
+        // As the meeting allows (TASK-0642); before the cut, which could
+        // leave half a name.
         let (mri, name, text) =
-            identity_mask::person_in_chat(&thread, &m.sender_mri, &m.sender_name, &text);
+            identity_mask::person_in_chat(&thread, &m.sender_mri, &m.sender_name, &m.bubble);
+        let text = bubble_preview(&text);
         self.chat_bubble(
             // identity_mask: person_in_chat above
             QString::from(mri.as_str()),

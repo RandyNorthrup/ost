@@ -8731,6 +8731,16 @@ fn banner_preview(previews: bool, label: bool, text: &str) -> String {
     }
 }
 
+/// The call's chat bubble shows up to 200 characters, a longer message its
+/// first 199 and "…" (Teams' `chatBubblePreviewLength`).
+fn bubble_preview(text: &str) -> String {
+    const LONGEST: usize = 200;
+    if text.chars().count() <= LONGEST {
+        return text.to_string();
+    }
+    text.chars().take(LONGEST - 1).chain(['…']).collect()
+}
+
 /// Settings ▸ Notifications and activity as OST honours them: the synced
 /// ones from userPersonalSettings (toastSettings / soundsSettings, Teams'
 /// defaults where unsaved) and this device's own.
@@ -22219,7 +22229,7 @@ mod toast_tests {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::{
-        PhotoFetched, PictureNotKept, banner_preview, camera_blocked_text_for,
+        PhotoFetched, PictureNotKept, banner_preview, bubble_preview, camera_blocked_text_for,
         camera_privacy_place, channel_keeps_tombstones, chat_muted, is_post_thread,
         listed_chat_name, name_lookup_asked, os_settings_command_in, person_mri, photo_by_id_in,
         photo_checked_age, photo_from_disk_in, photo_fs, photo_store_lock, photo_target, photo_tmp,
@@ -22326,6 +22336,14 @@ mod tests {
             banner_preview(false, false, "Message has no preview"),
             "Message preview hidden"
         );
+    }
+
+    #[test]
+    fn the_bubble_cuts_a_long_message_as_teams_does() {
+        let whole = "ä".repeat(200);
+        assert_eq!(bubble_preview(&whole), whole);
+        let cut = bubble_preview(&"ä".repeat(201));
+        assert_eq!(cut, format!("{}…", "ä".repeat(199)));
     }
 
     #[test]

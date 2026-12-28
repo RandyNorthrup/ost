@@ -862,14 +862,17 @@ pub struct PushedMessage {
     pub sender_name: String,
     /// Sender MRI, e.g. `8:orgid:<oid>`.
     pub sender_mri: String,
-    /// Plain text of the message; for a message with no text of its own,
-    /// Teams' toast words for it ("Sent an image", "Message has no
-    /// preview", …: api::no_text, TASK-1140). Only banners and the call's
-    /// chat bubble read it; it is never stored, quoted or sent on.
+    /// The banner's words: the plain text of the message; for one with no
+    /// text of its own, Teams' toast words for it ("Sent an image", "Message
+    /// has no preview", …: api::no_text, TASK-1140). Only the banner reads
+    /// it; it is never stored, quoted or sent on.
     pub text: String,
     /// `text` is a label Teams keeps with message previews off (a file, a
     /// picture, a voice message, a location, a video).
     pub label: bool,
+    /// The words of the call's chat bubble, which Teams makes in a function
+    /// of its own (api::no_text's `bubble_words`); empty: no bubble.
+    pub bubble: String,
     /// Who the message @mentions (MRIs, lowercase).
     pub mentions: Vec<String>,
     /// Sent as Urgent (`properties.importance`): Teams lets it through Do
@@ -975,10 +978,26 @@ fn message_events_in(events: &[Value]) -> Vec<PushedMessage> {
                     )
                 })
                 .flatten();
+            // (An edit that leaves no words says nothing.)
+            let own_text = if edited && wordless {
+                String::new()
+            } else {
+                crate::api::preview_text::preview_text(&content)
+            };
+            let bubble = if own_text.is_empty() && !edited {
+                crate::api::no_text::bubble_words(&crate::api::no_text::kind(
+                    kind,
+                    &content,
+                    r.get("properties"),
+                    &sender_mri,
+                ))
+            } else {
+                own_text.clone()
+            };
             let (text, label) = match words {
                 Some(w) => (w.text, w.label),
                 None if wordless => (String::new(), false),
-                None => (crate::api::preview_text::preview_text(&content), false),
+                None => (own_text, false),
             };
             let sender_name = r
                 .get("imdisplayname")
@@ -1001,6 +1020,7 @@ fn message_events_in(events: &[Value]) -> Vec<PushedMessage> {
                 sender_mri,
                 text,
                 label,
+                bubble,
                 mentions,
                 urgent,
                 message_id,
