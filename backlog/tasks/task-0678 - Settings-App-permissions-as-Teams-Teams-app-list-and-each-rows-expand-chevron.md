@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-11T23:56:00Z'
-updated_date: '2026-12-28T04:34:00Z'
+updated_date: '2026-12-28T09:41:00Z'
 labels:
   - parity
   - desktop
@@ -42,4 +42,6 @@ Task state (2026-12-26, calendar agent): no criterion is met on main. The work i
 2026-12-26 (calendar agent): the branch is now on the fork as parked/task-0678-app-permissions at 2ddbfa60ce4c711f15b9e2dc41ed77f5ca768230, exactly as it was, not rebased. It stays parked: the work is real and what's missing is in the notes above.
 
 2026-12-28 (calendar agent): taken up again on main of the day; the parked branch's rule and rows are in it, checked against Teams 26334's own code (the worker's installedAppsPermissions resolver and the settings app's page). New against the notes above: only the teams your list shows count (a hidden team's isFavorite is false), a team's app without a definition in its teams' answer isn't looked up, each app is a panel of its own (several stay open), a preapproved app says so until each permission has a choice of your own, a switch is named by its title and subtitle, and an app without a picture has the Apps icon. TASK-0297's commit had dropped the line that hides On and Off from three switches: these, the diagnostic data viewer's and those of Follow-ups' days, where the word lay on the text beside it; all three have it again. Expanded and collapsed are said in the button's name, as in the chat list: Qt's Accessible has no aria-expanded. Teams also puts the focus on the page's Learn more link when the page opens; that isn't taken over, the list of pages keeps it. Open: #3, the side by side (slot on testpc2, 2026-12-30), and with it #1's reading of the two lists. Tests: desktop/tests/tst_settings_app_permissions.qml and app_details' own.
+
+Built so far (#1244, on main since 2026-12-28): #1's list as Teams' resolver chooses it and #2's rows with their chevron. Open: #3, the side by side with Teams desktop, and with it the ticks for #1 and #2 (slot on testpc2, 2026-12-30). The branch parked/task-0678-app-permissions named above is gone; its work is in #1244.
 <!-- SECTION:NOTES:END -->
