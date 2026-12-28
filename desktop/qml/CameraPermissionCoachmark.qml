@@ -92,7 +92,7 @@ QC.Popup {
             }
             contentItem: Text {
                 id: openLabel
-                text: qsTr("Open privacy settings")
+                text: qsTr("Open privacy settings", "calling:k7i01ka16")
                 horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                 font.family: cm.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
                 color: cm.th.onFill(openFill, cm.th.text)

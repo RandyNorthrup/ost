@@ -69,7 +69,7 @@ Item {
         else if (op === "meetLink") {
             if (error || !r.joinUrl) { toast(qsTr("Couldn't create a meeting link. Try again.")); return }
             copy(r.joinUrl)
-            toast(qsTr("Link copied to clipboard"))
+            toast(qsTr("Link copied to clipboard", "virtualConsumerEvents:k4n2phzbb"))
             reloadTimer.restart()
         }
     }
@@ -80,7 +80,7 @@ Item {
     property string lastCopied: ""
     /// A link card's Join and Share link, as its buttons do.
     function joinCard(i) { const l = links[i]; if (l) joinLink(l.join_url, l.title) }
-    function shareCard(i) { const l = links[i]; if (l) { copy(l.join_url); toast(qsTr("Link copied to clipboard")) } }
+    function shareCard(i) { const l = links[i]; if (l) { copy(l.join_url); toast(qsTr("Link copied to clipboard", "virtualConsumerEvents:k4n2phzbb")) } }
     TextEdit { id: clip; visible: false }
     function created(iso) {
         const t = new Date(iso)
@@ -272,7 +272,7 @@ Item {
                                         TapHandler {
                                             onTapped: {
                                                 if (cardButton.index === 0) root.joinLink(card.modelData.join_url, card.modelData.title)
-                                                else { root.copy(card.modelData.join_url); root.toast(qsTr("Link copied to clipboard")) }
+                                                else { root.copy(card.modelData.join_url); root.toast(qsTr("Link copied to clipboard", "virtualConsumerEvents:k4n2phzbb")) }
                                             }
                                         }
                                         Accessible.role: Accessible.Button
@@ -428,8 +428,8 @@ Item {
         id: blockAsk
         property string mri: ""
         dialogWidth: 600
-        title: qsTr("Block this person?")
-        body: qsTr("When you block someone, they can't see your status and you won't receive any Teams communications from them. They'll still be able to see your messages in group chats.") + "\n\n" + qsTr("To delete this person, go to Settings > People > Blocked users.")
+        title: qsTr("Block this person?", "messaging:kqqwsvf0")
+        body: qsTr("When you block someone, they can't see your status and you won't receive any Teams communications from them. They'll still be able to see your messages in group chats.", "virtualConsumerEvents:kbjokgy5h") + "\n\n" + qsTr("To delete this person, go to Settings > People > Blocked users.", "virtualConsumerEvents:k197n69l5")
         confirmText: qsTr("Block")
         onConfirmed: if (mri) root.blockPerson(mri)
     }

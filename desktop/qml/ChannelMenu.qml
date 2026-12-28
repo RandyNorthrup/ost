@@ -130,7 +130,7 @@ Item {
          { key: "workflows", label: qsTr("Workflows"), icon: "workflows-20" },
          !root.fromHierarchy ? { key: "goTeam", label: qsTr("Go to team"), icon: "people-team-20", enabled: root.teamMember } : null],
         root.ownedChannel && !root.threads || root.canDelete || root.canLeave ? [{ separator: true }] : [],
-        root.canLeave ? [{ key: "leave", label: qsTr("Leave channel"), icon: "person-arrow-left-20" }] : [],
+        root.canLeave ? [{ key: "leave", label: qsTr("Leave channel", "teamsAndChannels:ka1wnkiw7"), icon: "person-arrow-left-20" }] : [],
         root.ownedChannel && !root.threads ? [{ key: "archive", label: qsTr("Archive channel"), icon: "archive-20" }] : [],
         root.canDelete ? [{ key: "delete", label: qsTr("Delete channel"), icon: "delete-20" }] : []
     ).filter(i => i !== null)
@@ -229,7 +229,7 @@ Item {
          { key: "email", label: qsTr("Get email address"), icon: "mail-20" },
          { key: "workflows", label: qsTr("Workflows"), icon: "workflows-20" }],
         root.channelAdmin && root.channel.general !== true || root.canDelete || root.canLeave ? [{ separator: true }] : [],
-        root.canLeave ? [{ key: "leave", label: qsTr("Leave channel"), icon: "person-arrow-left-20" }] : [],
+        root.canLeave ? [{ key: "leave", label: qsTr("Leave channel", "teamsAndChannels:ka1wnkiw7"), icon: "person-arrow-left-20" }] : [],
         root.channelAdmin && root.channel.general !== true && !root.threads ? [{ key: "archive", label: qsTr("Archive channel"), icon: "archive-20" }] : [],
         root.canDelete ? [{ key: "delete", label: qsTr("Delete channel"), icon: "delete-20" }] : []
     ).filter(i => i !== null)
@@ -604,7 +604,7 @@ Item {
         /// Its own Leave is on its way (only then is a failure its to show).
         property bool leaving: false
         titleText: failed ? "" : lastOwner ? qsTr("Last owner cannot leave") : qsTr("Leave \"%1\" channel").arg(channel.name || "")
-        actionText: failed ? qsTr("Try again") : qsTr("Leave channel")
+        actionText: failed ? qsTr("Try again") : qsTr("Leave channel", "teamsAndChannels:k2ys3v6m8")
         actionShown: !lastOwner
         cancelText: lastOwner ? qsTr("OK") : qsTr("Cancel")
         function startFailed(c) { channel = c; lastOwner = false; failed = true; open() }

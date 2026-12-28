@@ -1834,7 +1834,7 @@ Rectangle {
             HoverHandler { id: clh; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { filterField.text = ""; filterField.forceActiveFocus() } }
             Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Clear filter text")
+            Accessible.name: qsTr("Clear filter text", "simpleCollab:kaml9yg1b")
         }
     }
 
@@ -2881,7 +2881,7 @@ Rectangle {
             visible: previewText.visible && (row.chat.sms === true || row.chat.external === true)
             x: previewText.x + previewText.width + (previewText.text ? 4 : 0); y: 26
             textFormat: Text.PlainText
-            text: row.chat.sms === true ? qsTr("(SMS)") : qsTr("(External)")
+            text: row.chat.sms === true ? qsTr("(SMS)") : qsTr("(External)", "messaging:k2zs4t471")
             font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
             font.weight: row.unread ? Font.DemiBold : Font.Normal
             color: root.th.onFill(hcFill2, row.unread ? root.th.text : root.th.textSecondary)
@@ -3835,9 +3835,9 @@ Rectangle {
             TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: sh.seeReadRequested(seeReadButton) }
             ToolTip.visible: srbHover.hovered
             ToolTip.delay: 600
-            ToolTip.text: qsTr("See read")
+            ToolTip.text: qsTr("See read", "simpleCollab:k1ivbwsd0")
             Accessible.role: Accessible.Button
-            Accessible.name: qsTr("See read")
+            Accessible.name: qsTr("See read", "simpleCollab:k3r2dzysl")
         }
         Rectangle {
             id: hcFill4

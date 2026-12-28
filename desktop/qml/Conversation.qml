@@ -668,7 +668,7 @@ Rectangle {
     // TASK-0484.)
     readonly property var builtInTabLabels: ({ Conversation: qsTr("Conversation"), Posts: qsTr("Posts"), Shared: qsTr("Shared"), Chat: qsTr("Chat"), Notes: qsTr("Notes"),
                   Recap: qsTr("Recap"), Storyline: qsTr("Storyline"), Attendance: qsTr("Attendance"), "Breakout Rooms": qsTr("Breakout Rooms"),
-                  "Q&A": qsTr("Q&A"), "Meeting Whiteboard": qsTr("Meeting Whiteboard"), Files: qsTr("Files"), Photos: qsTr("Photos") })
+                  "Q&A": qsTr("Q&A"), "Meeting Whiteboard": qsTr("Meeting Whiteboard"), Files: qsTr("Files"), Photos: qsTr("Photos", "extensibility:k2xihtnxr") })
     function tabLabelOf(name) { const i = tabNames.indexOf(name); return i >= 0 ? tabLabel(i) : name }
     readonly property var tabNames: isChannel ? (channelTabs.length ? channelTabs.map((t, i) => i === 0 && threadsLayout ? "Conversation" : t.name) : [threadsLayout ? "Conversation" : "Posts", "Shared"])
         // Teams (worker Ct): Storyline only in 1:1 chats (and your own
@@ -2477,7 +2477,7 @@ Rectangle {
             }
             HoverHandler { id: picHover; enabled: parent.canChangePicture; cursorShape: Qt.PointingHandCursor }
             TapHandler { enabled: parent.canChangePicture; onTapped: groupPictureDialog.start(root.chatId, root.chatName) }
-            ToolTip.visible: canChangePicture && picHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Change profile picture")
+            ToolTip.visible: canChangePicture && picHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Change profile picture", "people:kcc1wsqr8")
             // (An F6 stop: named and given a role, TASK-1109.)
             Accessible.role: opensProfile || canChangePicture ? Accessible.Button : Accessible.Graphic
             Accessible.name: qsTr("Profile picture of %1.").arg(root.chatName)

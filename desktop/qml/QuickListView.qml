@@ -418,8 +418,8 @@ Rectangle {
                                 // (Teams desktop 26304, OST Test 2, 2026-11-27:
                                 // with icons; Save or Unsave this message as
                                 // the message is; Open in new window last.)
-                                remMenu.items = [{ key: "edit", label: qsTr("Edit reminder"), icon: "edit-20", submenu: presets.submenu(t, false) },
-                                                 { key: "remove", label: qsTr("Remove reminder"), icon: "delete-20" },
+                                remMenu.items = [{ key: "edit", label: qsTr("Edit reminder", "activity:k6iw3261p"), icon: "edit-20", submenu: presets.submenu(t, false) },
+                                                 { key: "remove", label: qsTr("Remove reminder", "activity:kbx9m23e6"), icon: "delete-20" },
                                                  row.modelData.saved
                                                      ? { key: "unsave", label: qsTr("Unsave this message"), icon: "bookmark-20" }
                                                      : { key: "save", label: qsTr("Save this message"), icon: "bookmark-20" },

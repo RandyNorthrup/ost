@@ -168,7 +168,7 @@ Item {
     function personPostfix(p) {
         if (!p || p.kind || p.everyone || !p.mri) return ""
         if (p.mri === root.app.userMri) return " " + qsTr("(You)")
-        return p.external ? " " + qsTr("(External)") : ""
+        return p.external ? " " + qsTr("(External)", "peoplePicker:k4imp09fo") : ""
     }
     // Whether the picker also searches the directory (1:1 chats and
     // channels; group chats suggest their members, as Teams does).
@@ -1519,12 +1519,12 @@ Item {
     function slashDef(name) {
         switch (name) {
         case "apps": return { label: qsTr("Add an app"), icon: "apps-20" }
-        case "available": return { label: qsTr("Set your status to available"), icon: "slash-status-20", status: "Available", done: qsTr("Your status is set to available.") }
-        case "away": return { label: qsTr("Set your status to away"), icon: "slash-status-20", status: "Away", done: qsTr("Your status is set to away.") }
-        case "brb": return { label: qsTr("Set your status to be right back"), icon: "slash-status-20", status: "BeRightBack", done: qsTr("Your status is set to be right back.") }
-        case "busy": return { label: qsTr("Set your status to busy"), icon: "slash-status-20", status: "Busy", done: qsTr("Your status is set to busy.") }
+        case "available": return { label: qsTr("Set your status to available", "messaging:k3c1l7pb8"), icon: "slash-status-20", status: "Available", done: qsTr("Your status is set to available.") }
+        case "away": return { label: qsTr("Set your status to away", "messaging:kce1ryr23"), icon: "slash-status-20", status: "Away", done: qsTr("Your status is set to away.") }
+        case "brb": return { label: qsTr("Set your status to be right back", "messaging:k2tifkay5"), icon: "slash-status-20", status: "BeRightBack", done: qsTr("Your status is set to be right back.") }
+        case "busy": return { label: qsTr("Set your status to busy", "messaging:kbqlhhjre"), icon: "slash-status-20", status: "Busy", done: qsTr("Your status is set to busy.") }
         case "code": return { label: qsTr("Add a code block"), icon: "code-block-20" }
-        case "dnd": return { label: qsTr("Set your status to do not disturb"), icon: "slash-status-20", status: "DoNotDisturb", done: qsTr("Your status is set to do not disturb.") }
+        case "dnd": return { label: qsTr("Set your status to do not disturb", "messaging:k3700m48l"), icon: "slash-status-20", status: "DoNotDisturb", done: qsTr("Your status is set to do not disturb.") }
         case "gif": return { label: qsTr("Add a GIF"), icon: "gif-20" }
         case "goto": return { label: qsTr("Go right to a chat or channel"), icon: "people-chat-20" }
         case "hide": return { label: qsTr("Hide the chat"), icon: "eye-off-20" }
@@ -2400,11 +2400,11 @@ Item {
                 Text {
                     visible: !gotoField.text && !gotoField.preeditText
                     anchors.verticalCenter: parent.verticalCenter
-                    text: qsTr("Type a chat or channel")
+                    text: qsTr("Type a chat or channel", "messaging:k8fcupuzv")
                     font: gotoField.font; color: root.th.pick("#616161", "#ADADAD", "#FFFFFF")
                 }
                 Accessible.role: Accessible.EditableText
-                Accessible.name: qsTr("Type a chat or channel")
+                Accessible.name: qsTr("Type a chat or channel", "messaging:k8fcupuzv")
             }
             Rectangle {
                 id: hcFill17

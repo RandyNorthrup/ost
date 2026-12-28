@@ -896,8 +896,8 @@ Popup {
     ConfirmDialog {
         id: blockConfirm
         dialogWidth: 600
-        title: qsTr("Block this person?")
-        body: qsTr("When you block someone, they can't see your status and you won't receive any Teams communications from them. They'll still be able to see your messages in group chats.") + "\n\n" + qsTr("To delete this person, go to Settings > People > Blocked users.")
+        title: qsTr("Block this person?", "messaging:kqqwsvf0")
+        body: qsTr("When you block someone, they can't see your status and you won't receive any Teams communications from them. They'll still be able to see your messages in group chats.", "messaging:k9oniq71o") + "\n\n" + qsTr("To delete this person, go to Settings > People > Blocked users.", "messaging:kaj2brzwp")
         confirmText: qsTr("Block")
         onConfirmed: { Backends.chat.contactsOp("tflBlock", JSON.stringify({ mri: root.mri, on: true })); reloadSoon.restart() }
     }

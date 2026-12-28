@@ -362,7 +362,7 @@ Item {
         if (root.isSelfChat) return null
         const t = presets.times(new Date())
         const set = (m.reminder_due || 0) > 0
-        return { key: "reminder", label: set ? qsTr("Edit reminder") : qsTr("Remind me"), icon: "clock-alarm-20", submenu: presets.submenu(t, set), times: t }
+        return { key: "reminder", label: set ? qsTr("Edit reminder", "messaging:kcaql7wek") : qsTr("Remind me"), icon: "clock-alarm-20", submenu: presets.submenu(t, set), times: t }
     }
     // The message ··· menu (Teams' registry order; the hover bar's own
     // actions are left out when it opens from there, kept on right-click).
@@ -394,8 +394,8 @@ Item {
             out.push({ key: "copy-link", label: qsTr("Copy post link"), icon: "link-20" })
             out.push(save)
             out.push({ key: "discover-post", label: qsTr("Don't show this post again"), icon: "eye-off-20" })
-            if (!own) out.push({ key: "discover-author", label: qsTr("Don't show posts from %1").arg(m.sender || root.authorName), icon: "discover-hide-person-20" })
-            out.push({ key: "discover-channel", label: qsTr("Don't show posts from %1").arg(root.chatName), icon: "discover-hide-channel-20" })
+            if (!own) out.push({ key: "discover-author", label: qsTr("Don't show posts from %1", "discoverSurface:k6q349s12").arg(m.sender || root.authorName), icon: "discover-hide-person-20" })
+            out.push({ key: "discover-channel", label: qsTr("Don't show posts from %1", "discoverSurface:k9k6ol0k8").arg(root.chatName), icon: "discover-hide-channel-20" })
             out.push({ separator: true })
             out.push({ key: "share-outlook", label: qsTr("Share to Outlook"), icon: "mail-20" })
             out.push(translate)

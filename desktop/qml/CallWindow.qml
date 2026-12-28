@@ -432,7 +432,7 @@ Window {
     onMutedChanged: {
         if (!muted) mutedNoticeShown = false
         // A mute change we asked for is announced (Teams' announceMicState).
-        if (announceMute) { announceMute = false; contentItem.Accessible.announce(muted ? qsTr("Your microphone is muted") : qsTr("Your microphone is unmuted")) }
+        if (announceMute) { announceMute = false; contentItem.Accessible.announce(muted ? qsTr("Your microphone is muted", "calling:k5x0kstf2") : qsTr("Your microphone is unmuted")) }
         if (side === "callHealth") refreshCallHealth()
     }
     Timer { id: mutedNoticeTimer; interval: 30000; onTriggered: win.mutedNoticeShown = false }
@@ -8344,7 +8344,7 @@ Window {
                     Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: mergeRow.modelData.name || ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: mergeRow.chosen ? theme.textOnBrand : theme.textSecondary }
                 }
                 Accessible.role: Accessible.ListItem
-                Accessible.name: qsTr("Call with %1").arg(mergeRow.modelData.name || "")
+                Accessible.name: qsTr("Call with", "calling:k2xbdayse") + " " + (mergeRow.modelData.name || "")
                 Accessible.selected: mergeRow.chosen
                 Accessible.onPressAction: win.mergeChoice = mergeRow.modelData.callId
             }

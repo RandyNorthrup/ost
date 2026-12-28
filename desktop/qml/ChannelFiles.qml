@@ -119,7 +119,7 @@ Item {
                     { label: qsTr("Export to Excel"), icon: "table-arrow-up-20" },
                     { label: qsTr("Workflows"), icon: "flow-20" },
                     { label: qsTr("Integrate"), icon: "apps-list-20" },
-                    { label: qsTr("Sync"), icon: "arrow-sync-20" },
+                    { label: qsTr("Sync", "x.odsp.fb.o:4999.K"), icon: "arrow-sync-20" },
                     { label: qsTr("Open in SharePoint"), icon: "open-20" },
                     { label: qsTr("Add Document Library"), icon: "add-20" }
                 ]

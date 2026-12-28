@@ -404,11 +404,11 @@ Popup {
             width: upLabel.implicitWidth + 18; height: 24; radius: 4
             color: upH.hovered ? root.th.rowHover : root.th.surface
             border.color: root.th.brand; border.width: 1
-            Text { id: upLabel; anchors.centerIn: parent; text: qsTr("Upgrade"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(upgradeButton, root.th.text) }
+            Text { id: upLabel; anchors.centerIn: parent; text: qsTr("Upgrade", "meetingOptions:k549odpe"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(upgradeButton, root.th.text) }
             HoverHandler { id: upH; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.upgrade() }
             Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Upgrade")
+            Accessible.name: qsTr("Upgrade", "meetingOptions:k549odpe")
             Accessible.onPressAction: root.upgrade()
         }
     }

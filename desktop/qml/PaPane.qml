@@ -448,7 +448,7 @@ Item {
                     }
                 }
                 Item { width: 1; height: 8 }
-                PaButton { primary: true; label: root.savingVips ? qsTr("Saving your settings") : qsTr("Continue"); enabled: !root.savingVips; onClicked: root.saveVips() }
+                PaButton { primary: true; label: root.savingVips ? qsTr("Saving your settings", "calling:k914ajfjc") : qsTr("Continue"); enabled: !root.savingVips; onClicked: root.saveVips() }
             }
 
             // ---- Review settings ----
@@ -474,8 +474,8 @@ Item {
                     SettingsParts.Toggle { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; stateLabel: false; on: root.banner; accessibleName: qsTr("Display banner for answered calls"); onToggled: v => root.set({ enableScreeningNotification: v }) }
                 }
                 Item { width: 1; height: 8 }
-                PaButton { primary: true; label: root.enabling === "test" ? qsTr("Saving your settings") : qsTr("Enable and make a test call"); enabled: !root.enabling; onClicked: root.enableAndTest() }
-                PaButton { label: root.enabling === "congrats" ? qsTr("Saving your settings") : qsTr("Enable and complete setup"); enabled: !root.enabling; onClicked: root.enableAndComplete() }
+                PaButton { primary: true; label: root.enabling === "test" ? qsTr("Saving your settings", "calling:ka9l1ee40") : qsTr("Enable and make a test call"); enabled: !root.enabling; onClicked: root.enableAndTest() }
+                PaButton { label: root.enabling === "congrats" ? qsTr("Saving your settings", "calling:ka9l1ee40") : qsTr("Enable and complete setup"); enabled: !root.enabling; onClicked: root.enableAndComplete() }
             }
 
             // ---- Done: after Enable now (what's configured) or finishing ----
@@ -484,7 +484,7 @@ Item {
                 x: 20; y: 24; width: parent.width - 40
                 spacing: 12
                 Image { width: 48; height: 48; source: "../assets/illustrations/personal-attendant-avatar.svg"; sourceSize: Qt.size(96, 96) }
-                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Intelligent call delegation is ready to answer your calls."); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+                Text { width: parent.width; wrapMode: Text.Wrap; text: root.step === "confirm" ? qsTr("Intelligent call delegation is ready to answer your calls.", "calling:k4d0cyc53") : qsTr("Intelligent call delegation is ready to answer your calls.", "calling:k1mx6dsw2"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
                 Text { visible: root.step === "confirm"; width: parent.width; text: qsTr("Here is what's configured for you:"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                 Repeater {
                     model: root.step === "confirm" ? [
@@ -500,7 +500,7 @@ Item {
                     }
                 }
                 Item { width: 1; height: 8 }
-                PaButton { primary: true; label: qsTr("Finish"); onClicked: root.step = "summary" }
+                PaButton { primary: true; label: root.step === "confirm" ? qsTr("Finish", "calling:kboskw0qr") : qsTr("Finish", "calling:kdydi4svz"); onClicked: root.step = "summary" }
                 PaButton { visible: root.step === "confirm"; label: qsTr("Go to settings"); onClicked: root.openSettings("personal_attendant_group_section_title") }
             }
 

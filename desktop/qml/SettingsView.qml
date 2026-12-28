@@ -897,7 +897,7 @@ Rectangle {
             FluentIcon { visible: root.attendantSub; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-16"; size: 16; color: root.th.textStrong }
             Text {
                 textFormat: Text.PlainText
-                text: root.subPage === "attendantGreeting" ? qsTr("Voice and greeting") : root.subPage === "attendantInstructions" ? qsTr("Custom instructions") : root.subPage === "attendantHours" ? qsTr("Follow-ups") : root.subPage === "channelNotifs" ? qsTr("Manage") : root.subPage === "attendant" ? qsTr("Intelligent call delegation") : root.subPage === "callGroup" ? qsTr("Call group") : root.subPage === "delegates" ? qsTr("Manage delegates") : root.subPage === "oof" ? qsTr("Out of office") : root.subPage === "priority" ? qsTr("Manage priority access") : root.subPage === "blocked" ? qsTr("Manage blocked people") : root.subPage === "spellcheck" ? qsTr("Manage spellcheck languages") : root.subPage === "status" ? qsTr("Manage status notifications") : root.subPage === "connected" ? qsTr("Manage devices") : root.subPage === "stationary" ? qsTr("Stationary device location") : root.subPage === "ddv" ? qsTr("Diagnostic data viewer") : root.subPage === "interpreters" ? qsTr("Manage interpreters") : root.subPage === "findMe" ? qsTr("Manage how people can find you") : root.subPage === "profile" ? qsTr("Your profile") : root.subPage === "tflBlocked" ? qsTr("Blocked users") : root.subPage === "tflSync" ? qsTr("Synced contacts") : root.page === "about" ? qsTr("About OST") : (root.pages.find(p => p.key === root.page) || {}).label || ""
+                text: root.subPage === "attendantGreeting" ? qsTr("Voice and greeting") : root.subPage === "attendantInstructions" ? qsTr("Custom instructions") : root.subPage === "attendantHours" ? qsTr("Follow-ups") : root.subPage === "channelNotifs" ? qsTr("Manage") : root.subPage === "attendant" ? qsTr("Intelligent call delegation") : root.subPage === "callGroup" ? qsTr("Call group") : root.subPage === "delegates" ? qsTr("Manage delegates") : root.subPage === "oof" ? qsTr("Out of office") : root.subPage === "priority" ? qsTr("Manage priority access") : root.subPage === "blocked" ? qsTr("Manage blocked people") : root.subPage === "spellcheck" ? qsTr("Manage spellcheck languages") : root.subPage === "status" ? qsTr("Manage status notifications") : root.subPage === "connected" ? qsTr("Manage devices") : root.subPage === "stationary" ? qsTr("Stationary device location") : root.subPage === "ddv" ? qsTr("Diagnostic data viewer") : root.subPage === "interpreters" ? qsTr("Manage interpreters") : root.subPage === "findMe" ? qsTr("Manage how people can find you", "framework:k9mfpr29r") : root.subPage === "profile" ? qsTr("Your profile") : root.subPage === "tflBlocked" ? qsTr("Blocked users") : root.subPage === "tflSync" ? qsTr("Synced contacts") : root.page === "about" ? qsTr("About OST") : (root.pages.find(p => p.key === root.page) || {}).label || ""
                 font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 25.7; lineHeightMode: Text.FixedHeight
                 color: root.th.text
                 Accessible.role: Accessible.Heading
@@ -2974,7 +2974,7 @@ Rectangle {
             // with the account as Teams free saves them.
             SettingsParts.Card {
                 visible: root.page === "privacy" && !root.subPage && root.personal
-                icon: "person-search-20"; title: qsTr("Manage how people can find you")
+                icon: "person-search-20"; title: qsTr("Manage how people can find you", "people:k4ek12lv2")
                 subtitle: qsTr("Manage how people can find your profile on Teams by choosing which email addresses and phone numbers show up in search.")
                 trailing: Component { SettingsParts.Button { label: qsTr("Manage contact information"); onClicked: root.subPage = "findMe" } }
             }
@@ -3401,7 +3401,7 @@ Rectangle {
                             required property var modelData
                             width: syncCol.width
                             Item { width: 1; height: 17 }
-                            SyncSource { title: qsTr("From Outlook"); account: parent.modelData.account || ""; action: qsTr("Sync"); onAct: root.contactSync(parent.modelData, true) }
+                            SyncSource { title: qsTr("From Outlook"); account: parent.modelData.account || ""; action: qsTr("Sync", "contacts:k6n5p5c60"); onAct: root.contactSync(parent.modelData, true) }
                         }
                     }
                     Item { width: 1; height: 16; visible: syncPage.syncedList.length > 0 }
@@ -4095,7 +4095,7 @@ Rectangle {
                 SettingsParts.Gap { visible: videoCard.blocked !== "" && Backends.settings.hasOsSettings("camera"); size: 8 }
                 SettingsParts.Link {
                     visible: videoCard.blocked !== "" && Backends.settings.hasOsSettings("camera")
-                    text: qsTr("Open privacy settings"); font.pixelSize: 14
+                    text: qsTr("Open privacy settings", "calling:kdxeuo2zy"); font.pixelSize: 14
                     height: 16.1; verticalAlignment: Text.AlignVCenter
                     onClicked: Backends.settings.openOsSettings("camera")
                     Accessible.role: Accessible.Link

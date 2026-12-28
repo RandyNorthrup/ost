@@ -52,7 +52,7 @@ Popup {
     readonly property var places: [
         { key: "myfiles", label: qsTr("My files"), icon: "folder-20" },
         { key: "recent", label: qsTr("Recent"), icon: "clock-20" },
-        { key: "photos", label: qsTr("Photos"), icon: "image-20" },
+        { key: "photos", label: qsTr("Photos", "x.odsp.fp.i:902.l"), icon: "image-20" },
         { key: "shared", label: qsTr("Shared"), icon: "people-20" }
     ]
     function go(key) { place = key; path = []; load() }

@@ -148,7 +148,7 @@ Popup {
                     Text { x: 54; y: 7; width: 176; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.teamName; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.onFill(teamRow, root.th.textStrong) }
                     Row {
                         x: 54; y: 25; spacing: 5
-                        Text { id: membersText; textFormat: Text.PlainText; text: qsTr("%n members", "", root.teamPeople); font.family: root.th.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight; color: root.th.onFill(teamRow, root.th.textSecondary) }
+                        Text { id: membersText; textFormat: Text.PlainText; text: qsTr("%n members", "channels:k5v6d7209_mf", root.teamPeople); font.family: root.th.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight; color: root.th.onFill(teamRow, root.th.textSecondary) }
                         Rectangle { anchors.verticalCenter: membersText.verticalCenter; width: 1; height: 10; color: root.th.divider }
                         FluentIcon { anchors.verticalCenter: membersText.verticalCenter; name: "home-20"; size: 12; color: root.th.onFill(teamRow, root.th.textSecondary) }
                     }

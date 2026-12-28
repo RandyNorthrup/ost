@@ -32,7 +32,7 @@ QtObject {
             { key: "tomorrow", label: qsTr("Tomorrow"), secondary: dayAndTime(t.tomorrow) },
             { key: "week", label: qsTr("Next week"), secondary: dayAndTime(t.week) },
             { key: "custom", label: qsTr("Custom") }]
-        if (withRemove) sub.push({ separator: true }, { key: "remove", label: qsTr("Remove reminder") })
+        if (withRemove) sub.push({ separator: true }, { key: "remove", label: qsTr("Remove reminder", "messaging:ky6l63oa") })
         return sub
     }
     /// The due time a preset stands for (null for Custom / Remove).

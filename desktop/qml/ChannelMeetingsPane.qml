@@ -178,7 +178,7 @@ Rectangle {
     function timeText(m) {
         const s = new Date(m.start), e = new Date(m.end)
         if (isNaN(s) || isNaN(e)) return ""
-        return qsTr("%1 %2 - %3").arg(pane.th.fmtDate(s, "dddd")).arg(pane.th.time(s)).arg(pane.th.time(e))
+        return qsTr("%1 %2 - %3", "search:k7s07q8w2").arg(pane.th.fmtDate(s, "dddd")).arg(pane.th.time(s)).arg(pane.th.time(e))
     }
 
     // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
@@ -270,9 +270,10 @@ Rectangle {
         }
     }
     readonly property var dateNames: ({ today: qsTr("Today"), yesterday: qsTr("Yesterday"), week: qsTr("This week"), month: qsTr("This month") })
-    /// The custom range as Teams' pill writes it ("Nov 1, 2026 - Nov 27, 2026").
+    /// The custom range as Teams' pill writes it ("Nov 1, 2026 - Nov 27, 2026",
+    /// with that dash in every language).
     function rangeLabel() {
-        return qsTr("%1 - %2").arg(pane.th.fmtDate(customFrom, "MMM d, yyyy")).arg(pane.th.fmtDate(customTo, "MMM d, yyyy"))
+        return pane.th.fmtDate(customFrom, "MMM d, yyyy") + " - " + pane.th.fmtDate(customTo, "MMM d, yyyy")
     }
     readonly property string dateChoice: dateKey === "custom" ? rangeLabel() : dateKey ? dateNames[dateKey] : ""
     RovingRow {
@@ -289,7 +290,7 @@ Rectangle {
         Pill {
             id: organizerPill
             label: qsTr("Organizer"); person: pane.organizer
-            name: pane.organizer ? qsTr("%1 filter").arg(pane.organizer.name) : qsTr("Organizer filter")
+            name: qsTr("%1 filter").arg(pane.organizer ? pane.organizer.name : qsTr("Organizer"))
             onClicked: { organizerPop.x = Math.min(filters.x + organizerPill.x, pane.width - organizerPop.width - 4); organizerPop.open() }
             onCleared: pane.organizer = null
         }
