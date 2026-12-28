@@ -16,7 +16,8 @@
 # runs no test function, when its output has a "Binding loop detected"
 # (TASK-0923), and when there are no tests at all: the step can't pass by
 # testing nothing. A file with a "// qml-test-tz: <TZ>" line runs with
-# that TZ (TASK-1160). QMLTESTRUNNER overrides the runner (default
+# that TZ (TASK-1160); one with "// qml-test-screens: <json>" on those
+# monitors (TASK-1251). QMLTESTRUNNER overrides the runner (default
 # /usr/lib/qt6/bin/qmltestrunner, where Debian, Ubuntu and Arch install it,
 # else the one in qtpaths6's Qt binaries folder).
 set -eu
@@ -70,7 +71,15 @@ while IFS= read -r f; do
   # it with that TZ, so a test of the local day can fail in CI, which runs
   # in UTC. A POSIX rule ("PST8PDT,M3.2.0,M11.1.0") needs no tzdata.
   tz=$(sed -n 's#^// qml-test-tz: *\([A-Za-z0-9_/+,.:-]*\) *$#\1#p' "$f" | head -n 1)
-  echo "== $f${tz:+ (TZ=$tz)}"
+  # A file's own monitors (TASK-1251): a "// qml-test-screens: <json>" line
+  # is the offscreen platform's screen list; without one it has one screen.
+  screens=$(sed -n 's#^// qml-test-screens: *##p' "$f" | head -n 1)
+  export QT_QPA_PLATFORM=offscreen
+  if [ -n "$screens" ]; then
+    printf '%s\n' "$screens" > "$qcache/screens.json"
+    export QT_QPA_PLATFORM="offscreen:configfile=$qcache/screens.json"
+  fi
+  echo "== $f${tz:+ (TZ=$tz)}${screens:+ (its own screens)}"
   set +e
   if [ -n "$tz" ]; then
     TZ=$tz timeout 120 "$runner" -import "$mocks" -input "$f" -o -,txt > "$out" 2>&1

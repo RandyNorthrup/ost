@@ -5178,6 +5178,11 @@ const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
     ),
     (
         "CallWindow.qml",
+        &["sharedFrom"],
+        NotMeeting("the monitor a share began on"),
+    ),
+    (
+        "CallWindow.qml",
         &["win.transferringTo", "transferringTo"],
         NotMeeting("a 1:1 call's consulted person (a call, not a meeting)"),
     ),
