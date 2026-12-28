@@ -18,8 +18,13 @@
 //!   follow-ups (`POST {mt}/beta/personalbookings/bookingsService`), as
 //!   Teams' useEnsureBookingCalendar does.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
 use anyhow::{Context, Result};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
+use tokio::sync::Mutex;
 
 use super::client::TeamsClient;
 
@@ -43,23 +48,26 @@ pub fn add_body(delegate_mri: &str, now_iso: &str) -> Value {
     json!({ "userMri": delegate_mri, "isActive": true, "allowedActions": default_allowed_actions(), "createdDate": now_iso })
 }
 
-/// A delegate's permissions with one changed (Teams' PATCH body).
-pub fn edit_body(current_actions: &Value, action: &str, on: bool) -> Value {
-    let mut a = if current_actions.is_object() {
-        current_actions.clone()
-    } else {
-        default_allowed_actions()
-    };
-    for k in ACTIONS {
-        if !a[k].is_boolean() {
-            a[k] = default_allowed_actions()[k].clone();
-        }
+/// Teams' PATCH body for a delegate as read, one permission changed: its
+/// isActive and the other permissions go as they are. One the read doesn't
+/// have is left out, as Teams leaves it, never filled in. None when it has
+/// none at all.
+pub fn edit_body(delegate: &Value, action: &str, on: bool) -> Option<Value> {
+    let now = &delegate["allowedActions"];
+    let mut actions: Map<String, Value> = ACTIONS
+        .iter()
+        .filter(|k| now[**k].is_boolean())
+        .map(|k| (k.to_string(), now[*k].clone()))
+        .collect();
+    if actions.is_empty() {
+        return None;
     }
-    a[action] = json!(on);
-    if let Some(o) = a.as_object_mut() {
-        o.retain(|k, _| ACTIONS.contains(&k.as_str()));
+    actions.insert(action.to_string(), json!(on));
+    let mut body = json!({ "allowedActions": actions });
+    if delegate["isActive"].is_boolean() {
+        body["isActive"] = delegate["isActive"].clone();
     }
-    json!({ "isActive": true, "allowedActions": a })
+    Some(body)
 }
 
 /// Your delegates as the voice admin settings list them.
@@ -99,7 +107,138 @@ fn me(client: &TeamsClient) -> Result<String> {
     client.self_mri().context("No user id")
 }
 
+/// A click on a delegate's permission, until its change is answered.
+pub struct Click(u64);
+
+/// What a click still on its way wants.
+struct Wanted {
+    click: u64,
+    mri: String,
+    action: &'static str,
+    on: bool,
+}
+
+static WANTED: std::sync::Mutex<Vec<Wanted>> = std::sync::Mutex::new(Vec::new());
+
+fn wanted() -> MutexGuard<'static, Vec<Wanted>> {
+    WANTED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Notes a click, right when it's made: the changes run on their own and
+/// a later one can overtake. The clicks on the same permission still on
+/// their way want what this one wants, so whichever is written last
+/// leaves the last click's value. None when there's no such permission.
+pub fn want_permission(delegate_mri: &str, action: &str, on: bool) -> Option<Click> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let action = ACTIONS.into_iter().find(|a| *a == action)?;
+    let click = NEXT.fetch_add(1, Ordering::Relaxed);
+    let mut all = wanted();
+    for w in all.iter_mut() {
+        if w.mri == delegate_mri && w.action == action {
+            w.on = on;
+        }
+    }
+    all.push(Wanted {
+        click,
+        mri: delegate_mri.to_string(),
+        action,
+        on,
+    });
+    Some(Click(click))
+}
+
+impl Drop for Click {
+    fn drop(&mut self) {
+        wanted().retain(|w| w.click != self.0);
+    }
+}
+
+/// A permission saved here a moment ago.
+struct Saved {
+    mri: String,
+    action: &'static str,
+    on: bool,
+    at: Instant,
+}
+
+/// The permissions saved here in the last [`SAVED_FOR`]. Held over a whole
+/// change: delegates are changed one after the other, each from what the
+/// one before left.
+static SAVED: Mutex<Vec<Saved>> = Mutex::const_new(Vec::new());
+/// How long a read is compared with what was saved here.
+const SAVED_FOR: Duration = Duration::from_secs(10);
+/// How long to wait for a read that has it, and how often.
+const READ_AGAIN: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 1000 });
+const READS_AGAIN: usize = 2;
+
+fn delegate_in<'a>(voice_admin: &'a mut Value, mri: &str) -> Option<&'a mut Value> {
+    voice_admin
+        .pointer_mut("/delegationSettings/userDelegates/delegates")?
+        .as_array_mut()?
+        .iter_mut()
+        .find(|d| d["userMri"].as_str() == Some(mri))
+}
+
+/// The permission of a click ([`want_permission`]) changed, the delegate's
+/// others as the service has them at that moment: they are read right
+/// before, not taken from what Settings shows, which can be older than a
+/// change made elsewhere. When they can't be read, or the delegate is
+/// gone, nothing is written. Gives the delegationSettings as they are
+/// then.
+///
+/// A read that doesn't have a permission saved here a moment ago yet is
+/// made again. One that still doesn't have it never turns that permission
+/// on again.
+pub async fn change_permission(client: &TeamsClient, click: Click) -> Result<Value> {
+    let mut saved = SAVED.lock().await;
+    // (None: the delegate was removed here since the click.)
+    let (mri, action, on) = wanted()
+        .iter()
+        .find(|w| w.click == click.0)
+        .map(|w| (w.mri.clone(), w.action, w.on))
+        .context("No longer a delegate")?;
+    let delegate_mri = mri.as_str();
+    saved.retain(|s| s.at.elapsed() < SAVED_FOR);
+    let ours: Vec<(&str, bool)> = saved
+        .iter()
+        .filter(|s| s.mri == delegate_mri)
+        .map(|s| (s.action, s.on))
+        .collect();
+    let mut now = super::preferences::voice_admin_settings(client).await?;
+    for _ in 0..READS_AGAIN {
+        let read = delegate_in(&mut now, delegate_mri)
+            .map(|d| d["allowedActions"].clone())
+            .unwrap_or_default();
+        if ours
+            .iter()
+            .all(|(a, on)| read[*a].as_bool().unwrap_or(false) == *on)
+        {
+            break;
+        }
+        tokio::time::sleep(READ_AGAIN).await;
+        now = super::preferences::voice_admin_settings(client).await?;
+    }
+    let delegate = delegate_in(&mut now, delegate_mri).context("No longer a delegate")?;
+    for (a, on) in ours {
+        if !on && delegate["allowedActions"][a] == json!(true) {
+            delegate["allowedActions"][a] = json!(false);
+        }
+    }
+    let body = edit_body(delegate, action, on).context("No permissions in the answer")?;
+    edit_delegate(client, delegate_mri, &body).await?;
+    delegate["allowedActions"] = body["allowedActions"].clone();
+    saved.retain(|s| s.mri != delegate_mri || s.action != action);
+    saved.push(Saved {
+        mri: delegate_mri.to_string(),
+        action,
+        on,
+        at: Instant::now(),
+    });
+    Ok(now["delegationSettings"].take())
+}
+
 pub async fn add_delegate(client: &TeamsClient, delegate_mri: &str) -> Result<()> {
+    let mut saved = SAVED.lock().await;
     let now = crate::clock::now_iso_ms();
     mt_send(
         client,
@@ -108,10 +247,18 @@ pub async fn add_delegate(client: &TeamsClient, delegate_mri: &str) -> Result<()
         Some(&add_body(delegate_mri, &now)),
     )
     .await?;
+    saved.retain(|s| s.mri != delegate_mri);
+    let actions = default_allowed_actions();
+    saved.extend(ACTIONS.into_iter().map(|action| Saved {
+        mri: delegate_mri.to_string(),
+        action,
+        on: actions[action] == json!(true),
+        at: Instant::now(),
+    }));
     Ok(())
 }
 
-pub async fn edit_delegate(client: &TeamsClient, delegate_mri: &str, body: &Value) -> Result<()> {
+async fn edit_delegate(client: &TeamsClient, delegate_mri: &str, body: &Value) -> Result<()> {
     mt_send(
         client,
         reqwest::Method::PATCH,
@@ -123,6 +270,7 @@ pub async fn edit_delegate(client: &TeamsClient, delegate_mri: &str, body: &Valu
 }
 
 pub async fn remove_delegate(client: &TeamsClient, delegate_mri: &str) -> Result<()> {
+    let mut saved = SAVED.lock().await;
     mt_send(
         client,
         reqwest::Method::DELETE,
@@ -130,6 +278,8 @@ pub async fn remove_delegate(client: &TeamsClient, delegate_mri: &str) -> Result
         None,
     )
     .await?;
+    saved.retain(|s| s.mri != delegate_mri);
+    wanted().retain(|w| w.mri != delegate_mri);
     Ok(())
 }
 
@@ -334,11 +484,29 @@ mod tests {
             b,
             json!({ "userMri": "8:orgid:9e", "isActive": true, "allowedActions": { "makeCalls": true, "manageSettings": true, "receiveCalls": true, "pickUpHeldCalls": true, "joinActiveCalls": false }, "createdDate": "2026-11-21T17:16:58.750Z" })
         );
-        let e = edit_body(&b["allowedActions"], "joinActiveCalls", true);
+        let e = edit_body(&b, "joinActiveCalls", true).unwrap();
         assert_eq!(
             e,
             json!({ "isActive": true, "allowedActions": { "makeCalls": true, "manageSettings": true, "receiveCalls": true, "pickUpHeldCalls": true, "joinActiveCalls": true } })
         );
+    }
+
+    /// A permission the service didn't name isn't given by changing
+    /// another one, and a delegate that isn't active stays so.
+    #[test]
+    fn a_permission_not_read_is_left_out() {
+        let some = json!({ "makeCalls": true, "receiveCalls": false, "manageSettings": null });
+        let d = json!({ "userMri": "8:orgid:9e", "isActive": false, "allowedActions": some });
+        assert_eq!(
+            edit_body(&d, "receiveCalls", true),
+            Some(
+                json!({ "isActive": false, "allowedActions": { "makeCalls": true, "receiveCalls": true } })
+            )
+        );
+        for none in [json!({}), json!(null), json!({ "makeCalls": null })] {
+            let d = json!({ "userMri": "8:orgid:9e", "isActive": true, "allowedActions": none });
+            assert_eq!(edit_body(&d, "makeCalls", false), None);
+        }
     }
 
     #[test]

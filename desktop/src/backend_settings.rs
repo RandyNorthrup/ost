@@ -169,6 +169,8 @@ pub struct SettingsRust {
     update_json: QString,
     theme_mode: QString,
     read_receipts: bool,
+    /// The changes made in Manage delegates so far.
+    delegate_changes: u64,
 }
 
 impl Drop for SettingsRust {
@@ -608,6 +610,18 @@ impl qobject::SettingsBackend {
         self.as_mut()
             .set_settings_json(QString::from(all.to_string().as_str()));
         self.as_mut().set_settings_error(QString::default());
+        let mut click = None;
+        if kind == "mt" && name == "delegate" {
+            self.as_mut().rust_mut().delegate_changes += 1;
+            if value["op"] == "action" {
+                click = api::call_delegation::want_permission(
+                    value["mri"].as_str().unwrap_or_default(),
+                    value["action"].as_str().unwrap_or_default(),
+                    value["on"].as_bool().unwrap_or(false),
+                );
+            }
+        }
+        let delegate_change = self.rust().delegate_changes;
         let qt = self.qt_thread();
         let load_qt = qt.clone();
         runtime().spawn(async move {
@@ -706,21 +720,11 @@ impl qobject::SettingsBackend {
                                 .await?
                         }
                         "action" => {
-                            let current: serde_json::Value =
-                                serde_json::from_str(&before).unwrap_or_default();
-                            let actions = cd::delegates_of(
-                                &json!({ "delegationSettings": current["mt"]["delegation"] }),
-                            )
-                            .into_iter()
-                            .find(|d| d["userMri"].as_str() == Some(mri.as_str()))
-                            .map(|d| d["allowedActions"].clone())
-                            .unwrap_or_default();
-                            let body = cd::edit_body(
-                                &actions,
-                                value["action"].as_str().unwrap_or_default(),
-                                value["on"].as_bool().unwrap_or(false),
-                            );
-                            cd::edit_delegate(&client, &mri, &body).await?
+                            let click = click.context("Not a delegate's permission")?;
+                            let now = cd::change_permission(&client, click).await?;
+                            let _ = load_qt.queue(move |this| {
+                                this.show_delegation(delegate_change, now);
+                            });
                         }
                         _ => {}
                     }
@@ -868,8 +872,47 @@ impl qobject::SettingsBackend {
                         .set_settings_json(QString::from(before.as_str()));
                     this.as_mut()
                         .set_settings_error(QString::from(name.as_str()));
+                    // (What was shown before may be older than the reason
+                    // it wasn't saved: the delegate gone, say.)
+                    if kind == "mt" && name == "delegate" {
+                        this.read_delegation(delegate_change);
+                    }
                 }
             });
+        });
+    }
+
+    /// Manage delegates as the service has it after `change`, unless a
+    /// later one is on its way: that one shows its own.
+    fn show_delegation(mut self: Pin<&mut Self>, change: u64, delegation: serde_json::Value) {
+        if self.rust().delegate_changes != change || !delegation.is_object() {
+            return;
+        }
+        let mut all: serde_json::Value =
+            serde_json::from_str(&self.rust().settings_json.to_string())
+                .unwrap_or_else(|_| json!({ "props": {}, "mt": {} }));
+        all["mt"]["delegation"] = delegation;
+        self.as_mut()
+            .set_settings_json(QString::from(all.to_string().as_str()));
+    }
+
+    /// Manage delegates read again (nothing else of the settings).
+    fn read_delegation(self: Pin<&mut Self>, change: u64) {
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let read = async {
+                let client = TeamsClient::new().await?;
+                api::preferences::voice_admin_settings(&client).await
+            }
+            .await;
+            match read {
+                Ok(admin) => {
+                    let _ = qt.queue(move |this| {
+                        this.show_delegation(change, admin["delegationSettings"].clone());
+                    });
+                }
+                Err(e) => tracing::warn!("delegates not read again: {}", short_error(&e)),
+            }
         });
     }
 

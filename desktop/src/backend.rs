@@ -10118,12 +10118,11 @@ fn delegation_change(cur: &serde_json::Value, v: &serde_json::Value) -> serde_js
                 .iter_mut()
                 .filter(|x| x["userMri"].as_str() == Some(mri))
             {
-                let body = cd::edit_body(
-                    &x["allowedActions"],
-                    v["action"].as_str().unwrap_or_default(),
-                    v["on"].as_bool().unwrap_or(false),
-                );
-                x["allowedActions"] = body["allowedActions"].clone();
+                let on = v["on"].as_bool().unwrap_or(false);
+                let action = v["action"].as_str().unwrap_or_default();
+                if let Some(body) = cd::edit_body(x, action, on) {
+                    x["allowedActions"] = body["allowedActions"].clone();
+                }
             }
         }
         "tone" => d["playWarningTone"] = json!(v["on"].as_bool().unwrap_or(false)),

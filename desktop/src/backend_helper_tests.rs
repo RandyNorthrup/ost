@@ -541,6 +541,17 @@ fn delegation_changes_are_shown_at_once() {
 
     let same = delegation_change(&d, &json!({"op": "unknown"}));
     assert_eq!(same, d);
+
+    // A permission the service didn't name isn't shown as given.
+    let some = json!({"userMri": "8:orgid:c", "allowedActions": {"receiveCalls": true}});
+    let d = delegation_change(
+        &json!({"userDelegates": {"delegates": [some]}}),
+        &json!({"op": "action", "mri": "8:orgid:c", "action": "joinActiveCalls", "on": true}),
+    );
+    assert_eq!(
+        d["userDelegates"]["delegates"][0]["allowedActions"],
+        json!({"receiveCalls": true, "joinActiveCalls": true})
+    );
 }
 
 /// Editor's critique options and autocorrect languages are kept as JSON
