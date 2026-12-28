@@ -224,7 +224,6 @@
    "unqualified": 1
   },
   "desktop/qml/ChannelPosts.qml": {
-   "missing-property": 5,
    "unqualified": 1
   },
   "desktop/qml/ChannelWindow.qml": {
@@ -253,7 +252,6 @@
    "missing-property": 1
   },
   "desktop/qml/ClipCanvasItems.qml": {
-   "missing-property": 1,
    "unqualified": 1
   },
   "desktop/qml/ClipDrawer.qml": {
@@ -367,7 +365,7 @@
    "unqualified": 1
   },
   "desktop/qml/DiscoverView.qml": {
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/DownloadsFlyout.qml": {
    "unqualified": 1
@@ -391,7 +389,6 @@
    "unqualified": 1
   },
   "desktop/qml/EmojiPicker.qml": {
-   "missing-property": 1,
    "unqualified": 1
   },
   "desktop/qml/EnrollmentDone.qml": {
@@ -523,8 +520,7 @@
    "unqualified": 1
   },
   "desktop/qml/LoopCard.qml": {
-   "missing-property": 3,
-   "unqualified": 3
+   "unqualified": 1
   },
   "desktop/qml/LoopChromeBar.qml": {
    "unqualified": 1
@@ -799,7 +795,6 @@
    "unqualified": 1
   },
   "desktop/qml/RecapWindow.qml": {
-   "missing-property": 3,
    "unqualified": 2
   },
   "desktop/qml/RecordStartDialog.qml": {
@@ -857,7 +852,6 @@
    "unqualified": 1
   },
   "desktop/qml/SearchView.qml": {
-   "missing-property": 2,
    "unqualified": 1
   },
   "desktop/qml/SectionDialog.qml": {
@@ -894,7 +888,7 @@
    "unqualified": 1
   },
   "desktop/qml/ShareTray.qml": {
-   "unqualified": 5
+   "unqualified": 1
   },
   "desktop/qml/SharedDisplayWindow.qml": {
    "unqualified": 1
