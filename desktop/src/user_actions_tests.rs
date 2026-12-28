@@ -1373,6 +1373,113 @@ async fn an_action_that_fails_with_its_sign_in_gone_stays_for_the_next_start() {
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
+// An action that goes at once can still wait for its client, when the
+// tokens lapsed and are renewed first: it's on disk by then, so a quit in
+// that wait leaves it for the next start. The renewal can't be had here, so
+// the action fails and is forgotten (TASK-1179; Codex on #1155).
+#[tokio::test]
+async fn an_action_is_on_disk_before_it_waits_for_its_tokens() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use teams_cli::api;
+    use teams_cli::api::client::user_action;
+    use teams_cli::test_support::{MockServer, Reply, signed_in_config};
+    const RENEWAL: &str = "https://login.microsoftonline.com/";
+    let _one = TEST_LOCK.lock().await;
+    open_gate().await;
+    let server = MockServer::start();
+    let looked = std::sync::Arc::new(AtomicBool::new(false));
+    let go_on = looked.clone();
+    server.on("POST", RENEWAL, move |_| {
+        for _ in 0..500 {
+            if go_on.load(Ordering::SeqCst) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        Reply::hang_up()
+    });
+    let mut lapsed = signed_in_config();
+    lapsed.set_skype_token("lapsed".into(), Some(1));
+    server.sign_in_with(lapsed);
+    let path = temp_path();
+    reset_for_test(Some(path.clone()));
+    let mut w = kept(Kind::Edit);
+    w.back = Some(box_held());
+    let run = run_as(press(Some(w)), |c| async move {
+        api::messages::delete_message(&c, CHAT, "1798000011790").await
+    });
+    let look = async {
+        for _ in 0..200 {
+            if !server.requests_to(RENEWAL).is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let there = (server.requests_to(RENEWAL).len(), on_disk(&path));
+        looked.store(true, Ordering::SeqCst);
+        there
+    };
+    let (r, (renewals, there)) = tokio::join!(run, look);
+    assert_eq!(renewals, 1, "the renewal was under way");
+    assert_eq!(there.len(), 1, "on disk while it waits for its tokens");
+    assert!(!there[0].sent);
+    assert_eq!(
+        there[0].back.as_ref().map(|b| b.html.as_str()),
+        Some(box_held().html.as_str())
+    );
+    let e = r.unwrap_err();
+    assert!(!user_action::stopped(&e), "still signed in: {e:#}");
+    assert_eq!(writes(&server), 0);
+    assert!(waiting().is_empty() && !path.exists());
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+// The next start reads an earlier run's edits while the person already
+// works: a message edited in this run meanwhile, refused or saved, doesn't
+// get the older text over it, and the note doesn't say it's back
+// (TASK-1179; Codex on #1155).
+#[test]
+fn an_edit_of_this_run_goes_before_what_an_earlier_one_left() {
+    let _one = TEST_LOCK.blocking_lock();
+    let _drafts = crate::edit_drafts::TEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let path = temp_path();
+    let session = teams_cli::auth::session();
+    for (id, refused) in [("1797000000004", true), ("1797000000005", false)] {
+        reset_for_test(Some(path.clone()));
+        mark_sent(begin(edit_to("<p>the new words</p>", 1_000).on_message(id)));
+        reset_for_test(Some(path.clone()));
+        let left = to_tell("8:orgid:me", session).expect("left");
+        // (Its message is being read; this run's edit ends before that.)
+        let mut newer = box_held();
+        newer.html = "newer words".into();
+        newer.session = session;
+        let result = match refused {
+            true => Err(anyhow::anyhow!("refused")),
+            false => Ok(()),
+        };
+        assert_eq!(
+            crate::edit_drafts::settle(CHAT, id, newer.clone(), &result),
+            refused
+        );
+        let m = shown("<p>the old words</p>", 1_000);
+        let line = told(vec![(left[0].clone(), Some(m))], session);
+        assert_eq!(
+            crate::edit_drafts::draft(CHAT, id).map(|b| b.html),
+            refused.then_some(newer.html),
+            "refused: {refused}"
+        );
+        assert_eq!(
+            line, "These changes weren't saved: your edit (Team A)",
+            "refused: {refused}"
+        );
+        assert!(!path.exists(), "told: gone from the file");
+        crate::edit_drafts::drop_draft(CHAT, id);
+    }
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
 // An edit that fails for good after a renewal moved the sign-in session
 // still gives its text back to its box: it's the same account's. Another
 // account's session, or nobody's, never takes it (TASK-1179).
@@ -1389,13 +1496,15 @@ fn an_edits_text_comes_back_after_a_renewal_moved_the_session() {
     let me = super::me().unwrap();
     let now = teams_cli::auth::session();
     let was = now.wrapping_sub(1);
+    // (A message of its own: one edited in this run takes no earlier text.)
+    let id = "1797000000003";
     let back = |account: &str| {
-        crate::edit_drafts::drop_draft(CHAT, MESSAGE);
+        crate::edit_drafts::drop_draft(CHAT, id);
         let mut b = box_held();
         b.session = session_of(account, was);
-        let tell = crate::edit_drafts::settle(CHAT, MESSAGE, b, &Err(anyhow::anyhow!("refused")));
+        let tell = crate::edit_drafts::settle(CHAT, id, b, &Err(anyhow::anyhow!("refused")));
         assert_eq!(
-            crate::edit_drafts::draft(CHAT, MESSAGE).is_some(),
+            crate::edit_drafts::draft(CHAT, id).is_some(),
             tell,
             "{account}"
         );
@@ -1408,7 +1517,7 @@ fn an_edits_text_comes_back_after_a_renewal_moved_the_session() {
     server.sign_in_with(Config::default());
     assert_eq!(session_of(&me, was), was);
     assert!(!back(&me), "nobody signed in");
-    crate::edit_drafts::drop_draft(CHAT, MESSAGE);
+    crate::edit_drafts::drop_draft(CHAT, id);
     // An edit's caller goes by it, before its text goes back.
     let chat = include_str!("backend_chat.rs");
     let run = item(chat, "pub(super) fn message_action_kept<F>(", "\n    }\n");

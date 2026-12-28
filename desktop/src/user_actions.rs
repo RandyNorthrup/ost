@@ -569,7 +569,19 @@ where
             mine = None;
             persist(token);
         }
-        let first = crate::backend::cancel_client(&account).await?;
+        // (Its client is there at once unless the tokens lapsed: then it
+        // waits for their renewal, and OST can quit in that. On disk before
+        // it waits; Codex on #1155.)
+        let made = crate::backend::cancel_client(&account);
+        tokio::pin!(made);
+        let first = tokio::select! {
+            biased;
+            first = &mut made => first,
+            () = std::future::ready(()), if at_once => {
+                persist(token);
+                made.await
+            }
+        }?;
         let url = first.chat_service_url().to_string();
         if at_once {
             if chat_gate::remaining(&url).is_zero() {
@@ -1006,7 +1018,8 @@ pub(crate) fn note_line(not_saved: &[Waiting], unknown: &[Waiting]) -> String {
 /// The left actions ([`to_tell`]'s) with their messages as read now
 /// (None: no read), told in one step, only in the sign-in `session` that
 /// read them: an edit not saved, or maybe not, back as its message's edit
-/// draft; they're gone from the store and its file; the note's line. In
+/// draft (unless this run edited the message meanwhile); they're gone
+/// from the store and its file; the note's line. In
 /// another session (signed out or in again since): nothing kept, nothing
 /// said (""), and they're left for their account's next start.
 pub(crate) fn told(left: Vec<(Waiting, Option<MessageView>)>, session: u64) -> String {
@@ -1018,12 +1031,16 @@ pub(crate) fn told(left: Vec<(Waiting, Option<MessageView>)>, session: u64) -> S
             if judged == Settled::Saved {
                 continue;
             }
-            if let Some(back) = w.back.clone() {
-                crate::edit_drafts::keep(&w.chat, &w.message, back);
-            }
+            // (An edit of the message made since, saved or refused, goes
+            // before this one's text: not put back then, nor said so.)
+            let mut w = w.clone();
+            w.back = w
+                .back
+                .take()
+                .filter(|back| crate::edit_drafts::restore(&w.chat, &w.message, back.clone()));
             match judged {
-                Settled::NotSaved => not_saved.push(w.clone()),
-                _ => unknown.push(w.clone()),
+                Settled::NotSaved => not_saved.push(w),
+                _ => unknown.push(w),
             }
         }
         let mut s = lock();
