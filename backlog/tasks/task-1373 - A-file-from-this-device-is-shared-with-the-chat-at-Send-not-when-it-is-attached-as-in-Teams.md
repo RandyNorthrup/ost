@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@close-out-agent'
 created_date: '2026-12-28T02:33:00Z'
-updated_date: '2026-12-28T04:26:00Z'
+updated_date: '2026-12-28T06:01:00Z'
 labels:
   - compose
   - files
@@ -71,4 +71,6 @@ Built and tested (2026-12-28; nothing was sent to Microsoft's servers):
 - #3: a_file_whose_chats_members_cant_be_read_isnt_shared_and_says_so, a_refused_invite_stops_the_send_and_keeps_what_was_shared, a_file_nobody_in_the_chat_could_open_stops_the_send, a_batch_that_must_be_whole_fails_on_a_gap, files_uploaded_before_a_failure_come_back_as_their_records and a_message_whose_files_couldnt_be_shared_says_so; for a file from the cloud sending_in_a_chat_invites_its_members.
 - All 6770 tests of the engine and the desktop and both clippys pass. Thirteen deliberate faults, each written down with its tests before the runs, turned exactly those red.
 - #6 is open: the look with two test accounts.
+
+- An edit that waits out a hold (TASK-1179) is tried again with the same files: what a try uploaded or shared isn't uploaded or shared again by the next, and a cloud file's record is made once. That retry has no test of its own. The look (#6) covers it if a hold can be had cheaply there: an edit that adds a file while the service asks to wait.
 <!-- SECTION:NOTES:END -->
