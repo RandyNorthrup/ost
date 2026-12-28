@@ -49,7 +49,8 @@ pub(super) fn is_late_update(slot: &mut CallSlot, tag: Option<&str>, json: &str)
 /// call's recording consent (TASK-1200): the newer one that came first may
 /// have been about something else, and then nobody would be asked. The call
 /// itself knows which of them said it last. The state for the window when
-/// the call shown changed; a held one's is read when it comes back.
+/// the call shown changed; that of one held or not shown is read when it
+/// comes back ([`consent_elsewhere`]).
 pub(super) fn late_consent(
     slot: &mut CallSlot,
     tag: Option<&str>,
@@ -71,10 +72,15 @@ pub(super) fn late_consent(
             "meetingDetails": { "recordingConsentDetails": consent },
         },
     });
-    if let Some(tag) = tag
-        && call_waiting::held_late_consent(slot, tag, &event)
-    {
-        return None;
+    if let Some(tag) = tag {
+        if call_waiting::held_late_consent(slot, tag, &event) {
+            return None;
+        }
+        // The main meeting on hold or waiting in its lobby, the pre-join's.
+        if consent_elsewhere(slot, tag, &event) {
+            tracing::info!("a late update changed the recording consent of a call not shown");
+            return None;
+        }
     }
     let shown = match (slot.outgoing.as_ref(), slot.active.as_ref()) {
         (Some(c), _) => tag == Some(c.call_tag()),

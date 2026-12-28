@@ -164,23 +164,33 @@ fn an_older_update_is_left_out_before_anything_reads_it() {
     let backend = include_str!("backend.rs");
     let event = &backend[backend.find("\nasync fn on_call_event(").unwrap()..];
     let event = &event[..event.find("\n}\n").unwrap()];
-    let late = event.find("&& tagged_call_logic::is_late_update(").unwrap();
+    let late = event.find("if tagged_call_logic::is_late_update(").unwrap();
     assert!(event[late..].find("return;").unwrap() < event[late..].find("\n    }\n").unwrap());
     for reader in [
         "call_waiting::held_event(",
         "tagged_call_logic::preheat_event(",
+        "&& consent_elsewhere(",
         "= consent_event(",
         "conversation_update_logic::is_update(",
     ] {
         assert!(late < event.find(reader).unwrap(), "{reader}");
     }
     // All but the recording's consent, told to the window under the slot's
-    // lock, in the order the call takes the changes (TASK-1200).
-    let left_out = &event[late..late + event[late..].find("return;").unwrap()];
+    // lock, in the order the call takes the changes (TASK-1200). The lock is
+    // the one it was found late under: in between, the call could leave the
+    // slot (back from a room), and that would be lost.
+    let lock = "let mut slot = call_slot().lock().await;";
+    let locked = event[..late].rfind(lock).unwrap();
+    let left_out = &event[locked..late + event[late..].find("return;").unwrap()];
+    assert_eq!(
+        left_out.matches("call_slot()").count(),
+        1,
+        "let go in between"
+    );
     let at = |s: &str| left_out.find(s).unwrap_or_else(|| panic!("not there: {s}"));
-    let lock = at("let mut slot = call_slot().lock().await;");
-    let taken = at("tagged_call_logic::late_consent(&mut slot, call_tag.as_deref(), json)");
-    assert!(lock < taken && taken < at("show_recording_consent(state)"));
+    let found = at("is_late_update(&mut slot, call_tag.as_deref(), json)");
+    let taken = at("tagged_call_logic::late_consent(&mut slot, tag, json)");
+    assert!(found < taken && taken < at("show_recording_consent(state)"));
     assert!(!left_out.contains("drop(slot)"));
 }
 
@@ -246,6 +256,47 @@ fn in_answered(tag: Option<&str>) -> CallSlot {
             ActiveCall::invited_for_tests(json!({ "links": {} }), None).tagged_for_tests(tag),
         ),
         ..Default::default()
+    }
+}
+
+/// A late update that asks reaches its call also while another is shown: the
+/// main meeting held for a breakout room, or waiting in its lobby. Its mic
+/// is asked for when it comes back; nothing else of the update is taken, and
+/// an older "not asked" doesn't undo it (TASK-1321).
+#[test]
+fn a_late_update_that_asks_reaches_the_main_meeting_not_shown() {
+    type Make = fn() -> CallSlot;
+    let _server = MockServer::start();
+    let places: [(&str, Make); 2] = [
+        ("held for the room", || CallSlot {
+            held_main: main_meeting(),
+            ..Default::default()
+        }),
+        ("in its lobby", || CallSlot {
+            lobby_return: main_meeting(),
+            ..Default::default()
+        }),
+    ];
+    for (place, made) in places {
+        let mut slot = made();
+        let main = |slot: &CallSlot| {
+            let there = slot.held_main.as_ref().or(slot.lobby_return.as_ref());
+            there.unwrap().0.recording_consent()
+        };
+        let newest = numbered(Some(9), json!({}));
+        assert!(!is_late_update(&mut slot, Some(TAG), &newest), "{place}");
+        let asks = numbered(Some(8), consent(true));
+        assert!(is_late_update(&mut slot, Some(TAG), &asks), "{place}");
+        // (Nothing for the window: another call is in it.)
+        assert_eq!(late_consent(&mut slot, Some(TAG), &asks), None, "{place}");
+        let (details, given) = main(&slot);
+        assert!(details.required(given), "{place}: the question is lost");
+        assert!(!details.recap, "{place}: the rest of it is out of date");
+        let older = numbered(Some(7), consent(false));
+        assert!(is_late_update(&mut slot, Some(TAG), &older), "{place}");
+        assert_eq!(late_consent(&mut slot, Some(TAG), &older), None);
+        let (details, given) = main(&slot);
+        assert!(details.required(given), "{place}: an older one undid it");
     }
 }
 

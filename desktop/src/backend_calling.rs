@@ -5285,6 +5285,9 @@ impl qobject::CallBackend {
                     let can_dtmf = call.can_dtmf();
                     let can_video = call.can_send_video();
                     let can_share = call.can_share();
+                    // Consent kept while it rang, taken before a live update can
+                    // reach it (Codex on #1139), and before the camera starts.
+                    adopt_early_consent_placed(&mut slot, &mut call);
                     // A video call starts with the camera on.
                     let camera = video
                         && can_video
@@ -5314,9 +5317,6 @@ impl qobject::CallBackend {
                     let id = call.call_id().to_string();
                     // Its mute as its start had it (a click while it rang), the
                     // window so, queued while the slot is ours.
-                    // Consent kept while it joined, taken before a live update can
-                    // reach it (Codex on #1139).
-                    adopt_early_consent_placed(&mut slot, &mut call);
                     let shown = settle_start_gated(
                         &mute,
                         call.recording_consent_required(),
@@ -5330,6 +5330,7 @@ impl qobject::CallBackend {
                     slot.outgoing = Some(call);
                     // Queued while the slot is held: a change of the call's
                     // consent or camera from here on is shown after it.
+                    tell_stored_consent(&qt, &mut slot);
                     let _ = qt.queue(move |mut this| {
                         // Muted while it rang: the other side is told.
                         this.as_mut().unmute_as_shown(id, true);
@@ -5593,6 +5594,7 @@ impl qobject::CallBackend {
                     show_started_mute(&qt, shown);
                     window_shows_audio(call.audio_on());
                     slot.outgoing = Some(call);
+                    tell_stored_consent(&qt, &mut slot);
                     drop(slot);
                     spawn_call_stats_logger(qt.clone());
                     let _ = qt.queue(move |mut this| {
@@ -6041,7 +6043,9 @@ impl qobject::CallBackend {
             // it's resumed, in the slot at once so a click reaches it.
             let (view, id, roster, reduced) = {
                 let mut slot = call_slot().lock().await;
-                adopt_early_consent_back(&mut slot, &mut main);
+                // Consent changes that came while the room was being left
+                // (in no slot then): taken before anything is sent again.
+                adopt_early_consent_placed(&mut slot, &mut main);
                 as_window_shows(&main, true);
                 tracing::info!(
                     muted = main.is_muted(),
@@ -13013,7 +13017,9 @@ pub(crate) async fn take_transfer(
             // after, TASK-1131.)
             let muted = {
                 let slot = call_slot().lock().await;
-                let muted = transfer_mute(slot.shown_mute(), mute.load(Ordering::SeqCst));
+                // (Shut if the meeting's reply already asks our agreement.)
+                let muted = transfer_mute(slot.shown_mute(), mute.load(Ordering::SeqCst))
+                    || call.recording_consent_required();
                 call.set_muted(muted);
                 muted
             };
@@ -13025,13 +13031,14 @@ pub(crate) async fn take_transfer(
             // The hand-over: the mute (the old call's, which the window
             // controlled until now), the conversation told when muted; the
             // calls we leave end on their own, their events not ours.
-            let muted = slot.transfer_hand_over(&mute);
+            // Consent kept while it joined, taken before a live update can
+            // reach it (Codex on #1139): needed, it's muted whatever the old
+            // call was, and shown and told so.
+            adopt_early_consent_placed(&mut slot, &mut call);
+            let muted = slot.transfer_hand_over(&mute) || call.recording_consent_required();
             let tell = call.take_over_mute(muted);
             // Nothing of a share in it carries over to the new call.
             shared_call_gone(&qt);
-            // Consent kept while it joined, taken before a live update can
-            // reach it (Codex on #1139).
-            adopt_early_consent_placed(&mut slot, &mut call);
             settle_start_gated(
                 &mute,
                 call.recording_consent_required(),
@@ -13044,6 +13051,7 @@ pub(crate) async fn take_transfer(
             // then queues its own update) comes after this one, never
             // under it.
             show_started_mute(&qt, muted);
+            tell_stored_consent(&qt, &mut slot);
             drop(slot);
             // Only now (the old call superseded, its events no longer ours,
             // the new one in its place) tell the transferor: it leaves the

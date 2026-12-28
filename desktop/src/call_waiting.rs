@@ -2672,17 +2672,9 @@ mod tests {
         // Nothing older is left to undo it once the join shows.
         assert!(super::super::early_consent_for(&mut slot, Some(&tag)).is_empty());
         assert!(consent_blocks(&slot), "an older change undid the newer one");
-        // Every start that stores a placed or joined call takes them first,
-        // and the join's replay applies none.
+        // The join's replay applies none (every start takes them itself:
+        // a_call_put_in_the_slot_has_taken_its_kept_consent).
         let calling = include_str!("backend_calling.rs");
-        let compact: String = calling.split_whitespace().collect();
-        let taken = compact
-            .matches("adopt_early_consent_placed(&mutslot,&mutcall);letshown=settle_start_gated(")
-            .count()
-            + compact
-                .matches("adopt_early_consent_placed(&mutslot,&mutcall);settle_start_gated(")
-                .count();
-        assert_eq!(taken, 7, "a start stores its call without the kept consent");
         let replay = &calling[calling.find("async fn replay_early_rosters(").unwrap()..];
         let replay = &replay[..replay.find("\n}\n").unwrap()];
         assert!(
@@ -2796,11 +2788,12 @@ mod tests {
         );
     }
 
-    // TASK-1200: the main meeting back from a breakout room, or in its lobby
-    // once the room ended, takes the consent changes that came while it was
-    // in no slot: leaving the room is awaited meanwhile (ci on #1139).
+    // TASK-1200: the main meeting back from a breakout room (or from its
+    // lobby) takes the consent changes that came while it was in no slot:
+    // leaving the room is awaited meanwhile. Nothing it sends goes on
+    // unasked (ci on #1139).
     #[test]
-    fn a_main_meeting_back_in_the_slot_has_taken_its_kept_consent() {
+    fn a_call_put_in_the_slot_has_taken_its_kept_consent() {
         let _server = teams_cli::test_support::MockServer::start();
         let mut slot = CallSlot::default();
         let mut main = teams_cli::calling::outgoing::test_call::call();
@@ -2809,29 +2802,184 @@ mod tests {
         let asks = recording_asks();
         assert!(super::super::consent_event(&mut slot, Some(tag), &asks).is_none());
         assert!(!main.recording_consent_required());
-        super::super::adopt_early_consent_back(&mut slot, &mut main);
+        super::super::adopt_early_consent_placed(&mut slot, &mut main);
         assert!(main.recording_consent_required(), "the change is lost");
         assert!(slot.early_consent_adopted, "the window is never told");
-        slot.outgoing = Some(main);
-        assert!(consent_blocks(&slot), "its mic can be opened unasked");
-        // Its mic and camera are shut where it takes them, and all three
-        // ways back do so in the step that stores it.
-        let compact = |s: &str| -> String { s.split_whitespace().collect() };
-        let backend = compact(include_str!("backend.rs"));
-        assert!(backend.contains(
-            "ifcall.recording_consent_required(){call.set_muted(true);\
-             ifcall.camera_on(){let_=call.set_camera(false,None);}}"
-        ));
-        let back = "letmutslot=call_slot().lock().await;\
-                    adopt_early_consent_back(&mutslot,&mutcall);as_window_shows(&call,false);";
-        assert_eq!(backend.matches("as_window_shows(&call,false);").count(), 2);
-        assert_eq!(backend.matches(back).count(), 2, "back through the lobby");
+        // Every place that puts a placed or joined call in the slot takes
+        // them there, under the same lock; one that had it in the slot all
+        // along (the meeting a move was leaving) took them as they came.
+        let mut stored = 0;
+        for source in [
+            include_str!("backend_calling.rs"),
+            include_str!("backend.rs"),
+        ] {
+            let code: String = source.split_whitespace().collect();
+            for (at, _) in code.match_indices("slot.outgoing=Some(") {
+                let call = &code[at + "slot.outgoing=Some(".len()..];
+                let call = &call[..call.find(')').unwrap()];
+                stored += 1;
+                // (A consult call that takes over: its consent is a task of
+                // its own.)
+                if call == "consult" {
+                    continue;
+                }
+                let locked = &code[code[..at].rfind("call_slot().lock().await").unwrap()..at];
+                assert!(
+                    locked.contains(&format!("adopt_early_consent_placed(&mutslot,&mut{call});"))
+                        || locked.contains(&format!("letSome({call})=slot.moved_from.take()")),
+                    "`{call}` goes into the slot without its kept consent: {}",
+                    &locked[locked.len().saturating_sub(300)..]
+                );
+            }
+        }
+        assert_eq!(
+            stored, 11,
+            "the places that store a call changed: read them"
+        );
+    }
+
+    // TASK-1200: a placed video call's camera starts only after the consent
+    // changes that came while it rang were taken; the window is told what
+    // the call has, as after a group call and a transfer (ci on #1139).
+    #[test]
+    fn a_placed_video_calls_camera_waits_for_the_consent_kept_while_it_rang() {
+        let calling = include_str!("backend_calling.rs");
+        for start in [
+            "    pub(super) fn place_and_show(",
+            "    pub(super) fn start_group_call_as(",
+        ] {
+            let body = &calling[calling.find(start).unwrap()..];
+            let body = &body[..body.find("\n    }\n").unwrap()];
+            let at = |what: &str| {
+                body.find(what)
+                    .unwrap_or_else(|| panic!("{start} has no {what}"))
+            };
+            let taken = at("adopt_early_consent_placed(&mut slot, &mut call);");
+            let stored = at("slot.outgoing = Some(call);");
+            assert!(taken < stored);
+            assert!(stored < at("tell_stored_consent(&qt, &mut slot);"));
+            if let Some(camera) = body.find("call.set_camera(true") {
+                assert!(taken < camera, "the camera starts before the kept consent");
+                assert!(
+                    body[taken..camera].contains("&& !call.recording_consent_required()"),
+                    "the camera starts unasked"
+                );
+            }
+        }
+        // Told also when nothing changed since the reply, which can ask.
+        let backend = include_str!("backend.rs");
+        let tell = &backend[backend.find("fn tell_stored_consent(").unwrap()..];
+        let tell = &tell[..tell.find("\n}\n").unwrap()];
+        assert!(tell.contains("slot.early_consent_adopted = false;"));
+        assert!(tell.contains("show_recording_consent(state)"));
+        assert!(!tell.contains("if slot.early_consent_adopted"));
+    }
+
+    // TASK-1200: a transfer's new call that asks our agreement is muted
+    // from the reply on, whatever the old call was, and the window and the
+    // others see it muted (ci on #1139).
+    #[test]
+    fn a_transfers_new_call_that_asks_is_shown_and_told_muted() {
+        let calling = include_str!("backend_calling.rs");
+        let transfer = &calling[calling.find("pub(crate) async fn take_transfer(").unwrap()..];
+        let transfer: String = transfer[..transfer.find("\n}\n").unwrap()]
+            .split_whitespace()
+            .collect();
+        let order = [
+            "mute.load(Ordering::SeqCst))||call.recording_consent_required();call.set_muted(muted);",
+            "adopt_early_consent_placed(&mutslot,&mutcall);",
+            "letmuted=slot.transfer_hand_over(&mute)||call.recording_consent_required();",
+            "lettell=call.take_over_mute(muted);",
+            "settle_start_gated(",
+            "slot.outgoing=Some(call);",
+            "show_started_mute(&qt,muted);",
+            "tell_stored_consent(&qt,&mutslot);",
+            "drop(slot);",
+        ];
+        let mut from = 0;
+        for step in order {
+            let at = transfer[from..]
+                .find(step)
+                .unwrap_or_else(|| panic!("missing, or too early: {step}"));
+            from += at + step.len();
+        }
+    }
+
+    // TASK-1200: a recording consent change is taken by the call it is for
+    // also while another is shown: the main meeting on hold for a breakout
+    // room or waiting in its lobby, the meeting a move is leaving (it still
+    // sends), the pre-join's preheated call.
+    #[test]
+    fn a_consent_change_reaches_its_call_when_another_is_shown() {
+        use super::super::{Preheat, consent_elsewhere};
+        let _server = teams_cli::test_support::MockServer::start();
+        let asks = recording_asks();
+        let call = teams_cli::calling::outgoing::test_call::call;
+        let own = call().call_tag().to_string();
+        let preheat = |call: Option<OutgoingCall>| Preheat {
+            url: String::new(),
+            tag: own.clone(),
+            call,
+            cancel: None,
+            stop: Default::default(),
+            breakout: None,
+            joining: false,
+            early: Vec::new(),
+        };
+        let held = |c: OutgoingCall| Some((c, QString::default(), QString::default()));
+        // One slot at a time and on the heap: several whole ones in one
+        // debug frame are too much for a test thread's stack.
+        let with = |fill: &dyn Fn(&mut CallSlot)| {
+            let mut slot = Box::<CallSlot>::default();
+            fill(&mut slot);
+            slot
+        };
+        let fills: [&dyn Fn(&mut CallSlot); 4] = [
+            &|s| s.held_main = held(call()),
+            &|s| s.lobby_return = held(call()),
+            &|s| s.moved_from = Some(call()),
+            &|s| s.preheat = Some(preheat(Some(call()))),
+        ];
+        for (n, fill) in fills.into_iter().enumerate() {
+            let mut slot = with(fill);
+            assert!(!consent_elsewhere(&mut slot, "another", &asks), "{n}");
+            assert!(consent_elsewhere(&mut slot, &own, &asks), "{n}: lost");
+            let taken = [
+                slot.held_main.as_ref().map(|(c, _, _)| c),
+                slot.lobby_return.as_ref().map(|(c, _, _)| c),
+                slot.moved_from.as_ref(),
+                slot.preheat.as_ref().and_then(|p| p.call.as_ref()),
+            ];
+            let taken = taken.into_iter().flatten().next().unwrap();
+            assert!(taken.recording_consent_required(), "{n}");
+        }
+        // The preheated call still being placed: kept for it.
+        let mut slot = with(&|s| s.preheat = Some(preheat(None)));
+        assert!(!consent_elsewhere(&mut slot, &own, &asks));
+        assert_eq!(slot.early_consent.len(), 1, "the preheated call's is lost");
+        // Before any handler that ends at such a call's other news; and the
+        // mic is shut where the change is taken.
+        let backend = include_str!("backend.rs");
+        let event = &backend[backend.find("\nasync fn on_call_event(").unwrap()..];
+        let taken = event.find("&& consent_elsewhere(").unwrap();
+        for handler in [
+            "slot.consult_tag.as_deref() == Some(tag.as_str())",
+            ".is_left_call_event(",
+            "tagged_call_logic::preheat_event(",
+            "tagged_call_logic::kept_main_event(",
+            "tagged_call_logic::lobby_return_event(",
+            "tagged_call_logic::is_held_main(",
+        ] {
+            assert!(
+                taken < event.find(handler).unwrap(),
+                "{handler} comes first"
+            );
+        }
+        let placed = &backend[backend.find("\nfn placed_consent(").unwrap()..];
+        let placed = &placed[..placed.find("\n}\n").unwrap()];
         assert!(
-            compact(include_str!("backend_calling.rs")).contains(
-                "letmutslot=call_slot().lock().await;\
-                 adopt_early_consent_back(&mutslot,&mutmain);as_window_shows(&main,true);"
-            ),
-            "back from the room"
+            placed.contains("if changed && call.recording_consent_required() && !was {")
+                && placed.contains("call.set_muted(true);")
         );
     }
 
