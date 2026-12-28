@@ -150,14 +150,14 @@ async fn an_answer_is_recorded_once_it_comes_and_a_failure_never() {
             }
         },
         || true,
-        || recorded.set(recorded.get() + 1),
+        |_| recorded.set(recorded.get() + 1),
     )
     .await;
     assert_eq!((r.unwrap(), recorded.get()), (2, 1));
     let failed: anyhow::Result<()> = send_recorded(
         || async { anyhow::bail!("UpdateConversationLinks failed: HTTP 503") },
         || true,
-        || recorded.set(recorded.get() + 1),
+        |_| recorded.set(recorded.get() + 1),
     )
     .await;
     assert!(failed.is_err());

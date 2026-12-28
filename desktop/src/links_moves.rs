@@ -118,7 +118,7 @@ impl Move {
         // (Not begun once the address changed again: the newer one's turn
         // comes next, and it tells each call once.)
         if let Some(u) = self.conversation.as_ref().filter(|_| wanted()) {
-            let answered = || u.answered(roster_pushes_of(&self.tag));
+            let answered = |_: &serde_json::Value| u.answered(roster_pushes_of(&self.tag));
             let sent = links_update::send_recorded(|| u.send(), wanted, answered).await;
             told("the conversation", sent);
         }

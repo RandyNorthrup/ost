@@ -262,10 +262,21 @@ async fn moves_of_the_shown_and_a_held_call() {
 /// answers there first. The missed move is made good with it, once.
 #[test]
 fn a_question_after_a_loss_makes_a_missed_move_good() {
-    with_the_slot(a_missed_move_and_a_question());
+    with_the_slot(made_good_once(|id| async move {
+        let went = teams_cli::calling::after_loss::Went::default();
+        let _ = meeting_state(&id, &went).await;
+    }));
 }
 
-async fn a_missed_move_and_a_question() {
+/// So with the callbacks registered again as no roster push came.
+#[test]
+fn the_callbacks_registered_again_make_a_missed_move_good() {
+    with_the_slot(made_good_once(resend_call_links));
+}
+
+/// Neither try of a move got there, and `ask` (with the call's id) is
+/// answered at the new address, twice: the app is told the first time only.
+async fn made_good_once<F: std::future::Future<Output = ()>>(ask: impl Fn(String) -> F) {
     let server = MockServer::start();
     server.sign_in();
     let link = test_call::l("notificationLinks");
@@ -282,23 +293,21 @@ async fn a_missed_move_and_a_question() {
             .map(|m| m.tag)
             .collect::<Vec<_>>()
     };
-    // Neither try of the move got there.
-    assert!(call.links_update_for(SESSION, EP).is_some());
-    assert_eq!(call.relinks(), 0);
+    let moves = call.links_update_for(SESSION, EP).is_some();
+    let before = call.relinks();
     call_slot().lock().await.outgoing = Some(call);
-    let went = teams_cli::calling::after_loss::Went::default();
-    let (_, first) = meeting_state(&id, &went).await;
-    let told_first = told();
-    let (_, second) = meeting_state(&id, &went).await;
-    let told_second = told();
+    ask(id.clone()).await;
+    let first = told();
+    ask(id).await;
+    let second = told();
     let call = call_slot().lock().await.outgoing.take();
 
     // (Looked at once the slot is empty again.)
-    assert!(first.is_ok() && second.is_ok());
+    assert!(moves);
     assert_eq!(server.requests_to(&link).len(), 2);
-    assert_eq!(call.unwrap().relinks(), 1);
-    assert_eq!(told_first, [tag], "nobody hears that it was made good");
-    assert!(told_second.is_empty(), "made good twice");
+    assert_eq!((before, call.unwrap().relinks()), (0, 1));
+    assert_eq!(first, [tag], "nobody hears that it was made good");
+    assert!(second.is_empty(), "made good twice");
 }
 
 /// The app listens for both from its start.

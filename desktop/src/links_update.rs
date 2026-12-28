@@ -83,8 +83,9 @@ pub(super) async fn send_retried<T, F: Future<Output = anyhow::Result<T>>>(
     }
 }
 
-/// [`send_retried`], with `answered` called once its answer comes
-/// (outgoing::LinksUpdate::answered with the call's pushes counted then):
+/// [`send_retried`], with `answered` told its answer as it comes
+/// (outgoing::LinksUpdate::answered with the call's pushes counted then, or
+/// answered_after_all for one that isn't a move):
 /// every request that moves or registers again a call's callbacks records
 /// its answer the same way. The resend when a meeting's first push never
 /// came too: after both tries of a move failed it's the one that takes the
@@ -93,10 +94,10 @@ pub(super) async fn send_retried<T, F: Future<Output = anyhow::Result<T>>>(
 pub(super) async fn send_recorded<T, F: Future<Output = anyhow::Result<T>>>(
     send: impl FnMut() -> F,
     wanted: impl Fn() -> bool,
-    answered: impl FnOnce(),
+    answered: impl FnOnce(&T),
 ) -> anyhow::Result<T> {
     let reply = send_retried(send, wanted).await?;
-    answered();
+    answered(&reply);
     Ok(reply)
 }
 

@@ -19372,8 +19372,11 @@ async fn resend_call_links(call_id: String) {
             .is_some_and(|(s, e)| to.1 == e && to.0.starts_with(s.trim_end_matches('/')))
     };
     // Recorded as a move's answer is: where the call's moves failed, this
-    // is the one that takes its callbacks to the live session.
-    let answered = || update.answered(roster_pushes_of(&tag));
+    // is the one that takes its callbacks to the live session, and the call
+    // catches up.
+    let answered = |reply: &serde_json::Value| {
+        update.answered_after_all(roster_pushes_of(&tag), reply);
+    };
     match links_update::send_recorded(|| update.send(), wanted, answered).await {
         Ok(reply) => {
             tracing::info!(
@@ -19629,9 +19632,10 @@ pub(super) fn start_links_update(qt: cxx_qt::CxxQtThread<calling::qobject::CallB
 }
 
 /// A move both of whose tries failed, made good by the conversation's next
-/// keep-alive (TASK-1326) or its answer on how the meeting stands
-/// ([`meeting_state`]): the call shown has what changed meanwhile caught up
-/// then, as after a move that worked.
+/// keep-alive (TASK-1326), its answer on how the meeting stands
+/// ([`meeting_state`]) or the callbacks registered again
+/// ([`resend_call_links`]): the call shown has what changed meanwhile caught
+/// up then, as after a move that worked.
 async fn follow_made_good<F: std::future::Future<Output = ()>>(
     mut made_good: tokio::sync::broadcast::Receiver<teams_cli::calling::call_links::MadeGood>,
     caught_up: impl Fn(String, Option<teams_cli::calling::roster::Processing>) -> F,
@@ -19727,7 +19731,7 @@ async fn move_call_links<F: std::future::Future<Output = ()>>(
         // is then, even in neither slot (a breakout room being left:
         // resume_roster reads its list then). The pushes counted then: one
         // after it is one at the new address (roster_push_watch.rs).
-        let answered = || update.answered(roster_pushes_of(&tag));
+        let answered = |_: &serde_json::Value| update.answered(roster_pushes_of(&tag));
         let sent = links_update::send_recorded(|| update.send(), wanted, answered).await;
         // (Its leg right after it, taken or not, as Teams' does.)
         moves.send_leg(&tag, wanted).await;

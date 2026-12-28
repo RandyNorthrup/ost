@@ -758,8 +758,8 @@ pub fn count_roster_pushes_with(count: fn(&str) -> u64) {
 }
 
 /// A call's conversation that took its callbacks at a new push address with
-/// a keep-alive, or as it was asked how the meeting stands (TASK-1221): both
-/// tries of the move there had failed.
+/// a keep-alive, as it was asked how the meeting stands (TASK-1221) or as
+/// they were registered again: both tries of the move there had failed.
 #[derive(Debug, Clone)]
 pub struct MadeGood {
     /// The call's callback tag.
