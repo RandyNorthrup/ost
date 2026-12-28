@@ -61,6 +61,7 @@ Item {
         readonly property var made: ({ id: "SSE", links: { join: madeLink } })
 
         function newForm() {
+            shut()
             view.newAgentMeeting(null, "Plan", "2027-01-11T09:00:00", 30, "")
             const form = view.form
             verify(form, "the form")
@@ -112,7 +113,13 @@ Item {
         }
         function closeDialog() { const d = part("meetingOptionsDialog"); d.changes = ({}); d.close(); tryCompare(d, "visible", false) }
         function rows(name) { return part(name).options.map(o => o[0]) }
-        function cleanup() { if (view.form && part("meetingOptionsDialog").visible) closeDialog() }
+        // The form closed: one left with changes asks before the next opens.
+        function shut() {
+            if (!view.form) return
+            if (part("meetingOptionsDialog").visible) closeDialog()
+            view.form.closed()
+        }
+        function cleanup() { shut() }
 
         function test_it_makes_the_meeting_and_shows_its_values() {
             const form = newForm()
@@ -261,6 +268,63 @@ Item {
             done("eventOptions", values("Everyone", "Off"))
             verify(!part("meetingOptionsDialog").visible, "a later answer opens nothing")
             compare(scheduled(form).form.schedulingEvent, made, "Save books it all the same")
+        }
+
+        // Save, or the form's closing, while the meeting is still being made
+        // or its options are being read: nothing opens over it any more. The
+        // meeting made too late isn't this form's: the Save made its own.
+        function test_a_save_or_a_close_on_the_way_ends_it_data() {
+            const out = []
+            for (const how of ["save", "ctrl+enter", "close"])
+                for (const at of ["making", "reading", "setting"]) out.push({ tag: how + ", " + at, how: how, at: at })
+            return out
+        }
+        function test_a_save_or_a_close_on_the_way_ends_it(d) {
+            const form = newForm(), dialog = part("meetingOptionsDialog")
+            const setting = d.at === "setting", picks = setting ? { AutoAdmittedUsers: "Everyone" } : {}
+            if (d.how === "ctrl+enter") form.addAttendeeForTest("ann@example.org", "Ann")
+            if (setting) part("lobbyBypassDropdown").chosen("Everyone")
+            mouseClick(part("moreOptionsLink"))
+            const draft = sent("makeMeeting")[0].draft
+            if (d.at !== "making") done("makeMeeting", { meeting: made, draft: draft })
+            actions.clear()
+            if (d.how === "close") form.closed()
+            else if (d.how === "save") form.primaryAction()
+            else keyClick(Qt.Key_Return, Qt.ControlModifier)
+            const saves = sent("schedule")
+            compare(saves.length, d.how === "close" ? 0 : 1)
+            if (saves.length) {
+                compare(saves[0].form.schedulingEvent, d.at === "making" ? null : made)
+                compare(saves[0].options, picks, "the pick goes with the Save")
+            }
+            actions.clear()
+            if (d.at === "making") done("makeMeeting", { meeting: made, draft: draft })
+            else if (setting) done("setEventOptions", values("Everyone", "Off", { applied: ["AutoAdmittedUsers"], unconfirmed: [] }))
+            else done("eventOptions", values("Everyone", "Off"))
+            compare(actions.count, 0, "nothing is asked or set for it")
+            compare(!!form.madeMeeting, d.at !== "making")
+            verify(!dialog.visible, "nothing opens")
+            compare(backend.statusText, "")
+            // (A Save refused: the form is there, and so is More options.)
+            if (d.how !== "close") {
+                done("schedule", { createRefused: true }, "400")
+                mouseClick(part("moreOptionsLink"))
+                compare(sent(d.at === "making" ? "makeMeeting" : "eventOptions").length, 1, "pressed again, it goes")
+            }
+        }
+
+        // The same for a form in a window of its own, closed by the window.
+        function test_its_windows_close_on_the_way_ends_it() {
+            const form = newForm()
+            view.popOutForm("New meeting", 0, 0)
+            form.openMoreOptions()
+            const draft = sent("makeMeeting")[0].draft
+            view.formPopout.close()
+            verify(!form.poppedOut)
+            actions.clear()
+            done("makeMeeting", { meeting: made, draft: draft })
+            compare(actions.count, 0, "nothing is asked for it")
+            verify(!part("meetingOptionsDialog").visible, "nothing opens")
         }
 
         // A form closed before its answer came: the next form has nothing of it.
