@@ -69,8 +69,8 @@ async fn a_batch_answered_with_something_else_reads_as_none() {
     assert_eq!(got, [None, None]);
 }
 
-/// Where a gap would go unseen (who a file is shared with): a refusal for
-/// good is a None, anything that may pass is an error.
+/// Where a gap would go unseen (who a file is shared with): only nobody
+/// there (404) is a None, any other refusal is an error.
 #[tokio::test]
 async fn a_batch_that_must_be_whole_fails_on_a_gap() {
     use crate::api::client::is_throttled;
@@ -87,7 +87,7 @@ async fn a_batch_that_must_be_whole_fails_on_a_gap() {
     );
     let got = graph_gets_or_fail(&client, &two).await.unwrap();
     assert_eq!(got, [Some(json!({ "n": 1 })), None]);
-    for (status, throttled) in [(429, true), (503, false)] {
+    for (status, throttled) in [(429, true), (503, false), (401, false), (403, false)] {
         let second = json!({ "id": "1", "status": status, "body": {} });
         server.json("POST", batch, 200, answers(second));
         let e = graph_gets_or_fail(&client, &two).await.unwrap_err();

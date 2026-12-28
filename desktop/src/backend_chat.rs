@@ -3685,7 +3685,13 @@ pub(super) fn files_not_sent_text(
             } else {
                 "Couldn't send the message with files"
             };
-            let told = crate::failed_actions::told(action, e, &short_error);
+            // (What failed is said already: only why it did.)
+            let cause = |e: &anyhow::Error| {
+                let all = short_error(e);
+                let why = all.strip_prefix(&format!("{}: ", api::files::NotShared));
+                why.unwrap_or(&all).to_string()
+            };
+            let told = crate::failed_actions::told(action, e, &cause);
             format!("{}.", told.trim_end().trim_end_matches('.'))
         }
         None => tr("Couldn't send the message with files."),

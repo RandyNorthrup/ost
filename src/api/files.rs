@@ -358,9 +358,9 @@ fn waits_for_share(chat_id: &str, record: &serde_json::Value) -> bool {
 /// (`getMessageWithFileShareLinks`). A file shared by an earlier try has its
 /// link and isn't shared again.
 ///
-/// An error ([`NotShared`]) when the members can't be read or a file can't
-/// be shared: the message mustn't go then, nobody could open its file. The
-/// records shared before it keep their links.
+/// An error ([`NotShared`]) when the members can't be read, none of them has
+/// an address, or a file can't be shared: the message mustn't go then,
+/// nobody could open its file. The records shared before it keep their links.
 pub async fn share_with_chat(
     client: &TeamsClient,
     chat_id: &str,
@@ -632,22 +632,28 @@ const INVITE_MAX: usize = 100;
 /// The e-mail addresses of a chat's other members (for sharing a file):
 /// their users, 20 to a Graph `$batch` (TASK-0470; they were one GET
 /// each, one after another, on every share into a group chat). An error when
-/// they can't be read; a member Graph gives no record of (an account that is
-/// gone) is left out, as in Teams.
+/// they can't be read, or when there are people and an address for none of
+/// them: nobody could open the file. (Teams sends it then all the same. But
+/// it finds other organisations' people and personal accounts, which Graph's
+/// `/users` doesn't give.) Beside others, a member Graph has no record of
+/// (an account that is gone) is left out, as in Teams.
 pub(crate) async fn member_emails(client: &TeamsClient, chat_id: &str) -> Result<Vec<String>> {
     // (Your notes to yourself, `48:notes`: nobody else, and no thread to ask.)
     if chat_id.starts_with("48:") {
         return Ok(Vec::new());
     }
-    let oids = member_oids(client, chat_id).await?;
-    let paths: Vec<String> = oids
+    let people = member_mris(client, chat_id).await?;
+    let paths: Vec<String> = work_oids(&people)
         .iter()
         .take(INVITE_MAX)
         .map(|oid| format!("/users/{oid}?$select=mail,userPrincipalName"))
         .collect();
-    Ok(emails_of(
-        &super::drive_speed::graph_gets_or_fail(client, &paths).await?,
-    ))
+    let emails = emails_of(&super::drive_speed::graph_gets_or_fail(client, &paths).await?);
+    anyhow::ensure!(
+        !emails.is_empty() || people.is_empty(),
+        "No address was found for anyone in the chat"
+    );
+    Ok(emails)
 }
 
 /// The addresses in these users (mail, else the sign-in name), in order.
@@ -720,13 +726,16 @@ pub async fn call_member_mris(client: &TeamsClient, chat_id: &str) -> Result<Vec
 /// The object ids of a chat's other work-account members (for Graph
 /// lookups; checked to be object ids).
 pub async fn member_oids(client: &TeamsClient, chat_id: &str) -> Result<Vec<String>> {
-    Ok(member_mris(client, chat_id)
-        .await?
-        .iter()
+    Ok(work_oids(&member_mris(client, chat_id).await?))
+}
+
+/// The object ids of the work accounts among `mris`.
+fn work_oids(mris: &[String]) -> Vec<String> {
+    mris.iter()
         .filter_map(|m| crate::identity::work_object_id(m))
         .filter(|o| o.chars().all(|c| c.is_ascii_hexdigit() || c == '-'))
         .map(str::to_string)
-        .collect())
+        .collect()
 }
 
 /// Post a message with files (and optional text), as Teams does.

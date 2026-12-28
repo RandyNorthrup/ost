@@ -157,6 +157,12 @@ fn a_message_whose_files_couldnt_be_shared_says_so() {
         "The message wasn't sent, because its files couldn't be shared with the chat: \
          You don't have access to this. It's back in its box."
     );
+    let nobody = anyhow::anyhow!("No address was found for anyone in the chat").context(NotShared);
+    assert_eq!(
+        files_not_sent_text(Returned::Box, false, true, &[], false, Some(&nobody)),
+        "The message wasn't sent, because its files couldn't be shared with the chat: \
+         No address was found for anyone in the chat. It's back in its box."
+    );
 }
 
 /// A message with files that surely didn't go says why, as every refused

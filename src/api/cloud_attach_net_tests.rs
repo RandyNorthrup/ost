@@ -352,14 +352,25 @@ async fn sending_in_a_chat_invites_its_members() {
         .await
         .unwrap_err();
     assert!(e.is::<super::super::files::NotShared>(), "{e:#}");
-    // No one to invite (Graph doesn't know them): the record alone.
+    // Graph has no record of the other person: nobody could open it.
     server.json(
         "POST",
         &format!("{GRAPH}/$batch"),
         200,
         json!({"responses": [{"id": "0", "status": 404, "body": {}}]}),
     );
-    let r = send_record(&client, &one_to_one(), &cloud(host))
+    let e = send_record(&client, &one_to_one(), &cloud(host))
+        .await
+        .unwrap_err();
+    assert!(e.is::<super::super::files::NotShared>(), "{e:#}");
+    // No one else in the chat: the record alone.
+    server.json(
+        "GET",
+        "https://amer.ng.msg.teams.microsoft.com/v1/threads/",
+        200,
+        json!({"members": [{"id": format!("8:orgid:{ME_OID}")}, {"id": "28:bot-id"}]}),
+    );
+    let r = send_record(&client, "19:alone@thread.v2", &cloud(host))
         .await
         .unwrap();
     assert_eq!(r["fileInfo"]["shareUrl"], "");

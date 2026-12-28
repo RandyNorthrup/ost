@@ -110,9 +110,9 @@ pub async fn graph_gets(client: &TeamsClient, paths: &[String]) -> Vec<Option<Va
 }
 
 /// As [`graph_gets`], where a gap can't be told from an answer later (who a
-/// file is shared with, TASK-1373): an error when a batch fails, or one of
-/// its requests does for now (throttled, a server error, no answer). None
-/// only where Graph refused for good (404: nobody there).
+/// file is shared with, TASK-1373): an error when a batch fails or one of
+/// its requests does, for now (throttled, a server error, no answer) or for
+/// good (the directory may not be read). None only for a 404: nobody there.
 pub async fn graph_gets_or_fail(
     client: &TeamsClient,
     paths: &[String],
@@ -131,7 +131,8 @@ pub async fn graph_gets_or_fail(
     Ok(out)
 }
 
-/// [`batch_answers`], or an error if one of the `n` failed for now.
+/// [`batch_answers`], or an error if one of the `n` has no answer or one
+/// that is neither a success nor a 404.
 fn whole_answers(reply: &Value, n: usize) -> Result<Vec<Option<Value>>> {
     for i in 0..n {
         let id = i.to_string();
@@ -142,7 +143,7 @@ fn whole_answers(reply: &Value, n: usize) -> Result<Vec<Option<Value>>> {
             .find(|r| r["id"].as_str() == Some(id.as_str()))
             .and_then(|r| r["status"].as_u64());
         match status {
-            Some(s) if (200..300).contains(&s) || ((400..500).contains(&s) && s != 429) => {}
+            Some(s) if (200..300).contains(&s) || s == 404 => {}
             // (As any error answer, so a throttle is known as one.)
             Some(s) => {
                 return Err(anyhow::Error::new(HttpError {

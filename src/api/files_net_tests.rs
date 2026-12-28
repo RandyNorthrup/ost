@@ -215,9 +215,15 @@ async fn a_file_whose_chats_members_cant_be_read_isnt_shared_and_says_so() {
     let e = share_with_chat(&client, chat, &mut recs).await.unwrap_err();
     assert!(e.is::<NotShared>(), "{e:#}");
     assert!(crate::api::client::is_throttled(&e), "{e:#}");
-    // An account that is gone (404) holds nothing up: nobody left to invite,
-    // the file goes by its own address.
-    server.json("POST", &format!("{GRAPH}/$batch"), 200, answer(404));
+    // The directory may not be read (a guest): the same.
+    server.json("POST", &format!("{GRAPH}/$batch"), 200, answer(403));
+    let e = share_with_chat(&client, chat, &mut recs).await.unwrap_err();
+    assert!(e.is::<NotShared>(), "{e:#}");
+    // Nobody in the chat but you and a bot: the file goes by its own address.
+    let threads = format!("{CHAT}/v1/threads/");
+    let alone =
+        json!({ "members": [{ "id": format!("8:orgid:{ME_OID}") }, { "id": "28:bot-id" }] });
+    server.json("GET", &threads, 200, alone);
     share_with_chat(&client, chat, &mut recs).await.unwrap();
     let [rec] = recs;
     assert!(server.requests().iter().all(|r| !r.url.contains("/invite")));
@@ -371,6 +377,64 @@ async fn a_file_attached_and_not_sent_is_shared_with_nobody() {
 /// Several files: one that can't be shared stops the message, those shared
 /// before it keep their link and aren't shared again on the next try. A
 /// chat's first 100 members are invited, as in Teams.
+/// People in the chat, and an address for none of them: nothing goes. One
+/// address is enough, those Graph has no record of are left out as in Teams;
+/// but not one it wouldn't tell of.
+#[tokio::test]
+async fn a_file_nobody_in_the_chat_could_open_stops_the_send() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let batch = format!("{GRAPH}/$batch");
+    let known = json!({ "id": "0", "status": 200, "body": { "mail": "amy@example.test" } });
+    let refused =
+        |id: &str, status: u16| json!({ "id": id, "status": status, "body": { "error": {} } });
+    let gone = |id: &str| refused(id, 404);
+    let work = [
+        format!("8:orgid:{OTHER}"),
+        "8:orgid:00000000-0000-0000-0000-000000000001".to_string(),
+    ];
+    let personal = "8:live:.cid.0123456789abcdef".to_string();
+    let invite = format!("{GRAPH}/me/drive/items/ONE/invite");
+    server.json("POST", &invite, 200, json!({ "value": [] }));
+    let record = json!({ "objectUrl": "https://o/ONE",
+        "fileInfo": { "itemId": "ONE", "shareUrl": "", "shareId": "" } });
+    // (Who else is in the chat, what Graph says of them, is it shared.)
+    let cases = [
+        (vec![work[0].clone()], vec![gone("0")], false),
+        (work.to_vec(), vec![gone("0"), gone("1")], false),
+        (vec![personal.clone()], vec![], false),
+        (work.to_vec(), vec![known.clone(), refused("1", 403)], false),
+        (
+            vec![work[0].clone(), work[1].clone(), personal],
+            vec![known, gone("1")],
+            true,
+        ),
+    ];
+    for (n, (people, answers, shared)) in cases.into_iter().enumerate() {
+        let members: Vec<Value> = people.iter().map(|m| json!({ "id": m })).collect();
+        server.json(
+            "GET",
+            &format!("{CHAT}/v1/threads/"),
+            200,
+            json!({ "members": members }),
+        );
+        server.json("POST", &batch, 200, json!({ "responses": answers }));
+        let mut recs = [record.clone()];
+        let r = share_with_chat(&client, &format!("19:nobody-{n}@thread.v2"), &mut recs).await;
+        assert_eq!(r.is_ok(), shared, "{people:?}: {r:?}");
+        if let Err(e) = r {
+            assert!(e.is::<NotShared>(), "{e:#}");
+            assert_eq!(recs[0]["fileInfo"]["shareUrl"], "", "{people:?}");
+        }
+        let sent = server.requests_to(&invite);
+        assert_eq!(sent.len(), usize::from(shared), "{people:?}");
+        if shared {
+            let to = sent[0].json()["recipients"].clone();
+            assert_eq!(to, json!([{ "email": "amy@example.test" }]));
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_refused_invite_stops_the_send_and_keeps_what_was_shared() {
     let server = MockServer::start();
