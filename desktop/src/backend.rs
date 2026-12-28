@@ -4817,7 +4817,8 @@ impl CallSlotLock {
     }
 }
 
-/// The locked call slot: letting go publishes the calls' ids to the window.
+/// The locked call slot: letting go publishes the calls' ids to the window,
+/// and ends a share still starting whose call left the slot.
 struct CallSlotGuard<'a>(
     tokio::sync::MutexGuard<'a, CallSlot>,
     &'static std::panic::Location<'static>,
@@ -4839,6 +4840,7 @@ impl std::ops::DerefMut for CallSlotGuard<'_> {
 
 impl Drop for CallSlotGuard<'_> {
     fn drop(&mut self) {
+        end_share_of_a_gone_call(&mut self.0);
         publish_call_ids(CallIds::of(&self.0));
         // A call that landed (joined, admitted, back from a breakout room)
         // with callbacks at an older address than the live session's: the
@@ -6160,6 +6162,21 @@ fn share_waits_on(slot: &CallSlot, queue: &OpQueue) -> bool {
     slot.share_pending
         .as_ref()
         .is_some_and(|p| p.queue.same(queue))
+}
+
+/// Ends a share still starting whose call is gone: hung up by either side,
+/// transferred, parked or merged away, its re-offer gets no answer, and
+/// nothing else would end the capture (TASK-1369). Asked each time the slot
+/// is let go, so no way a call ends can miss it. One whose call only moved
+/// within the slot goes on.
+fn end_share_of_a_gone_call(slot: &mut CallSlot) {
+    let Some(queue) = slot.share_pending.as_ref().map(|p| p.queue.clone()) else {
+        return;
+    };
+    if media_by_queue(slot, &queue).is_none() {
+        slot.share_pending = None;
+        tracing::info!("share: its call ended before it started; the capture ends");
+    }
 }
 
 /// Our share's end told to the call whose operations go through `queue`,

@@ -40,6 +40,23 @@ pub(super) struct Held {
     since_ms: i64,
 }
 
+impl Held {
+    /// A call put on hold for a waiting one, for the tests of what is done
+    /// for each call of the slot.
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub(super) fn for_tests(active: Option<ActiveCall>, outgoing: Option<OutgoingCall>) -> Self {
+        Self {
+            active,
+            outgoing,
+            ui: Ui::default(),
+            second: None,
+            superseded_untagged: false,
+            since_ms: 0,
+        }
+    }
+}
+
 /// How many calls can be on hold at once (Teams desktop: up to three held
 /// calls, docs/parity/calls.md §8).
 pub(super) const MAX_HELD: usize = 3;
