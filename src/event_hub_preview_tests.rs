@@ -237,19 +237,21 @@ fn a_forward_shows_its_note_or_the_fallback() {
 #[test]
 fn a_giphy_picture_is_a_gif_beside_words() {
     let gif = |src: &str| format!("<p>look <img src=\"{src}\" alt=\"party\"> now</p>");
-    assert_eq!(
-        text(&gif("https://media1.giphy.com/media/abc/giphy.gif")),
-        "look 📷 GIF now"
-    );
-    assert_eq!(text(&gif("https://GIPHY.com/x.gif")), "look 📷 GIF now");
-    assert_eq!(
-        text(&gif("https://evil.example/giphy.com/x.gif")),
-        "look now"
-    );
-    assert_eq!(
-        text(&gif("https://giphy.com.evil.example/x.gif")),
-        "look now"
-    );
+    let preview = |src: &str| crate::api::preview_text::preview_text(&gif(src));
+    let media = "https://media1.giphy.com/media/abc/giphy.gif";
+    let capitals = "https://GIPHY.com/x.gif";
+    let path = "https://evil.example/giphy.com/x.gif";
+    let longer = "https://giphy.com.evil.example/x.gif";
+    assert_eq!(preview(media), "look 📷 GIF now");
+    assert_eq!(preview(capitals), "look 📷 GIF now");
+    assert_eq!(preview(path), "look now");
+    assert_eq!(preview(longer), "look now");
+    // The banner: Teams names a picture before the words unless "giphy.com",
+    // in small letters, is anywhere in the message.
+    assert_eq!(announced(&gif(media)), ("look 📷 GIF now".into(), false));
+    assert_eq!(announced(&gif(capitals)), ("Sent an image".into(), true));
+    assert_eq!(announced(&gif(path)), ("look now".into(), false));
+    assert_eq!(announced(&gif(longer)), ("look now".into(), false));
 }
 
 /// TASK-1140's words for a reply's own content, not for what it quotes.
@@ -289,9 +291,15 @@ fn an_emoticon_is_its_text_and_a_custom_emoji_its_name() {
         r#" and <img itemtype="http://schema.skype.com/CustomEmoji" itemid="c1" src="https://chat.example/c.png" alt="party"> now</p>"#,
     );
     assert_eq!(text(html), "nice 🙂 and :party: now");
-    // Another picture's description isn't text.
+    // Another picture's description isn't text, nor its name for the banner.
     assert_eq!(
-        text(r#"<p>look <img src="https://chat.example/p.png" alt="a cat"></p>"#),
+        announced(r#"<p>look <img src="https://chat.example/p.png" alt="a cat"></p>"#),
+        ("Sent an image".into(), true)
+    );
+    assert_eq!(
+        crate::api::preview_text::preview_text(
+            r#"<p>look <img src="https://chat.example/p.png" alt="a cat"></p>"#
+        ),
         "look"
     );
 }

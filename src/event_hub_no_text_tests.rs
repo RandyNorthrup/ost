@@ -33,11 +33,75 @@ const PICTURE_IN_P: &str = r#"<p><img itemtype="http://schema.skype.com/AMSImage
 fn a_picture_without_text_carries_teams_words() {
     let m = one(serde_json::json!({ "messagetype": "RichText/Html", "content": PICTURE_IN_P }));
     assert_eq!((m.text.as_str(), m.label), ("Sent an image", true));
-    // With text, the text as before (Teams' label-first order isn't
-    // followed until measured live).
-    let with = PICTURE_IN_P.replace("<p><img", "<p>look <img");
-    let m = one(serde_json::json!({ "messagetype": "RichText/Html", "content": with }));
-    assert_eq!((m.text.as_str(), m.label), ("look", false));
+}
+
+/// What a message is goes before its text (a picture with words, read in
+/// Teams' own banner on 2026-12-28: "Sent an image"); its own text is kept
+/// for an @mention's banner and the bubble.
+#[test]
+fn a_label_goes_before_the_text() {
+    let picture = PICTURE_IN_P.replace("<p><img", "<p>look <img");
+    let files = serde_json::json!({ "files": "[{\"itemid\":\"1\",\"fileName\":\"Report.docx\"}]" });
+    let voice = serde_json::json!({ "cards": "[{\"contentType\":\"application/vnd.microsoft.card.audio\"}]" });
+    let place =
+        serde_json::json!({ "cards": "[{\"cardClientId\":\"bfb101ece45946be988be560a74322f2\"}]" });
+    let none = serde_json::json!({});
+    for (content, properties, words) in [
+        (picture.as_str(), &none, "Sent an image"),
+        ("<p>look <video src=\"x\"></video></p>", &none, "🎥 Video"),
+        ("<p>look</p>", &files, "Sent a file"),
+        ("<p>look</p>", &voice, "🎙 Audio message"),
+        ("<p>look</p>", &place, "📍 Location"),
+    ] {
+        let m = one(serde_json::json!({
+            "messagetype": "RichText/Html", "content": content, "properties": properties,
+        }));
+        assert_eq!((m.text.as_str(), m.label), (words, true), "{content}");
+        assert_eq!((m.own_text.as_str(), m.bubble.as_str()), ("look", "look"));
+    }
+    // A GIF is written into the text, an emoticon is text.
+    let gif = r#"<p>look <img src="https://media1.giphy.com/media/a/giphy.gif"></p>"#;
+    let smile = r#"<p>look <img itemtype="http://schema.skype.com/Emoji" src="https://x/s.png" alt="🙂"></p>"#;
+    for (content, words) in [(gif, "look 📷 GIF"), (smile, "look 🙂")] {
+        let m = one(serde_json::json!({ "messagetype": "RichText/Html", "content": content }));
+        assert_eq!((m.text.as_str(), m.label), (words, false));
+    }
+}
+
+/// Teams shows a forward and a message to everyone by other toast types,
+/// whose banner is the text; an edit isn't announced by what it is.
+#[test]
+fn a_forward_a_message_to_everyone_and_an_edit_keep_their_text() {
+    let picture = PICTURE_IN_P.replace("<p><img", "<p>look <img");
+    let everyone = serde_json::json!([{
+        "itemid": 0, "mri": "19:A_b@unq.gbl.spaces", "mentionType": "everyone",
+    }]);
+    for properties in [
+        serde_json::json!({ "forwardTemplateId": "1" }),
+        serde_json::json!({ "mentions": everyone.to_string() }),
+        serde_json::json!({ "edittime": "1798190000500" }),
+    ] {
+        let m = one(serde_json::json!({
+            "messagetype": "RichText/Html", "content": picture, "properties": properties,
+        }));
+        assert_eq!((m.text.as_str(), m.label), ("look", false), "{properties}");
+    }
+    // Someone else's name in it changes nothing; a template id that is
+    // null is no forward.
+    let someone = serde_json::json!([{ "itemid": 0, "mri": "8:orgid:x", "mentionType": "person" }]);
+    for properties in [
+        serde_json::json!({ "mentions": someone.to_string() }),
+        serde_json::json!({ "forwardTemplateId": null }),
+    ] {
+        let m = one(serde_json::json!({
+            "messagetype": "RichText/Html", "content": picture, "properties": properties,
+        }));
+        assert_eq!(
+            (m.text.as_str(), m.label),
+            ("Sent an image", true),
+            "{properties}"
+        );
+    }
 }
 
 /// The call's chat bubble has Teams' own words for it: a file, a voice

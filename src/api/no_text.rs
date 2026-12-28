@@ -12,9 +12,10 @@
 //! bfb101ece45946be988be560a74322f2) → a location, an `<img` that isn't
 //! GIPHY, an Emoji or a CustomEmoji → a picture, `<video` → a video, else
 //! text. The words (react-web-client-on-pre-warm-jobs offset 42386, the
-//! improved preview, on in prod; namespace toastNotifications) are used
-//! only when the message has no text: Teams puts a label before any text,
-//! which OST doesn't follow until it is measured live.
+//! improved preview, on in prod; namespace toastNotifications) go before
+//! any text the message has: a picture with words is "Sent an image" (read
+//! live, 2026-12-28; for the other kinds from the code). Only for plain
+//! messages and replies: a mention's and a forward's toast is their text.
 //!
 //! The in-call chat bubble has its own function (calling-app
 //! `onChatServiceEvent`): the text first, then "Sent a file", "🎙 Audio
@@ -180,9 +181,11 @@ pub fn emoji_text(content: &str) -> String {
         .join(" ")
 }
 
-/// The toast's words for a new message whose text is empty: none for a
-/// type Teams gives no toast to (they stay as OST had them). A message of
-/// only emoticons is its emoticons (Teams' text path), not "no preview".
+/// The toast's words for a new message, by what it is: a label
+/// ([`Words::label`]) goes before the message's text, the others are for one
+/// whose text is empty. None for a type Teams gives no toast to (they stay
+/// as OST had them). A message of only emoticons is its emoticons (Teams'
+/// text path), not "no preview".
 /// `content` is the message's own, without what it quotes
 /// ([`super::preview_text::own_content`]).
 pub fn toast_words_for(

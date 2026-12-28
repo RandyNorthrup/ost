@@ -7191,7 +7191,7 @@ impl qobject::ChatBackend {
         // leave half a name.
         let (mri, name, text) =
             identity_mask::person_in_chat(&thread, &m.sender_mri, &m.sender_name, &m.bubble);
-        let text = bubble_preview(&text);
+        let text = bubble_preview(&text); // identity_mask: masked above
         self.chat_bubble(
             // identity_mask: person_in_chat above
             QString::from(mri.as_str()),
@@ -7217,6 +7217,12 @@ impl qobject::ChatBackend {
         // Priority access is decided by who really sent it (below), before
         // the masking (Codex).
         let raw_sender = m.sender_mri.clone();
+        let mentioned = my_mri()
+            .as_deref()
+            .is_some_and(|me| m.mentions.iter().any(|x| x.eq_ignore_ascii_case(me)));
+        // An @mention's banner is what the message says, also beside a
+        // picture or a file (Teams' Mention toast is text; TASK-1140).
+        settle_banner_words(&mut m, mentioned);
         // The banner and the desktop notification name the sender as the
         // chat's meeting allows (TASK-0642).
         (m.sender_mri, m.sender_name, m.text) = identity_mask::person_in_chat(
@@ -7241,9 +7247,6 @@ impl qobject::ChatBackend {
         // notifications off during calls and meetings.
         let in_call = ["connected", "connecting", "calling"]
             .contains(&calling::call_state().to_string().as_str());
-        let mentioned = my_mri()
-            .as_deref()
-            .is_some_and(|me| m.mentions.iter().any(|x| x.eq_ignore_ascii_case(me)));
         // Priority access (Settings ▸ Privacy): a 1:1 message or an
         // @mention from one of them is urgent to the toast rule, so it
         // breaks through Do not disturb (redacted while presenting), and

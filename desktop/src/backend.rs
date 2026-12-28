@@ -8731,6 +8731,18 @@ fn banner_preview(previews: bool, label: bool, text: &str) -> String {
     }
 }
 
+/// Settles the words of `m`'s banner and whether they are a label: a message
+/// that @mentions you (`mentioned`) is its own text, also beside a picture or
+/// a file (Teams' Mention toast is text; TASK-1140). The own text goes with
+/// it: an urgent message's reminders start from the masked banner, and must
+/// not find the text as it came again (TASK-0642).
+fn settle_banner_words(m: &mut teams_cli::event_hub::PushedMessage, mentioned: bool) {
+    let own = std::mem::take(&mut m.own_text);
+    if mentioned && !own.is_empty() {
+        (m.text, m.label) = (own, false);
+    }
+}
+
 /// The call's chat bubble shows up to 200 characters, a longer message its
 /// first 199 and "…" (Teams' `chatBubblePreviewLength`).
 fn bubble_preview(text: &str) -> String {
@@ -22233,8 +22245,9 @@ mod tests {
         camera_privacy_place, channel_keeps_tombstones, chat_muted, is_post_thread,
         listed_chat_name, name_lookup_asked, os_settings_command_in, person_mri, photo_by_id_in,
         photo_checked_age, photo_from_disk_in, photo_fs, photo_store_lock, photo_target, photo_tmp,
-        photo_url, picture_file_key, round_picture, should_notify, store_photo, sweep_photo_cache,
-        sweep_photo_tmps, swept_entries, swept_entries_with, unique_tmp,
+        photo_url, picture_file_key, round_picture, settle_banner_words, should_notify,
+        store_photo, sweep_photo_cache, sweep_photo_tmps, swept_entries, swept_entries_with,
+        unique_tmp,
     };
     use serde_json::json;
     use std::collections::HashMap;
@@ -22336,6 +22349,60 @@ mod tests {
             banner_preview(false, false, "Message has no preview"),
             "Message preview hidden"
         );
+    }
+
+    fn pushed(content: &str) -> teams_cli::event_hub::PushedMessage {
+        let push = serde_json::json!({ "resourceType": "NewMessage", "resource": {
+            "id": "2",
+            "messagetype": "RichText/Html",
+            "content": content,
+            "from": "https://x/v1/users/ME/contacts/8:orgid:them",
+            "imdisplayname": "OST Test 2",
+            "conversationLink": "https://x/v1/users/ME/conversations/19:a@thread.v2",
+        }});
+        teams_cli::event_hub::message_events(&push.to_string()).remove(0)
+    }
+
+    /// A pushed message's banner words, for one that mentions you
+    /// (`mentioned`) or not, with message previews on or off.
+    fn banner_of(content: &str, mentioned: bool, previews: bool) -> String {
+        let mut m = pushed(content);
+        settle_banner_words(&mut m, mentioned);
+        banner_preview(previews, m.label, &m.text)
+    }
+
+    const LOOK: &str = "<p>look <img src=\"https://x/p.png\"></p>";
+
+    #[test]
+    fn a_mentions_banner_is_its_text_also_beside_a_picture() {
+        assert_eq!(banner_of(LOOK, true, true), "look");
+        assert_eq!(banner_of(LOOK, false, true), "Sent an image");
+        // One without words of its own keeps the label.
+        let picture = "<p><img src=\"https://x/p.png\"></p>";
+        assert_eq!(banner_of(picture, true, true), "Sent an image");
+    }
+
+    /// The text beside the picture is content, which previews off hide; the
+    /// label of a message that doesn't mention you stays.
+    #[test]
+    fn with_previews_off_a_mention_beside_a_picture_is_hidden() {
+        assert_eq!(banner_of(LOOK, true, false), "Message preview hidden");
+        assert_eq!(banner_of(LOOK, false, false), "Sent an image");
+    }
+
+    /// An urgent message's reminder comes through the same place with the
+    /// words as its meeting let them be shown: they stay, the text as it
+    /// came isn't there any more.
+    #[test]
+    fn a_reminder_keeps_the_masked_words_of_a_mention() {
+        for content in ["<p>Ann Lee here</p>", LOOK] {
+            let mut m = pushed(content);
+            settle_banner_words(&mut m, true);
+            assert!(!m.label);
+            m.text = "Attendee here".into();
+            settle_banner_words(&mut m, true);
+            assert_eq!((m.text.as_str(), m.label), ("Attendee here", false));
+        }
     }
 
     #[test]

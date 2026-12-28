@@ -862,14 +862,19 @@ pub struct PushedMessage {
     pub sender_name: String,
     /// Sender MRI, e.g. `8:orgid:<oid>`.
     pub sender_mri: String,
-    /// The banner's words: the plain text of the message; for one with no
-    /// text of its own, Teams' toast words for it ("Sent an image", "Message
-    /// has no preview", …: api::no_text, TASK-1140). Only the banner reads
-    /// it; it is never stored, quoted or sent on.
+    /// The banner's words: the message's text; for one with no text of its
+    /// own, Teams' toast words for it ("Message has no preview", …:
+    /// api::no_text, TASK-1140). A file, a picture, a voice message, a
+    /// location or a video is named even when there is text ("Sent an
+    /// image"), as in Teams. Only the banner reads it; it is never stored,
+    /// quoted or sent on.
     pub text: String,
     /// `text` is a label Teams keeps with message previews off (a file, a
     /// picture, a voice message, a location, a video).
     pub label: bool,
+    /// The message's own text, empty when it has none: what the banner of a
+    /// message that @mentions you shows, also beside a picture or a file.
+    pub own_text: String,
     /// The words of the call's chat bubble, which Teams makes in a function
     /// of its own (api::no_text's `bubble_words`); empty: no bubble.
     pub bubble: String,
@@ -968,7 +973,18 @@ fn message_events_in(events: &[Value]) -> Vec<PushedMessage> {
             // No text of its own: Teams' toast words for what it is, for
             // the types Teams toasts; an edit gets none (TASK-1140).
             let edited = r.pointer("/properties/edittime").is_some();
-            let words = (wordless && !edited)
+            let mentions = mentions_of(r.get("properties"));
+            // Its label comes before its text ("Sent an image" for a picture
+            // with words, read live 2026-12-28), but not for a forwarded
+            // message, nor for one that mentions everyone here (Teams shows
+            // those by another toast type, with the text); one that mentions
+            // you is told apart where the banner is made.
+            let names_everyone = mentions.contains(&conversation_id.to_ascii_lowercase());
+            let forwarded = r
+                .pointer("/properties/forwardTemplateId")
+                .is_some_and(|v| !v.is_null());
+            let label_first = !forwarded && !names_everyone;
+            let words = (!edited)
                 .then(|| {
                     crate::api::no_text::toast_words_for(
                         kind,
@@ -977,7 +993,8 @@ fn message_events_in(events: &[Value]) -> Vec<PushedMessage> {
                         &sender_mri,
                     )
                 })
-                .flatten();
+                .flatten()
+                .filter(|w| wordless || (w.label && label_first));
             // (An edit that leaves no words says nothing.)
             let own_text = if edited && wordless {
                 String::new()
@@ -997,14 +1014,13 @@ fn message_events_in(events: &[Value]) -> Vec<PushedMessage> {
             let (text, label) = match words {
                 Some(w) => (w.text, w.label),
                 None if wordless => (String::new(), false),
-                None => (own_text, false),
+                None => (own_text.clone(), false),
             };
             let sender_name = r
                 .get("imdisplayname")
                 .and_then(|n| n.as_str())
                 .unwrap_or_default()
                 .to_string();
-            let mentions = mentions_of(r.get("properties"));
             let urgent = r
                 .pointer("/properties/importance")
                 .and_then(|i| i.as_str())
@@ -1020,6 +1036,7 @@ fn message_events_in(events: &[Value]) -> Vec<PushedMessage> {
                 sender_mri,
                 text,
                 label,
+                own_text,
                 bubble,
                 mentions,
                 urgent,
