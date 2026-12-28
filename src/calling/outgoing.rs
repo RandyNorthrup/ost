@@ -3512,8 +3512,8 @@ impl OutgoingCall {
         }
     }
 
-    /// Another session takes over the call's echo canceller (this call is
-    /// dropped while another one runs): ending this one leaves it alone.
+    /// Another session goes on (this call is dropped while another one
+    /// runs): ending this one leaves the shared send estimate alone.
     pub fn supersede_media(&self) {
         if let Some(m) = &self.media {
             m.supersede();
