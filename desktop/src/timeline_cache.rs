@@ -317,7 +317,8 @@ fn remove_folder(dir: &Path) {
     match std::fs::remove_dir_all(dir) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => tracing::warn!("couldn't remove {}: {e}", dir.display()),
+        // (Not its path: the profile's folder can name the account.)
+        Err(e) => tracing::warn!("couldn't remove a kept timelines folder: {e}"),
     }
 }
 
