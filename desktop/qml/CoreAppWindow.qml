@@ -176,7 +176,7 @@ Window {
                 currentId: win.chatId
                 windowWidth: win.contentItem.width
                 onChatSelected: (id, name) => win.showChat(id, name)
-                draftIds: (Backends.chat.draftsJson ? JSON.parse(Backends.chat.draftsJson) : []).map(d => d.id)
+                draftIds: (Backends.chat.draftsJson ? JSON.parse(Backends.chat.draftsJson) : []).map(d => d.chat || d.id)
                 hasMentions: win.hasMentions
                 mentionsUnread: win.mentionsUnread
                 showCopilot: win.showCopilot

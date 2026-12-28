@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { replyOf, inChannel, openLink, takeKept, boxEmptied } from "../qml/draft_keys.mjs";
+import { replyOf, inChannel, openLink, takeKept, boxEmptied, windowKey, windowOf, isOf } from "../qml/draft_keys.mjs";
 
 const CHANNEL = "19:ch@thread.tacv2";
 const REPLY = CHANNEL + ";messageid=1797900000001";
@@ -18,6 +18,21 @@ test("a reply's draft key is its channel and post; others aren't", () => {
     assert.equal(replyOf("19:a_b@unq.gbl.spaces"), null);
     assert.equal(replyOf(";messageid=1"), null);
     assert.equal(replyOf(CHANNEL + ";messageid="), null);
+});
+
+test("a chat's own window has a draft key of its own", () => {
+    const chat = "19:a_b@unq.gbl.spaces";
+    assert.equal(windowKey(chat), chat + ";window");
+    assert.equal(windowOf(windowKey(chat)), chat);
+    for (const other of [chat, CHANNEL, REPLY, ""]) assert.equal(windowOf(other), "", other);
+    assert.equal(replyOf(windowKey(chat)), null);
+    assert.equal(openLink(windowKey(chat)), "");
+    assert.equal(inChannel(windowKey(chat)), false);
+    // What goes with a chat that is left or deleted: its drafts' and boxes'
+    // keys, no other chat's.
+    for (const [key, chatOf, yes] of [[chat, chat, true], [windowKey(chat), chat, true], [REPLY, CHANNEL, true], [CHANNEL, CHANNEL, true],
+                                      [chat, "19:a_b@unq", false], [windowKey(chat), "19:c_d@unq.gbl.spaces", false], [REPLY, chat, false]])
+        assert.equal(isOf(key, chatOf), yes, key + " of " + chatOf);
 });
 
 test("Drafts lists a reply's draft under Channels", () => {

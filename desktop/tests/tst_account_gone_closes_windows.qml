@@ -177,11 +177,13 @@ Item {
             chatBackend.threadWindowsJson = "{}"
             chatBackend.accountGone()
             verify(closed, "the window closed before the sign-in page")
-            compare(top.kept, [[top.chat, "A's words"]], "saved before the seal")
+            // (Under that window's own key: its message is in no other box,
+            // TASK-1112.)
+            compare(top.kept, [[top.chat + ";window", "A's words"]], "saved before the seal")
             // A signs in again: the drafts open, nothing more comes.
             top.sealed = false
             wait(700)
-            compare(top.kept, [[top.chat, "A's words"]])
+            compare(top.kept, [[top.chat + ";window", "A's words"]])
         }
     }
 }

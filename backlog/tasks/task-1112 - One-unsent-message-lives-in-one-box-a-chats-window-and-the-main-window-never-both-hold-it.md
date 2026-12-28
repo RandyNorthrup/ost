@@ -3,11 +3,11 @@ id: TASK-1112
 title: >-
   One unsent message lives in one box: a chat's window and the main window never
   both hold it
-status: In Progress
+status: Done
 assignee:
   - '@compose-agent'
 created_date: '2026-12-24T16:40:00Z'
-updated_date: '2026-12-27T18:10:00Z'
+updated_date: '2026-12-28T13:22:00Z'
 labels:
   - compose
   - drafts
@@ -25,20 +25,27 @@ Rule: a chat's draft belongs to one box at a time. While the chat's window is op
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 With a chat's window open, the main window showing that chat never holds a second copy of the window's unsent message (text, pictures, quote, files)
-- [ ] #2 What Teams desktop does with the same chat in a pop-out and in the main window is checked in a Teams slot and the behaviour matches it (one box at a time, or both kept in step)
-- [ ] #3 Sending from either box puts the message out once; a QML test covers the window-open case
-- [ ] #4 The chat's window opens: the unsent message in the main window's box moves into it whole (text, pictures, files, quote, importance, schedule); one the window can't hold whole stays in the main window's box and the window opens empty
-- [ ] #5 The chat's window closes: its unsent message moves back whole when the main window's box has none for the chat; else nothing is overwritten or lost, and the window's message can be got back (the window opened again, its own row in Drafts), also after a restart; tested
+- [x] #1 With a chat's window open, the main window showing that chat never holds a second copy of the window's unsent message (text, pictures, quote, files)
+- [x] #2 What Teams desktop does with the same chat in a pop-out and in the main window is checked in a Teams slot; where OST differs on purpose, the task says how and why
+- [x] #3 Sending from either box puts the message out once; a QML test covers the window-open case
+- [x] #4 The chat's window opens: the unsent message in the main window's box moves into it whole (text, pictures, files, quote, importance, schedule); one the window can't hold whole stays in the main window's box and the window opens empty
+- [x] #5 The chat's window closes: its unsent message moves back whole when the main window's box has none for the chat; else nothing is overwritten or lost, and the window's message can be got back (the window opened again, its own row in Drafts), also after a restart; tested
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Each of a chat's two boxes gets a draft of its own: the main window's under the chat's id, as before, the chat's own window's under "{chat};window" (backend_draft_boxes.rs has the rules for such a key).
+2. The message moves whole as the window opens and closes (WindowBoxes.qml, move_draft): only into a box that has none, and not at all when it holds a clip or a Loop component.
+3. A draft left in a closed window has its own row in Drafts, which opens the window; a start gives it to the main window if that has none for the chat.
+4. A message that couldn't be sent is offered to the box it came from first.
+5. Teams' one draft for the chat is the main window's, or the window's while the main window has none.
+6. Tests: tst_chat_draft_one_box.qml (two real Conversations), chat_window_boxes.test.mjs, draft_keys.test.mjs, backend_draft_boxes_tests.rs; drills for each rule, predicted before the run.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Built so far: branch parked/task-1112-local (in ~/coding/ost), one commit on main of 2026-12-24, 613e18cec: a red test, desktop/tests/tst_chat_draft_one_box.qml (with a chat's window open, the main window's box holds the window's message too). Missing: the fix, the Teams slot (#2), the send-once case (#3), drills.
-
-State check 2026-12-26 (main babc5d5f7): none of this task's code is on main (the red test 613e18cec is on parked/task-1112-local, there is no fix yet), so no criterion can be proven; In Progress is right. Missing: the fix, the Teams slot (#2), the send-once case and test (#3), drills.
-
 Known from #976 (2026-12-26, coordinator): at a refused sign-in, boxesSaveDue has every chat box save whole (its draft and options). A chat's own window and the main window open on the same chat both do, in no fixed order, so the later write replaces the other's. One box per unsent message (this task) settles it; until then #976 leaves it as it is.
 
 Decided 2026-12-27 (coordinator): one unsent message lives in one box, also where Teams shows it in two. This goes beyond Teams on purpose: a message sent twice helps nobody.
@@ -49,5 +56,27 @@ What Teams 26334 does, measured on 2026-12-27 05:50 UTC with the chat's window a
 
 Corrected 2026-12-27: until then this note said the window's text and picture never reach the main window. They do, as above; the reading had been taken from the first minute only.
 
-Not measured yet: text typed first and the window opened after, the main window going to another chat and back, a quote, files. They are the next Teams look; its readings go here.
+Measured on 2026-12-28 10:27 to 10:32 UTC (Teams 26334.1708, a test account's own chat), what the note of 2026-12-27 had left open: Teams shows the message in both boxes.
+- Text typed in the main window, then the chat opened in a new window: the window shows it (read at 1, 3 and 10 s), and the main window keeps it too.
+- More typed in the window: the main window's box, still open, keeps the older text. Once the main window has been to another chat and back, its box shows the window's text.
+So Teams has one draft for a chat, each box reads it when it is made, and the box that saves last wins.
+
+Where OST differs on purpose (#2, decided 2026-12-27, reworded 2026-12-28):
+- How: one unsent message is in one box. It moves into the chat's window as that opens and back as it closes, so it never stands in both and is never sent twice. Typed in both, both texts are kept, each in its own box with its own draft.
+- Why: in Teams the same message can be sent twice, and the box that saves last replaces the other's text, a newer one too.
+
+Not read in Teams: a quote and files. That chat had no message to quote, and the file reading gave no answer in time. They decide nothing here: in OST they move with the text, or the text doesn't move.
+
+Evidence for the ticks (cloud run of 2026-12-28 on this change; QML tests in tst_chat_draft_one_box.qml, two real chat views and their boxes):
+- #1: test_the_main_window_holds_no_second_copy_of_the_windows_message, test_the_window_takes_the_message_whole (text, picture, quote, two files), test_files_given_back_meanwhile_move_too, test_a_calls_chat_pane_follows.
+- #3: test_the_window_takes_the_message_whole and test_the_message_goes_back_whole send from the window and from the main window: one message each, and a second Send in either box puts nothing out.
+- #4: the same two, with the chat shown and with another one shown; test_what_cant_move_whole_stays, test_a_clip_left_with_its_chat_stays and test_a_draft_that_cant_move_leaves_the_box_whole for what stays.
+- #5: test_the_message_goes_back_whole, test_typed_in_both_neither_replaces_the_other, test_a_box_with_no_text_is_not_written_over; its own row that opens the window: chat_window_boxes.test.mjs; after a restart: a_start_gives_a_windows_draft_to_the_main_window_if_it_has_none and a_chat_has_one_place_at_a_start (backend_draft_boxes_tests.rs).
+- Drills, predicted before the run: 13 faults in the QML half and 8 in the Rust half, each red in its own tests only.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A chat open in a window of its own has two message boxes, and each now has a draft of its own. The unsent message moves whole into the window as it opens and back as it closes, only into a box that has none; what cannot move whole stays where it is. Typed in both, both texts are kept, the window's under its own row in Drafts, also after a restart. A message that could not be sent is back in the box it was sent from. Teams' service takes one draft for a chat: the main window's, or the window's while the main window has none. This differs from Teams on purpose, where both boxes show the message and it can be sent twice.
+<!-- SECTION:FINAL_SUMMARY:END -->

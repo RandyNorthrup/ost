@@ -1215,14 +1215,20 @@ fn a_message_given_back_under_the_seal_is_in_its_file_before_its_hold_goes() {
         );
     }
     let keep = aside
-        .find("match aside.keep(&back.chat, back.draft.clone()) {")
+        .find("match aside.keep(&key, back.draft.clone()) {")
         .expect("the file written in given_back_aside");
     // A box still on its chat (a call's meeting chat, kept through the
     // refusal) takes it too: else its save once the same account signs in
     // again writes over the merged draft with what it held alone.
     assert!(
-        aside[..keep].contains("self.as_mut().hand_back(&back.chat, &back.draft);"),
+        aside[..keep].contains("self.as_mut().hand_back(back, &back.draft);"),
         "a box still on its chat takes it too"
+    );
+    // Under the key that box saves its draft with: a chat's own window has
+    // one of its own (TASK-1112).
+    assert!(
+        aside[..keep].contains("let key = taker.unwrap_or_else(|| back.chat.clone());"),
+        "written where the box that took it saves"
     );
     // (Taken, it is in that box, the file written or not.)
     assert!(

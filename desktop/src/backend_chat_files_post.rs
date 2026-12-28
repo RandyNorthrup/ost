@@ -26,6 +26,9 @@ pub(in crate::backend) struct FilesWith {
     pub(super) schedule_ms: Option<i64>,
     /// Its pasted pictures' references and BlurHashes, once uploaded.
     pub(super) pictures: StagedRefs,
+    /// Sent from the box of the chat's own window, which keeps a draft of
+    /// its own: back there if it can't go (TASK-1112).
+    pub(super) own_window: bool,
 }
 
 impl FilesWith {
@@ -67,7 +70,7 @@ impl ChatRust {
             importance,
             post: self.next_post.clone(),
             schedule_ms: self.next_schedule_ms.take(),
-            pictures: StagedRefs::default(),
+            ..FilesWith::default()
         };
         if with.post_is_set() {
             self.next_post = None;

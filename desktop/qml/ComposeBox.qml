@@ -3215,6 +3215,15 @@ Item {
         const cardId = hex(8) + "-" + hex(4) + "-4" + hex(3) + "-" + "89ab"[Math.floor(Math.random() * 4)] + hex(3) + "-" + hex(12)
         root.loop = { key: "loop" + Date.now().toString(36), cardId: cardId, url: "", driveId: "", itemId: "", description: "", title: "", linking: false }
     }
+    /// The component as its link, after the text on a line of its own, where
+    /// the box goes and only its draft stays (TASK-1112), as ChatBackend's
+    /// rich_back gives one back.
+    function loopAsLink() {
+        const l = root.loop
+        root.loop = null
+        if (!l || !l.url) return
+        input.insert(input.length, (root.plainText().trim() ? "<br>" : "") + root.escapeHtml(l.url))
+    }
     /// What the message carries ("" without a made component).
     function loopForSend() {
         if (!root.loop || !root.loop.url) return ""

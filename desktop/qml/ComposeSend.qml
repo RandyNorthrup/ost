@@ -111,9 +111,11 @@ QtObject {
         const quote = box.quoting || null
         const importance = box.importance || ""
         const scheduleAt = box.scheduleAt > 0 ? box.scheduleAt : 0
-        // (A chat's own window keeps its options here only with a schedule:
-        // its text is kept, and without its time it would go at once.)
-        if (!chat || (box.popout && !scheduleAt)) return ""
+        // (A view of a chat with the main window's draft, a call's chat
+        // pane, keeps its options here only with a schedule: its text is
+        // kept, and without its time it would go at once. The chat's own
+        // window has a draft of its own and keeps them all, TASK-1112.)
+        if (!chat || (box.popout && !box.ownKey && !scheduleAt)) return ""
         // (A channel post's composer fields, TASK-1024; a Threads channel's
         // subject.)
         const post = box.postKept || box.threadsKept || null
@@ -157,7 +159,10 @@ QtObject {
         c.setNextLoop(box.loopJson || "")
         if (p.path === "window") {
             // A chat window sends to its own chat, with its delivery option
-            // and schedule (taken by the window's send).
+            // and schedule (taken by the window's send). The chat's own
+            // window names its box (`ownKey`, its draft's key): one that
+            // can't go comes back there (TASK-1112).
+            const to = box.ownKey || box.chatId
             c.setNextImportance(box.importance || "")
             c.setNextSchedule(p.scheduleAt > 0 ? String(Math.round(p.scheduleAt)) : "")
             // (Each says why when it can't send to this conversation, a
@@ -166,15 +171,15 @@ QtObject {
             if (box.hasFiles) {
                 // (Its formatting, mentions, pictures and quote go too.)
                 if (root.filesAsHtml(box, String(box.text || "").trim().length > 0))
-                    no = c.sendChatWindowFilesHtml(box.chatId, box.fileLines, p.body, JSON.stringify(p.media), box.quoting ? JSON.stringify(box.quoting) : "")
-                else no = c.sendChatWindowFiles(box.chatId, box.fileLines, box.text)
+                    no = c.sendChatWindowFilesHtml(to, box.fileLines, p.body, JSON.stringify(p.media), box.quoting ? JSON.stringify(box.quoting) : "")
+                else no = c.sendChatWindowFiles(to, box.fileLines, box.text)
                 // (The file message can't carry it: a Loop component in
                 // the box goes after the files, on its own.)
-                if (!no && box.loopJson) c.sendChatWindowMessage(box.chatId, "", "[]", "")
+                if (!no && box.loopJson) c.sendChatWindowMessage(to, "", "[]", "")
             } else if (p.body || box.loop || box.appCardFromApp) {
                 // (A Loop component or an app's card goes even with no
                 // text, as Teams'; 0.6.4 sent nothing for a card alone.)
-                no = c.sendChatWindowMessage(box.chatId, p.body, JSON.stringify(p.media), box.quoting ? JSON.stringify(box.quoting) : "")
+                no = c.sendChatWindowMessage(to, p.body, JSON.stringify(p.media), box.quoting ? JSON.stringify(box.quoting) : "")
             }
             root.clearNext()
             return no || ""
