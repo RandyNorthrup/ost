@@ -16846,14 +16846,7 @@ impl qobject::ChatBackend {
         );
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let result = crate::user_actions::run_as(waiting, |client| {
-                let (chat, message, key) = (&chat, &message, &key);
-                async move {
-                    let wire = api::emoticons::server_key(key);
-                    api::messages::set_reaction(&client, chat, message, wire, true).await
-                }
-            })
-            .await;
+            let result = crate::user_actions::banner_reaction(waiting, &chat, &message, &key).await;
             let _ = qt.queue(move |mut this| match result {
                 Ok(()) => this.as_mut().reload_where(&chat),
                 Err(e) if api::client::user_action::stopped(&e) => {}

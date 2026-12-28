@@ -710,6 +710,21 @@ pub(crate) static RECENT: RecentWrites = RecentWrites::new();
 /// message's emotions.
 pub(crate) static REACTIONS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// A quick reaction from a notification: `key` (the picker's) put on the
+/// message, in its turn with the window's reactions (TASK-1394).
+pub(crate) async fn banner_reaction(
+    p: Pressed,
+    chat: &str,
+    message: &str,
+    key: &str,
+) -> anyhow::Result<()> {
+    use teams_cli::api::{emoticons::server_key, messages::set_reaction};
+    run_one_at_a_time(p, &REACTIONS, |client| async move {
+        set_reaction(&client, chat, message, server_key(key), true).await
+    })
+    .await
+}
+
 /// [`RECENT`]'s.
 pub(crate) struct RecentWrites {
     presses: Mutex<Vec<RecentPress>>,
