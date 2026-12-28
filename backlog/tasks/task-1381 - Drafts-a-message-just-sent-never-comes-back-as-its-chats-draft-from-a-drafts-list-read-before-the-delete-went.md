@@ -3,11 +3,11 @@ id: TASK-1381
 title: >-
   Drafts: a message just sent never comes back as its chat's draft from a drafts
   list read before the delete went
-status: In Progress
+status: Done
 assignee:
   - '@compose-agent'
 created_date: '2026-12-28T04:06:00Z'
-updated_date: '2026-12-28T05:05:00Z'
+updated_date: '2026-12-28T06:26:00Z'
 labels:
   - compose
   - drafts
@@ -26,8 +26,8 @@ Where drafts roam (messaging.enableRoamMessageDraft; off in our tenant, on with 
 - [x] #1 While a chat's own save or delete of its draft waits for its answer, a drafts list changes nothing for that chat; the next one decides
 - [x] #2 A draft deleted from here comes back from no later-applied list in the same run, also where its delete failed; another device's own draft of that chat still arrives
 - [x] #3 A text written again under the same id follows other devices' changes as before, and a discarded conflict is offered again only if its delete failed
-- [ ] #4 Tests for each case as a sequence of a save's steps and lists, each with a red drill
-- [ ] #5 A delete that failed, or never went because OST was closed right after sending, is not forgotten at the next start: the ids to delete are kept on disk with the drafts, bound to their account like the other kept lists, no drafts list brings those texts back, and the delete is tried once more after the start (tests with a restart in between, another account signed in meanwhile, a red drill each)
+- [x] #4 Tests for each case as a sequence of a save's steps and lists, each with a red drill
+- [x] #5 A delete that failed, or never went because OST was closed right after sending, is not forgotten at the next start: the ids to delete are kept on disk with the drafts, bound to their account like the other kept lists, no drafts list brings those texts back, and the delete is tried once more after the start (tests with a restart in between, another account signed in meanwhile, a red drill each)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -49,4 +49,14 @@ Where drafts roam (messaging.enableRoamMessageDraft; off in our tenant, on with 
 Built so far (#1238): #1 to #3, and #4 but for the discarded conflict's drill. While a chat's own save or delete of its draft waits for its answer, a drafts list changes nothing for it, and a draft deleted from here stays gone for the run. Open: that drill, and #5, the ids to delete kept on disk and the delete tried once more after a restart.
 
 2026-12-28, #5 as built (follow-up): draft_deletes.rs keeps {id, chat, account, time, a digest of the text} in draft-deletes.json from the send until the delete is answered. After a start no list brings such a draft back, and the first drafts list has it deleted once more, with its own account's sign-in only. A draft another device wrote on in since the send (its text differs and it is newer) is not deleted and arrives: this goes beyond Teams, where a delete always wins for 24 hours. It is on purpose (confirmed by the coordinator): nobody's later words are lost. What this run sent before its first drafts list is left to its own save, and each kept one is looked at again right before its delete: a text written again under the same id would have gone with it (found in the coordinator's review). teams-cli logout now also removes this file and scheduled-cancels.json, which it had left until the desktop's next start.
+
+2026-12-28, #4 and #5 (cloud run t1381b on 387528be7a): 1693 desktop and 5174 engine tests passed, 0 failed; clippy clean both ways. 15 red drills, each at its predicted assertion: a start that doesn't hide the kept ids or hides one a draft has now, a second send keeping the first's time, no age limit, a sign-out that leaves them, the text or the time not looked at, a draft deleted there not told, a discarded conflict not left out or not given back when its delete failed, a draft changed since taken for what roamed, the digest not kept or with the quote in it, teams-cli logout leaving the file, and this run's own drafts taken for an earlier run's. The requests themselves were not run against the service: roaming is off in the test tenant.
+
+Rebased after #1155 (TASK-1179): teams-cli logout already removes scheduled-cancels.json there, so this change adds only draft-deletes.json to its list and to the documents.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A message just sent or scheduled, or a text just cleared, doesn't come back into its chat's box as a draft where Teams syncs drafts between devices. While a chat's own save or delete waits for its answer, a drafts list changes nothing for that chat, and what was deleted from here stays gone. Its id is kept on disk, with its account and a digest of the text, until the delete is answered; after a start the delete goes once more. A draft another device wrote on in since the send arrives and is not deleted, on purpose unlike Teams, where a delete wins for 24 hours. teams-cli logout removes the kept file too. Tests and red drills for each case; not seen live.
+<!-- SECTION:FINAL_SUMMARY:END -->
