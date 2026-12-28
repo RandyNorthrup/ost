@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-26T14:30:00Z'
-updated_date: '2026-12-27T23:27:00Z'
+updated_date: '2026-12-28T01:43:00Z'
 labels:
   - calls
 dependencies: []
@@ -32,11 +32,11 @@ Hold (the Hold button and consult: set_first_held_in in desktop/src/backend.rs; 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-2026-12-27: shipped in 0.6.10 (998c2c905, bbef9feda, 438a61601, fccdb2b74, 34032a9fa, 8acfc8752). The port to main is under way; nothing is ticked before it is there.
+2026-12-27: shipped in 0.6.10 (998c2c905, bbef9feda, 438a61601, fccdb2b74, 34032a9fa, 8acfc8752). The port to main is #1211; nothing is ticked before it is there.
 
 - #1: while a call is held, the camera, avatar and share senders drop each picture before it is encoded or numbered; a gate in each video forwarder drops what was already on its way. Ways in covered: Hold button, consult, taking a waiting call, the main meeting during a breakout room, a call held from its start. Tests: a_held_call_sends_nothing_of_its_video_and_a_keyframe_first_after, a_call_held_from_its_start_sends_no_video_until_resumed, a_held_calls_pictures_use_up_no_sequence_numbers, a_breakout_rooms_main_meeting_ends_our_share_and_camera_before_its_hold. Still to show: share sound, which has no test of its own.
 - #2: the first picture after Resume is a new one and a keyframe (nothing_from_before_a_hold_goes_out_after_it). The camera comes back if it was on; the share ends with the hold and doesn't restart; after a breakout room the camera stays off. Still to do: the place in Teams' code written down here.
 - #3: open. Teams' own hold was not tested.
-- #4: drills on 0.6.10's line on 2026-12-26: 13 of 15 red; one stayed green (the keyframe asked for only when something was dropped) and one didn't compile (the senders' hold control). The drill for 8acfc8752 was red. The two are to be repeated on main's code.
+- #4: drills on 0.6.10's line on 2026-12-26: 13 of 15 red; one stayed green (the keyframe asked for only when something was dropped) and one didn't compile (the senders' hold control). The drill for 8acfc8752 was red. Repeated on main's code on 2026-12-28 (main 900dcd6b4 with the port, #1211): all 18 drills red as predicted, no other test red, the two from before among them (a_hold_with_nothing_on_its_way_asks_for_no_keyframe; both_video_senders_go_through_the_sessions_hold_gate). The full table is in #1211.
 - #5: live on 2026-12-27, OST and Teams 26334 on two PCs, the 0.6.10 candidate (same call code as the release) against main without the fix (b005e2d7e), not against 0.6.8. With the fix, OST sent no camera picture from 3 s after the Hold press until Resume, Teams' window lost the picture while held and had it back after Resume. Without it, OST logged 555 sent pictures between 3 s after the press and Resume. A share ended before the hold, and Teams showed none while held.
 <!-- SECTION:NOTES:END -->
