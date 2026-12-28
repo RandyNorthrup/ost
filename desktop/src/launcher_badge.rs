@@ -600,11 +600,12 @@ pub fn register_desktop_entry() {
         return;
     }
     // From an AppImage, the AppImage itself (current_exe is inside its
-    // mount, which is gone after it exits).
+    // mount, which is gone after it exits). After an update, the new file's
+    // path: the running one's ends in " (deleted)" (TASK-1323).
     let exe = match std::env::var_os("APPIMAGE") {
         Some(a) => PathBuf::from(a),
         None => match std::env::current_exe() {
-            Ok(e) => e,
+            Ok(e) => crate::backend::installed_path(&e),
             Err(_) => return,
         },
     };

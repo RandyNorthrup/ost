@@ -11283,7 +11283,9 @@ fn launch_profile(profile: &str) {
 
 /// [`launch_profile`], opening a Teams link once signed in.
 fn launch_profile_with(profile: &str, link: Option<&str>) {
-    let Ok(exe) = std::env::current_exe() else {
+    // (The new OST once an update replaced this one, as a restart takes it:
+    // the running file's own name is gone then, TASK-1323.)
+    let Ok(exe) = std::env::current_exe().map(|e| installed_path(&e)) else {
         return;
     };
     let mut cmd = std::process::Command::new(exe);
@@ -19784,10 +19786,11 @@ fn set_autostart(on: bool) -> anyhow::Result<()> {
         }
     }
     // From an AppImage, the AppImage itself (current_exe is inside its
-    // mount, which is gone after it exits).
+    // mount, which is gone after it exits). After an update, the new file's
+    // path: the running one's ends in " (deleted)" (TASK-1323).
     let exe = match std::env::var_os("APPIMAGE") {
         Some(a) => std::path::PathBuf::from(a),
-        None => std::env::current_exe()?,
+        None => installed_path(&std::env::current_exe()?),
     };
     let exec = desktop_exec_arg(&exe)?;
     std::fs::create_dir_all(&dir)?;
@@ -23611,3 +23614,7 @@ mod private_files_tests;
 #[cfg(test)]
 #[path = "backend_report_files_tests.rs"]
 mod report_files_tests;
+
+#[cfg(test)]
+#[path = "backend_replaced_exe_tests.rs"]
+mod replaced_exe_tests;
