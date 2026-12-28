@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-27T17:53:00Z'
-updated_date: '2026-12-28T10:44:00Z'
+updated_date: '2026-12-28T11:53:00Z'
 labels:
   - desktop
   - channels
@@ -53,11 +53,16 @@ Built so far (#1266): 2026-12-28, #1 to #3.
 - src/api/cross_post.rs keeps what each answer names, by the cross-post's id, in one state file of the account's (missed-channels). It goes at sign-out and when another account signs in; an answer that comes after that isn't kept.
 - MissedChannels.qml and MissedChannelsButtons.qml show it in a channel's posts and in a post's own view.
 
-Two differences from Teams, in the spec too: the channels are in a tooltip, not a popover; the post's replies line stays where it is, because hiding the way to the replies helps nobody.
+Three differences from Teams, in the spec too:
+- The channels are in a tooltip, not a popover.
+- The post's replies line stays where it is, because hiding the way to the replies helps nobody.
+- After an edit, Retry also asks for a channel the edit had added and missed, and leaves out one it had taken out. Teams asks only for the channels that already have the post.
+
+Retry of an edit saves the stored post as it is. The first version sent it through the step that puts back what an editor leaves out, which would have doubled a recorded clip (found in #1266's review).
 
 Not built: a delete that doesn't reach every channel. Teams has "Delete it from all channels" for such posts, which OST doesn't offer.
 
-Tests: src/api/cross_post_tests.rs (an answer that names a channel for a post, an edit and a retry; the list after a restart, a sign-out and a late answer), desktop/tests/tst_missed_channels.qml, and the sign-out's test, which now compares what is held by name. Each of the drills turned its own tests red.
+Tests: src/api/cross_post_tests.rs (an answer that names a channel for a post, an edit and a retry; an edit tried again twice with a clip in it, and with a channel added and one taken out; the list after a restart, a sign-out and a late answer), desktop/tests/tst_missed_channels.qml, and the sign-out's test, which now compares what is held by name. Each of the drills turned its own tests red.
 
 Open: the look beside Teams (#4). The words, the buttons and the requests come from its code.
 <!-- SECTION:NOTES:END -->
