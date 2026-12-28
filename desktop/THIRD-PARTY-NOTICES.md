@@ -10943,7 +10943,7 @@ Paths are relative to desktop/assets.
 | `icons/window-pop-in-20.svg` | The Pop in glyph of Teams' popped-out live captions window, copied from the Teams client so the window looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `lobby/guest-*.svg` | The eight avatars Teams gives a guest its join shield flagged, copied from the Teams web client so the lobby looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `dialogs/meeting-lock*.svg`, `dialogs/meeting-unlock.svg` | The illustration of Teams' "Lock the meeting?" / "Unlock the meeting" dialog, copied from the Teams client so the dialog looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
-| `fonts/OSTSans-*.ttf` | OST Sans 1.1, a modified [Selawik](https://github.com/microsoft/Selawik) 1.01 (renamed; the Semibold's advance widths scaled; a missing-glyph box drawn for OST: `fonts/FONTLOG.txt`, built by `tools/fonts/build_ost_sans.py`) | SIL Open Font License 1.1, see `fonts/OFL.txt` |
+| `fonts/OSTSans-*.ttf` | OST Sans 1.2, a modified [Selawik](https://github.com/microsoft/Selawik) 1.01 (renamed; the Semibold's advance widths scaled; a missing-glyph box drawn for OST; two bounding boxes corrected: `fonts/FONTLOG.txt`, built by `tools/fonts/build_ost_sans.py`) | SIL Open Font License 1.1, see `fonts/OFL.txt` |
 | `fonts/CascadiaMono-Regular.ttf` | [Cascadia Code](https://github.com/microsoft/cascadia-code) 2407.24 (the code font Teams uses) | SIL Open Font License 1.1, see `fonts/CASCADIA-LICENSE.txt` |
 | `../src/meeting_palette.rs` (code, not an asset) | The adaptive colour recipes of [FAST](https://github.com/microsoft/fast) (its RGB palette, accent fill, accent foreground and foreground-on-accent recipes), ported to Rust so a meeting theme's shades come out as Teams 26304 makes them with FAST. Copyright (c) Microsoft Corporation | MIT, see `LICENSE-fast` |
 | `logo.svg`, `logo.png`, `../packaging/io.github.RandyNorthrup.ost.png`, `../../docs/logo_ost.png` | The OST app icon: a wide, centred "OST" plate in front of three people (one at each side, one in the middle), shaded with soft gradients in Fluent UI's brand purples, the people in pale lavender; drawn for this project by `make_logo.py` (the wordmark is Selawik Bold, outlined). It is OST's own mark, not Microsoft's: no Teams logo artwork, letterform or exact logo colours are used | MIT, as the rest of OST |
@@ -12327,6 +12327,12 @@ Changes from Selawik 1.01 (TASK-0727)
   modified Font Software, under the OFL like the rest. The build no longer
   recalculates bounding boxes or maxp, so every other glyph's bytes stay
   upstream's.
+- The bounding boxes stored with the low quotation mark (U+201E) and the
+  ellipsis (U+2026) are corrected in every file (OST Sans 1.2). Each of the
+  two is made of the same shape two or three times, and Selawik's box covers
+  only one of them. A renderer places a glyph by that box, so the quotation
+  mark was drawn 0.12 to 0.22 em too far left, on the word before it.
+  Nothing else in the two glyphs changes.
 - Every other table is as upstream. Regular, Bold, Semilight and Light keep
   Selawik's advance widths byte for byte (tools/fonts/test_ost_sans.py checks
   this).
@@ -12343,6 +12349,8 @@ head.modified kept as upstream's.
 1.0 (2026-12-12): first release.
 1.1 (2026-12-22): a visible missing-glyph box (.notdef); name ID 5 says
 "OST Sans 1.1".
+1.2 (2026-12-28): the bounding boxes of U+201E and U+2026; name ID 5 says
+"OST Sans 1.2".
 ````
 
 ### Cascadia Code (fonts/CASCADIA-LICENSE.txt)
