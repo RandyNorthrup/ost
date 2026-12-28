@@ -758,7 +758,8 @@ pub fn count_roster_pushes_with(count: fn(&str) -> u64) {
 }
 
 /// A call's conversation that took its callbacks at a new push address with
-/// a keep-alive: both tries of the move there had failed.
+/// a keep-alive, or as it was asked how the meeting stands (TASK-1221): both
+/// tries of the move there had failed.
 #[derive(Debug, Clone)]
 pub struct MadeGood {
     /// The call's callback tag.
@@ -776,6 +777,25 @@ fn made_good_tx() -> &'static broadcast::Sender<MadeGood> {
 /// read then, as after a move that worked (TASK-1326).
 pub fn made_good() -> broadcast::Receiver<MadeGood> {
     made_good_tx().subscribe()
+}
+
+impl LinksUpdate {
+    /// [`Self::answered`] (with `answer`) for one that wasn't sent as a move:
+    /// the first at a new push address makes good a missed one, and the app
+    /// is told. Whichever of them it was: the next is no news.
+    pub fn answered_after_all(&self, pushes: u64, answer: &Value) {
+        if !self.first_answered(pushes) {
+            return;
+        }
+        tracing::info!(
+            "calls: the conversation took the call's callbacks at the new push address after all"
+        );
+        // (No one listens: a call without the app.)
+        let _ = made_good_tx().send(MadeGood {
+            tag: self.tag.clone(),
+            answer: answer.clone(),
+        });
+    }
 }
 
 /// Told of a conversation's answer: the call's tag, what it said, and how
@@ -816,16 +836,7 @@ impl Kept for LinksUpdate {
         // (A leg's says so itself, with its status.)
         tracing::debug!("calls: keep-alive: UpdateConversationLinks answered");
         let pushes = ROSTER_PUSHES.get().map_or(0, |count| count(&self.tag));
-        if self.first_answered(pushes) {
-            tracing::info!(
-                "calls: the conversation took the call's callbacks at the new push address with its keep-alive"
-            );
-            // (No one listens: a call without the app.)
-            let _ = made_good_tx().send(MadeGood {
-                tag: self.tag.clone(),
-                answer: answer.clone(),
-            });
-        }
+        self.answered_after_all(pushes, &answer);
         if let Some(tell) = KEEP_ALIVE_ANSWERS.get() {
             tell(&self.tag, answer, asked);
         }

@@ -19579,8 +19579,9 @@ async fn meeting_state(
     else {
         return (asked, Err(anyhow::anyhow!("no conversation to ask")));
     };
-    if reply.is_ok() {
-        update.answered(roster_pushes_of(update.call_tag()));
+    if let Ok(answer) = &reply {
+        // (After a move both of whose tries failed: the call catches up.)
+        update.answered_after_all(roster_pushes_of(update.call_tag()), answer);
     }
     (asked, reply)
 }
@@ -19628,8 +19629,9 @@ pub(super) fn start_links_update(qt: cxx_qt::CxxQtThread<calling::qobject::CallB
 }
 
 /// A move both of whose tries failed, made good by the conversation's next
-/// keep-alive (TASK-1326): the call shown has what changed meanwhile caught
-/// up then, as after a move that worked.
+/// keep-alive (TASK-1326) or its answer on how the meeting stands
+/// ([`meeting_state`]): the call shown has what changed meanwhile caught up
+/// then, as after a move that worked.
 async fn follow_made_good<F: std::future::Future<Output = ()>>(
     mut made_good: tokio::sync::broadcast::Receiver<teams_cli::calling::call_links::MadeGood>,
     caught_up: impl Fn(String, Option<teams_cli::calling::roster::Processing>) -> F,
