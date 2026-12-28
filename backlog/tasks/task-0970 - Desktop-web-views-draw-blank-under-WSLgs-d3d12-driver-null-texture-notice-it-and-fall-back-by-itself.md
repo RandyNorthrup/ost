@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-22T04:46:00Z'
-updated_date: '2026-12-28T00:11:00Z'
+updated_date: '2026-12-28T05:04:00Z'
 labels:
   - desktop
   - webengine
@@ -24,7 +24,9 @@ Found on the test PCs (TASK-0936's notes, the calendar agent; confirmed by test-
 
 Why (Qt WebEngine's source, src/core): RhiGpuInfo::determineGbmSupport() says yes for the D3D12 renderer (it only turns GBM off for NVIDIA, a forced QTWEBENGINE_FORCE_USE_GBM=0 or GLX), so Chromium renders into dma_buf native pixmaps. Under WSL there is no GBM device to export them (the GPU is /dev/dxg, not a DRM render node), and NativeSkiaOutputDeviceOpenGL::texture() can't fall back on an OpenGL context: it returns no texture, so the view is blank. llvmpipe works (the 0.6.x packages under WSLg's default Mesa 26 on Ubuntu 26.04 get llvmpipe). Release builds already accept --disable-gpu and --disable-gpu-compositing from QTWEBENGINE_CHROMIUM_FLAGS (RELEASE_CHROMIUM_FLAGS in desktop/src/main.rs), but a user has to know.
 
-Built so far: nothing. Neither v0.6.0 nor main (2df99ca6e) looks for WSLg, d3d12 or this message (git grep GALLIUM, d3d12, FORCE_USE_GBM, "null texture": no hits in desktop/src or src). v0.6.0's AppImage bundles Qt 6.10.2 and Chromium 134 and takes the same Qt WebEngine path; its live result is in the notes once measured.
+Built so far (#1214): before the first web view OST asks the graphics driver, in a process of its own, whether it can share pictures with Qt Quick, and adds --disable-gpu-compositing where it can't (Mesa's D3D12 under WSLg, a GPU on an X server without DRI3). Flags the person set win, one log line says what was found and done, and docs/desktop.md has a part "Web pages that stay blank". Seen live on testpc2 with a harness build: the sign-in page is drawn under D3D12 on Wayland and X11, and nothing changes under llvmpipe. Under D3D12 a start takes 0.4 to 0.7 s longer.
+
+Still open: Loop and a web app under D3D12 (#1); the same look with an AppImage that has this code, "Save and restart" under D3D12, and D3D12 on an NVIDIA GPU, where nobody has measured whether the flag helps (#4). OST 0.6 doesn't ask the driver; the docs name the flag to set there.
 
 What OST should do, as a real WSLg user would need it: notice the case before the first web view and fall back by itself (the smallest setting that gives web views a picture while Qt Quick keeps the GPU; test-infra's 2026-12-22 measurement in the notes says which), and log one line saying so. A user's own QTWEBENGINE_CHROMIUM_FLAGS / QTWEBENGINE_FORCE_USE_GBM win.
 <!-- SECTION:DESCRIPTION:END -->
@@ -32,10 +34,10 @@ What OST should do, as a real WSLg user would need it: notice the case before th
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 Under WSLg with GALLIUM_DRIVER=d3d12, OST's web views (the sign-in page, Loop, web apps) show their pages without any setting from the user, and the log has no "Compositor returned null texture"
-- [ ] #2 The case is told apart before the first web view: only WSLg on d3d12 (or wherever GBM can't export) changes; llvmpipe, native Linux GPUs and NVIDIA keep what they have today
-- [ ] #3 One log line says which fallback OST chose and why; a QTWEBENGINE_CHROMIUM_FLAGS or QTWEBENGINE_FORCE_USE_GBM the user set is kept and wins
+- [x] #2 The case is told apart before the first web view: only WSLg on d3d12 (or wherever GBM can't export) changes; llvmpipe, native Linux GPUs and NVIDIA keep what they have today
+- [x] #3 One log line says which fallback OST chose and why; a QTWEBENGINE_CHROMIUM_FLAGS or QTWEBENGINE_FORCE_USE_GBM the user set is kept and wins
 - [ ] #4 Checked live on a test PC under d3d12 (a grab with the page's picture, measured) and under llvmpipe, with the release package (AppImage) as well as a harness build
-- [ ] #5 docs/desktop.md's troubleshooting says what OST does under WSLg and how to override it
+- [x] #5 docs/desktop.md's troubleshooting says what OST does under WSLg and how to override it
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -85,4 +87,6 @@ For the live look (4), each with a harness build and the AppImage:
 Of the live look (4) that leaves: the AppImage with this code in it, steps 4 to 6, and Loop or a web app instead of the sign-in page.
 
 Every start of OST asks the driver again, a second one in the same session too (425 ms above). If that is felt to be too slow, the cheap next step is to keep the answer for the session.
+
+2026-12-28 (shell): merged with #1214. Ticked #2 (a test goes through the drivers one by one, NVIDIA's own and a native GPU among them; llvmpipe was left alone in the live look too), #3 (tests, and the line in the live look's log) and #5. #1 stays open for Loop and the web apps, #4 for the package.
 <!-- SECTION:NOTES:END -->
