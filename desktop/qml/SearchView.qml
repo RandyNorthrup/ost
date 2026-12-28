@@ -1592,113 +1592,114 @@ Rectangle {
     // semibold, terms bold) at 52.67, 7 and "OST T." + "6 days ago" (12/16
     // #616161, 4 apart) at 27, and "More attachment options" (32 px, a 16 px
     // ···) at 202.6, 9.
-    Component {
-        id: fileGridRow
-        Item {
-            id: fileGridItem
-            // (Its row, from the ResultRow that loads it.)
-            readonly property var row: (parent as ResultRow)?.row ?? ({})
-            height: 186.27 + 15.6
-            Row {
-                x: 16 + root.gridShift; spacing: 15.6
-                Repeater {
-                    model: fileGridItem.row.items
-                    FluentSurface {
-                        id: gcard
-                        required property var modelData
-                        readonly property string link: modelData.file_url || modelData.url || ""
-                        property string thumb: Backends.core.fileThumbnail(link)
-                        Connections {
-                            target: Backends.core
-                            function onThumbnailReady(url) { if (url === gcard.link) gcard.thumb = Backends.core.fileThumbnail(gcard.link) }
-                        }
-                        width: 242.27; height: 186.27; depth: 2; radius: 6; color: root.th.surface
-                        // Rounded at the top only: the footer covers the rest.
-                        Rectangle { width: parent.width; height: 136.27 + 6; radius: 6; color: root.th.pick("#F5F5F5", "#2E2E2E", "#000000") }
-                        FluentIcon { visible: gimg.status !== Image.Ready; x: (parent.width - 28) / 2; y: (136.27 - 28) / 2; size: 28; name: "ft-genericfile-32" }
-                        // The picture, cropped from its top to fill the area
-                        // and clipped to the card's top corners on a canvas
-                        // (painted at twice the size, like Avatar's).
-                        Image {
-                            id: gimg
-                            visible: false; asynchronous: true; source: gcard.thumb
-                            sourceSize.width: Math.ceil(gcard.width * 2 * Math.max(1, Screen.devicePixelRatio))
-                            onStatusChanged: { gpic.requestPaint(); if (status === Image.Ready) grepaint.restart() }
-                        }
-                        Timer { id: grepaint; interval: 50; onTriggered: gpic.requestPaint() }
-                        Canvas {
-                            id: gpic
-                            width: gcard.width * 2; height: 136.27 * 2; scale: 0.5; transformOrigin: Item.TopLeft
-                            smooth: true; antialiasing: true
-                            visible: gimg.status === Image.Ready
-                            onPaint: {
-                                const ctx = getContext("2d")
-                                ctx.reset()
-                                const iw = gimg.implicitWidth, ih = gimg.implicitHeight
-                                if (gimg.status !== Image.Ready || !iw || !ih) return
-                                const r = 12
-                                ctx.beginPath()
-                                ctx.moveTo(0, height); ctx.lineTo(0, r); ctx.arcTo(0, 0, r, 0, r)
-                                ctx.lineTo(width - r, 0); ctx.arcTo(width, 0, width, r, r); ctx.lineTo(width, height)
-                                ctx.closePath()
-                                ctx.clip()
-                                const k = Math.max(width / iw, height / ih), sw = width / k, sh = height / k
-                                ctx.drawImage(gimg, (iw - sw) / 2, 0, sw, sh, 0, 0, width, height)
-                            }
-                        }
-                        Rectangle { y: 136.27; width: parent.width; height: 50; radius: 6; color: root.th.pick("#FAFAFA", "#1A1A1A", "#000000") }
-                        Rectangle { y: 136.27; width: parent.width; height: 8; color: root.th.pick("#FAFAFA", "#1A1A1A", "#000000") }
-                        FluentIcon { x: 12.67; y: 145.27; size: 32; name: root.fileIcon(gcard.modelData.file_type, gcard.modelData.file_name) }
-                        Text {
-                            x: 52.67; y: 143.27; width: 144.67; height: 20; verticalAlignment: Text.AlignVCenter
-                            elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(gcard.modelData.file_name || "")
-                            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text
-                        }
-                        Row {
-                            x: 52.67; y: 163.27; spacing: 4
-                            Text { textFormat: Text.PlainText; text: gcard.modelData.file_action ? root.gridName(gcard.modelData.file_by) : (gcard.modelData.file_by || ""); height: 16; font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
-                            Text { visible: !!gcard.modelData.file_action && !!gcard.modelData.file_when; textFormat: Text.PlainText; text: root.ago(gcard.modelData.file_when); height: 16; font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
-                        }
-                        HoverHandler { id: gch; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: Backends.files.openFile(gcard.modelData.url, gcard.modelData.file_name, "") }
-                        ToolTip.visible: gch.hovered && !gmore.hovered && !gmenu.visible; ToolTip.delay: 700
-                        ToolTip.text: [gcard.modelData.file_name, root.fileLine(gcard.modelData), gcard.modelData.url].filter(x => !!x).join("\n")
-                        Rectangle {
-                            id: gmoreBtn
-                            x: 202.6; y: 145.27; width: 32; height: 32; radius: 4
-                            color: gmore.hovered ? root.th.hover : "transparent"
-                            FluentIcon { anchors.centerIn: parent; size: 16; name: "more-horizontal-20"; color: root.th.onFill(gmoreBtn, root.th.textSecondary) }
-                            HoverHandler { id: gmore; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: gmenu.open() }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: qsTr("More attachment options")
-                            // Teams: 180 wide under the button, from its left.
-                            MenuPopup {
-                                id: gmenu
-                                x: 0; y: parent.height + 4; width: 180
-                                readonly property bool loop: /\.(loop|fluid)$/i.test(gcard.modelData.file_name || "")
-                                items: [{ label: qsTr("Open in Browser"), icon: "globe-20" }]
-                                    .concat(loop ? [] : [{ label: qsTr("Download"), icon: "arrow-download-20" }])
-                                    .concat([{ label: qsTr("Share"), icon: "share-20" }, { label: qsTr("Copy link"), icon: "link-20" }, { label: qsTr("Favorite"), icon: "star-20" }])
-                                onPicked: i => {
-                                    close()
-                                    const label = items[i].label
-                                    if (label === qsTr("Open in Browser")) Backends.core.openExternal(gcard.modelData.url)
-                                    else if (label === qsTr("Share")) shareFile.openFor({ site: gcard.modelData.file_site, list: gcard.modelData.file_list, item: gcard.modelData.id }, gcard.modelData.file_name, gcard.modelData.file_type, gcard.link)
-                                    else if (label === qsTr("Download")) Backends.chat.findFileAction("download", gcard.link)
-                                    else if (label === qsTr("Copy link")) { Backends.core.copyText(gcard.modelData.url); Backends.core.statusText = qsTr("Link copied") }
-                                    else Backends.chat.findFileAction("favorite", gcard.link)
-                                }
-                            }
-                        }
-                        function openMenu() { gmenu.open() }
-                        function closeMenu() { gmenu.close() }
-                        Accessible.role: Accessible.ListItem
-                        Accessible.name: (modelData.file_name || "") + " " + root.fileLine(modelData)
-                    }
+    Component { id: fileGridRow; FileGridRow {} }
+    component FileGridRow: Item {
+        id: fileGridItem
+        // (Its row, from the ResultRow that loads it.)
+        readonly property var row: (parent as ResultRow)?.row ?? ({})
+        function firstCard() { return gridRep.count > 0 ? gridRep.itemAt(0) as FileGridCard : null }
+        height: 186.27 + 15.6
+        Row {
+            x: 16 + root.gridShift; spacing: 15.6
+            Repeater {
+                id: gridRep
+                model: fileGridItem.row.items
+                FileGridCard {}
+            }
+        }
+    }
+    component FileGridCard: FluentSurface {
+        id: gcard
+        required property var modelData
+        readonly property string link: modelData.file_url || modelData.url || ""
+        property string thumb: Backends.core.fileThumbnail(link)
+        Connections {
+            target: Backends.core
+            function onThumbnailReady(url) { if (url === gcard.link) gcard.thumb = Backends.core.fileThumbnail(gcard.link) }
+        }
+        width: 242.27; height: 186.27; depth: 2; radius: 6; color: root.th.surface
+        // Rounded at the top only: the footer covers the rest.
+        Rectangle { width: parent.width; height: 136.27 + 6; radius: 6; color: root.th.pick("#F5F5F5", "#2E2E2E", "#000000") }
+        FluentIcon { visible: gimg.status !== Image.Ready; x: (parent.width - 28) / 2; y: (136.27 - 28) / 2; size: 28; name: "ft-genericfile-32" }
+        // The picture, cropped from its top to fill the area
+        // and clipped to the card's top corners on a canvas
+        // (painted at twice the size, like Avatar's).
+        Image {
+            id: gimg
+            visible: false; asynchronous: true; source: gcard.thumb
+            sourceSize.width: Math.ceil(gcard.width * 2 * Math.max(1, Screen.devicePixelRatio))
+            onStatusChanged: { gpic.requestPaint(); if (status === Image.Ready) grepaint.restart() }
+        }
+        Timer { id: grepaint; interval: 50; onTriggered: gpic.requestPaint() }
+        Canvas {
+            id: gpic
+            width: gcard.width * 2; height: 136.27 * 2; scale: 0.5; transformOrigin: Item.TopLeft
+            smooth: true; antialiasing: true
+            visible: gimg.status === Image.Ready
+            onPaint: {
+                const ctx = getContext("2d")
+                ctx.reset()
+                const iw = gimg.implicitWidth, ih = gimg.implicitHeight
+                if (gimg.status !== Image.Ready || !iw || !ih) return
+                const r = 12
+                ctx.beginPath()
+                ctx.moveTo(0, height); ctx.lineTo(0, r); ctx.arcTo(0, 0, r, 0, r)
+                ctx.lineTo(width - r, 0); ctx.arcTo(width, 0, width, r, r); ctx.lineTo(width, height)
+                ctx.closePath()
+                ctx.clip()
+                const k = Math.max(width / iw, height / ih), sw = width / k, sh = height / k
+                ctx.drawImage(gimg, (iw - sw) / 2, 0, sw, sh, 0, 0, width, height)
+            }
+        }
+        Rectangle { y: 136.27; width: parent.width; height: 50; radius: 6; color: root.th.pick("#FAFAFA", "#1A1A1A", "#000000") }
+        Rectangle { y: 136.27; width: parent.width; height: 8; color: root.th.pick("#FAFAFA", "#1A1A1A", "#000000") }
+        FluentIcon { x: 12.67; y: 145.27; size: 32; name: root.fileIcon(gcard.modelData.file_type, gcard.modelData.file_name) }
+        Text {
+            x: 52.67; y: 143.27; width: 144.67; height: 20; verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(gcard.modelData.file_name || "")
+            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text
+        }
+        Row {
+            x: 52.67; y: 163.27; spacing: 4
+            Text { textFormat: Text.PlainText; text: gcard.modelData.file_action ? root.gridName(gcard.modelData.file_by) : (gcard.modelData.file_by || ""); height: 16; font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+            Text { visible: !!gcard.modelData.file_action && !!gcard.modelData.file_when; textFormat: Text.PlainText; text: root.ago(gcard.modelData.file_when); height: 16; font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+        }
+        HoverHandler { id: gch; cursorShape: Qt.PointingHandCursor }
+        TapHandler { onTapped: Backends.files.openFile(gcard.modelData.url, gcard.modelData.file_name, "") }
+        ToolTip.visible: gch.hovered && !gmore.hovered && !gmenu.visible; ToolTip.delay: 700
+        ToolTip.text: [gcard.modelData.file_name, root.fileLine(gcard.modelData), gcard.modelData.url].filter(x => !!x).join("\n")
+        Rectangle {
+            id: gmoreBtn
+            x: 202.6; y: 145.27; width: 32; height: 32; radius: 4
+            color: gmore.hovered ? root.th.hover : "transparent"
+            FluentIcon { anchors.centerIn: parent; size: 16; name: "more-horizontal-20"; color: root.th.onFill(gmoreBtn, root.th.textSecondary) }
+            HoverHandler { id: gmore; cursorShape: Qt.PointingHandCursor }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: gmenu.open() }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("More attachment options")
+            // Teams: 180 wide under the button, from its left.
+            MenuPopup {
+                id: gmenu
+                x: 0; y: parent.height + 4; width: 180
+                readonly property bool loop: /\.(loop|fluid)$/i.test(gcard.modelData.file_name || "")
+                items: [{ label: qsTr("Open in Browser"), icon: "globe-20" }]
+                    .concat(loop ? [] : [{ label: qsTr("Download"), icon: "arrow-download-20" }])
+                    .concat([{ label: qsTr("Share"), icon: "share-20" }, { label: qsTr("Copy link"), icon: "link-20" }, { label: qsTr("Favorite"), icon: "star-20" }])
+                onPicked: i => {
+                    close()
+                    const label = items[i].label
+                    if (label === qsTr("Open in Browser")) Backends.core.openExternal(gcard.modelData.url)
+                    else if (label === qsTr("Share")) shareFile.openFor({ site: gcard.modelData.file_site, list: gcard.modelData.file_list, item: gcard.modelData.id }, gcard.modelData.file_name, gcard.modelData.file_type, gcard.link)
+                    else if (label === qsTr("Download")) Backends.chat.findFileAction("download", gcard.link)
+                    else if (label === qsTr("Copy link")) { Backends.core.copyText(gcard.modelData.url); Backends.core.statusText = qsTr("Link copied") }
+                    else Backends.chat.findFileAction("favorite", gcard.link)
                 }
             }
         }
+        function openMenu() { gmenu.open() }
+        function closeMenu() { gmenu.close() }
+        Accessible.role: Accessible.ListItem
+        Accessible.name: (modelData.file_name || "") + " " + root.fileLine(modelData)
     }
     function shortName(n) { const p = String(n || "").split(" "); return p.length > 1 ? p[0] + " " + p[p.length - 1][0] + "." : String(n || "") }
     function imageOf(h) { return h.image_url || (h.file_name ? "" : "") }
@@ -1714,11 +1715,12 @@ Rectangle {
         return { tabsX: Math.round(t.x * 10) / 10, resultsX: Math.round(c.x * 10) / 10, resultsWidth: column.width, window: Window.width }
     }
     function shareFileForTest() { return shareFile }
-    property Item gridMenuOwner: null
+    property FileGridCard gridMenuOwner: null
     function openGridMenuForTest() {
         const row = list.itemAtIndex(1) as ResultRow
-        const card = row && row.item ? Array.from(row.item.children[0].children).find(c => !!c.openMenu) : null
-        if (card && card.openMenu) { gridMenuOwner = card; card.openMenu() }
+        const grid = row ? row.item as FileGridRow : null
+        const card = grid ? grid.firstCard() : null
+        if (card) { gridMenuOwner = card; card.openMenu() }
     }
     function closeGridMenuForTest() { if (gridMenuOwner) gridMenuOwner.closeMenu() }
 }

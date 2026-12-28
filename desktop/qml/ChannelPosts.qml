@@ -190,7 +190,7 @@ Item {
     }
     function leaveReply(id) {
         const i = root.posts.findIndex(p => p.id === id)
-        const slot = i >= 0 ? list.itemAtIndex(i) : null
+        const slot = i >= 0 ? list.itemAtIndex(i) as PostSlot : null
         root.replyFocus = ""
         if (slot) slot.focusCard(); else list.forceActiveFocus()
     }
@@ -202,7 +202,10 @@ Item {
             const w = root.Window.window
             const it = w ? w.activeFocusItem : null
             if (!it || it === w.contentItem) return
-            for (let p = it; p; p = p.parent) if (p.replyPostId) { root.replyFocus = p.replyPostId; return }
+            for (let p = it; p; p = p.parent) {
+                const rb = p as ReplyBox
+                if (rb && rb.replyPostId) { root.replyFocus = rb.replyPostId; return }
+            }
             root.replyFocus = ""
         }
     }
@@ -227,10 +230,9 @@ Item {
     /// (enableChannelMeetNowInPostReply; not while in a call).
     property bool meetNowAllowed: Backends.call.callState === ""
     signal meetNowInThread(string channelId, string channelName, string rootId)
-    Component {
-        id: replyBoxComponent
-        ComposeBox {
-            id: rbox
+    Component { id: replyBoxComponent; ReplyBox {} }
+    component ReplyBox: ComposeBox {
+        id: rbox
             // The post, its channel and team (kept: the box outlasts a
             // switch to another channel, as Teams keeps a reply's draft).
             property string postId: ""
@@ -340,7 +342,6 @@ Item {
                 onUploadRequested: { root.uploadFor = rbox; replyUpload.open() }
                 onFailed: text => rbox.showBanner(text, false, 3000)
             }
-        }
     }
     /// The box whose Upload from this device is open.
     property var uploadFor: null
@@ -386,7 +387,7 @@ Item {
     /// The harness: a post's reply row as drawn, in the card's terms.
     function replyGeometryForTest(id) {
         const i = root.posts.findIndex(p => p.id === id)
-        const slot = i >= 0 ? list.itemAtIndex(i) : null
+        const slot = i >= 0 ? list.itemAtIndex(i) as PostSlot : null
         return slot ? slot.replyGeometry() : null
     }
     /// The harness: a click on the page beside the posts.
@@ -775,11 +776,13 @@ Item {
         TapHandler {
             enabled: root.replyFocus !== ""
             onTapped: point => {
-                const slot = list.itemAt(point.position.x + list.contentX, point.position.y + list.contentY)
+                const slot = list.itemAt(point.position.x + list.contentX, point.position.y + list.contentY) as PostSlot
                 if (!slot || !slot.onCard(point.position.x + list.contentX - slot.x)) root.gutterTapped()
             }
         }
-        delegate: Item {
+        delegate: PostSlot {}
+    }
+    component PostSlot: Item {
             id: slot
             required property string rowKey
             required property int rowRev
@@ -1570,7 +1573,6 @@ Item {
             }
             Accessible.role: Accessible.Grouping
             Accessible.name: card.post ? qsTr("Post by %1").arg(card.post.sender) : qsTr("Replies")
-        }
         }
     }
 

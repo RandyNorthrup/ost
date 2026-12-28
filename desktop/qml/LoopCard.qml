@@ -6,6 +6,7 @@ import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
 import QtQuick.Shapes
+import com.ost.desktop
 import "focus_within.mjs" as FocusWithin
 import "loop_card_frame.mjs" as LoopCardFrame
 
@@ -27,7 +28,7 @@ Rectangle {
     /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
     readonly property Theme th: theme
     /// The app's backend (the page's icon, links).
-    readonly property var be: backend
+    readonly property var be: Backends.core
     /// Popups declared in an item of their own (close_popups.mjs).
     readonly property var morePopups: [moreMenu, accessPop, locations]
 
@@ -77,6 +78,7 @@ Rectangle {
     /// The link is being made (compose).
     property bool linking: false
     readonly property alias page: loop.item
+    readonly property LoopPage loopPage: loop.item as LoopPage
     /// The component is loaded (a compose box sets it while one is in it).
     property bool live: true
     /// Which compose component it is; another one loads afresh.
@@ -88,7 +90,7 @@ Rectangle {
     /// Teams' title read when the component is sent: answered by
     /// titleRead ("" when it has none).
     signal titleRead(string title)
-    function requestTitle() { if (loop.item) loop.item.requestTitle(); else root.titleRead("") }
+    function requestTitle() { if (root.loopPage) root.loopPage.requestTitle(); else root.titleRead("") }
     signal discardRequested()
     /// Make this collaborative's code put in the new component (or not).
     signal codeInserted(string how)
@@ -301,11 +303,11 @@ Rectangle {
     // Loop's loading indicator while the component isn't drawn.
     BusyIndicator {
         anchors.centerIn: loop
-        running: root.live && (!loop.item || loop.item.state_ === "loading")
+        running: root.live && (!root.loopPage || root.loopPage.state_ === "loading")
         visible: running
     }
     Text {
-        visible: !!loop.item && loop.item.state_ === "error"
+        visible: !!root.loopPage && root.loopPage.state_ === "error"
         anchors.centerIn: loop
         width: loop.width - 40
         horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
@@ -318,7 +320,7 @@ Rectangle {
     component HeaderButton: Rectangle {
         id: hb
         /// The window's theme, typed: read it as hb.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        readonly property Theme th: root.th
         property string icon
         property string tip
         /// The calendar's card: 32 x 32, radius 6.

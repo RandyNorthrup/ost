@@ -456,7 +456,7 @@ Rectangle {
     component DiscoverCard: Item {
         id: card
         /// The window's theme, typed: read it as card.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        readonly property Theme th: root.th
         BotCardActions { id: botCards; threadId: card.item.channel_id; chatApi: root.chatApi; appApi: root.appApi }
         property var item: ({})
         property int position: 0

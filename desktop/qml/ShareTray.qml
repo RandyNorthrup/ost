@@ -420,7 +420,7 @@ Popup {
     component Tile: Rectangle {
         id: tile
         /// The window's theme, typed: read it as tile.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        readonly property Theme th: tray.th
         property string accessibleName
         /// Turned off by your admin's policy: dimmed, its reason on hover.
         property bool off: false
@@ -444,7 +444,7 @@ Popup {
     component RowButton: Rectangle {
         id: rb
         /// The window's theme, typed: read it as rb.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        readonly property Theme th: tray.th
         property string accessibleName
         property string title
         property string subtitle
@@ -478,7 +478,7 @@ Popup {
     component OfficeSection: Item {
         id: os
         /// The window's theme, typed: read it as os.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        readonly property Theme th: tray.th
         property string title
         property string subtitle
         property var files: []
@@ -534,7 +534,7 @@ Popup {
     component BrowseRow: Rectangle {
         id: br
         /// The window's theme, typed: read it as br.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        readonly property Theme th: tray.th
         property string icon
         property bool colour: false
         property string label
