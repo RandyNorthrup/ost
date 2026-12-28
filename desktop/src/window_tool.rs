@@ -24,6 +24,8 @@ pub mod qobject {
         type QQuickItem;
         include!(<QtCore/QObject>);
         type QObject;
+        include!("cxx-qt-lib/qrectf.h");
+        type QRectF = cxx_qt_lib::QRectF;
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
     }
@@ -41,6 +43,13 @@ pub mod qobject {
         /// while minimized, on another workspace or not yet shown).
         #[qinvokable]
         fn exposed(self: Pin<&mut WindowTool>) -> bool;
+
+        /// What the panels leave free of the monitor named `screen_name`,
+        /// or with "" of the one the item's window is on, in Qt's pixels
+        /// (native.cpp `monitor_work_area`). Empty where there is none.
+        #[qinvokable]
+        #[cxx_name = "workArea"]
+        fn work_area(self: Pin<&mut WindowTool>, screen_name: &QString) -> QRectF;
 
         /// Before the window first shows: make it a layer-shell surface on
         /// `layer` (2 top, 3 overlay) that takes the keyboard only when
@@ -111,11 +120,17 @@ pub mod qobject {
 }
 
 use core::pin::Pin;
-use cxx_qt_lib::QString;
+use cxx_qt_lib::{QRectF, QString};
 
 unsafe extern "C" {
     /// Whether `item`'s window is exposed (src/native.cpp).
     fn ost_item_window_exposed(item: *mut core::ffi::c_void) -> bool;
+    /// One monitor's work area (src/native.cpp).
+    fn ost_item_work_area(
+        item: *mut core::ffi::c_void,
+        screen_name: *const core::ffi::c_char,
+        out: *mut crate::work_area::Rect,
+    ) -> bool;
     /// Make `item`'s window a layer-shell surface (src/native.cpp).
     fn ost_item_layer_prepare(
         item: *mut core::ffi::c_void,
@@ -179,6 +194,24 @@ impl qobject::WindowTool {
         // QML calls this on the GUI thread, and native.cpp only reads its
         // window (null-checked) during the call, keeping no pointer.
         unsafe { ost_item_window_exposed(self.item()) }
+    }
+
+    pub fn work_area(self: Pin<&mut Self>, screen_name: &QString) -> QRectF {
+        let Ok(name) = std::ffi::CString::new(screen_name.to_string()) else {
+            return QRectF::default();
+        };
+        let mut out = crate::work_area::Rect::default();
+        // SAFETY: as in exposed; `name` is NUL-terminated and `out` a live
+        // local laid out as native.cpp's OstRect; both outlive the call.
+        if !unsafe { ost_item_work_area(self.item(), name.as_ptr(), &mut out) } {
+            return QRectF::default();
+        }
+        QRectF::new(
+            f64::from(out.x),
+            f64::from(out.y),
+            f64::from(out.w),
+            f64::from(out.h),
+        )
     }
 
     pub fn layer_prepare(self: Pin<&mut Self>, scope: &QString, layer: i32) -> bool {

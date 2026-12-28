@@ -303,7 +303,7 @@ unsafe fn values<'a, T>(p: *const T, count: u32) -> &'a [T] {
     unsafe { std::slice::from_raw_parts(p, count as usize) }
 }
 
-/// [`work_area`] for native.cpp's ost_banner_place, under X11 only. False
+/// [`work_area`] for native.cpp's `x11_work_area`, under X11 only. False
 /// (and `out` untouched) for a null argument.
 ///
 /// # Safety
