@@ -645,6 +645,8 @@ how a click on an Office file opens: in the file list, in a chat's file card, or
   as both are for work and school accounts, and Web when Teams is turned off
   (`disableTeamsFileOpenPreference`); otherwise Teams. All are `files` settings of ECS, and OST
   reads them there (`files_logic::file_open_default`, which Settings and `open_file` share).
+  Settings reads the choice again each time ECS' settings are put in place (`ecsLoads`), the kept
+  reply's too, so the page shows what opening a file does.
   Read in the app: Teams 26304 on testpc1 and 26334 on testpc2 (2026-12-12, no Office
   installed) show Browser for an unknown preference. Not in OST: `removeFileOpenInTeamsOption`,
   off in Teams' own settings, which turns Teams' choice into Desktop app or Browser, and the

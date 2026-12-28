@@ -4810,6 +4810,21 @@ async fn opening_a_document_in_its_app_says_it_is_a_copy() {
     }
 }
 
+/// TASK-0683 (Codex on #1237): Settings' bindings follow Teams' live
+/// settings however they are put in place: the count they read is the
+/// installs' own, and nothing else counts.
+#[test]
+fn settings_count_every_install_of_the_live_settings() {
+    let src = include_str!("backend_settings.rs");
+    let at = src.find("fn initialize(").unwrap();
+    let body = &src[at..at + src[at..].find("\n    }\n").unwrap()];
+    assert!(
+        body.contains("api::ecs::on_install(ecs_installed);"),
+        "{body}"
+    );
+    assert_eq!(src.matches("set_ecs_loads(").count(), 1);
+}
+
 /// TASK-1177: every reader of the messaging policy goes through the one
 /// that lets the open chat follow it, which tells it only after a change.
 #[test]

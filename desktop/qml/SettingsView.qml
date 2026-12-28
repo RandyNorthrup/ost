@@ -5920,13 +5920,22 @@ Rectangle {
                 // (synced "web"). OST opens Teams' choice in its app host
                 // (api::office_open) and keeps the device's choice in
                 // "fileOpenIn"; without one the synced value decides, and for
-                // an Unknown or missing one Teams' default, Browser
-                // (FilesBackend.fileOpenDefault, as opening a file goes by).
+                // an Unknown or missing one Teams' default, Browser unless
+                // ECS says otherwise (FilesBackend.fileOpenDefault, as opening
+                // a file goes by).
                 readonly property string app: root.page === "files" ? Backends.core.officeAppName() : ""
                 readonly property string synced: String(root.prop("userPersonalSettings", ["filesSettings", "fileOpenPreference"], ""))
-                property string choice: root.page === "files" ? (Backends.settings.setting("fileOpenIn") || Backends.files.fileOpenDefault(synced)) : ""
+                /// The device's choices made here: each is read back, so the
+                /// page shows what opening a file reads.
+                property int picks: 0
+                /// (ECS may land with the page open: ecsLoads.)
+                readonly property string choice: {
+                    void openIn.picks
+                    void Backends.settings.ecsLoads
+                    return root.page === "files" ? (Backends.settings.setting("fileOpenIn") || Backends.files.fileOpenDefault(openIn.synced)) : ""
+                }
                 function pick(v) {
-                    Backends.settings.setSetting("fileOpenIn", v); choice = v
+                    Backends.settings.setSetting("fileOpenIn", v); picks++
                     if (v === "web" || v === "teams") root.setProp("userPersonalSettings", "filesSettings.fileOpenPreference", v === "web" ? "web" : "teamsV2")
                 }
                 // Teams free offers no Teams choice (Teams desktop 26304 with

@@ -36,10 +36,11 @@ pub mod qobject {
         /// Settings > Chats and channels > Read receipts (Teams' own
         /// per-user setting).
         #[qproperty(bool, read_receipts)]
-        /// How many times Teams' live settings (ECS) loaded this run.
-        /// Bindings that read backend.ecsSetting read this too, so they
-        /// follow a load that lands after them (a first sign-in: Settings
-        /// > General's window cards, TASK-0675).
+        /// How many times Teams' live settings (ECS) were put in place this
+        /// run, the kept reply's as well as ECS' own. Bindings that read
+        /// them (backend.ecsSetting, FilesBackend.fileOpenDefault) read this
+        /// too, so they follow settings that land after them (a first
+        /// sign-in: Settings > General's window cards, TASK-0675).
         #[qproperty(i32, ecs_loads)]
         type SettingsBackend = super::SettingsRust;
     }
@@ -172,9 +173,9 @@ pub(crate) fn setting(name: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Teams' live settings (ECS) loaded (from any thread): ecs_loads counts
-/// it, for the bindings that read them (TASK-0675).
-pub(crate) fn ecs_loaded() {
+/// Teams' live settings (ECS) were put in place (from any thread): ecs_loads
+/// counts it, for the bindings that read them (TASK-0675).
+fn ecs_installed() {
     SETTINGS_BACKEND.queue(|mut s| {
         let n = *s.as_ref().ecs_loads();
         s.as_mut().set_ecs_loads(n.wrapping_add(1));
@@ -234,6 +235,7 @@ impl cxx_qt::Constructor<()> for qobject::SettingsBackend {
             })
             .release();
         SETTINGS_BACKEND.register(self);
+        api::ecs::on_install(ecs_installed);
     }
 }
 

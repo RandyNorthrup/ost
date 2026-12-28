@@ -210,9 +210,22 @@ pub fn segment(key: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+static INSTALLED: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// Call `f` each time settings are put in place, the kept reply as well as
+/// ECS' own, once [`setting`] answers with them: what shows a setting reads
+/// it again then. ([`load`]'s end isn't that moment: the kept reply counts
+/// before the request, and alone when the request fails.)
+pub fn on_install(f: fn()) {
+    let _ = INSTALLED.set(f);
+}
+
 fn install(v: serde_json::Value) {
     if let Ok(mut s) = SETTINGS.write() {
         *s = Some(v);
+    }
+    if let Some(f) = INSTALLED.get() {
+        f();
     }
 }
 

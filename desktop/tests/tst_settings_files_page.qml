@@ -15,8 +15,10 @@ Item {
     id: top
     width: 1100
     height: 800
-    /// What this device has saved, read when the page asks.
-    readonly property var saved: ({ fileOpenIn: "" })
+    /// What this device has saved, read when the page asks, and Teams'
+    /// default as ECS has it now: plain values, as the backend's are, so
+    /// nothing tells a binding that one has changed.
+    readonly property var saved: ({ fileOpenIn: "", byDefault: "web" })
 
     // What SettingsView reads from Main.qml's context: the theme, the
     // backends (the registry's members are this test's stand-ins) and the
@@ -25,7 +27,10 @@ Item {
     Backend { id: backend; mockReturns: ({ ecsSetting: "", numericDate: "", picture: "", appPicture: "" }) }
     SettingsBackend {
         id: settingsBackend
-        mockReturns: ({ setting: name => (name === "fileOpenIn" ? top.saved.fileOpenIn : "") || "" })
+        mockReturns: ({
+            setting: name => (name === "fileOpenIn" ? top.saved.fileOpenIn : "") || "",
+            setSetting: (name, value) => { if (name === "fileOpenIn") top.saved.fileOpenIn = value }
+        })
     }
     ChatBackend { id: chatBackend }
     CallBackend { id: callBackend }
@@ -33,7 +38,7 @@ Item {
     // (The rule itself is files_logic::file_open_default's, tested in Rust.)
     FilesBackend {
         id: filesBackend
-        mockReturns: ({ downloadLocation: "/home/avery/Downloads", fileOpenDefault: synced => synced === "teamsV2" ? "teams" : "web" })
+        mockReturns: ({ downloadLocation: "/home/avery/Downloads", fileOpenDefault: synced => ({ teamsV2: "teams", web: "web" })[synced] || top.saved.byDefault })
     }
     Component.onCompleted: {
         Backends.core = backend
@@ -88,6 +93,7 @@ Item {
         /// The page with a synced choice and this device's own.
         function page(synced, saved) {
             top.saved.fileOpenIn = saved
+            top.saved.byDefault = "web"
             const props = synced === undefined ? {} : { userPersonalSettings: { filesSettings: { fileOpenPreference: synced } } }
             settingsBackend.settingsJson = JSON.stringify({ props: props, mt: {}, loaded: true })
             settingsBackend.mockCalls = []
@@ -123,6 +129,50 @@ Item {
             compare(chosen(v), "Browser")
             settingsBackend.settingsJson = JSON.stringify({ props: { userPersonalSettings: { filesSettings: { fileOpenPreference: "teamsV2" } } }, mt: {}, loaded: true })
             compare(chosen(v), "Teams")
+        }
+
+        /// Teams' settings (ECS) are put in place with the page open.
+        function ecsSays(byDefault) {
+            top.saved.byDefault = byDefault
+            settingsBackend.ecsLoads++
+        }
+        function test_teams_default_that_comes_later_data() {
+            return [
+                { tag: "nothing synced", synced: undefined, saved: "", on: "Teams" },
+                { tag: "Unknown", synced: "Unknown", saved: "", on: "Teams" },
+                { tag: "Browser synced", synced: "web", saved: "", on: "Browser" },
+                { tag: "Browser on this device", synced: undefined, saved: "web", on: "Browser" }
+            ]
+        }
+        function test_teams_default_that_comes_later(d) {
+            const v = page(d.synced, d.saved)
+            compare(chosen(v), "Browser")
+            ecsSays("teams")
+            compare(chosen(v), d.on)
+            ecsSays("web")
+            compare(chosen(v), "Browser")
+        }
+
+        function test_a_pick_stays_when_teams_default_comes() {
+            const v = page(undefined, "")
+            row(v, "Browser").picked()
+            ecsSays("teams")
+            compare(chosen(v), "Browser")
+            row(v, "Teams").picked()
+            compare(chosen(v), "Teams")
+            ecsSays("web")
+            compare(chosen(v), "Teams")
+        }
+
+        // (Opening a file reads what was kept: the page shows that too.)
+        function test_a_pick_that_was_not_kept_is_not_shown() {
+            const v = page("web", "")
+            const mocks = settingsBackend.mockReturns
+            settingsBackend.mockReturns = { setting: mocks.setting }
+            row(v, "Teams").picked()
+            settingsBackend.mockReturns = mocks
+            compare(top.saved.fileOpenIn, "")
+            compare(chosen(v), "Browser")
         }
 
         function test_a_pick_is_kept_here_and_synced() {
