@@ -495,9 +495,8 @@ Window {
     // (annotation-app: screenSharer=1 and the shared screen's size).
     readonly property string annotationFrameUrl: {
         if (!annotating || !contentState.board) return ""
-        const s = theme.screens[0]
         return Backends.call.contentBoardFrameUrl(contentState.board, true, JSON.stringify({
-            sharedScreenWidth: String(s ? s.width : 1920), sharedScreenFullHeight: String(s ? s.height : 1080),
+            sharedScreenWidth: String(shareMonitor.width), sharedScreenFullHeight: String(shareMonitor.height),
             isScreenSharerOnT2: "true", osType: "Linux", meetingType: String(contentMeetingType),
             meetingTenantId: shareHost.tenantId(), screenSharer: "1" }))
     }
@@ -521,6 +520,7 @@ Window {
     Loader {
         active: win.annotationFrameUrl !== "" && win.sharing && !win.annotationGaveUp
         sourceComponent: AnnotationOverlay {
+            screen: win.shareMonitor
             visible: true
             frameUrl: win.annotationFrameUrl
             thread: Backends.call.callThreadId
