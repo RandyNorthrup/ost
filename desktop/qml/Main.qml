@@ -116,7 +116,7 @@ Window {
             if (!sso) sso = ssoMaker.createObject(window)
             return sso
         }
-        function prepareSso() { const s = ssoObject(); s.prepare(backend.userMail); return s }
+        function prepareSso() { const s = ssoObject(); s.prepare(backend.userMail, backend.signedIn); return s }
         // Once a sign-in names the account, the broker's refresher follows
         // it: a device with several broker accounts gets this account's
         // header, and one chosen before the sign-in goes if it was another
@@ -124,8 +124,8 @@ Window {
         property Connections ssoAccount: Connections {
             target: backend
             // (Signing out takes the credential out of every profile.)
-            function onSignedInChanged() { if (!webAppsProfile.sso) return; if (backend.signedIn) webAppsProfile.sso.prepare(backend.userMail); else webAppsProfile.sso.signedOut() }
-            function onUserMailChanged() { if (backend.signedIn && webAppsProfile.sso) webAppsProfile.sso.prepare(backend.userMail) }
+            function onSignedInChanged() { if (!webAppsProfile.sso) return; if (backend.signedIn) webAppsProfile.sso.prepare(backend.userMail, true); else webAppsProfile.sso.signedOut() }
+            function onUserMailChanged() { if (backend.signedIn && webAppsProfile.sso) webAppsProfile.sso.prepare(backend.userMail, true) }
         }
         // The renewal's page and the profile compiled in the background
         // (Qt WebEngine's import with them), then `then` (TASK-0492).

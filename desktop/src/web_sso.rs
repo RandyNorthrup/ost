@@ -67,12 +67,20 @@ pub mod qobject {
     unsafe extern "RustQt" {
         /// Look for the broker (in the background) ahead of the first web
         /// page, for the account `upn` ("" before the first sign-in).
+        /// `signed_in`: whether OST is signed in (Backend's signedIn);
+        /// SharePoint's sign-in from OST's own token is only made then.
         #[qinvokable]
-        fn prepare(self: Pin<&mut WebSso>, upn: &QString);
+        fn prepare(self: Pin<&mut WebSso>, upn: &QString, signed_in: bool);
         /// `profile` (a WebEngineProfile) gets the broker's header once
-        /// the broker has given one; nothing happens without the broker.
+        /// the broker has given one, and SharePoint's sign-in while OST is
+        /// `signed_in` (as in prepare).
         #[qinvokable]
-        unsafe fn attach(self: Pin<&mut WebSso>, profile: *mut QObject, upn: &QString);
+        unsafe fn attach(
+            self: Pin<&mut WebSso>,
+            profile: *mut QObject,
+            upn: &QString,
+            signed_in: bool,
+        );
         /// Signed out: the refresher stops and the credential leaves every
         /// profile (the next sign-in prepares it again).
         #[qinvokable]
@@ -110,7 +118,8 @@ pub mod qobject {
         /// Sign `profile` in to `host`, one of the tenant's own SharePoint
         /// hosts, from OST's own token (sp_session.rs), whatever the
         /// session; answered by share_point_signed_in, with `ok` false
-        /// where that can't be done (no plugin, another host, a refusal).
+        /// where that can't be done (not signed in, no plugin, another
+        /// host, a refusal).
         #[qinvokable]
         unsafe fn sign_in_share_point(
             self: Pin<&mut WebSso>,
@@ -607,6 +616,10 @@ struct Shared {
     task: Option<tokio::task::AbortHandle>,
     /// SharePoint's refresher (sp_session.rs) and whose cookies it fetches.
     sharepoint: Option<(String, tokio::task::AbortHandle)>,
+    /// Whether OST is signed in, as QML last said. (A refused sign-in's
+    /// tokens stay in the config until OST has restarted, with the sign-in
+    /// page open meanwhile: Backend::refused. They sign no page in.)
+    signed_in: bool,
 }
 
 /// The refresher's generation: each start, and each sign-out, makes a new
@@ -629,6 +642,7 @@ static SHARED: Mutex<Shared> = Mutex::new(Shared {
     upn: None,
     task: None,
     sharepoint: None,
+    signed_in: false,
 });
 
 fn shared() -> std::sync::MutexGuard<'static, Shared> {
@@ -643,13 +657,13 @@ pub struct WebSsoRust {
 }
 
 impl qobject::WebSso {
-    fn prepare(mut self: Pin<&mut Self>, upn: &QString) {
+    fn prepare(mut self: Pin<&mut Self>, upn: &QString, signed_in: bool) {
         if !start(self.qt_thread(), upn.to_string()) {
             self.as_mut().set_looked_up(true);
         }
         // (Main.qml asks again once a sign-in in this run named the
         // account.)
-        start_sharepoint(self.qt_thread());
+        start_sharepoint(self.qt_thread(), signed_in);
     }
 
     /// # Safety
@@ -661,6 +675,7 @@ impl qobject::WebSso {
             t.abort();
         }
         s.upn = None;
+        s.signed_in = false;
         stop_sharepoint(&mut s);
         drop(s);
         // SAFETY: on the UI thread (QML's call).
@@ -737,7 +752,12 @@ impl qobject::WebSso {
 
     /// # Safety
     /// `profile` is null or a live QObject, on the UI thread (QML's call).
-    unsafe fn attach(self: Pin<&mut Self>, profile: *mut cxx_qt::QObject, upn: &QString) {
+    unsafe fn attach(
+        self: Pin<&mut Self>,
+        profile: *mut cxx_qt::QObject,
+        upn: &QString,
+        signed_in: bool,
+    ) {
         // (Held without a broker too: SharePoint's sign-in may want it.)
         if profile.is_null() || plugin().is_none() {
             return;
@@ -746,7 +766,7 @@ impl qobject::WebSso {
         // keeps only a QPointer to it.
         unsafe { ost_websso_hold(profile.cast()) };
         start(self.qt_thread(), upn.to_string());
-        start_sharepoint(self.qt_thread());
+        start_sharepoint(self.qt_thread(), signed_in);
     }
 }
 
@@ -759,7 +779,11 @@ impl qobject::WebSso {
         host: &QString,
     ) {
         let host = host.to_string().to_ascii_lowercase();
-        if profile.is_null() || plugin().is_none() || !crate::sp_session::sharepoint_host(&host) {
+        if profile.is_null()
+            || plugin().is_none()
+            || !shared().signed_in
+            || !crate::sp_session::sharepoint_host(&host)
+        {
             self.share_point_signed_in(QString::from(host.as_str()), false);
             return;
         }
@@ -989,21 +1013,37 @@ pub(crate) fn sharepoint_decision(running: Option<&str>, wanted: Option<&str>) -
 /// SharePoint's sign-in for the web pages of a work account's device-code
 /// session (sp_session.rs), fetched again while OST runs; stopped, and its
 /// cookies taken out, once the account is another or none.
-fn start_sharepoint(thread: CxxQtThread<qobject::WebSso>) {
+fn start_sharepoint(thread: CxxQtThread<qobject::WebSso>, signed_in: bool) {
     if plugin().is_none() {
         return;
     }
-    let wanted = crate::sp_session::wanted();
-    let mut s = shared();
+    let begin = |generation| {
+        crate::backend::runtime()
+            .spawn(sharepoint(thread, generation))
+            .abort_handle()
+    };
+    follow_sharepoint(&mut shared(), signed_in, crate::sp_session::wanted, begin);
+}
+
+/// start_sharepoint's part without the page: `stored`, the account whose
+/// tokens OST holds, counts only while OST is signed in; `begin` starts the
+/// refresher of a generation.
+fn follow_sharepoint(
+    s: &mut Shared,
+    signed_in: bool,
+    stored: impl FnOnce() -> Option<String>,
+    begin: impl FnOnce(u64) -> tokio::task::AbortHandle,
+) {
+    s.signed_in = signed_in;
+    let wanted = if signed_in { stored() } else { None };
     let running = s.sharepoint.as_ref().filter(|(_, t)| !t.is_finished());
     let running = running.map(|(account, _)| account.as_str());
     if sharepoint_decision(running, wanted.as_deref()) == SharePoint::Keep {
         return;
     }
-    let generation = stop_sharepoint(&mut s);
+    let generation = stop_sharepoint(s);
     if let Some(account) = wanted {
-        let task = crate::backend::runtime().spawn(sharepoint(thread, generation));
-        s.sharepoint = Some((account, task.abort_handle()));
+        s.sharepoint = Some((account, begin(generation)));
     }
 }
 
@@ -1024,8 +1064,8 @@ async fn sharepoint(thread: CxxQtThread<qobject::WebSso>, generation: u64) {
     let mut failed = 0;
     loop {
         let queued = match crate::sp_session::tenant_cookies().await {
-            Ok(cookies) => {
-                failed = 0;
+            Ok((cookies, missing)) => {
+                failed = crate::sp_session::failed_after(failed, missing);
                 thread.queue(move |_| {
                     for c in &cookies {
                         set_site_cookie(c, generation);
@@ -1033,7 +1073,7 @@ async fn sharepoint(thread: CxxQtThread<qobject::WebSso>, generation: u64) {
                 })
             }
             Err(e) => {
-                failed += 1;
+                failed = crate::sp_session::failed_after(failed, 1);
                 let why = crate::sp_session::short(&e);
                 tracing::info!("SharePoint sign-in for the web pages: {why}");
                 Ok(())

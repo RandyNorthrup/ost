@@ -370,7 +370,7 @@ fn signing_out_takes_the_credential_out() {
     // SharePoint's cookies too (issue #402): its refresher, what it still
     // brings, and what the profiles hold (--websso-redirect-test: the
     // servers then see none).
-    assert!(body.contains("stop_sharepoint(&mut s);"));
+    assert!(body.contains("s.signed_in = false;") && body.contains("stop_sharepoint(&mut s);"));
     let stop = &src[src.find("fn stop_sharepoint(").unwrap()..];
     let stop = &stop[..stop.find("\n}\n").unwrap()];
     assert!(stop.contains("task.abort()") && stop.contains("ost_websso_clear_site_cookies()"));
@@ -389,6 +389,59 @@ fn sharepoints_cookies_follow_the_account() {
     assert_eq!(sharepoint_decision(ann, ann), Keep);
     assert_eq!(sharepoint_decision(ann, bob), Start);
     assert_eq!(sharepoint_decision(ann, None), Stop);
+}
+
+/// A refused sign-in (Backend::refused) signs OST out while its tokens stay
+/// in the config until the restart, and the sign-in page then looks for the
+/// broker again: that starts no fetch for the refused account. Once somebody
+/// is signed in, the next look does.
+#[tokio::test]
+async fn a_refused_sign_ins_tokens_sign_no_page_in() {
+    let mut s = Shared {
+        broker: None,
+        upn: None,
+        task: None,
+        sharepoint: None,
+        signed_in: false,
+    };
+    let begun = AtomicUsize::new(0);
+    let look = |s: &mut Shared, signed_in: bool| {
+        follow_sharepoint(
+            s,
+            signed_in,
+            || Some(UPN.to_owned()),
+            |_| {
+                begun.fetch_add(1, Ordering::SeqCst);
+                tokio::spawn(std::future::pending::<()>()).abort_handle()
+            },
+        );
+        (begun.load(Ordering::SeqCst), s.sharepoint.is_some())
+    };
+    assert_eq!(look(&mut s, true), (1, true));
+    assert_eq!(look(&mut s, true), (1, true), "the same account: kept");
+    // Refused: signed_out(), then the sign-in page's prepare().
+    s.signed_in = false;
+    stop_sharepoint(&mut s);
+    assert_eq!(
+        look(&mut s, false),
+        (1, false),
+        "signed out: nothing starts"
+    );
+    assert!(!s.signed_in);
+    assert_eq!(look(&mut s, true), (2, true), "signed in again");
+    // (Said to be signed out without signed_out(): it stops too.)
+    assert_eq!(look(&mut s, false), (2, false));
+
+    // What the pages say, and signing one page in asks the same.
+    let main = include_str!("../qml/Main.qml");
+    assert!(main.contains("s.prepare(backend.userMail, backend.signedIn); return s }"));
+    let src = include_str!("web_sso.rs");
+    let body = &src[src
+        .find("    unsafe fn sign_in_share_point(\n        self: Pin<&mut Self>")
+        .unwrap()..];
+    let body = &body[..body.find("\n    }\n").unwrap()];
+    let check = body.find("|| !shared().signed_in").unwrap();
+    assert!(check < body.find("tenant_cookie(").unwrap());
 }
 
 /// Each way a SharePoint cookie reaches the profiles checks that the account
@@ -564,5 +617,7 @@ fn the_cookie_policy_is_set_before_any_page_loads() {
     assert!(!plugin.contains("setPersistentCookiesPolicy"));
     // The profile is held as it's made, before a view takes it.
     let qml = include_str!("../qml/WebProfile.qml");
-    assert!(qml.contains("wp.sso.attach(p, wp.backend.userMail)\n        return p\n"));
+    assert!(qml.contains(
+        "wp.sso.attach(p, wp.backend.userMail, wp.backend.signedIn)\n        return p\n"
+    ));
 }

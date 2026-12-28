@@ -164,3 +164,14 @@ fn a_failed_fetch_is_tried_again_sooner_and_never_later_than_the_refresh() {
     assert_eq!(waits[5..], [16, 30, 30].map(minutes));
     assert_eq!(wait_after(u32::MAX), REFRESH);
 }
+
+/// One host of two without its cookie is tried again as soon as when both
+/// failed, and a whole answer ends that.
+#[test]
+fn a_host_left_out_is_tried_again_sooner_too() {
+    assert_eq!(failed_after(0, 0), 0);
+    assert_eq!(wait_after(failed_after(0, 1)), Duration::from_secs(60));
+    assert_eq!(wait_after(failed_after(1, 1)), Duration::from_secs(120));
+    assert_eq!(failed_after(3, 0), 0);
+    assert_eq!(failed_after(u32::MAX, 2), u32::MAX);
+}

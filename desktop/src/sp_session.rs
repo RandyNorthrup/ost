@@ -21,6 +21,8 @@
 //! has Microsoft's web session already), and for OneDrive's Copilot pane in
 //! any session (OdspCopilotWeb.qml); and only for the tenant's own
 //! SharePoint hosts (`<tenant>.sharepoint.com`, `<tenant>-my.sharepoint.com`).
+//! Only while OST is signed in: a refused sign-in's tokens, still stored
+//! until OST has restarted, sign no page in.
 //! The cookie is a credential: it goes only to its own host, is never
 //! logged (`SpCookie`'s Debug leaves it out), and leaves the store when the
 //! account signs out or changes (web_sso.rs).
@@ -38,6 +40,17 @@ const REFRESH: Duration = Duration::from_secs(30 * 60);
 /// The first wait after a fetch that failed (offline, a server's error);
 /// it doubles with each one after it, up to REFRESH.
 const RETRY: Duration = Duration::from_secs(60);
+
+/// How many fetches failed in a row, after one that left `missing` hosts
+/// without a cookie: a host left out counts, so its pages don't wait for the
+/// next refresh to be signed in.
+pub(crate) fn failed_after(failed: u32, missing: usize) -> u32 {
+    if missing == 0 {
+        0
+    } else {
+        failed.saturating_add(1)
+    }
+}
 
 /// How long to wait before the next fetch, after `failed` failed in a row.
 pub(crate) fn wait_after(failed: u32) -> Duration {
@@ -202,18 +215,22 @@ pub(crate) fn short(e: &anyhow::Error) -> String {
     format!("{e:#}").chars().take(160).collect()
 }
 
-/// The tenant's SharePoint hosts' cookies. A host whose sign-in fails is
-/// left out (logged by host only); an error when none is signed in.
-pub(crate) async fn tenant_cookies() -> anyhow::Result<Vec<SpCookie>> {
-    let mut cookies = Vec::new();
+/// The tenant's SharePoint hosts' cookies, and how many hosts have none: a
+/// host whose sign-in fails is left out (logged by host only). An error when
+/// none is signed in.
+pub(crate) async fn tenant_cookies() -> anyhow::Result<(Vec<SpCookie>, usize)> {
+    let (mut cookies, mut missing) = (Vec::new(), 0);
     for host in tenant_hosts().await? {
         match host_cookie(&host).await {
             Ok(c) => cookies.push(c),
-            Err(e) => tracing::info!(host = %host, "SharePoint sign-in failed: {}", short(&e)),
+            Err(e) => {
+                missing += 1;
+                tracing::info!(host = %host, "SharePoint sign-in failed: {}", short(&e));
+            }
         }
     }
     anyhow::ensure!(!cookies.is_empty(), "no SharePoint host signed in");
-    Ok(cookies)
+    Ok((cookies, missing))
 }
 
 #[cfg(test)]
