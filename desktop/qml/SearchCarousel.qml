@@ -100,7 +100,7 @@ Item {
                     Avatar { x: 16; y: 16; size: 48; name: pt.modelData.name; photoId: pt.modelData.mri; presence: cr.view.presenceOf(pt.modelData.mri); opensProfile: true }
                     Text {
                         x: 72; y: 17.5; width: pt.width - 88; height: 20; elide: Text.ElideRight; textFormat: Text.StyledText
-                        text: cr.view.isMe(pt.modelData.mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y")).arg(cr.view.bold(pt.modelData.name)) : cr.view.bold(pt.modelData.name)
+                        text: cr.view.isMe(pt.modelData.mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y7y2")).arg(cr.view.bold(pt.modelData.name)) : cr.view.bold(pt.modelData.name)
                         font.family: cr.th.font; font.pixelSize: 14; color: cr.th.text
                     }
                     Text { x: 72; y: 40; width: pt.width - 88; height: 16; elide: Text.ElideRight; textFormat: Text.PlainText; text: pt.modelData.mail || pt.modelData.title || ""; font.family: cr.th.font; font.pixelSize: 12; color: cr.th.textSecondary }

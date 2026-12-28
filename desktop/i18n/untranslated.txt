@@ -506,7 +506,6 @@
 "Snooze"		RoomAutoExit.qml:135	
 "Soccer"		CalendarView.qml:266	
 "Some issues were found"		OutlookFormPane.qml:470	
-"Speaker"	calling:kp3u3qpn	AudioFlyout.qml:82 SettingsView.qml:2744 SettingsView.qml:2751	unknown id
 "Specific people with the link can edit"		ShareFileDialog.qml:221	
 "Specific people with the link can view"		ShareFileDialog.qml:221	
 "Spelling"		OutlookEditorSettings.qml:104	

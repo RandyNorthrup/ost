@@ -35,7 +35,6 @@
 "%n members"	
 "%n unread"	
 "(External)"	
-"(You)"	autosuggest:k9m83y
 "+1 more event"	
 "1 day ago"	
 "1 hour ago"	
@@ -313,7 +312,6 @@
 "View more %1"	
 "Waiting for you to finish signing in in your browser…"	
 "We couldn't load what was shared in this chat."	
-"We didn't find any matches."	simpleCollab:k1pyd0kkx
 "We've run into an issue"	
 "Week %1"	
 "What GitHub receives"	

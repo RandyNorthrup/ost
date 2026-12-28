@@ -239,7 +239,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "SearchSuggest.qml", id: "42f62f1931", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(parent.place)
   { file: "SearchSuggest.qml", id: "cd75be8662", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // qsTr("Ask Copilot about") + " <b>" + root.th.esc(cr.it.title) + "</b>"
   // SearchCarousel.qml
-  { file: "SearchCarousel.qml", id: "05ed62ca5a", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // cr.view.isMe(pt.modelData.mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y")).arg(cr.view.bold(pt.
+  { file: "SearchCarousel.qml", id: "70b6609fef", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // cr.view.isMe(pt.modelData.mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y7y2")).arg(cr.view.bold(pt.
   { file: "SearchCarousel.qml", id: "a9788698c0", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // cr.view.bold(ct.modelData.name)
   { file: "SearchCarousel.qml", id: "26ed157a0c", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // cr.view.bold(cht.modelData.name)
   // SearchView.qml

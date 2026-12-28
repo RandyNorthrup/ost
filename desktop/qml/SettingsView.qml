@@ -3686,14 +3686,14 @@ Rectangle {
                     return list.known === false && saved && saved !== "default" && saved !== "none" ? [saved] : names
                 }
                 property bool noise: root.local("noiseSuppression", "on") !== "off"
-                SettingsParts.SubHeading { text: qsTr("Speaker", "calling:kp3u3qpn") }
+                SettingsParts.SubHeading { text: qsTr("Speaker", "calling:k9kmjq4tb") }
                 SettingsParts.Gap { size: 10.7 }
                 OutlineDropdown {
                     width: 292.7; height: 30
                     readonly property var values: ["default"].concat(devices.listed(devices.list.outputs, "speakerDevice"))
                     options: values.map(v => ({ label: v === "default" ? qsTr("Default") : v }))
                     current: Math.max(0, values.indexOf(root.local("speakerDevice", "default")))
-                    accessibleName: qsTr("Speaker", "calling:kp3u3qpn")
+                    accessibleName: qsTr("Speaker", "calling:k9kmjq4tb")
                     onPicked: i => Backends.settings.setSetting("speakerDevice", values[i])
                 }
                 SettingsParts.Gap { size: 30.7 }

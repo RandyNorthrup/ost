@@ -225,7 +225,7 @@ static INDEX: &[Entry] = &[
     e("devices", "auto-gain-control", "AudioSettings", "", T("Automatically adjust mic sensitivity"), N, A),
     e("devices", "sync-device-buttons", "AudioSettings", "", T("Sync audio device buttons when in use on this app"), T("The Teams buttons will always work when this app is in use. (Recommended)"), A),
     e("devices", "background-suppression", "AudioSettings", "", T("Noise suppression"), N, A),
-    e("devices", "speaker-settings", "AudioSettings", "", I("Speaker", "calling:kp3u3qpn"), N, A),
+    e("devices", "speaker-settings", "AudioSettings", "", I("Speaker", "calling:k9kmjq4tb"), N, A),
     e("devices", "microphone-settings", "AudioSettings", "", T("Microphone"), N, A),
     e("devices", "camera-settings", "VideoSettings", "", T("Camera"), N, A),
     e("devices", "auto-camera-controls", "VideoSettings", "", T("Automatically adjust camera controls"), N, A),

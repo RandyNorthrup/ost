@@ -105,7 +105,7 @@ Popup {
             id: col
             x: 16.7; y: 16.7; width: 268
 
-            Label12 { visible: root.showSpeaker; text: qsTr("Speaker", "calling:kp3u3qpn") }
+            Label12 { visible: root.showSpeaker; text: qsTr("Speaker", "calling:k9kmjq4tb") }
             Repeater {
                 // Each speaker; with none chosen, the system's default is.
                 model: root.showSpeaker ? root.devices.outputs || [] : []
