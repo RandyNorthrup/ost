@@ -2386,10 +2386,11 @@ pub(crate) fn html_escape(text: &str) -> String {
 
 /// A thread's members' MRIs (lowercase), from the chat service.
 /// Group chats' own pictures as their threads last said (the stored
-/// image's address), by thread, and when that was.
+/// image's address), by thread, and when that was (None: in an earlier run,
+/// whose thread was kept).
 static THREAD_PICTURES: std::sync::Mutex<Option<std::collections::HashMap<String, PictureRead>>> =
     std::sync::Mutex::new(None);
-type PictureRead = (std::time::Instant, Option<String>);
+type PictureRead = (Option<std::time::Instant>, Option<String>);
 
 /// Told when a group chat's thread is first read, and whenever its own
 /// picture changes (the app checks the chat's picture again).
@@ -2402,13 +2403,22 @@ pub fn on_thread_picture_changed(f: impl Fn(&str) + Send + Sync + 'static) {
     let _ = THREAD_PICTURE_HOOK.set(Box::new(f));
 }
 
-fn remember_thread_picture(thread: &str, picture: Option<String>) {
+/// `thread`, as `read` then, names `picture`.
+fn remember_thread_picture(
+    thread: &str,
+    picture: Option<String>,
+    read: Option<std::time::Instant>,
+) {
     let changed = {
         let mut m = THREAD_PICTURES.lock().unwrap_or_else(|e| e.into_inner());
         let m = m.get_or_insert_with(Default::default);
+        // (A kept thread can be older than what another read told since.)
+        if m.get(thread).is_some_and(|(at, _)| *at > read) {
+            return;
+        }
         // (The first time a thread is read counts as a change: the app
         // checks it against the picture it has on disk.)
-        let read = (std::time::Instant::now(), picture.clone());
+        let read = (read, picture.clone());
         m.insert(thread.to_string(), read).map(|(_, p)| p) != Some(picture)
     };
     if changed && let Some(hook) = THREAD_PICTURE_HOOK.get() {
@@ -2438,7 +2448,7 @@ pub(super) async fn picture_member_ids(client: &TeamsClient, thread: &str) -> Re
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
-        .and_then(|m| Some(m.get(thread)?.0));
+        .and_then(|m| m.get(thread)?.0);
     if read.is_some_and(|at| at.elapsed() < PICTURE_READ_FOR)
         && let Some(known) = known_member_ids(thread)
     {
@@ -2453,7 +2463,7 @@ pub(super) async fn picture_member_ids(client: &TeamsClient, thread: &str) -> Re
 pub(crate) fn picture_read_ago(thread: &str, ago: std::time::Duration) {
     let mut m = THREAD_PICTURES.lock().unwrap_or_else(|e| e.into_inner());
     let read = m.as_mut().and_then(|m| m.get_mut(thread));
-    read.expect("a read thread").0 = std::time::Instant::now().checked_sub(ago).unwrap();
+    read.expect("a read thread").0 = std::time::Instant::now().checked_sub(ago);
 }
 
 pub async fn thread_member_ids(client: &TeamsClient, thread: &str) -> Result<Vec<String>> {
@@ -2501,7 +2511,8 @@ pub async fn thread_member_ids(client: &TeamsClient, thread: &str) -> Result<Vec
         .and_then(|p| p.as_str())
         .filter(|p| !p.is_empty())
         .map(|p| p.rsplit('@').next().unwrap_or(p).to_string());
-    remember_thread_picture(thread, picture);
+    let read = super::thread_read::read_at(client, thread, &v);
+    remember_thread_picture(thread, picture, read);
     // The thread's `cfet` (the chat list's conversations leave it out).
     let cfet = v.pointer("/properties/cfet").is_some_and(|c| {
         c.as_bool()
