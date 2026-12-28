@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-17T02:42:00Z'
-updated_date: '2026-12-27T23:17:00Z'
+updated_date: '2026-12-28T02:21:00Z'
 labels:
   - qml
   - lint
@@ -97,4 +97,14 @@ Round b (2026-12-27): thirteen panels, dialogs and cards, 75 findings, all out o
 - Closed by keyboard, Meeting info, Room Remote and the meeting's Apps give the focus back to what had it.
 - Not read in Teams: the order of the stops in these places, and what a room's console does by keyboard. #7 stays open for it.
 - Still mouse only here: the clip drawer's own Back and Close, links inside rich text, and moving the picture in Add a background image, which is by dragging only.
+
+Built so far (#1226): round g (2026-12-27): six files of people, teams and files, 69 findings, all out of the baseline: CommunitiesView, YourTeams, HoverCard, DetailsPane, PeopleView, PeoplePane. Each has a test file tst_…_keys.qml. Written by a cloud agent, read, corrected and drilled by the finisher.
+- When the row under the keyboard goes: in the roster and the teams the focus goes to the row in its place, on what does nothing dangerous; from a contact to the views, from an invite to the tabs, as their first button acts at once. Enter on a person's row of the roster does nothing.
+- An open menu whose rows change with your rights (a person's in the People pane, its More actions) keeps its rows by what they do: the focus stays on its own, and when that goes the menu shuts. By number, Enter could have become "Remove from meeting".
+- The roster and a file's activity keep their rows in place (keyed_rows.js): a reply being typed survives the next read. Such lists are copies of people: the scan of QML copies finds them now (backend_identity_mask_tests.rs), and a test hides and shows a roster's names while its rows stay.
+- Add to contacts: the mark stays with its person when another answer comes in (mark_key.mjs).
+- Questions before deleting open on Cancel when asked by keyboard.
+- Not read in Teams yet: the order of the stops here, what Enter does on a roster row, whether a person's card opens by keyboard. The reading is asked for; #7 stays open for it.
+- Still mouse only: a person's card opens on hover only, so the keyboard gets into it only from its message box; Dropdown.qml (Accept's team) has no list by keyboard, the arrows choose in place.
+- Runs on Ubuntu 26.04: 27 December 2026 (with main aa9513c17, round a and the mark that stays with its person), 1293 desktop, 4771 engine and 156 ost-vfx tests, all 205 QML files, clippy both ways, qmllint and the keyboard check clean, and two faults put into the name-copy scanner red as predicted; 28 December, rebased on main 1c6bd9828, 1606 desktop tests and clippy both ways clean, the 12 QML test files concerned green on Qt 6.11.2 and 6.10.2.
 <!-- SECTION:NOTES:END -->
