@@ -1538,6 +1538,8 @@ const NO_PEOPLE_SIGNALS: &[&str] = &[
     "held_files_back",
     "held_files_sent",
     "hubble_results",
+    // The meeting that asks something first: its link and title.
+    "join_checks_asked",
     "loop_host_reply",
     "meeting_action_failed",
     "meeting_copilot_ready",

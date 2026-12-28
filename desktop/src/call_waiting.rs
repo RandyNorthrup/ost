@@ -681,6 +681,9 @@ pub(super) struct Ui {
     /// options, Rejoin, its controls and notes): a meeting answered as the
     /// second call shows its own, and this one's come back with it.
     links: calling::MeetingLinks,
+    /// Who joined and left it (its attendance list): a meeting answered as
+    /// the second call starts its own.
+    attendance: teams_cli::calling::meeting_options::AttendanceLog,
     /// The held meeting's Interpreter state (our language group, its
     /// sources) and what we listened to, as they were.
     interp: Option<(Interp, Option<Listening>)>,
@@ -1442,6 +1445,7 @@ fn shown_ui(r: &calling::CallRust) -> Ui {
         // (Read from the call itself as it comes back.)
         cannot_unmute_self: false,
         links: calling::MeetingLinks::shown(r),
+        attendance: r.attendance.clone(),
         interp: None,
         stream_json: calling::call_stream_json().clone(),
         capability: None,
@@ -1969,6 +1973,8 @@ impl calling::qobject::CallBackend {
         calling::set_call_muted_by_meeting(ui.muted_by_meeting);
         calling::set_call_cannot_unmute_self(ui.cannot_unmute_self);
         ui.links.show(self.as_mut());
+        // (Before its roster is applied below, which notes in it.)
+        self.as_mut().rust_mut().attendance = ui.attendance;
         calling::set_call_can_video(ui.can_video);
         calling::set_call_can_dtmf(ui.can_dtmf);
         calling::set_call_can_share(ui.can_share);

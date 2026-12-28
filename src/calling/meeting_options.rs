@@ -411,6 +411,31 @@ pub fn settings_body(me: &Value, settings: Value, sequence: u64) -> Value {
     })
 }
 
+/// The `publishState` body raising our hand (Teams' toggleRaiseHands(callId,
+/// skinTone), 0..=5). Teams' publish levels are "user" and "endpoint"; a
+/// state about yourself has no scope.
+pub fn raise_hand_body(me: &Value, skin_tone: u8, sequence: u64) -> Value {
+    serde_json::json!({
+        "from": me,
+        "publishedState": {
+            "content": { "skinTone": skin_tone.min(5) },
+            "level": "user",
+            "stateType": "raiseHands",
+            "sequenceNumber": sequence,
+        },
+    })
+}
+
+/// The `removeState` body lowering our hand, by its state's id.
+pub fn lower_hand_body(me: &Value, id: &str, sequence: u64) -> Value {
+    serde_json::json!({
+        "from": me,
+        "sequenceNumber": sequence,
+        "scope": "specified",
+        "stateIds": [id],
+    })
+}
+
 /// The `removeState` body clearing a state type for everyone.
 pub fn remove_state_for_everyone_body(me: &Value, state_type: &str, sequence: u64) -> Value {
     serde_json::json!({

@@ -2061,7 +2061,7 @@ Window {
                 }
                 onClosing: if (callBackend.callState !== "ended") callBackend.hangUp()
                 meeting: callBackend.callMeeting
-                placedCall: callBackend.callPlaced
+                answeredCall: callBackend.callAnswered
                 roster: callBackend.callRosterJson ? JSON.parse(callBackend.callRosterJson) : []
                 videoKeys: callBackend.callVideoJson ? JSON.parse(callBackend.callVideoJson) : ({})
                 onIncomingVideoOffChanged: callBackend.setIncomingVideo(!incomingVideoOff)
@@ -2911,6 +2911,14 @@ Window {
     Connections {
         target: callBackend
         function onPrejoinRequested(url, title) { window.needPreJoin().openFor(url, title, "", "") }
+        // A meeting that called us in asks before it lets anyone in (its
+        // pre-meeting consent, a CAPTCHA): not answered, its pre-join asks.
+        function onJoinChecksAsked(url, title, reason) {
+            const page = window.needPreJoin()
+            page.openFor(url, title || qsTr("Microsoft Teams meeting"), "", "")
+            page.titleFromDetails = true
+            page.retryChecks(reason)
+        }
     }
     // Teams' work location banners (TASK-0249; its PlacesAutoDetectLocation
     // BannersJob, shown only with ECS places.enableAutoDetectLocationBanners,
