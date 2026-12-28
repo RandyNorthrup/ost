@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@finisher-agent'
 created_date: '2026-12-24T07:06:00Z'
-updated_date: '2026-12-27T18:27:00Z'
+updated_date: '2026-12-28T07:18:00Z'
 labels:
   - desktop
   - chat
@@ -94,4 +94,24 @@ Decided with the coordinator (2026-12-24, plan on 0.6.5's send paths): #1's line
 - Codex on #1175 found two real losses, both fixed with a third seen while fixing. (1) What you took out of a held message in its box (file, cloud file, clip) was back after the next restart: every change is written now (keepHeldAttachments; what the box couldn't show stays with it, `unshown`). (2) A new chat's first message with files or pictures left held.json when its chat was made, while they were still going up: it's held as it went until they're posted or the outbox has it (goesUp). (3) A text deleted in the box, its file kept, came back after a restart.
 - Tests: four new in tst_held_messages (40 passed; one of them eight cases), nine neighbouring QML files green. 12 QML drills, each red at the predicted test and case; CF8 through an exception in the same line instead of its compare.
 - Known: a first message the service refuses right at Send stays in its box, its text the chat's draft; its files aren't kept across a restart.
+
+- Codex's second round on #1175 (3d3a4026e): two losses and one security finding, each tried against that code before it was believed, all three right. (1) The rendered clip's path wasn't written to the held message, only its parts, which are deleted once it's rendered: written as soon as it's there, its chat open or not (keepHeldClips). (2) Another device's draft took the held message's files, cloud files and clip: they leave the box with it and are back with it (heldBehind). (3) A held file replaced by a link before the restart would have been sent with what the link leads to: held.json keeps where each path led (every link followed), and that is asked at the restore, at Send and right before the upload (held.rs: Leads, stands, missing). A path that leads elsewhere counts as gone: named, not sent, still held.
+- Every place where the box's content is replaced was gone over for the same kind of fault. Found and fixed: New chat's message to somebody there's a chat with took the box from the held one, which came back without what had been written in it; a message that came back unsent was put together with the held one, files included; what was written in a held message was only the chat's draft; a first message waiting for its clip could be replaced by another device's draft or a second first message.
+- Tests at that point: tst_held_messages 56 passed (16 more), first_messages_queue.test.mjs 3 (Main.qml's own function, run), six Rust tests with real links in a temporary folder. With nine neighbouring QML files: 166 passed on Qt 6.10.2 and on 6.11.2. All 126 Node test files: 839 passed.
+- 17 QML drills, each red at the predicted test and case; CG7 at the next compare of the same test than the one written down, CG12 through an exception instead of its compare.
+- Rust, cloud runs on Ubuntu 26.04. Before joining with TASK-1071: nine drills in seven builds, each red at the test predicted, clippy both ways, qmllint nothing above the baseline. After it: 1555 desktop, 156 ost-vfx, 5005 engine and 10 command line tests passed, every QML test file; two more drills (held.json left out of either sign-out list) red in the tests predicted and in two about the same file that weren't. One test of this branch was red in both: it read the old line of the call that says why a message with files didn't go. It asks for the new one now.
+- After that fix: 1596 desktop, 156 ost-vfx, 5033 engine and 10 command line tests passed, clippy both ways, the QML lint and the keyboard check clean; QML tests 248 of 250 files, the two red ones went red on main as well when the date turned to 28 December. On main 900dcd6b4: 1605 desktop, 156 ost-vfx, 5069 engine and 10 command line tests and all 877 Node tests passed, clippy both ways.
+- Known: between the last check and the read of a held file there is the same short window as for any file attached in this run.
+
+- Joined with TASK-1071 (#1187), which sends New chat's message beside the chat's box: beside the box it goes under its held id and stays in held.json while its files or pictures go up, taken from the message and not from the box. At a quit TASK-1071 alone put a message still waiting there into the chat's draft; with held.json it would have been there twice after a restart, so that is gone and the chat's own draft is left alone. A draft an earlier version wrote stays an ordinary draft.
+- #1's line counts the messages beside the box too, which no card shows, also one that couldn't go and waits for a box without a clip of its own. Once that clip is sent or taken out, it comes into the box (it came only when the chat was opened again).
+- A held message in the box stays there while New chat's goes; it waits behind only one that comes into the box, also when its chat has just opened.
+- Known: a new chat's first message that couldn't go and is back in its box is an ordinary draft from then on. Its text is kept over a restart, its files and clip aren't.
+- Tests after joining: tst_held_messages 70 passed; with eleven neighbouring QML files 228 on Qt 6.10.2 and 228 on 6.11.2. All Node test files: 868 passed. The drills above ran once more on the joined code (16; one no longer applies), and 20 for the joining itself: each red at the predicted test, one through an exception instead of its compare.
+
+- Rebased onto main a08a08e36 and then e9c73340d (the second time every commit unchanged). There a file that's gone since is named through the same lines as every other reason a file isn't sent, instead of beside them; test gone_files_are_named_after_every_reason. Its two drills run in an order of their own.
+- Cloud run on Ubuntu 26.04 on main a08a08e36: 1770 desktop, 156 ost-vfx, 5200 engine and 10 command line tests passed, clippy both ways. With 13 neighbouring QML files 280 tests passed on Qt 6.10.2 and 280 on 6.11.2. All 887 Node tests passed on main e9c73340d.
+- Main has another device's text join a draft with nothing written in it since TASK-1034 (#1238): it comes into the box the way another device's draft does, so a held message there waits behind it, with its files (that way is tested; that this draft takes it is read, not tested).
+
+- Built so far (#1175): #3 to #6, and #1 and #2 as far as tests can show them. Open: the line in the real window (#1) and a real restart, signed in, with a first message waiting (#2).
 <!-- SECTION:NOTES:END -->
