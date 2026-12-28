@@ -1891,7 +1891,7 @@ Rectangle {
         requestBusy = false
         meetingsOpen = false
         smartReplies = null
-        if (chatId && !isChannel) Backends.chat.loadSmartReplies(chatId)
+        Qt.callLater(root.loadSmartReplies)
         postViewRoot = ""
         channelAttendance = null
         attendanceTab = false; attendanceCall = ""
@@ -1951,6 +1951,11 @@ Rectangle {
         if (root.detailsPaneOpen) root.loadDetailsShared()
         if (root.perfOn) Backends.core.perfMark("qml: Conversation's onChatIdChanged", Date.now() - perfT, 0)
     }
+    // A chat's suggested replies; a channel has none. Asked for once the
+    // switch is through: isChannel is bound to the open chat as chatId is,
+    // and while chatId changes it may still be the last one's (a chat opened
+    // from a channel got none, TASK-0986).
+    function loadSmartReplies() { if (chatId && !isChannel) Backends.chat.loadSmartReplies(chatId) }
     // The chat's kept draft into the box, and another device's different
     // one (Teams' roamed-draft conflict) onto its banner. Whether the chat
     // has a draft (arriveBox: a draft that held the box's options at
