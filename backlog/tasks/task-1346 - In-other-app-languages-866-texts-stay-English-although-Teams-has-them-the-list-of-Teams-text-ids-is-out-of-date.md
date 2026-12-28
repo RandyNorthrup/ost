@@ -40,8 +40,8 @@ Order: first a lint check, so that no new text is missed; then the two points ab
 - [x] #2 Written in the notes: which Teams build the app reads its texts from, and how many of the ids found exist there
 - [x] #3 Written in the notes: how many of the missing texts have several ids whose translations differ, how each was settled, and the list of those left undecided; none is guessed. (The rule tried first was dropped: it was wrong for 33 of the 89 texts it decided. Each text was settled at its place in Teams' code.)
 - [ ] #4 Pages in German and in one right-to-left language are looked at in the running app
-- [ ] #5 Rust texts that reach tr() through a variable are counted and are in one of the lists
-- [ ] #6 Written in the notes, id by id: what becomes of the 8 ids of ids.json that Teams 26304 (the build the app reads) lacks, and of the 14 texts whose id is gone or reads differently in German in 26334
+- [x] #5 Rust texts that reach tr() through a variable are counted and are in one of the lists
+- [x] #6 Written in the notes, id by id: what becomes of the 8 ids of ids.json that Teams 26304 (the build the app reads) lacks, and of the 14 texts whose id is gone or reads differently in German in 26334
 - [x] #7 The texts Teams' main tables have no wording for (410 on 2026-12-27) are searched once in Teams' other bundles (OneDrive, Loop, the recorder), counted and listed
 - [x] #8 The missing texts that have a Teams id settled by the rule or by Teams' own code are in ids.json, no id that was there is changed and the build the app reads stays the same; the baseline names only the texts left undecided
 <!-- AC:END -->
@@ -87,4 +87,29 @@ Several wordings, and no code that names our place: "1 minute ago", "1 hour ago"
 Another place or another sense: "Chat with" (x.owacal:_VhKj; OST's is the first half of a heading), " channel." (half a sentence), "Channel Calendar" (x.roomremote:extensioncatalog_tabChannelCalendarName), "Forwarding…" (x.owacal:pFoA0 is a settings page), "PIN" (the hits are the verb), "Presenters from your org" (x.ve:k8nc8tic7, a label with a colon), "sent by %1" (x.owacal:d_o8cc, a sentence of its own).
 Can't be used: the thanks after a report (x.roomremote:reportConcernTYDialogText_label has a link tag around its placeholder, which OST would show), "Today, %1" (only in Planner's bundle, which the app doesn't load).
 Also seen: "+1 more event" would have x.owacal:ENVMB if the 1 were a placeholder (CalendarView.qml).
+
+2026-12-28, #5 (Rust texts that reach tr() through a variable). Counted with the lint's own reader: four files have a tr() without a text in it. The settings' search index has 239 texts, all in a list already. failed_actions.rs and two calls in backend_chat.rs had 36 in no list; Teams has no wording for them, so they are in untranslated.txt now. Five of the search's headings were in no list either and have their id now (autosuggest, "Suggested messages" and so on). desktop/i18n/l10n.py reads all of these where they are written, and tools/lint/text_ids.py fails for a tr() of a variable it can't follow (seen red in a test).
+
+#6, the 8 ids that Teams 26304 lacks. Seven are in Teams 26334 with the same English, so they get their translation when the build the app reads is raised, and stay as they are: calling:k59i43jis, calling:kdzubbgcr, chatList:k94kt28j2, chatList:k711uvhd7, calling:km795ahq, auth:kdgtq4yd1, auth:k2ho0aria. The eighth, virtualEvents:k9r23xlck ("Theming"), is in neither build: corrected to virtualEvents:k29x6dltk (event_theming_nav_title). Three more texts named an id neither build has at that place and are corrected: "Speaker" (calling:k9kmjq4tb, devices_title_speakers), "(You)" in the search's people (cut-off id), "We didn't find any matches." in the chat list (simpleCollab:k8nu2ki13).
+
+#6, the ids that change in 26334: 27, not 14. 14 are gone there, 13 read differently in German. Nothing changes for a user while the app reads 26304; both lists are for the day the build is raised.
+Gone, with an id of the same English, German and French in 26334:
+extensibility:k8m3ktpln "%1 apps" -> teamsAndChannels:k8zjf0ti3
+virtualEvents:k8wc3xn20 "Add a background image" -> webinar:k2fndvnme
+chatList:k89zu534n "Be right back" -> 6 such ids, first desktop:k8do3pd8m
+messaging:k15mf0zlo "Comfy" -> framework:k27y30axi, settings:kdcjd5vdc
+messaging:k1rm7ejxr "Compact" -> framework:k2jba15qx
+teamsAndChannels:k2bx5tpy1 "Get email address" -> channels:k1wg9ezty, teamsAndChannels:k54rxtrn3
+messaging:k20jzofs8 "Just now" -> livePersonaCard:k5ly2dogc
+calendar:k1ngrnvll "Meeting with %1" -> calling:kdws7npvr, meetingFlyout:k31c586w, svFlyout:k3wopouoe
+virtualEvents:kcx3yokg5 "Presenters" -> 9 such ids, first broadcast:k7yz33pbr
+files:k7gb89edx "Reset zoom" -> calling:kdh3a1sl3, framework:k3dupa0p0, lightbox:kcnte0wqb
+messaging:k6e7f19sz "Stop transcription" -> calling:k7kijoa02, meetingCollaboration:k1dd4vf4k
+calling:k9br3ov6a "Today" -> 4 such ids, first calendar:kchvit6yr
+chatList:k8oky1565 (the note that your status message is showing) -> presence:k719st7r6
+livePersonaCard:kaizvwslp (the same note) -> presence:k47ys67d4
+Which one is right where there are several is read at the place in Teams' code when the build is raised.
+Other German in 26334, the id stays: podcast:k16zjnflc, calling:kbui3zdhb, calling:k9qx8olwl, feedback:kadql8pc3, calling:k1y9gz2u1, framework:k5644ea7n, nova:k2mjpkpv, calling:kbjlgk6c8, calling:kdx8zg3pb (better or first translations of the same English); calling:kdnwuns27, calling:k3yy0bti0, calling:k2v3hxs42, calling:k952tp0sp (Teams changed the English too: "Call Monitor" became "floating window" and "Minimized meetings", so OST's English is to be looked at then).
+
+Open: #4, the look in German and in a right-to-left language.
 <!-- SECTION:NOTES:END -->
