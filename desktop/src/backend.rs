@@ -15093,6 +15093,12 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             json,
         )
     {
+        // All of it but what it says of the recording's consent (TASK-1200).
+        let mut slot = call_slot().lock().await;
+        if let Some(state) = tagged_call_logic::late_consent(&mut slot, call_tag.as_deref(), json) {
+            tracing::info!(?state, "a late update changed the recording consent");
+            let _ = qt.queue(move |mut this| this.as_mut().show_recording_consent(state));
+        }
         return;
     }
     // Each call's roster pushes, counted whoever they're for (the

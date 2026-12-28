@@ -174,6 +174,93 @@ fn an_older_update_is_left_out_before_anything_reads_it() {
     ] {
         assert!(late < event.find(reader).unwrap(), "{reader}");
     }
+    // All but the recording's consent, told to the window under the slot's
+    // lock, in the order the call takes the changes (TASK-1200).
+    let left_out = &event[late..late + event[late..].find("return;").unwrap()];
+    let at = |s: &str| left_out.find(s).unwrap_or_else(|| panic!("not there: {s}"));
+    let lock = at("let mut slot = call_slot().lock().await;");
+    let taken = at("tagged_call_logic::late_consent(&mut slot, call_tag.as_deref(), json)");
+    assert!(lock < taken && taken < at("show_recording_consent(state)"));
+    assert!(!left_out.contains("drop(slot)"));
+}
+
+/// What the meeting says of a recording's consent, `asked` for or not, with
+/// something else beside it.
+fn consent(asked: bool) -> Value {
+    json!({ "meetingDetails": {
+        "recordingConsentDetails": {
+            "explicitRecordingConsentEnabled": true,
+            "consentActivelyRequired": asked,
+        },
+        "meetingCapability": { "isRecapEnabled": true },
+    } })
+}
+
+/// An older update that asks for our agreement to a recording is taken from
+/// what's left out when the newer one said nothing of it: else nobody is
+/// asked, and the mic stays open (TASK-1200). Nothing else of it is, and
+/// what a newer one said of it stays.
+#[test]
+fn a_late_update_that_asks_for_consent_still_asks() {
+    let _server = MockServer::start();
+    // (Made one at a time, as in each_call_has_its_own_newest_update.)
+    let slots: [(Option<&str>, fn() -> CallSlot); 3] = [
+        (Some(TAG), || CallSlot {
+            outgoing: Some(test_call::call()),
+            ..Default::default()
+        }),
+        (Some(TAG), || in_answered(Some(TAG))),
+        (None, || in_answered(None)),
+    ];
+    for (i, (tag, shown)) in slots.into_iter().enumerate() {
+        let mut slot = shown();
+        assert!(!call_waiting::shown_consent(&slot).0.recap);
+        assert!(!is_late_update(
+            &mut slot,
+            tag,
+            &numbered(Some(9), json!({}))
+        ));
+        let asks = numbered(Some(8), consent(true));
+        assert!(is_late_update(&mut slot, tag, &asks), "{i}");
+        let state = late_consent(&mut slot, tag, &asks).expect("nobody is asked");
+        assert!(state.0.required(state.1), "{i}: the window is told");
+        assert!(consent_blocks(&slot), "{i}: the mic can be opened unasked");
+        assert!(!state.0.recap, "{i}: the rest of it is out of date");
+        assert_eq!(late_consent(&mut slot, tag, &asks), None, "{i}: twice");
+        // Older than what's known of it, and one about something else.
+        for left_out in [consent(false), json!({ "meetingDetails": {} })] {
+            let older = numbered(Some(7), left_out);
+            assert!(is_late_update(&mut slot, tag, &older), "{i}");
+            assert_eq!(late_consent(&mut slot, tag, &older), None, "{i}");
+            assert!(consent_blocks(&slot), "{i}: an older one opened the mic");
+        }
+    }
+}
+
+/// A meeting we were invited into, with the callback tag `tag`, in the
+/// window.
+fn in_answered(tag: Option<&str>) -> CallSlot {
+    CallSlot {
+        active: Some(
+            ActiveCall::invited_for_tests(json!({ "links": {} }), None).tagged_for_tests(tag),
+        ),
+        ..Default::default()
+    }
+}
+
+/// The held main meeting's late update asks nothing of the room's call.
+#[test]
+fn another_calls_late_consent_isnt_the_shown_calls() {
+    let _server = MockServer::start();
+    let mut slot = in_answered(Some("a1b2c3d4e5f6"));
+    slot.held_main = main_meeting();
+    let asks = numbered(Some(8), consent(true));
+    assert_eq!(late_consent(&mut slot, Some(TAG), &asks), None);
+    assert!(!consent_blocks(&slot), "asked for another call's recording");
+    assert_eq!(
+        late_consent(&mut CallSlot::default(), Some(TAG), &asks),
+        None
+    );
 }
 
 /// The meeting joined again (another call, its numbers from the start)

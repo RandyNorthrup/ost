@@ -45,6 +45,45 @@ pub(super) fn is_late_update(slot: &mut CallSlot, tag: Option<&str>, json: &str)
     call_waiting::held_late_update(slot, tag, &event)
 }
 
+/// What an update left out as older ([`is_late_update`]) still says of its
+/// call's recording consent (TASK-1200): the newer one that came first may
+/// have been about something else, and then nobody would be asked. The call
+/// itself knows which of them said it last. The state for the window when
+/// the call shown changed; a held one's is read when it comes back.
+pub(super) fn late_consent(
+    slot: &mut CallSlot,
+    tag: Option<&str>,
+    json: &str,
+) -> Option<(
+    teams_cli::calling::recording_consent::Details,
+    teams_cli::calling::recording_consent::Consent,
+)> {
+    if !json.contains("recordingConsentDetails") {
+        return None;
+    }
+    let event = serde_json::from_str::<serde_json::Value>(json).ok()?;
+    // Only that of it: the rest of an older update is out of date.
+    let consent = teams_cli::calling::recording_consent::consent_details(&event)?;
+    let event = serde_json::json!({
+        "callAgentPath": event["callAgentPath"],
+        "body": {
+            "sequenceNumber": event["body"]["sequenceNumber"],
+            "meetingDetails": { "recordingConsentDetails": consent },
+        },
+    });
+    if let Some(tag) = tag
+        && call_waiting::held_late_consent(slot, tag, &event)
+    {
+        return None;
+    }
+    let shown = match (slot.outgoing.as_ref(), slot.active.as_ref()) {
+        (Some(c), _) => tag == Some(c.call_tag()),
+        (None, Some(c)) => tag == c.call_tag(),
+        (None, None) => false,
+    };
+    shown.then(|| consent_update(slot, &event)).flatten()
+}
+
 /// The pre-join's preheated call: its watcher (preheat_for_prejoin) reads
 /// its events; it isn't a call of ours until Join now. Whether the event is
 /// its (noted on it here, for Join now).

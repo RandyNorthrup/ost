@@ -1467,15 +1467,27 @@ pub(super) fn consent_at_attach(
     n: &CallNotification,
     me: &str,
 ) -> super::recording_consent::Standing {
+    use super::recording_consent::consent_details;
     let mut s = super::recording_consent::Standing::default();
+    let mut said = false;
     if let Some(c) = &n.conversation {
         s.apply(c, me);
+        said = consent_details(c).is_some();
     }
     if let Some(d) = &n.meeting_details {
-        s.apply(&serde_json::json!({ "meetingDetails": d }), me);
+        let d = serde_json::json!({ "meetingDetails": d });
+        s.apply(&d, me);
+        said |= consent_details(&d).is_some();
     }
     if let Some(r) = &n.initial_roster {
         s.apply(&serde_json::json!({ "roster": { "participants": r } }), me);
+    }
+    // (The number is the conversation's answer's, wherever in the reply the
+    // details are.)
+    if let Some(c) = &n.conversation
+        && said
+    {
+        s.said_by_answer(c);
     }
     s
 }

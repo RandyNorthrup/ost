@@ -3045,6 +3045,36 @@ fn an_answered_meeting_follows_its_recording_consent_updates() {
     assert_eq!(c.recording_consent().1, Consent::Agreed);
 }
 
+// TASK-1200: an update kept while we answered may be older than the attach's
+// answer, whose number is the conversation's.
+#[test]
+fn an_update_older_than_the_attach_changes_nothing_it_said_of_consent() {
+    let update = |n: u64, asked: bool| {
+        json!({ "callAgentPath": "conversation/conversationUpdate/", "body": {
+            "sequenceNumber": n, "meetingDetails": consent_details(asked) } })
+    };
+    let attached = |details: Option<serde_json::Value>| {
+        let mut n = notification(legacy(None));
+        n.conversation = Some(json!({ "links": {}, "sequenceNumber": 5 }));
+        n.meeting_details = details;
+        active(n, Some(me()))
+    };
+    let mut c = attached(Some(consent_details(true)));
+    assert!(c.recording_consent_required());
+    c.apply_recording_consent(&update(4, false));
+    assert!(
+        c.recording_consent_required(),
+        "an older one opened the mic"
+    );
+    c.apply_recording_consent(&update(6, false));
+    assert!(!c.recording_consent_required());
+
+    // An attach that says nothing of it: the update does.
+    let mut c = attached(None);
+    c.apply_recording_consent(&update(4, true));
+    assert!(c.recording_consent_required(), "nobody is asked");
+}
+
 #[tokio::test]
 async fn an_answered_meeting_publishes_its_consent_over_its_own_link() {
     use super::super::recording_consent::Consent;

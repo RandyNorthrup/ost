@@ -141,6 +141,19 @@ pub(super) fn held_late_update(slot: &mut CallSlot, tag: &str, event: &serde_jso
     })
 }
 
+/// What an older update of the held call with `tag` says of its recording
+/// consent, taken as its other updates' is ([`held_consent`]). Whether that
+/// call is held (`tagged_call_logic::late_consent`).
+pub(super) fn held_late_consent(slot: &mut CallSlot, tag: &str, event: &serde_json::Value) -> bool {
+    let held = held_calls_mut(slot).find(|h| h.tag().as_deref() == Some(tag));
+    held.is_some_and(|h| {
+        if held_consent(h, event) {
+            tracing::info!("call waiting: a late update changed the held call's recording consent");
+        }
+        true
+    })
+}
+
 /// The held calls' ids (the other-device banner isn't for them).
 pub(super) fn held_ids(slot: &CallSlot) -> Vec<String> {
     held_calls(slot).filter_map(Held::call_id).collect()
@@ -3359,6 +3372,61 @@ mod tests {
         assert!(!is_late_update(&mut slot, kept, &update(3)));
         assert!(is_late_update(&mut slot, Some("1234"), &update(4)));
         assert!(is_late_update(&mut slot, kept, &update(2)));
+    }
+
+    // TASK-1200: what a held call's late update says of its recording's
+    // consent is taken as its other updates' is: it comes back muted, and
+    // Resume asks. The call shown isn't asked for it.
+    #[test]
+    fn a_held_calls_late_update_that_asks_for_consent_still_asks() {
+        use tagged_call_logic::{is_late_update, late_consent};
+        let _server = teams_cli::test_support::MockServer::start();
+        let update = |n: u64, mut body: serde_json::Value| {
+            body["sequenceNumber"] = n.into();
+            serde_json::json!({ "callAgentPath": "conversation/conversationUpdate/",
+                "body": body })
+            .to_string()
+        };
+        let held: [(&str, fn() -> Held); 2] = [
+            ("a1b2c3d4e5f6", || held_of(Some(invited(false)), None)),
+            ("1234", || {
+                held_of(None, Some(teams_cli::calling::outgoing::test_call::call()))
+            }),
+        ];
+        for (tag, held) in held {
+            let mut slot = CallSlot {
+                active: Some(invited(false).tagged_for_tests(Some("0f0f0f0f0f0f"))),
+                ..Default::default()
+            };
+            push_held(&mut slot, held());
+            let newer = update(9, serde_json::json!({}));
+            assert!(!is_late_update(&mut slot, Some(tag), &newer));
+            let asks = update(8, recording_asks());
+            assert!(is_late_update(&mut slot, Some(tag), &asks), "{tag}");
+            assert_eq!(late_consent(&mut slot, Some(tag), &asks), None, "{tag}");
+            assert!(!consent_blocks(&slot), "{tag}: the call shown was asked");
+            let held = held_calls(&slot).next().unwrap();
+            let needed = match (&held.outgoing, &held.active) {
+                (Some(c), _) => c.recording_consent_required(),
+                (None, Some(c)) => c.recording_consent_required(),
+                (None, None) => false,
+            };
+            assert!(needed, "{tag}: nobody is asked");
+            assert!(held.ui.muted, "{tag}: brought back unmuted");
+        }
+    }
+
+    /// A call on hold, its window's state as at the start.
+    fn held_of(active: Option<ActiveCall>, outgoing: Option<OutgoingCall>) -> Held {
+        Held {
+            active,
+            outgoing,
+            ui: Ui::default(),
+            second: None,
+            superseded_untagged: false,
+            since_ms: 0,
+            mute_untold: false,
+        }
     }
 
     /// A held meeting call we answered follows the meeting's mute as a

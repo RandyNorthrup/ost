@@ -54,6 +54,12 @@ impl UpdateOrder {
     }
 }
 
+/// Whether `event` is a conversationUpdate without a number: whether it's
+/// older than one with a number can't be told.
+pub(super) fn is_unnumbered(event: &Value) -> bool {
+    is_update(event) && number(event.pointer("/body/sequenceNumber")) == NONE
+}
+
 fn is_update(event: &Value) -> bool {
     event
         .get("callAgentPath")

@@ -33,6 +33,7 @@
 use serde_json::Value;
 
 use super::roster::Processing;
+use super::update_order::{UpdateOrder, is_unnumbered};
 
 /// Your agreement's published state type.
 pub const CONSENT_STATE: &str = "consentToRecording";
@@ -98,6 +99,19 @@ fn meeting_details(json: &Value) -> Option<&Value> {
     AT.iter().find_map(|p| json.pointer(p))
 }
 
+/// What a join response or conversation update says of the recording's
+/// consent, when it says anything of it.
+pub fn consent_details(json: &Value) -> Option<&Value> {
+    meeting_details(json)?
+        .get("recordingConsentDetails")
+        .filter(|c| c.is_object())
+}
+
+/// Whether it says that our agreement is needed.
+fn asks(json: &Value) -> bool {
+    details(json).is_some_and(|d| d.required(Consent::None))
+}
+
 /// Note what a join response or conversation update says (its
 /// recordingConsentDetails and meetingCapability); false when it says
 /// nothing of either.
@@ -106,7 +120,7 @@ pub fn apply(d: &mut Details, json: &Value) -> bool {
         return false;
     };
     let mut seen = false;
-    if let Some(c) = md.get("recordingConsentDetails").filter(|c| c.is_object()) {
+    if let Some(c) = consent_details(json) {
         d.enabled = as_bool(c.get("explicitRecordingConsentEnabled")).unwrap_or(false);
         d.actively_required = as_bool(c.get("consentActivelyRequired")).unwrap_or(false);
         seen = true;
@@ -169,16 +183,32 @@ pub fn own_consent(json: &Value, me: &str) -> Option<Consent> {
 pub struct Standing {
     pub details: Details,
     pub consent: Consent,
+    /// The newest update that said what the meeting asks. An older one that
+    /// comes late counts as long as no newer one said it: a newer update
+    /// about something else doesn't answer whether we're asked (TASK-1200;
+    /// the call leaves the rest of it out, TASK-1286).
+    said: UpdateOrder,
 }
 
 impl Standing {
     /// As a join response or the attach's answer has it (the meeting's
     /// details, our published states in its roster).
     pub fn of_reply(json: &Value, me: &str) -> Self {
-        Self {
+        let mut s = Self {
             details: details(json).unwrap_or_default(),
             consent: own_consent(json, me).unwrap_or_default(),
+            said: UpdateOrder::default(),
+        };
+        if consent_details(json).is_some() {
+            s.said_by_answer(json);
         }
+        s
+    }
+
+    /// What we know is what `answer`, the service's to our join or attach,
+    /// said: an update older than it changes nothing.
+    pub fn said_by_answer(&mut self, answer: &Value) {
+        self.said = UpdateOrder::from_answer(answer);
     }
 
     /// The pair the window shows.
@@ -196,16 +226,21 @@ impl Standing {
     /// (the meeting's details, our published agreement); true when it
     /// changed. A roster update without our state keeps what we know: an
     /// answer we gave stays given (Teams logs a change from agreed back to
-    /// not as invalid).
+    /// not as invalid). An update older than the one that last said what the
+    /// meeting asks changes nothing of that; one without a number, whose
+    /// place can't be told, counts only when it asks.
     pub fn apply(&mut self, json: &Value, me: &str) -> bool {
-        let before = *self;
-        apply(&mut self.details, json);
+        let before = self.get();
+        let older = consent_details(json).is_some() && self.said.is_late(json);
+        if !older || (is_unnumbered(json) && asks(json)) {
+            apply(&mut self.details, json);
+        }
         if let Some(c) = own_consent(json, me)
             && (c != Consent::None || self.consent == Consent::None)
         {
             self.consent = c;
         }
-        *self != before
+        self.get() != before
     }
 
     /// Our answer went out: agreed (Yes) or declined (No).
@@ -453,6 +488,64 @@ mod tests {
         assert_eq!(s.get(), (s.details, Consent::Agreed));
         assert!(!s.required());
         assert!(Standing::of_reply(&asks(true), ME).required());
+    }
+
+    /// `body` as the conversation's update number `n`; none without one.
+    fn numbered(n: Option<u64>, mut body: Value) -> Value {
+        if let Some(n) = n {
+            body["sequenceNumber"] = n.into();
+        }
+        serde_json::json!({ "callAgentPath": "conversation/conversationUpdate/", "body": body })
+    }
+
+    // TASK-1200: updates that come in another order than they were sent.
+    // What the meeting asks is what the newest update that says it says.
+    #[test]
+    fn the_newest_update_that_says_it_decides_whether_were_asked() {
+        // A newer one about something else came first: we're still asked.
+        let mut s = Standing::default();
+        let other = serde_json::json!({ "meetingDetails": { "meetingCapability": {} } });
+        s.apply(&numbered(Some(9), other), ME);
+        assert!(s.apply(&numbered(Some(8), asks(true)), ME));
+        assert!(s.required(), "the late one that asks was left out");
+
+        // An older "not asked" never undoes a newer "asked", nor the other
+        // way round; the same number again and a newer one count.
+        assert!(!s.apply(&numbered(Some(7), asks(false)), ME));
+        assert!(s.required(), "an older one opened the mic");
+        assert!(s.apply(&numbered(Some(8), asks(false)), ME));
+        assert!(!s.required());
+        assert!(!s.apply(&numbered(Some(7), asks(true)), ME));
+        assert!(!s.required(), "asked by an update that's out of date");
+        assert!(s.apply(&numbered(Some(10), asks(true)), ME));
+        assert!(s.required());
+
+        // Without a number its place can't be told: it can ask, but it
+        // can't say that we aren't asked any more.
+        assert!(!s.apply(&numbered(None, asks(false)), ME));
+        assert!(s.required(), "one without a number opened the mic");
+        s.apply(&numbered(Some(11), asks(false)), ME);
+        assert!(!s.required());
+        assert!(s.apply(&numbered(None, asks(true)), ME));
+        assert!(s.required(), "one without a number that asks was left out");
+    }
+
+    // TASK-1200: an update kept while we joined may be older than the
+    // join's answer.
+    #[test]
+    fn an_update_older_than_the_joins_answer_changes_nothing_it_said() {
+        let mut answer = asks(true);
+        answer["sequenceNumber"] = 5.into();
+        let mut s = Standing::of_reply(&answer, ME);
+        assert!(!s.apply(&numbered(Some(4), asks(false)), ME));
+        assert!(s.required(), "an older update opened the mic");
+        assert!(s.apply(&numbered(Some(6), asks(false)), ME));
+        assert!(!s.required());
+
+        // An answer that says nothing of it: the update does.
+        let mut s = Standing::of_reply(&serde_json::json!({ "sequenceNumber": 5 }), ME);
+        assert!(s.apply(&numbered(Some(4), asks(true)), ME));
+        assert!(s.required(), "nobody is asked");
     }
 
     fn name(id: &str) -> String {
