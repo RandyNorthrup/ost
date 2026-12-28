@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-21T04:53:00Z'
-updated_date: '2026-12-25T19:54:00Z'
+updated_date: '2026-12-28T02:33:00Z'
 labels:
   - performance
   - chat
@@ -30,10 +30,13 @@ TASK-0917 live check (2026-12-21 04:17 UTC, linuxlt, ost-test1, release builds m
 - [ ] #2 A rename, a member added or removed, a pin, a cleared history and a scheduled message made while OST was closed or in another client show on the next open
 - [ ] #3 The kept data follows the kept chat list rules (owner-only, the account named, removed on sign-out or another account sign-in, set aside after a refused token)
 - [ ] #4 A live re-measure of 5 opens cold and warm against main reads fewer requests on both, and ten opens on testpc2 are no higher than Teams
+- [ ] #5 An app's tab that someone else adds through the middle tier, in a group chat that had none there, shows on the next open: measured live whether the row's thread version moves or a push names the chat; if neither does, the tabs are read again at every open
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 Collection 2026-12-25: this file was only on compose-backlog-1221 and comes to main as it was there. Not a duplicate: TASK-0917 (main) keeps the newest page and the thread across opens; this task is the next step found in 0917s live check (the conversation, thread and drafts reads that 0917 leaves). Owner: compose.
+
+2026-12-28, open: OST reads a group chat's middle tier tabs only once its thread has a tabs etag, and an open takes the thread as kept while the row's version holds. A tab added from OST itself has the thread read again (covered by a test); one added by someone else shows only if the service moves the version or sends a push, which has not been measured for this kind of tab. A meeting's chat is not affected while Teams' enableAdminPrePinnedTabsInMeetings is on (its default): its middle tier tabs are then read at every open.
 <!-- SECTION:NOTES:END -->
