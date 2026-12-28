@@ -151,7 +151,13 @@ async fn serve(stream: tokio::net::TcpStream, path: &str) -> anyhow::Result<()> 
                 ost_vfx::avatar::next_request(after, Duration::from_millis(500))
             })
             .await?;
-            let Some(r) = r else { continue };
+            let Some(r) = r else {
+                // (With the avatar off, next_request doesn't wait.)
+                if !ost_vfx::avatar::active() {
+                    tokio::time::sleep(crate::loopback_ws::OFF_REST).await;
+                }
+                continue;
+            };
             after = r.seq;
             if !r.visemes.is_empty() && !lip_sync {
                 lip_sync = true;
