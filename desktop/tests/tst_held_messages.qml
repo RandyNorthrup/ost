@@ -69,6 +69,8 @@ Item {
             compare(c.status, Component.Ready, c.errorString())
             const conv = createTemporaryObject(c, top, { width: 1000, height: 760, chatId: top.chat, chatName: "Held", isGroup: true, messages: [], heldStore: held })
             verify(conv)
+            // (Plain text goes by its signal, as Main.qml has it.)
+            conv.send.connect(text => chatBackend.sendMessage(text))
             waitForRendering(conv)
             return conv
         }
@@ -631,7 +633,7 @@ Item {
                 conv.send.connect(t => went.push([t, conv.pendingFiles.length]))
                 verify(conv.adoptAndSend(Object.assign({ heldId: "n1" }, top.m("the other"))))
                 compare(went.map(w => w[0]), ["the other"])
-                compare(sends().length, 0, "the held one's file went")
+                compare(sends(), [["sendMessage", "the other"]], "the held one's file went")
                 compare(calls("sendNextAs"), [[top.chat, "n1"], [top.chat, ""]], "not under its id")
                 compare([text(conv), conv.boxHeldId], ["held one and more", "h1"], "the held one left its box")
             }
@@ -842,6 +844,87 @@ Item {
             conv.sendCompose()
             compare(sends().length, 1)
             verify(JSON.stringify(sends()[0]).indexOf("b.pdf") < 0, JSON.stringify(sends()[0]))
+        }
+
+        // In a chat with somebody outside your org no file or clip can go
+        // (adoptAndSend). A held message comes back with all of it, and
+        // Send refuses until you take that out: its text never goes alone,
+        // with the rest let go unseen (Codex on #1175).
+        function cleanup() { chatStore.byId = ({}) }
+        function outside(yes) { const o = {}; o[top.chat] = { external: yes }; chatStore.byId = o }
+        function clipUploads() { return chatBackend.mockCalls.filter(c => c[0] === "videoClipUpload").map(c => c[1]) }
+        function test_what_cant_go_to_its_chat_is_shown_and_refused_data() {
+            return [
+                { tag: "a file", files: ["/home/u/a.pdf"], cloud: [], clip: null },
+                { tag: "a cloud file", files: [], cloud: [{ key: "k1", name: "One.docx", file: { id: "f1", name: "One.docx" } }], clip: null },
+                { tag: "a clip not stored yet", files: [], cloud: [], clip: { path: "/rec/held.mp4", thumb: "/rec/held.jpg" } },
+                { tag: "an edited clip not rendered yet", files: [], cloud: [], clip: { path: "", thumb: "", spec: { segments: [{ path: "/rec/part.mp4" }] } } },
+                { tag: "a stored clip", files: [], cloud: [], clip: { id: "o1", url: "https://x/o1", path: "/rec/held.mp4", thumb: "/rec/held.jpg" } }
+            ]
+        }
+        function test_what_cant_go_to_its_chat_is_shown_and_refused(d) {
+            outside(true)
+            const it = top.item("h1", "read this")
+            it.message.files = d.files; it.message.cloud = d.cloud; it.message.clip = d.clip
+            const held = restart([it], "")
+            backend.mockCalls = []
+            const conv = conversation(held)
+            const box = conv.composeForTest()
+            tryCompare(conv, "boxHeldId", "h1")
+            compare(box.filesAllowed, false)
+            compare(conv.pendingFiles, d.files)
+            compare(box.cloudFiles.length, d.cloud.length)
+            compare(!!box.videoClip, !!d.clip)
+            if (d.clip) compare(box.videoClip.path, d.clip.path)
+            conv.sendCompose()
+            compare(sends().length, 0, "went without it")
+            compare(box.bannerText, "Some people in this group are outside your org. Some Teams features aren't available in this chat.")
+            verify(held.item("h1"), "let go")
+            compare(held.item("h1").message.files, d.files)
+            compare(held.item("h1").message.cloud.length, d.cloud.length)
+            compare(!!held.item("h1").message.clip, !!d.clip)
+            compare(clipUploads(), [])
+            compare(backend.mockCalls.filter(c => c[0] === "renderClip").length, 0)
+            // Taken out by you, the text goes.
+            conv.clearAttachments(); box.videoClip = null
+            conv.sendCompose()
+            compare(sends(), [["sendMessage", "read this"]])
+            compare(held.item("h1"), null)
+        }
+        // A chat you made yourself on a personal account counts as one
+        // where files can't go until its row says so: nothing is lost by
+        // then, and a clip goes up as soon as it can, once.
+        function test_what_waits_goes_once_files_can_go_there_data() { return [{ tag: "open", away: false }, { tag: "you were in another chat", away: true }] }
+        function test_what_waits_goes_once_files_can_go_there(d) {
+            outside(true)
+            const it = top.item("h1", "with a clip")
+            it.message.clip = { path: "/rec/held.mp4", thumb: "/rec/held.jpg" }
+            const held = restart([it], "")
+            const drafts = {}
+            chatBackend.mockReturns = Object.assign({}, chatBackend.mockReturns, {
+                draftJson: c => drafts[c] || "",
+                saveDraft: (c, t, h, m) => { if (t.trim()) drafts[c] = JSON.stringify({ text: t, html: h, media: JSON.parse(m || "[]") }); else delete drafts[c] }
+            })
+            const conv = conversation(held)
+            tryCompare(conv, "boxHeldId", "h1")
+            compare(clipUploads(), [])
+            if (d.away) {
+                // (Files can go in the other chat: not this one's clip.)
+                conv.chatId = "19:elsewhere@thread.v2"
+                compare(conv.composeForTest().filesAllowed, true)
+                wait(50)
+                compare(clipUploads(), [], "into the other chat")
+            }
+            outside(false)
+            if (d.away) conv.chatId = top.chat
+            tryCompare(conv, "boxHeldId", "h1")
+            tryVerify(() => clipUploads().length > 0)
+            wait(50)
+            compare(clipUploads(), [top.chat])
+            compare(conv.composeForTest().videoClip.uploading, true)
+            compare(conv.composeForTest().videoClip.path, "/rec/held.mp4")
+            compare(sends().length, 0)
+            compare(held.item("h1").message.clip.path, "/rec/held.mp4")
         }
 
         // The same, found right before its upload: the message is back in

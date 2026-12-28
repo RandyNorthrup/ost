@@ -1510,43 +1510,54 @@ Rectangle {
         if (i.inBox && root.heldStore.placed[i.id]) {
             // (Its text sent or cleared meanwhile in the chat's own window.)
             if (i.draftText && !draft) { root.heldStore.remove(i.id); return }
-            if (!root.boxEmpty()) { root.heldInBox(i); return }
+            if (!root.boxEmpty()) { root.heldInBox(i); root.heldClipUp(); return }
         }
         if (!(i.inBox && draft)) {
             compose.setDraftState({ qtHtml: false, html: m.html || "", text: m.text || "", media: m.media || [] })
             root.restoreSendOptions({ quote: m.quote || null, importance: m.importance || "", scheduleAt: m.scheduleAt || 0 }, false)
         }
-        const files = compose.filesAllowed
-        const clip = m.clip && files ? m.clip : null
-        const paths = (files ? (m.files || []) : []).concat(clip && !clip.id ? [clip.path || ""] : [])
+        // (All of it, also where no file can go, as adoptAndSend has it:
+        // Send refuses there until you take it out. Left out of the box, it
+        // would be let go unseen as the text went alone.)
+        const clip = m.clip || null
+        const paths = (m.files || []).concat(clip && !clip.id ? [clip.path || ""] : [])
         const gone = root.heldGone(i.id, paths)
-        root.pendingFiles = (files ? (m.files || []) : []).filter(f => gone.indexOf(f) < 0)
-        cloudAttach.pending = files ? (m.cloud || []) : []
+        root.pendingFiles = (m.files || []).filter(f => gone.indexOf(f) < 0)
+        cloudAttach.pending = m.cloud || []
         const clipGone = !!clip && !clip.id && gone.indexOf(clip.path || "") >= 0
         if (clip && !clipGone) {
-            // (Stored before the quit: as it was; else stored again now, and
-            // the box's Send waits for it.)
-            if (clip.id && clip.url) compose.videoClip = Object.assign({}, clip, { uploading: false, rendering: false })
-            else {
-                compose.videoClip = Object.assign({}, clip, { uploading: true, id: "", url: "", rendering: !!clip.spec && !clip.path, error: "" })
-                clips.clipWaitingFor(compose)
-                // (An edited one that wasn't rendered yet: rendered first.)
-                if (compose.videoClip.rendering) Backends.core.renderClip(JSON.stringify(clip.spec))
-                else Backends.chat.videoClipUpload(root.clipChat, clip.path, clip.thumb || "")
-            }
+            // (Stored before the quit: as it was; else stored again:
+            // heldClipUp.)
+            compose.videoClip = Object.assign({}, clip, { uploading: false, rendering: false }, clip.id && clip.url ? {} : { id: "", url: "", error: "" })
         }
         if (clipGone) compose.showBanner(qsTr("This message's video clip is no longer on this device."), true, 8000, true)
         else if (gone.length) root.sayGone(gone)
         root.heldStore.unshown[i.id] = {
             files: (m.files || []).filter(f => root.pendingFiles.indexOf(f) < 0),
-            cloud: files ? [] : (m.cloud || []), clip: compose.videoClip ? null : (m.clip || null)
+            cloud: [], clip: compose.videoClip ? null : (m.clip || null)
         }
         root.heldInBox(i)
+        root.heldClipUp()
         // (Not written as the chat's draft here: the chat's own draft, one
         // that arrives later included, is never written over by it. What you
         // type into it is kept as the draft as any typing is, and after a
         // crash it comes back once, with that last typing.)
     }
+    /// The held message's clip in the box, not stored yet, is stored now
+    /// (an edited one that wasn't rendered yet is rendered first), and the
+    /// box's Send waits for it. Not where no file can go; there it goes up
+    /// once one can: a chat you made says so only when its row has loaded.
+    function heldClipUp() {
+        const c = compose.videoClip
+        if (!compose.filesAllowed || !c || c.id || c.uploading || c.rendering || c.error || !root.boxIsHeld()) return
+        // (Opening another chat, the box still has the last one's.)
+        if (root.heldStore.item(root.boxHeldId).chat !== root.chatId) return
+        compose.videoClip = Object.assign({}, c, { uploading: true, rendering: !!c.spec && !c.path })
+        clips.clipWaitingFor(compose)
+        if (compose.videoClip.rendering) Backends.core.renderClip(JSON.stringify(c.spec))
+        else Backends.chat.videoClipUpload(root.clipChat, c.path, c.thumb || "")
+    }
+    Connections { target: compose; function onFilesAllowedChanged() { root.heldClipUp() } }
     /// Of the held message `id`'s local files (`paths`), those no longer
     /// there, or that lead to another file than when it was held (a link
     /// put in their place): not in the box, never sent.
