@@ -414,7 +414,8 @@ async fn a_cancel_whose_wait_is_ended_sends_nothing() {
 // first and judged as an edit judges it (TASK-1165's edit_onto). Only a list
 // that proves it gone (a whole list without it, its draft emptied) means it
 // was sent: nothing is deleted. Still listed, or not known (the service had
-// no list: a kept 404; a full page of other drafts), the DELETE goes: a
+// no list: a kept 404; a full page of other drafts; files without a text,
+// which a sent draft may keep), the DELETE goes: a
 // cancel never sent is the harm (TASK-1178).
 #[tokio::test]
 async fn a_cancel_whose_time_came_goes_unless_the_list_proves_it_sent() {
@@ -425,6 +426,8 @@ async fn a_cancel_whose_time_came_goes_unless_the_list_proves_it_sent() {
              "originalarrivaltime": "2026-11-10T14:50:52.301Z",
              "draftType": "ScheduledDraft", "innerThreadId": "19:a@thread.v2", "draftDetails": {"sendAt": 1000}})
     };
+    let mut files_alone = draft(id, "");
+    files_alone["properties"] = json!({"files": [{"fileName": "a.txt"}]});
     let full: Vec<_> = (0..200)
         .map(|n| draft(&format!("17970000{n:05}"), "<p>a box draft</p>"))
         .collect();
@@ -442,6 +445,11 @@ async fn a_cancel_whose_time_came_goes_unless_the_list_proves_it_sent() {
         (
             "still listed",
             Some(json!({"drafts": [draft(id, "<p>x</p>")]})),
+            false,
+        ),
+        (
+            "files alone, maybe sent",
+            Some(json!({"drafts": [files_alone]})),
             false,
         ),
         ("no list (404)", None, false),

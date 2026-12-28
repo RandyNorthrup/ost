@@ -91,12 +91,32 @@ pub async fn schedule(client: &TeamsClient, o: &Outgoing, send_at_ms: i64) -> Re
 /// `pageSize=200`).
 pub const DRAFTS_PAGE_SIZE: usize = 200;
 
+/// Whether a draft of the stream has gone: deleted ones stay there with a
+/// `deletetime`, sent or deleted ones without content. A message of files
+/// alone has no content either, and is no such draft (TASK-1075).
+fn emptied(draft: &serde_json::Value) -> bool {
+    draft.pointer("/properties/deletetime").is_some()
+        || (without_text(draft)
+            && super::files::parse_files(&draft["properties"]["files"]).is_empty())
+}
+
+fn without_text(draft: &serde_json::Value) -> bool {
+    draft["content"].as_str().unwrap_or_default().is_empty()
+}
+
+/// Whether `draft`, not [`emptied`], may have been sent all the same: its
+/// time `at_ms` has come and it holds files alone. (Whether the service
+/// takes the files off a draft it sent isn't known; the text it does.)
+fn maybe_sent(draft: &serde_json::Value, at_ms: i64, now_ms: i64) -> bool {
+    without_text(draft) && at_ms <= now_ms
+}
+
 /// What an edit of a scheduled message goes onto, from the drafts page as
 /// read just before it (TASK-1165): only a draft that is still there and
-/// waiting gets the PUT. A tombstone (no content, or a `deletetime`: sent or
-/// cancelled), or a row missing from a page that is complete (under
-/// DRAFTS_PAGE_SIZE) once its own time (`was_at_ms`) has passed, is Gone;
-/// any other missing row, or a list that couldn't be had (`missing`, the
+/// waiting gets the PUT. An [`emptied`] one (sent or cancelled), or a row
+/// missing from a page that is complete (under DRAFTS_PAGE_SIZE) once its
+/// own time (`was_at_ms`) has passed, is Gone; any other missing row, one
+/// that is [`maybe_sent`], or a list that couldn't be had (`missing`, the
 /// service's 404), is Unknown. 0.6.0 to 0.6.7 sent the PUT all the same,
 /// without what the draft held, possibly onto a message already sent.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -105,7 +125,7 @@ pub enum EditOnto<'a> {
     Draft(&'a serde_json::Value),
     /// Sent or cancelled: no edit.
     Gone,
-    /// Not in the list as read: no edit.
+    /// Not in the list as read, or maybe sent: no edit.
     Unknown,
 }
 
@@ -122,10 +142,10 @@ pub fn edit_onto<'a>(
         return EditOnto::Unknown;
     };
     if let Some(d) = drafts.iter().find(|m| m["id"].as_str() == Some(id)) {
-        let tombstone = d["content"].as_str().unwrap_or_default().is_empty()
-            || d["properties"].get("deletetime").is_some();
-        return if tombstone {
+        return if emptied(d) {
             EditOnto::Gone
+        } else if maybe_sent(d, was_at_ms, now_ms) {
+            EditOnto::Unknown
         } else {
             EditOnto::Draft(d)
         };
@@ -563,8 +583,7 @@ pub fn scheduled_from(page: &serde_json::Value, me: &str, own_name: &str) -> Vec
     for m in page["drafts"].as_array().into_iter().flatten() {
         let props = &m["properties"];
         // Deleted (cancelled or sent) drafts stay in the stream, emptied.
-        if m["content"].as_str().unwrap_or_default().is_empty() || props.get("deletetime").is_some()
-        {
+        if emptied(m) {
             continue;
         }
         let kind = props
@@ -592,6 +611,9 @@ pub fn scheduled_from(page: &serde_json::Value, me: &str, own_name: &str) -> Vec
         let (Some(send_at_ms), false) = (send_at(&details), conversation.is_empty()) else {
             continue;
         };
+        if maybe_sent(m, send_at_ms, crate::clock::now_ms()) {
+            continue;
+        }
         let Some(message) = super::messages::message_view(m, me, own_name) else {
             continue;
         };

@@ -294,6 +294,42 @@ async fn a_chats_and_a_threads_files_are_scheduled() {
     }
 }
 
+/// Files without a word, scheduled: the message is in the list as the
+/// service gives it back, with its files, to edit or delete.
+#[tokio::test]
+async fn files_alone_are_in_the_scheduled_list() {
+    for to in [CHAT, CHANNEL] {
+        let (server, client) = server();
+        let at = later();
+        let mut m = FilesMessage::new(
+            &teams(),
+            to,
+            "",
+            None,
+            None,
+            &with(None, Some(at)),
+            teams_cli::auth::session(),
+        );
+        m.send(&client, records(), &mut false).await.unwrap();
+        let sent = asked(&server).remove(0).1;
+        let mut draft = sent["message"].clone();
+        for k in ["draftType", "innerThreadId", "draftDetails"] {
+            draft[k] = sent[k].clone();
+        }
+        draft["id"] = "1794321304556".into();
+        draft["from"] = "https://x/contacts/8:orgid:me".into();
+        let list =
+            api::scheduled::scheduled_from(&json!({ "drafts": [draft] }), "8:orgid:me", "Me");
+        assert_eq!(list.len(), 1, "{to}");
+        assert_eq!(
+            (list[0].conversation.as_str(), list[0].send_at_ms),
+            (to, at)
+        );
+        let names: Vec<_> = list[0].message.files.iter().map(|f| &f.name).collect();
+        assert_eq!(names, ["device.txt", "cloud.docx", "earlier.pdf"]);
+    }
+}
+
 /// A failure at each step asks for nothing after it, and the words say
 /// whether the message may have gone.
 #[tokio::test]

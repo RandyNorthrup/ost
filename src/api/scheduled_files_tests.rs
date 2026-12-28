@@ -3,7 +3,8 @@
 
 //! A scheduled message's files through its edit, each form with its own
 //! assert (TASK-1165): held as an array, none at all, and OST's own, as it
-//! schedules them (TASK-1075).
+//! schedules them (TASK-1075). And a scheduled message of files alone in the
+//! drafts list, beside the drafts that have gone.
 
 use super::*;
 use crate::test_support::{MockServer, Reply};
@@ -73,4 +74,51 @@ async fn an_edit_keeps_the_files_ost_scheduled() {
         files_after_an_edit(body["message"].clone()).await,
         scheduled
     );
+}
+
+/// Files without a word have no content, as a draft that has gone: they
+/// wait in the list all the same until their time. After it nobody can say
+/// whether they went: not listed, and not edited.
+#[test]
+fn a_message_of_files_alone_waits_until_its_time() {
+    let now = crate::clock::now_ms();
+    let (later, past) = (now + 3_600_000, now - 1);
+    let files = json!([{"fileName": "plan.txt"}]);
+    let draft = |at: i64, properties: serde_json::Value| {
+        json!({"id": ID, "draftType": "ScheduledDraft", "innerThreadId": "19:c@thread.v2",
+               "draftDetails": {"sendAt": at.to_string()}, "messagetype": "RichText/Html",
+               "content": "", "from": "https://x/contacts/8:orgid:me", "properties": properties})
+    };
+    let listed = |d: &serde_json::Value| {
+        let l = scheduled_from(&json!({"drafts": [d]}), "8:orgid:me", "Me");
+        l.iter()
+            .flat_map(|s| s.message.files.iter().map(|f| f.name.clone()))
+            .collect::<Vec<_>>()
+    };
+    // (As an array, and as the JSON text OST and Teams send.)
+    for held in [files.clone(), files.to_string().into()] {
+        let d = draft(later, json!({"files": held}));
+        assert_eq!(listed(&d), ["plan.txt"], "{held}");
+        let page = json!({"drafts": [d]});
+        assert_eq!(
+            edit_onto(&page, ID, later, now),
+            EditOnto::Draft(&page["drafts"][0]),
+            "{held}"
+        );
+        let d = draft(past, json!({"files": held}));
+        assert!(listed(&d).is_empty(), "{held}");
+        let page = json!({"drafts": [d]});
+        assert_eq!(edit_onto(&page, ID, past, now), EditOnto::Unknown, "{held}");
+    }
+    for gone in [
+        json!({"files": files, "deletetime": "1794321399999"}),
+        json!({"files": "[]"}),
+        json!({"files": []}),
+        json!({}),
+    ] {
+        let d = draft(later, gone);
+        assert!(listed(&d).is_empty(), "{d}");
+        let page = json!({"drafts": [d]});
+        assert_eq!(edit_onto(&page, ID, later, now), EditOnto::Gone);
+    }
 }

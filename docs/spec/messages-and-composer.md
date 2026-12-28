@@ -1002,6 +1002,7 @@ Groups are separated by dividers; empty groups are skipped.
     - `draftType: "ScheduledDraft"`, `draftDetails.sendAt` (epoch ms, as a string), and `innerThreadId` (the chat);
     - `message`: the usual message body plus `properties.draftId` (its clientmessageid), `draftDetails.sendAt` (ISO), `threadtype: "streamofdrafts"` and `innerThreadId`.
   - Listing: `GET {chatsvc}/v1/users/ME/drafts` returns `{"drafts": [...]}`, with each draft's type, chat and send time at its top level. The `48:drafts` stream can't be read as a conversation.
+    - A deleted draft stays in the list with a `deletetime` and no content. A message of files alone has no content either: OST lists it while its files are there and its time is still to come. After that time OST can't tell whether it went, so it is neither listed nor edited, and a delete that is still waiting goes out (TASK-1075).
   - A scheduled message shows after the chat's messages:
     - a #FAFAFA bubble with a 0.67 px #D1D1D1 border, radius 6, and no time line;
     - "Sending on {day} at {time}" (12 px, #616161, 17.1 px line), with the text 21.1 px lower than usual;
