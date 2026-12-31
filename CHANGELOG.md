@@ -7,6 +7,72 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+## [0.6.14] - 2026-12-31
+
+A bug-fix release with privacy fixes for calls. When you ended a meeting for
+everyone, hung up while you were being transferred, or joined a meeting that
+was being recorded, your microphone could be on when it shouldn't have been.
+If you use OST for calls, please update.
+
+- **End meeting turns your microphone, camera and share off at once,**
+  without waiting for Teams' answer. They stay off if Teams refuses to end
+  the meeting. A call you had on hold behind the meeting comes back, still
+  on hold.
+- **Joining a meeting that is being recorded keeps you muted until you have
+  agreed,** also when you join with your microphone on. This holds for a
+  recording or transcript that asks for your agreement.
+- **Hanging up while you are being transferred stops the new call too.**
+  Before, the new call went on by itself once it was answered, with your
+  microphone on and no window. A transfer is also taken only for the call
+  you are in.
+- **A caller somebody transfers to you is answered by itself only in place
+  of the call you are in.** If you have already hung up, it rings. The late
+  end of the call it replaced no longer stops the new one.
+- **Calls: letting go of push-to-talk also mutes you when the meeting had
+  muted everyone and you let go before it answered.** Locking the screen
+  during a call, a room remote's mute and a USB headset's mute button do the
+  same while an unmute is still on its way.
+- **Hold also ends a screen share that is still starting,** and so does the
+  end of the call. Before, the share started in the held call and Resume sent
+  your screen by itself. After the call was over, your screen went on being
+  captured, with nothing sent, until the next share (TASK-1220, TASK-1369).
+- When you come back from a breakout room, a recording that began to ask for
+  your agreement in the meantime is asked about before the meeting goes on
+  with your microphone. A call whose invitation carried no call id no longer
+  takes another call's question.
+- **Manage team and Manage channel: Delete, Leave, Archive, Edit and the
+  other questions act on the team or channel they were opened for,** also
+  when another one's page opens meanwhile.
+- OneDrive: picked files go into the folder they were picked for.
+- A Teams emoji or sticker copied from the box where you write a message and
+  pasted into a meeting's details, an event's description, your status
+  message, Share this file or the teleprompter shows its picture again. Since
+  0.6.12 there was a gap in its place (TASK-1391).
+- **An avatar you turn on in a one-to-one call stays your video while the
+  call answers.** Your video starts there only once the call has answered. If
+  you opened Camera's menu again before that, your real camera became the
+  camera again and could start in your avatar's place. Now what you turned on
+  starts, and the menu doesn't change the camera while your video is starting.
+- **A restart of OST no longer leaves the web page of the run before it in
+  memory.** When OST restarted itself, for example with Save and restart, the
+  process behind its open page went on running, with 70 to 80 MB on the
+  sign-in page, and a second restart left another one. Files OST had open
+  stayed open as well.
+- Settings > Calls: changing one of a delegate's permissions leaves the
+  delegate's other permissions as they are in Teams.
+- Marking a channel's posts as read no longer runs into a fault in Qt before
+  6.12 that can crash OST (TASK-1372).
+- Security: another program on the same computer could cut OST off from the
+  desktop's message bus, or make it use up memory, with one message
+  (RUSTSEC-2026-0740, zbus 6.10.0).
+- With your avatar or one of Teams' video filters turned off, OST no longer
+  keeps a processor core busy, and a filter's page that was closed no longer
+  blocks the next one (TASK-0657).
+- OST asks Teams for your personal settings less often: the parts that need
+  them share one answer for up to a minute. A favorite or a team order you
+  change in Teams can therefore show in OST up to a minute later
+  (TASK-0883).
+
 ## [0.6.13] - 2026-12-28
 
 A bug-fix release with a privacy fix: if an avatar stood in for your camera

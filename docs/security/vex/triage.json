@@ -356,6 +356,16 @@
       "justification": "vulnerable_code_not_present",
       "impact": "The flaw is in kadmind, the Kerberos administration server (src/kadmin/server/schpw.c). The AppImage bundles only the client libraries (libgssapi_krb5, libkrb5, libk5crypto, libkrb5support), which Qt Network loads for Negotiate sign-in."
     },
+    "krb5-kdb-not-bundled": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "The flaw is in the Kerberos server's database library (src/lib/kdb/encrypt_key.c, libkdb5), which only the KDC, kadmind and their tools use. The AppImage bundles only the client libraries (libgssapi_krb5, libkrb5, libk5crypto, libkrb5support), which Qt Network loads for Negotiate sign-in."
+    },
+    "nss-libssl-not-bundled": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "The flaw is in NSS's own TLS library (lib/ssl, libssl3.so). The AppImage bundles only NSS's libnss3, libsmime3 and libnssutil3, which QtWebEngine links for client certificates; its TLS is Chromium's BoringSSL, and Qt's and OST's own is OpenSSL's."
+    },
     "libxml2-regexp-unused": {
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
@@ -439,6 +449,21 @@
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
       "impact": "The costly check runs only in a program whose verify callback accepts every certificate error (OpenSSL's advisory). OST's own connections (native-tls) and FFmpeg's set no such callback, and since 0.6.10 calls have OpenSSL check no certificate chain at all (src/calling/webrtc_audio.rs). Qt's TLS plugin does accept every error at first, but since 0.6.12 nothing in OST opens a connection through it: the QML engine's network access answers only file:, qrc: and data: (desktop/src/netguard.cpp), OST makes no other QNetworkAccessManager or QSslSocket, and the one in Qt Multimedia is for SoundEffect, which OST never uses (a test in desktop/src/main.rs, no_qt_audio_sink_or_source_in_ost, keeps it out). QtWebEngine has its own TLS code. This is true of the AppImage and the tarball, the downloads that carry this OpenSSL, from 0.6.12 on. OST 0.6.11 and earlier are affected."
+    },
+    "openssl-ccm-unused": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "The flaw needs a program that drives OpenSSL's CCM cipher itself, and passes a message's associated data in several parts or changes the nonce or tag length after the key; OpenSSL's own TLS code does neither (openssl-library.org/news/secadv/20261229.txt). Nothing in the AppImage uses CCM itself: the only OpenSSL cipher OST's programs import is AES-256-GCM (src/calling/srtp.rs), FFmpeg's libraries import none, Qt's TLS plugin looks up only CBC ciphers, for key files, and none of them gets a cipher by its name (nm -D, and the names Qt's plugin looks up). QtWebEngine has its own TLS code."
+    },
+    "openssl-x931-unused": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "Only a program that itself selects X9.31 padding for RSA signatures is exposed; OpenSSL's own TLS code doesn't by default (openssl-library.org/news/secadv/20261229.txt). Nothing in the AppImage does: OST's programs, FFmpeg's libraries and Qt's TLS plugin import no OpenSSL function that sets or takes an RSA padding (nm -D, and the names Qt's plugin looks up). QtWebEngine has its own TLS code."
+    },
+    "openssl-gost-no-certificate": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "The flaw needs a TLS server that uses a GOST key exchange (OpenSSL's GOST engine) and asks its client for a certificate. In a call OST can be the DTLS server and does ask the other side for its certificate, but OpenSSL uses a GOST key exchange only for a server that has a GOST certificate (ssl_set_masks in its ssl/ssl_lib.c), and the one OST makes is always an ECDSA one (src/calling/webrtc_audio.rs DtlsIdentity::generate). OST's only other TLS server, a local check of its own settings (src/tls.rs offered_groups), asks for no certificate. QtWebEngine has its own TLS code."
     }
   },
   "packages": {
@@ -912,9 +937,21 @@
     "krb5": {
       "ids": {
         "CVE-2026-131917": "krb5-kadmind-not-bundled",
+        "CVE-2026-144715": {
+          "reason": "krb5-kdb-not-bundled",
+          "notes": "Its fix (ed42e81d88, krb5 1.22.4) changes only src/lib/kdb/encrypt_key.c and its test."
+        },
         "CVE-2026-155441": {
           "reason": "krb5-kadmind-not-bundled",
           "notes": "Only krb5 1.22.4 has it; the AppImage's is 1.22.1, and Ubuntu withdrew its record on 2026-12-22."
+        }
+      }
+    },
+    "nss": {
+      "ids": {
+        "CVE-2026-149235": {
+          "reason": "nss-libssl-not-bundled",
+          "notes": "Its fix (upstream's 4c9784c95305, bug 2090403, in NSS 3.134; Red Hat's patch for this CVE is the same change) is in lib/ssl/ssl3con.c and lib/ssl/tls13con.c only."
         }
       }
     },
@@ -925,10 +962,14 @@
     },
     "openssl": {
       "ids": {
+        "CVE-2026-107495": "openssl-ccm-unused",
         "CVE-2026-120664": "openssl-accept-all-unused",
         "CVE-2026-120666": "openssl-siv-unused",
         "CVE-2026-121481": "openssl-35-unaffected",
+        "CVE-2026-133887": "openssl-x931-unused",
+        "CVE-2026-136763": "openssl-gost-no-certificate",
         "CVE-2026-35190": "openssl-suiteb-server",
+        "CVE-2026-72896": "openssl-ccm-unused",
         "CVE-2026-84785": "openssl-quic-unused",
         "CVE-2026-88822": "openssl-quic-unused",
         "CVE-2026-95690": "openssl-dtls-limited"
@@ -3105,6 +3146,41 @@
             "9.1"
           ],
           "manual": true
+        },
+        "CVE-2026-161862": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavfilter/phase_template.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-161863": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavfilter/vf_tinterlace.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-161864": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavfilter/vf_yadif.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-161865": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavfilter/vf_colormatrix.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-161866": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavfilter/vf_fieldhint.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
         },
         "CVE-2026-18393": {
           "reason": "ffmpeg-upstream-not-built",
