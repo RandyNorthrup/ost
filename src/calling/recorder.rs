@@ -75,6 +75,30 @@ impl Command {
         }
     }
 
+    /// Whether this Stop ends all that `start` would begin: one still
+    /// waiting for the recorder isn't sent after it.
+    pub fn takes_back(self, start: Self) -> bool {
+        self.action() == "stop"
+            && start.action() == "start"
+            && start.modes().iter().all(|m| self.modes().contains(m))
+    }
+
+    /// Whether this is a Stop.
+    pub fn is_stop(self) -> bool {
+        self.action() == "stop"
+    }
+
+    /// Whether something this command is about runs (or waits for the
+    /// meeting to go live) now.
+    pub fn runs(self, now: &super::roster::Processing) -> bool {
+        self.modes().iter().any(|m| match *m {
+            "recording" => now.recording.is_some() || now.recording_waiting,
+            "realTimeTranscript" => now.transcript.is_some() || now.transcript_waiting,
+            "copilot" => now.copilot,
+            _ => now.captions,
+        })
+    }
+
     fn modes(self) -> &'static [&'static str] {
         match self {
             Command::StartTranscription | Command::StopTranscription => &["realTimeTranscript"],

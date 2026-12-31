@@ -1716,6 +1716,7 @@ pub mod qobject {
 
 use super::call_pressed::{At, EndMeeting, Pressed};
 use super::camera_switch::Switched;
+use super::recorder_press::{self, RecorderPress};
 use super::*;
 use crate::device_slot::DeviceSlot;
 use std::sync::Mutex;
@@ -5981,6 +5982,7 @@ impl qobject::CallBackend {
         let args: serde_json::Value =
             serde_json::from_str(&args_json.to_string()).unwrap_or(json!({}));
         let qt = self.qt_thread();
+        let pressed = Pressed::now(&self.rust().call_ids);
         runtime().spawn(async move {
             let (old_language, old_voice, old_balance) = interpreter_prefs();
             let language = args["language"].as_str().map(str::to_string).unwrap_or(old_language);
@@ -6002,7 +6004,7 @@ impl qobject::CallBackend {
                         if !voice.is_empty()
                             && voice != old_voice
                             && let Some(Err(e)) =
-                                outgoing_op(|c| c.set_ai_voice_consent_op(&voice)).await
+                                pressed.op(|c| c.set_ai_voice_consent_op(&voice)).await
                         {
                             tracing::warn!("interpreter: voice: {}", short_error(&e));
                         }
@@ -6025,7 +6027,7 @@ impl qobject::CallBackend {
                         // "original" leaves the group (Teams' JoinOriginalGroup).
                         if language == "original" {
                             if let Some(g) = my_group {
-                                outgoing_request(|c| c.leave_meeting_group_request(&g)).await.context("Not in a meeting")??;
+                                pressed.request(|c| c.leave_meeting_group_request(&g)).await.context("Not in a meeting")??;
                             }
                             return Ok(());
                         }
@@ -6037,7 +6039,7 @@ impl qobject::CallBackend {
                             interpreter_join(&qt, &language).await;
                         } else {
                             interp().lock().unwrap_or_else(|e| e.into_inner()).pending = Some(language.clone());
-                            outgoing_op(|c| c.set_ai_interpretation_op(true)).await.context("Not in a meeting")??;
+                            pressed.op(|c| c.set_ai_interpretation_op(true)).await.context("Not in a meeting")??;
                             tracing::info!(%language, "interpreter: turned on for the meeting; joining once it says so");
                         }
                         Ok(())
@@ -6045,22 +6047,23 @@ impl qobject::CallBackend {
                     "turnOnConsecutive" => {
                         let (a, b) = (args["first"].as_str().unwrap_or_default().to_string(), args["second"].as_str().unwrap_or_default().to_string());
                         anyhow::ensure!(!a.is_empty() && !b.is_empty() && a != b, "Two languages are needed");
-                        outgoing_op(|c| c.set_ai_interpretation_turn_by_turn_op(&a, &b)).await.context("Not in a meeting")?
+                        pressed.op(|c| c.set_ai_interpretation_turn_by_turn_op(&a, &b)).await.context("Not in a meeting")?
                     }
                     "offForMe" => {
                         let g = interp().lock().unwrap_or_else(|e| e.into_inner()).my_group.clone();
                         if let Some(g) = g {
-                            outgoing_request(|c| c.leave_meeting_group_request(&g)).await.context("Not in a meeting")??;
+                            pressed.request(|c| c.leave_meeting_group_request(&g)).await.context("Not in a meeting")??;
                         }
                         Ok(())
                     }
                     "offForAll" => {
-                        outgoing_op(|c| c.set_ai_interpretation_op(false)).await.context("Not in a meeting")?
+                        pressed.op(|c| c.set_ai_interpretation_op(false)).await.context("Not in a meeting")?
                     }
                     other => anyhow::bail!("Unknown interpreter action {other}"),
                 }
             }
             .await;
+            let shown = pressed.at(&*call_slot().lock().await) == At::Shown;
             {
                 let mut i = interp().lock().unwrap_or_else(|e| e.into_inner());
                 if !(action == "turnOn" && result.is_ok() && i.pending.is_some()) {
@@ -6068,7 +6071,10 @@ impl qobject::CallBackend {
                 }
                 if let Err(e) = &result {
                     tracing::warn!("interpreter {action}: {}", short_error(e));
-                    i.error = action.clone();
+                    // (Told in the meeting it was asked in only.)
+                    if shown {
+                        i.error = action.clone();
+                    }
                     i.pending = None;
                 }
             }
@@ -7086,16 +7092,16 @@ impl qobject::CallBackend {
 
     pub fn mute_all(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
-        let generation = call_generation();
+        let pressed = Pressed::now(&self.rust().call_ids);
         runtime().spawn(async move {
-            let Some(result) = outgoing_request(|call| call.mute_all_request()).await else {
+            let Some(result) = pressed.request(|call| call.mute_all_request()).await else {
                 return;
             };
             match result {
                 Ok(muted) if !muted.is_empty() => {
                     let _ = qt.queue(move |this| {
                         // Shown only in the meeting it was done in.
-                        if call_generation() == generation {
+                        if pressed.is_windows(&this.rust().call_ids) {
                             this.show_server_muted(&muted)
                         }
                     });
@@ -7711,7 +7717,7 @@ impl qobject::CallBackend {
         let link = self.call_meeting_link();
         let live_notes = self.rust().call_ai_facilitator_live_notes;
         let qt = self.qt_thread();
-        let generation = call_generation();
+        let pressed = Pressed::now(&self.rust().call_ids);
         runtime().spawn(async move {
             // Teams' Turn on / Turn off Facilitator: the meeting's
             // Facilitator option first (organizers).
@@ -7741,7 +7747,11 @@ impl qobject::CallBackend {
                     Err(e) => {
                         tracing::warn!("facilitator option: {}", short_error(&e));
                         let failed = action.clone();
-                        let _ = qt.queue(move |this| this.meeting_action_failed(QString::from(failed.as_str())));
+                        let _ = qt.queue(move |this| {
+                            if pressed.is_windows(&this.rust().call_ids) {
+                                this.meeting_action_failed(QString::from(failed.as_str()))
+                            }
+                        });
                         return;
                     }
                 }
@@ -7752,21 +7762,22 @@ impl qobject::CallBackend {
                 // Off: Teams takes the Facilitator agent out of the call and
                 // turns its settings off.
                 "facilitatorOff" => {
-                    // Both steps in the same meeting.
-                    let mut asked = String::new();
-                    let remove = call_slot().lock().await.outgoing.as_ref().and_then(|call| {
-                        asked = call.call_id().to_string();
-                        call.joined_roster()
-                            .into_iter()
-                            .find(|p| p.id.eq_ignore_ascii_case(teams_cli::calling::meeting_options::FACILITATOR_BOT))
-                            .map(|bot| call.remove_request(&bot.id, "Facilitator"))
-                    });
-                    if let Some(remove) = remove
-                        && let Err(e) = remove.await
-                    {
+                    let removed = pressed
+                        .request(|call| {
+                            let bot = call
+                                .joined_roster()
+                                .into_iter()
+                                .find(|p| p.id.eq_ignore_ascii_case(teams_cli::calling::meeting_options::FACILITATOR_BOT));
+                            let Some(bot) = bot else {
+                                return Box::pin(async { Ok(()) });
+                            };
+                            call.remove_request(&bot.id, "Facilitator")
+                        })
+                        .await;
+                    if let Some(Err(e)) = removed {
                         tracing::warn!("removing Facilitator: {}", short_error(&e));
                     }
-                    outgoing_op_in(&asked, |call| {
+                    pressed.op(|call| {
                         call.update_meeting_settings_op(serde_json::json!({
                             "groupCopilotDetails": { "enabled": false, "liveNotesEnabled": false, "speechEnabled": false }
                         }))
@@ -7777,7 +7788,7 @@ impl qobject::CallBackend {
                 // transcript (the call window asks to start it).
                 "facilitatorOn" => Some(Ok(())),
                 "facilitatorVoiceOn" | "facilitatorVoiceOff" => {
-                    outgoing_op(|call| {
+                    pressed.op(|call| {
                         call.update_meeting_settings_op(serde_json::json!({
                             "groupCopilotDetails": { "enabled": true, "liveNotesEnabled": live_notes, "speechEnabled": action == "facilitatorVoiceOn" }
                         }))
@@ -7785,14 +7796,14 @@ impl qobject::CallBackend {
                     .await
                 }
                 "lock" | "unlock" => {
-                    outgoing_op(|call| {
+                    pressed.op(|call| {
                         call.update_meeting_settings_op(serde_json::json!({ "lockMeeting": action == "lock" }))
                     })
                     .await
                 }
-                "lowerHands" => outgoing_op(|call| call.remove_state_for_everyone_op("raiseHands")).await,
+                "lowerHands" => pressed.op(|call| call.remove_state_for_everyone_op("raiseHands")).await,
                 "stopSpotlights" => {
-                    outgoing_op(|call| call.remove_state_for_everyone_op("spotlight")).await
+                    pressed.op(|call| call.remove_state_for_everyone_op("spotlight")).await
                 }
                 _ => Some(Ok(())),
             };
@@ -7805,7 +7816,7 @@ impl qobject::CallBackend {
                 let failed = action.clone();
                 let _ = qt.queue(move |this| {
                     // Shown in the meeting it was done in only.
-                    if call_generation() == generation {
+                    if pressed.is_windows(&this.rust().call_ids) {
                         this.meeting_action_failed(QString::from(failed.as_str()))
                     }
                 });
@@ -7819,7 +7830,7 @@ impl qobject::CallBackend {
         language: &QString,
         audio_only: bool,
     ) {
-        use teams_cli::calling::recorder::{Command, Meeting};
+        use teams_cli::calling::recorder::Command;
         let name = command.to_string();
         let transcribing = self.rust().processing.transcript.is_some();
         let cmd = match name.as_str() {
@@ -7845,37 +7856,25 @@ impl qobject::CallBackend {
             .unwrap_or_else(core_user_name);
         let language = language.to_string();
         let qt = self.qt_thread();
+        let pressed = Pressed::now(&self.rust().call_ids);
+        // (Offered in a meeting we joined only.)
+        if self.rust().call_ids.placed.is_none() {
+            return;
+        }
+        // (A Stop takes back a start still waiting as it's pressed.)
+        let press = RecorderPress::note(pressed.clone(), cmd);
         runtime().spawn(async move {
-            let Some(info) = call_slot()
-                .lock()
-                .await
-                .outgoing
-                .as_ref()
-                .map(|c| c.meeting_info().unwrap_or_default())
-            else {
+            let Some(result) = press.send(organizer, language).await else {
                 return;
-            };
-            let meeting = Meeting {
-                title: info.title,
-                ical_uid: info.ical_uid,
-                organizer,
-                spoken_language: language,
-            };
-            let result = match ensure_recorder(&meeting).await {
-                Ok(()) => {
-                    match outgoing_request(|call| call.recorder_command_request(cmd, &meeting))
-                        .await
-                    {
-                        Some(r) => r,
-                        None => return,
-                    }
-                }
-                Err(e) => Err(e),
             };
             if let Err(e) = result {
                 tracing::warn!(command = %name, "recorder: {}", short_error(&e));
-                let _ =
-                    qt.queue(move |this| this.meeting_action_failed(QString::from(name.as_str())));
+                let _ = qt.queue(move |this| {
+                    // Shown in the meeting it was pressed in only.
+                    if pressed.is_windows(&this.rust().call_ids) {
+                        this.meeting_action_failed(QString::from(name.as_str()))
+                    }
+                });
             }
         });
     }
@@ -8225,6 +8224,7 @@ impl qobject::CallBackend {
     }
 
     pub fn set_captions(mut self: Pin<&mut Self>, on: bool) {
+        use teams_cli::calling::recorder::Command;
         if calling::call_captions_on() == on {
             return;
         }
@@ -8252,8 +8252,21 @@ impl qobject::CallBackend {
             .filter(|n| !n.is_empty())
             .unwrap_or_else(core_user_name);
         let qt = self.qt_thread();
+        let pressed = Pressed::now(&self.rust().call_ids);
+        let press =
+            (on && !running).then(|| RecorderPress::note(pressed.clone(), Command::StartCaptions));
         runtime().spawn(async move {
-            let result = if !on {
+            let result = if let Some(press) = press {
+                let language = if language.is_empty() {
+                    "en-us".into()
+                } else {
+                    language
+                };
+                match press.send(organizer, language).await {
+                    Some(result) => result,
+                    None => return,
+                }
+            } else if !on {
                 // Teams sends no stop: the recorder stops captions once no
                 // endpoint wants them.
                 if was_published {
@@ -8261,43 +8274,26 @@ impl qobject::CallBackend {
                 } else {
                     Ok(())
                 }
-            } else if running {
+            } else {
                 if !call_has_captions().await {
                     return;
                 }
                 captions_pref(true).await
-            } else {
-                let (title, ical_uid) = captions_meeting_info().await;
-                let meeting = teams_cli::calling::recorder::Meeting {
-                    title,
-                    ical_uid,
-                    organizer,
-                    spoken_language: if language.is_empty() {
-                        "en-us".into()
-                    } else {
-                        language
-                    },
-                };
-                match ensure_recorder(&meeting).await {
-                    Ok(()) => {
-                        captions_command(
-                            teams_cli::calling::recorder::Command::StartCaptions,
-                            &meeting,
-                        )
-                        .await
-                    }
-                    Err(e) => Err(e),
-                }
             };
             let published = on && running;
-            let _ = qt.queue(move |mut this| match result {
-                Ok(()) => this.as_mut().rust_mut().captions_published = published,
-                Err(e) => {
-                    tracing::warn!(on, "captions: {}", short_error(&e));
-                    if on {
-                        calling::set_call_captions_on(false);
-                        this.meeting_action_failed(QString::from("startCaptions"));
-                    }
+            let _ = qt.queue(move |mut this| {
+                if let Err(e) = &result {
+                    tracing::warn!(on, "captions: {}", short_error(e));
+                }
+                // (Another call shown by then has its own captions.)
+                if !pressed.is_windows(&this.rust().call_ids) {
+                    return;
+                }
+                if result.is_ok() {
+                    this.as_mut().rust_mut().captions_published = published;
+                } else if on {
+                    calling::set_call_captions_on(false);
+                    this.meeting_action_failed(QString::from("startCaptions"));
                 }
             });
         });
@@ -8324,6 +8320,7 @@ impl qobject::CallBackend {
         let language = language.to_string();
         calling::set_call_captions_language(QString::from(language.as_str()));
         let qt = self.qt_thread();
+        let pressed = Pressed::now(&self.rust().call_ids);
         runtime().spawn(async move {
             if !call_has_captions().await {
                 return;
@@ -8332,15 +8329,19 @@ impl qobject::CallBackend {
                 spoken_language: language,
                 ..Default::default()
             };
-            let result = captions_command(
+            let result = recorder_press::command(
+                &pressed,
                 teams_cli::calling::recorder::Command::SetCaptionsLanguage,
                 &meeting,
             )
             .await;
-            if let Err(e) = result {
+            if let Some(Err(e)) = result {
                 tracing::warn!("captions language: {}", short_error(&e));
-                let _ = qt
-                    .queue(|this| this.meeting_action_failed(QString::from("setCaptionsLanguage")));
+                let _ = qt.queue(move |this| {
+                    if pressed.is_windows(&this.rust().call_ids) {
+                        this.meeting_action_failed(QString::from("setCaptionsLanguage"))
+                    }
+                });
             }
         });
     }
@@ -8647,6 +8648,7 @@ impl qobject::CallBackend {
             *n = shown.clone();
         }
         let qt = self.qt_thread();
+        let pressed = Pressed::now(&self.rust().call_ids);
         let generation = call_generation();
         runtime().spawn(async move {
             let connecting = {
@@ -8656,7 +8658,7 @@ impl qobject::CallBackend {
             };
             let _ = qt.queue(move |_| calling::set_call_phone_json(QString::from(connecting.as_str())));
             // In the call's queue, sent without the call slot.
-            let Some(called) = outgoing_op(|call| call.call_me_back_op(&mri)).await else {
+            let Some(called) = pressed.op(|call| call.call_me_back_op(&mri)).await else {
                 return;
             };
             match called {
@@ -10003,9 +10005,11 @@ impl qobject::CallBackend {
     pub fn admit_from_lobby(self: Pin<&mut Self>, id: &QString, name: &QString, not_bot: bool) {
         let (id, name) = (id.to_string(), name.to_string());
         let qt = self.qt_thread();
+        let pressed = Pressed::now(&self.rust().call_ids);
         runtime().spawn(async move {
-            let Some(result) =
-                outgoing_request(|call| call.admit_request(&id, &name, not_bot)).await
+            let Some(result) = pressed
+                .request(|call| call.admit_request(&id, &name, not_bot))
+                .await
             else {
                 return;
             };
@@ -10019,8 +10023,11 @@ impl qobject::CallBackend {
     pub fn deny_from_lobby(self: Pin<&mut Self>, id: &QString, name: &QString) {
         let (id, name) = (id.to_string(), name.to_string());
         let qt = self.qt_thread();
+        let pressed = Pressed::now(&self.rust().call_ids);
         runtime().spawn(async move {
-            let Some(result) = outgoing_request(|call| call.remove_request(&id, &name)).await
+            let Some(result) = pressed
+                .request(|call| call.remove_request(&id, &name))
+                .await
             else {
                 return;
             };
@@ -10033,8 +10040,9 @@ impl qobject::CallBackend {
 
     pub fn admit_all_from_lobby(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
+        let pressed = Pressed::now(&self.rust().call_ids);
         runtime().spawn(async move {
-            let Some(result) = outgoing_request(|call| call.admit_all_request()).await else {
+            let Some(result) = pressed.request(|call| call.admit_all_request()).await else {
                 return;
             };
             if let Err(e) = result {
@@ -11560,6 +11568,7 @@ impl qobject::CallBackend {
                 .and_then(|b| b.code)
         });
         let qt = self.qt_thread();
+        let pressed = Pressed::now(&self.rust().call_ids);
         runtime().spawn(async move {
             // The room's address for our endpoint's meetingRoom (Teams
             // publishes {email, mri} once it adds the room).
@@ -11581,13 +11590,9 @@ impl qobject::CallBackend {
             };
             // In the call's queue, sent without the call slot; the
             // meetingRoom then goes to the same meeting.
-            let generation = call_generation();
-            let mut asked = String::new();
-            let Some(added) = outgoing_op(|call| {
-                asked = call.call_id().to_string();
-                call.add_room_op(&mri, &name, code, false)
-            })
-            .await
+            let Some(added) = pressed
+                .op(|call| call.add_room_op(&mri, &name, code, false))
+                .await
             else {
                 return;
             };
@@ -11595,23 +11600,17 @@ impl qobject::CallBackend {
                 tracing::warn!("adding the room: {}", short_error(&e));
                 let text = short_error(&e);
                 let _ = qt.queue(move |mut this| {
-                    if call_generation() == generation {
+                    if pressed.is_windows(&this.rust().call_ids) {
                         this.as_mut()
                             .room_add_result(false, QString::from(text.as_str()))
                     }
                 });
                 return;
             }
-            let meeting_room = call_slot()
-                .lock()
-                .await
-                .outgoing
-                .as_ref()
-                .filter(|call| call.call_id() == asked)
-                .map(|call| call.publish_meeting_room_request(&mri, &email));
-            if let Some(request) = meeting_room
-                && let Err(e) = request.await
-            {
+            let meeting_room = pressed
+                .request(|call| call.publish_meeting_room_request(&mri, &email))
+                .await;
+            if let Some(Err(e)) = meeting_room {
                 tracing::warn!("joined in the room: {}", short_error(&e));
             }
         });
@@ -12480,6 +12479,7 @@ impl qobject::CallBackend {
         let rename_seq = them.and_then(|p| p.rename_seq).unwrap_or(1);
         let meeting_bits = calling::call_attendee_restrictions();
         let qt = self.qt_thread();
+        let pressed = Pressed::now(&self.rust().call_ids);
         let qt_late = qt.clone();
         let generation = call_generation();
         runtime().spawn(async move {
@@ -12487,13 +12487,16 @@ impl qobject::CallBackend {
             // lowered hand) in the call's queue.
             let mut muted = Vec::new();
             let result = match action.as_str() {
-                "mute" => outgoing_request(|c| c.mute_participant_request(&id))
+                "mute" => pressed
+                    .request(|c| c.mute_participant_request(&id))
                     .await
                     .map(|r| r.map(|m| muted = m)),
-                "spotlight" => outgoing_op(|c| c.spotlight_op(&id, None)).await,
-                "unspotlight" => outgoing_op(|c| c.spotlight_op(&id, Some(&state))).await,
+                "spotlight" => pressed.op(|c| c.spotlight_op(&id, None)).await,
+                "unspotlight" => pressed.op(|c| c.spotlight_op(&id, Some(&state))).await,
                 "lowerHand" if !state.is_empty() => {
-                    outgoing_op(|c| c.remove_state_op(&state, "Lower hand")).await
+                    pressed
+                        .op(|c| c.remove_state_op(&state, "Lower hand"))
+                        .await
                 }
                 // Teams' Disable mic / Allow mic / Disable camera / Allow
                 // camera on an attendee (its RestrictAudio …).
@@ -12501,15 +12504,16 @@ impl qobject::CallBackend {
                     let video = action.ends_with("Video");
                     let restrict = action.starts_with("restrict");
                     let meeting = meeting_bits & if video { 2 } else { 1 } != 0;
-                    outgoing_op(|c| {
-                        c.attendee_restriction_op(&id, video, restrict, meeting, &restrictions)
-                    })
-                    .await
+                    pressed
+                        .op(|c| {
+                            c.attendee_restriction_op(&id, video, restrict, meeting, &restrictions)
+                        })
+                        .await
                 }
                 "attendee" | "presenter" => {
-                    outgoing_request(|c| c.set_role_request(&id, &action)).await
+                    pressed.request(|c| c.set_role_request(&id, &action)).await
                 }
-                "remove" => outgoing_request(|c| c.remove_request(&id, &name)).await,
+                "remove" => pressed.request(|c| c.remove_request(&id, &name)).await,
                 // Edit display name (ourselves): the name for this meeting.
                 "rename" => {
                     // Its result comes to the status callback; none in
@@ -12531,7 +12535,9 @@ impl qobject::CallBackend {
                             });
                         }
                     });
-                    let sent = outgoing_request(|c| c.rename_request(&name, rename_seq, &op)).await;
+                    let sent = pressed
+                        .request(|c| c.rename_request(&name, rename_seq, &op))
+                        .await;
                     // Not sent (no call) or refused: nothing to wait for.
                     if !matches!(sent, Some(Ok(()))) {
                         take_pending_rename(&op);
@@ -12549,7 +12555,7 @@ impl qobject::CallBackend {
                             this.invite_ended(&gone)
                         }
                     });
-                    cancel_invite(&id, &name).await
+                    cancel_invite(&pressed, &id, &name).await
                 }
                 _ => Some(Ok(())),
             };
@@ -12621,6 +12627,7 @@ impl qobject::CallBackend {
 
     pub fn send_live(self: Pin<&mut Self>, sources: &QString) {
         let qt = self.qt_thread();
+        let pressed = Pressed::now(&self.rust().call_ids);
         let sources: Vec<teams_cli::calling::live_event::LayoutSource> =
             serde_json::from_str::<serde_json::Value>(&sources.to_string())
                 .ok()
@@ -12651,35 +12658,24 @@ impl qobject::CallBackend {
                         failed: &'static str,
                         e: teams_cli::calling::live_event::LiveEvent| {
                 let text = event_json(&e, busy, failed);
-                let _ =
-                    qt.queue(move |_| calling::set_call_event_json(QString::from(text.as_str())));
+                let pressed = pressed.clone();
+                let _ = qt.queue(move |this| {
+                    if pressed.is_windows(&this.rust().call_ids) {
+                        calling::set_call_event_json(QString::from(text.as_str()))
+                    }
+                });
             };
-            let e = {
-                let slot = call_slot().lock().await;
-                let Some(call) = slot.outgoing.as_ref() else {
-                    return;
-                };
-                call.event()
+            let Some(e) = pressed.event().await else {
+                return;
             };
             show("sendingLive", "", e);
-            let mut asked = String::new();
-            let Some(r) = outgoing_op(|call| {
-                asked = call.call_id().to_string();
-                call.set_meeting_layout_op(&sources)
-            })
-            .await
+            let Some(r) = pressed
+                .op(|call| call.set_meeting_layout_op(&sources))
+                .await
             else {
                 return;
             };
-            // Shown for the meeting it was sent in only.
-            let Some(e) = call_slot()
-                .lock()
-                .await
-                .outgoing
-                .as_ref()
-                .filter(|c| c.call_id() == asked)
-                .map(|c| c.event())
-            else {
+            let Some(e) = pressed.event().await else {
                 return;
             };
             match r {
@@ -12699,15 +12695,9 @@ impl qobject::CallBackend {
     /// "start" / "end" in `failed` when it didn't work.
     pub fn restart_event(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
+        let pressed = Pressed::now(&self.rust().call_ids);
         runtime().spawn(async move {
-            let r = queued_op(
-                |s| s.outgoing.as_mut(),
-                OutgoingCall::queue,
-                outgoing_by_queue,
-                |call: &mut OutgoingCall| Some(call.restart_event_op()),
-            )
-            .await;
-            match r {
+            match pressed.op(|call| call.restart_event_op()).await {
                 Some(Ok(())) => tracing::info!("event: restarting"),
                 Some(Err(e)) => {
                     tracing::warn!("event restart: {}", short_error(&e));
@@ -12721,35 +12711,34 @@ impl qobject::CallBackend {
 
     pub fn set_event_live(self: Pin<&mut Self>, live: bool) {
         let qt = self.qt_thread();
+        let pressed = Pressed::now(&self.rust().call_ids);
         runtime().spawn(async move {
             let show = |busy: &'static str,
                         failed: &'static str,
                         e: teams_cli::calling::live_event::LiveEvent| {
                 let text = event_json(&e, busy, failed);
-                let _ =
-                    qt.queue(move |_| calling::set_call_event_json(QString::from(text.as_str())));
+                let pressed = pressed.clone();
+                let _ = qt.queue(move |this| {
+                    if pressed.is_windows(&this.rust().call_ids) {
+                        calling::set_call_event_json(QString::from(text.as_str()))
+                    }
+                });
             };
-            // The meeting it's done in: the later steps (after the
-            // curtain's seconds) go to it, or nowhere.
-            let mut asked = String::new();
+            // (The later steps too, after the curtain's seconds, go to the
+            // meeting it was pressed in, or nowhere.)
             let mut event = None;
-            let curtain = queued_op(
-                |s| s.outgoing.as_mut(),
-                OutgoingCall::queue,
-                outgoing_by_queue,
-                |call: &mut OutgoingCall| {
+            let curtain = pressed
+                .op(|call| {
                     let e = call.event();
                     // Teams: no-op once live, ended or already changing.
                     if !e.staging || (live && e.phase != "staging") || (!live && e.phase != "live")
                     {
-                        return None;
+                        return Op::fail(anyhow::anyhow!("The event isn't at that step"));
                     }
                     event = Some(e);
-                    asked = call.call_id().to_string();
-                    Some(call.publish_curtain_op(live))
-                },
-            )
-            .await;
+                    call.publish_curtain_op(live)
+                })
+                .await;
             let (Some(curtain), Some(event)) = (curtain, event) else {
                 return;
             };
@@ -12765,24 +12754,15 @@ impl qobject::CallBackend {
                 teams_cli::calling::live_event::CURTAIN_SECONDS,
             ))
             .await;
-            let Some(r) = outgoing_op_in(&asked, |call| call.update_live_state_op(live)).await
-            else {
+            let Some(r) = pressed.op(|call| call.update_live_state_op(live)).await else {
                 return;
             };
             if let Some(id) = curtain.as_deref()
-                && let Some(Err(e)) =
-                    outgoing_op_in(&asked, |call| call.remove_own_state_op(id)).await
+                && let Some(Err(e)) = pressed.op(|call| call.remove_own_state_op(id)).await
             {
                 tracing::warn!("event curtain removal: {}", short_error(&e));
             }
-            let Some(e) = call_slot()
-                .lock()
-                .await
-                .outgoing
-                .as_ref()
-                .filter(|c| c.call_id() == asked)
-                .map(|c| c.event())
-            else {
+            let Some(e) = pressed.event().await else {
                 return;
             };
             match (r, e) {
@@ -12800,11 +12780,15 @@ impl qobject::CallBackend {
 
     pub fn set_attendee_restrictions(self: Pin<&mut Self>, bits: i32) {
         let qt = self.qt_thread();
+        let pressed = Pressed::now(&self.rust().call_ids);
         runtime().spawn(async move {
-            let Some(result) = outgoing_op(|call| {
-                call.update_meeting_settings_op(serde_json::json!({ "attendeeRestrictions": bits }))
-            })
-            .await
+            let Some(result) = pressed
+                .op(|call| {
+                    call.update_meeting_settings_op(
+                        serde_json::json!({ "attendeeRestrictions": bits }),
+                    )
+                })
+                .await
             else {
                 return;
             };
@@ -12898,9 +12882,11 @@ impl qobject::CallBackend {
                 agenda::with_sections(&seen, next.clone())
             };
             tracing::info!(action, topics = next.len(), "agenda: publishing an edit");
+            let pressed = Pressed::now(&self.rust().call_ids);
             runtime().spawn(async move {
-                if let Some(Err(e)) =
-                    outgoing_request(|call| call.publish_agenda_request(&timer)).await
+                if let Some(Err(e)) = pressed
+                    .request(|call| call.publish_agenda_request(&timer))
+                    .await
                 {
                     tracing::warn!("agenda: {}", short_error(&e));
                 }

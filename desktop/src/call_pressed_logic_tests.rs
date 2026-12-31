@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
-//! Which call a press of Leave or End meeting is for
-//! (call_pressed_logic.rs): the one shown at the press, whatever the slot
-//! holds by the press's turn.
+//! Which call a press of Leave or End meeting, or what the window asks of
+//! its meeting, is for (call_pressed_logic.rs): the one shown at the press,
+//! whatever the slot holds by the press's turn.
 
 use super::*;
 use call_waiting::{Held, restore_in_slot};
@@ -345,4 +345,175 @@ fn the_call_is_noted_at_the_press() {
             "this.restore_held_call(ui);",
         ],
     );
+}
+
+/// What the window asks of its meeting for everyone or about someone, sent
+/// with the press's own way: [the link asked, was it sent].
+async fn ask_everything(press: &Pressed) -> [bool; 5] {
+    [
+        press.request(|c| c.mute_all_request()).await.is_some(),
+        press
+            .op(|c| c.update_meeting_settings_op(json!({ "lockMeeting": true })))
+            .await
+            .is_some(),
+        press.request(|c| c.admit_all_request()).await.is_some(),
+        press
+            .request(|c| c.admit_request("8:orgid:bea", "Bea", false))
+            .await
+            .is_some(),
+        press
+            .request(|c| c.remove_request("8:orgid:cid", "Cid"))
+            .await
+            .is_some(),
+    ]
+}
+
+const ASKED: [&str; 5] = [
+    "mute",
+    "updateMeetingSettings",
+    "admitAll",
+    "admit",
+    "removeParticipant",
+];
+
+/// The requests to `link`, and no other whose name begins as it does.
+fn sent_to(server: &MockServer, link: &str) -> Vec<teams_cli::test_support::Request> {
+    let url = test_call::l(link);
+    let mut all = server.requests_to(&url);
+    all.retain(|r| r.url.trim_end_matches('/') == url.trim_end_matches('/'));
+    all
+}
+
+/// Mute all, Lock, Admit all, Admit and Remove go to the meeting they were
+/// pressed in while it's shown or on hold, each once; once it ended or was
+/// left, to nobody: not to a meeting that was on hold and is back, nor to the
+/// same one joined again.
+#[test]
+fn what_the_window_asks_of_a_meeting_goes_to_no_other() {
+    let _serial = CALL_SLOT_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build();
+    runtime.unwrap().block_on(async {
+        let server = MockServer::start();
+        server.sign_in_with(teams_cli::test_support::signed_in_config());
+        for link in ASKED {
+            for method in ["POST", "PUT"] {
+                server.json(method, &test_call::l(link), 200, json!({}));
+            }
+        }
+        let count = |server: &MockServer| ASKED.map(|link| sent_to(server, link).len());
+        let chains = |server: &MockServer| -> Vec<_> {
+            let all = server.requests();
+            let chain = |r: &teams_cli::test_support::Request| {
+                r.header("x-microsoft-skype-chain-id").map(str::to_string)
+            };
+            all.iter().filter_map(chain).collect()
+        };
+
+        // Shown.
+        let slot = over(vec![(None, Some(test_call::other_call()))]);
+        let press = pressed(&slot);
+        *call_slot().lock().await = slot;
+        assert_eq!(ask_everything(&press).await, [true; 5]);
+        assert_eq!(count(&server), [1; 5]);
+
+        // On hold for another meeting.
+        {
+            let mut slot = call_slot().lock().await;
+            Held::hold_shown_for_tests(&mut slot);
+            slot.outgoing = Some(test_call::other_call());
+        }
+        assert_eq!(ask_everything(&press).await, [true; 5]);
+        assert_eq!(count(&server), [2; 5]);
+        assert!(chains(&server).iter().all(|c| c == test_call::CALL_ID));
+
+        // Admit and Remove name the one person they were pressed for, so
+        // even a late one could let nobody else in. Admit all names nobody:
+        // it's for whoever waits in the lobby it reaches.
+        for (link, who) in [
+            ("admit", "8:orgid:bea"),
+            ("removeParticipant", "8:orgid:cid"),
+        ] {
+            for r in sent_to(&server, link) {
+                let to = &r.json()["participants"]["to"];
+                assert_eq!(to.as_array().map(Vec::len), Some(1), "{to}");
+                assert_eq!(to[0]["id"], who);
+            }
+        }
+        for r in sent_to(&server, "admitAll") {
+            assert!(r.json()["participants"]["to"].is_null());
+        }
+
+        // The main meeting, on hold while we're in one of its rooms.
+        *call_slot().lock().await = CallSlot {
+            outgoing: Some(test_call::call()),
+            ..Default::default()
+        };
+        let press = pressed(&*call_slot().lock().await);
+        {
+            let mut slot = call_slot().lock().await;
+            let main = slot.outgoing.take().unwrap();
+            slot.held_main = Some((main, QString::default(), QString::default()));
+            slot.outgoing = Some(test_call::other_call());
+        }
+        assert_eq!(ask_everything(&press).await, [true; 5]);
+        assert_eq!(count(&server), [3; 5]);
+        assert!(chains(&server).iter().all(|c| c == test_call::CALL_ID));
+
+        // Over: the one held behind it is back.
+        let mut slot = over(vec![(None, Some(test_call::other_call()))]);
+        let press = pressed(&slot);
+        ends_by_itself(&mut slot);
+        *call_slot().lock().await = slot;
+        assert_eq!(ask_everything(&press).await, [false; 5]);
+        // Left, and joined again.
+        *call_slot().lock().await = in_meeting();
+        assert_eq!(ask_everything(&press).await, [false; 5]);
+        assert_eq!(count(&server), [3; 5], "another meeting was asked");
+        *call_slot().lock().await = CallSlot::default();
+    });
+}
+
+/// What the window asks of its meeting is tied to the call shown at the
+/// press, in the window's code too: noted on the Qt thread before anything
+/// is waited for, and nothing asked of whatever call is shown later.
+#[test]
+fn the_windows_requests_are_noted_at_the_press() {
+    let calling = include_str!("backend_calling.rs");
+    let body = |name: &str| {
+        let from = format!("    pub fn {name}(");
+        let at = calling.find(&from).unwrap_or_else(|| panic!("{name}"));
+        &calling[at..at + calling[at..].find("\n    }\n").unwrap()]
+    };
+    for name in [
+        "recorder_command",
+        "set_captions",
+        "set_captions_language",
+        "interpreter_action",
+        "mute_all",
+        "meeting_action",
+        "set_attendee_restrictions",
+        "participant_action",
+        "admit_from_lobby",
+        "deny_from_lobby",
+        "admit_all_from_lobby",
+        "set_event_live",
+        "restart_event",
+        "send_live",
+        "agenda_edit",
+        "add_room_to_meeting",
+        "call_me_back",
+    ] {
+        let press = body(name);
+        let noted = press.find("Pressed::now(&self.rust().call_ids)");
+        let waits = press.find("runtime().spawn(").expect("sent off the window");
+        assert!(noted.is_some_and(|at| at < waits), "{name}: noted too late");
+    }
+    // Two are about ourselves only: the transcript's history, shown in the
+    // meeting it's from, and our sign language state.
+    for any in ["outgoing_request(", "outgoing_op("] {
+        let bare = calling.matches(&format!(" {any}")).count();
+        assert_eq!(bare, 1, "{any}: goes to whatever call is shown");
+    }
 }
