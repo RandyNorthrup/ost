@@ -1,11 +1,11 @@
 ---
 id: TASK-1288
 title: A click on a button in a dialog or menu also clicks what lies under it
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-27T06:08:00Z'
-updated_date: '2026-12-27T19:45:00Z'
+updated_date: '2026-12-31T14:53:00Z'
 labels:
   - bug
   - qml
@@ -38,5 +38,17 @@ Tests on Qt 6.11.2 and 6.10.2: tst_popup_press.qml (116), tst_popup_press_app.qm
 #5: v0.6.9 has it. With its own FluentSurface the matrix is red for clicks and for drags, on both Qt versions; the app's popups are red in 38 of the first 40, the run ended there.
 Drills in the cloud at 4c02a1ef1: 18 of 18 red, 16 with the text written down before; 1 and 4 were red in the tests meant, my text named them wrongly. Desktop Rust 1286 passed there.
 Rehearsal in a headless KWin with mock services (78a9001fb against 04d137004): a dialog's button over a template card opened the card before, not now; a drag from a chat menu's row took the chat beneath along before, not now; the window, the chat list's edge and a chat drag right after a dialog closes on both. First frame 817 and 811 ms, memory 371.6 and 373.5 MB, two starts each.
-Open: the same in the app with a real account, in a nested KWin session (2026-12-28); a real touch screen.
+With a real test account on 2026-12-28, in a nested KWin session with its own pointer (not a real desktop), this change (0ab09c4ee1) beside its base (423e42fc70), 306 chats:
+- A dialog's button over a template card: the base opened the card beneath, this change doesn't.
+- The window by its title bar and a chat in the list, each dragged right after a dialog closed: they move on both. Settings > Files, a switch pressed twice: right on both.
+- The chat list's edge, dragged right after a dialog closed: it didn't move on either build, so it says nothing about this change. In the rehearsal with mock services it moved on both. Why it didn't here isn't known.
+- A drag from a chat menu's row: not shown. The menu lay over no other chat; only the rehearsal has it.
+- Ten starts each: first frame 861 ms (base 858), memory 345.1 MB (base 345.0), medians.
+NOT RUN: a real touch screen, a real desktop.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A press in a popup stays in the popup it was made in: a click, double click, touch or drag in a dialog, menu or flyout no longer reaches what lies under it. PopupShield.qml keeps the press; it sits in FluentSurface (as a popup's background), PopupStart, and look-alikes of Qt's own menu, choice list and tip. AppDrag.qml stands in for every DragHandler and leaves a press alone that began in a popup above it. The keyboard lint refuses a popup without the shield and a bare DragHandler, without a baseline. The matrix of presses, the app's own popups and the app's drags are tests on both Qt versions; a look with a real account showed the click on a dialog's button that opened the card beneath before and doesn't now.
+<!-- SECTION:FINAL_SUMMARY:END -->
