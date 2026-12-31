@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-17T02:42:00Z'
-updated_date: '2026-12-31T01:18:00Z'
+updated_date: '2026-12-31T22:55:00Z'
 labels:
   - qml
   - lint
@@ -116,4 +116,12 @@ Built so far (#1285): round k (2026-12-28): four files, 41 findings, all out of 
 - Fixed with it: in a big chat Find's From list ran off the window; a menu destroyed while it was open logged errors.
 - 53 test files pass on Qt 6.10 and 6.11.
 - Not read in Teams yet: the order of the stops here. Not tried by hand in the running app. #7 stays open for it.
+
+Built so far (#1673): round h (2026-12-31): the Store and the pages around apps, seven files, 53 findings, all out of the baseline (1386 to 1333): StoreView, ManageAppsView, TeamAppsView, AppPermissionsDialog, AgentStore, PlaylistPicker, ConfirmDialog. Each page has a test file tst_…_keys.qml.
+- Cards in rows are one Tab stop, the arrow keys move along them, up and down by a row (CardGrid.qml, card_grid.mjs).
+- An app's details take the keyboard along: a page opened with it starts on its Back, and Back returns to the button it was opened from.
+- A confirmation dialog: Tab reaches Cancel, the button that does it and a check box; an Enter typed as it comes up answers nothing. Orca reads its question, no other screen reader was tried.
+- Outlines are shown on a row under the mouse as well, and in High contrast.
+- Checks: all 395 QML test files on Qt 6.10.2, 143 Node test files, the 19 QML files concerned on 6.11.2, qmllint with nothing above the baseline, CI and Coverage green at 2256085efc.
+- Not done: the pages by hand in the running app; Teams' own order of the stops on these pages hasn't been read. #7 stays open for that and for the rest of the baseline.
 <!-- SECTION:NOTES:END -->
