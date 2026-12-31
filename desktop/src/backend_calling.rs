@@ -3737,6 +3737,8 @@ impl qobject::CallBackend {
             // Its answer is out: another device taking it first now ends
             // our window on "Call was answered by …".
             slot.answering = Some(call.call_id().unwrap_or_default());
+            let asks = call.asks().clone();
+            slot.answering_asks = Some((call.callback_tag(), asks.clone(), mute.clone()));
             slot.answer_lost = false;
             drop(slot);
             // The meeting's roster from the attach (a room invited into a
@@ -3765,7 +3767,7 @@ impl qobject::CallBackend {
                 }
                 result => result,
             };
-            match result {
+            let answered = match result {
                 Ok(mut active) => {
                     let has_audio = active.audio_on();
                     let can_video = active.can_send_video();
@@ -3779,53 +3781,83 @@ impl qobject::CallBackend {
                     // consent change is either before it, kept and taken
                     // here, or after it, on the stored call; the window
                     // hears them in that order).
-                    let (camera, described) = {
+                    let stored = {
                         let mut slot = call_slot().lock().await;
-                        slot.answering = None;
-                        // Consent changes that came while it was answered,
-                        // before there was a call to take them.
-                        adopt_early_consent(&mut slot, &mut active);
-                        // Our agreement needed (the attach's consent, or
-                        // one since): the call answered muted stays so and
-                        // the camera stays off until we agree.
-                        let consent_needed = active.recording_consent_required();
-                        // Accept with video: the camera starts on.
-                        let camera = with_video
-                            && can_video
-                            && !consent_needed
-                            && LOCKS.may_start(asked)
-                            && match active.set_camera(true, camera_device()) {
-                                Ok(()) => true,
-                                Err(e) => {
-                                    tracing::info!("camera: {}", short_error(&e));
-                                    false
-                                }
-                            };
-                        // The window shows the call's mute as it is now (a
-                        // click while it connected counts). (Answered with
-                        // its own mute, shut: it stays so whatever a click
-                        // meanwhile said, until we agree.)
-                        let shown = if consent_needed {
-                            mute.store(true, Ordering::SeqCst);
-                            active.set_muted(true);
-                            true
+                        // A question its meeting put while it was answered:
+                        // the call is left, not taken on.
+                        if asks.any() {
+                            Err((active, teams_cli::calling::incoming::AsksFirst::refusal()))
                         } else {
-                            settle_start(&mute, active.mute_flag().as_ref(), |m| {
-                                active.set_muted(m)
-                            })
-                        };
-                        show_started_mute(&qt, shown);
-                        window_shows_audio(active.audio_on());
-                        // Its recording consent as the call has it now,
-                        // queued before any later event's: the notice never
-                        // says we agree by attending while it asks.
-                        let consent = active.recording_consent();
-                        let _ =
-                            qt.queue(move |mut this| this.as_mut().show_recording_consent(consent));
-                        let described = active.media_descriptions_request();
-                        slot.active = Some(active);
-                        (camera, described)
+                            slot.answering = None;
+                            // Consent changes that came while it was answered,
+                            // before there was a call to take them.
+                            adopt_early_consent(&mut slot, &mut active);
+                            // Our agreement needed (the attach's consent, or
+                            // one since): the call answered muted stays so and
+                            // the camera stays off until we agree.
+                            let consent_needed = active.recording_consent_required();
+                            // Accept with video: the camera starts on.
+                            let camera = with_video
+                                && can_video
+                                && !consent_needed
+                                && LOCKS.may_start(asked)
+                                && match active.set_camera(true, camera_device()) {
+                                    Ok(()) => true,
+                                    Err(e) => {
+                                        tracing::info!("camera: {}", short_error(&e));
+                                        false
+                                    }
+                                };
+                            // The window shows the call's mute as it is now (a
+                            // click while it connected counts). (Answered with
+                            // its own mute, shut: it stays so whatever a click
+                            // meanwhile said, until we agree.)
+                            let shown = if consent_needed {
+                                mute.store(true, Ordering::SeqCst);
+                                active.set_muted(true);
+                                true
+                            } else {
+                                settle_start(&mute, active.mute_flag().as_ref(), |m| {
+                                    active.set_muted(m)
+                                })
+                            };
+                            show_started_mute(&qt, shown);
+                            window_shows_audio(active.audio_on());
+                            // Its recording consent as the call has it now,
+                            // queued before any later event's: the notice never
+                            // says we agree by attending while it asks.
+                            let consent = active.recording_consent();
+                            let _ = qt.queue(move |mut this| {
+                                this.as_mut().show_recording_consent(consent)
+                            });
+                            let described = active.media_descriptions_request();
+                            slot.active = Some(active);
+                            Ok((camera, described))
+                        }
                     };
+                    match stored {
+                        Ok(stored) => {
+                            let can = (has_audio, can_video, can_dtmf, can_share);
+                            Ok((can, (e2ee, e2ee_numbers), queue, stored))
+                        }
+                        // (Its hang-up is a request: the lock is let go.)
+                        Err((active, asked)) => {
+                            tracing::info!(
+                                "the meeting asked while it was answered; hanging it up"
+                            );
+                            if let Err(e) = active.leave().await {
+                                tracing::warn!("hang up failed: {}", short_error(&e));
+                            }
+                            Err(asked)
+                        }
+                    }
+                }
+                Err(e) => Err(e),
+            };
+            match answered {
+                Ok((can, (e2ee, e2ee_numbers), queue, stored)) => {
+                    let (has_audio, can_video, can_dtmf, can_share) = can;
+                    let (camera, described) = stored;
                     tracing::info!(
                         has_audio,
                         can_video,

@@ -2356,7 +2356,7 @@ mod tests {
         // call's state then (an event after it queues after it).
         let calling = include_str!("backend_calling.rs");
         let answer = &calling[calling.find("    pub(super) fn answer_rung(").unwrap()..];
-        let block = &answer[answer.find("let (camera, described) = {").unwrap()..];
+        let block = &answer[answer.find("let stored = {").unwrap()..];
         let block = &block[..block.find("\n                    };\n").unwrap()];
         let at = |s: &str| {
             block
@@ -2376,8 +2376,7 @@ mod tests {
             "the window is told after the lock"
         );
         assert!(
-            !answer[..answer.find("let (camera, described) = {").unwrap()]
-                .contains("set_camera(true"),
+            !answer[..answer.find("let stored = {").unwrap()].contains("set_camera(true"),
             "the camera starts before the consent is decided"
         );
         // And an event's change is queued while the slot is still held.

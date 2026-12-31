@@ -243,6 +243,9 @@ pub struct CallNotification {
     /// a join's response has them.
     #[serde(skip)]
     pub conversation: Option<serde_json::Value>,
+    /// The meeting asks something before it lets us in ([`incoming::AsksFirst`]).
+    #[serde(skip)]
+    pub asks_first: bool,
 }
 
 /// Simple call lifecycle state.

@@ -38,6 +38,39 @@ pub struct IncomingCall {
     /// a queue's call, private line, spam, topic), from the push and,
     /// once attached, the full invitation.
     context: super::call_toast::ToastContext,
+    /// Its meeting's question before anyone joins, from the updates that
+    /// come while it rings or is being answered.
+    asks: AsksFirst,
+}
+
+/// Whether the meeting an invitation calls us into asks for something before
+/// it lets anyone in (its pre-meeting consent, a CAPTCHA): only the pre-join
+/// can ask it, so such an invitation isn't answered. Shared by an invitation
+/// and the answer that is on its way.
+#[derive(Debug, Clone, Default)]
+pub struct AsksFirst(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl AsksFirst {
+    /// Note what the meeting's update `v` asks of `me`; whether it does.
+    /// Once asked, it's asked.
+    pub fn note(&self, v: &serde_json::Value, me: &str) -> bool {
+        let asks = super::join_checks::join_checks(v, me).any();
+        if asks {
+            self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        asks
+    }
+
+    pub fn any(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// The answer that is not given.
+    pub fn refusal() -> anyhow::Error {
+        anyhow::anyhow!(
+            "This meeting asks for something before you join. Open its Join page to join it"
+        )
+    }
 }
 
 /// A ringing call's group chat, when it is a group call.
@@ -79,6 +112,7 @@ impl IncomingCall {
                 attached: None,
                 group_thread,
                 context,
+                asks: Default::default(),
             });
         }
         let notification = super::parse_call_notification(json)?;
@@ -95,7 +129,13 @@ impl IncomingCall {
             attached: None,
             group_thread: group_thread_of(&v),
             context: super::call_toast::ToastContext::from_push(&v),
+            asks: Default::default(),
         })
+    }
+
+    /// Where its meeting's question before anyone joins is noted.
+    pub fn asks(&self) -> &AsksFirst {
+        &self.asks
     }
 
     /// The group chat whose group call this is (Teams' group calls ring
@@ -1353,6 +1393,16 @@ async fn attach(
     {
         links.end = str_at(forked, "/callNotification/links/reject");
     }
+    // What the meeting asks before it lets us in, whichever part of the
+    // reply says so.
+    let mut parts = reply
+        .get("additionalActionResponses")
+        .and_then(|a| a.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r.get("output"))
+        .chain([&reply]);
+    notification.asks_first = parts.any(|p| super::join_checks::join_checks(p, &me.id).any());
     // The conversation join's answer describes the meeting (its type and
     // schedule), as a join's does.
     notification.meeting_details = find_key(&reply, "meetingDetails")
@@ -2888,12 +2938,22 @@ pub async fn answer_unless_left(
         Some(v) => local_participant(Some(v), endpoint)?,
         None => local_participant_for(None, call.call_id().as_deref(), endpoint)?,
     });
+    let ringing = call.clone();
     let notification = match (call.notification, call.attached, &call.forked, &me) {
         (Some(n), _, _, _) => n,
         (None, Some(n), _, _) => n,
         (None, None, Some(v), Some(me)) => attach(http, skype_token, v, me).await?,
         _ => anyhow::bail!("Not a call invitation"),
     };
+    // Its meeting asks something before anyone joins: nobody has answered
+    // that, so the invitation is declined and none of our media starts.
+    if notification.asks_first || ringing.asks.any() {
+        tracing::info!("the meeting asks something before anyone joins: not answered");
+        if let Err(e) = decline(http, skype_token, &ringing).await {
+            tracing::warn!("the invitation wasn't declined: {e:#}");
+        }
+        return Err(AsksFirst::refusal());
+    }
     // A meeting that needs our agreement to its recording now (one already
     // runs): answered with the mic muted and no camera, before any media
     // starts, until we agree (TASK-1200; Teams stops our audio and video

@@ -1698,6 +1698,13 @@ struct CallSlot {
     /// by <name>" (raced on testpc2 2026-12-12: Teams desktop's accept
     /// lost to OST's, and OST's answer got a 412 when Teams' won).
     answering: Option<String>,
+    /// That call's callback tag, where its meeting's question before anyone
+    /// joins is noted, and the mute its media starts with.
+    answering_asks: Option<(
+        Option<String>,
+        teams_cli::calling::incoming::AsksFirst,
+        std::sync::Arc<std::sync::atomic::AtomicBool>,
+    )>,
     /// That loss's end came: the answer's failure (its 412) is the loss's,
     /// not an error to show.
     answer_lost: bool,
@@ -5104,6 +5111,41 @@ fn names_consent(json: &str) -> bool {
         || json.contains("onsentToRecording")
 }
 
+/// A meeting asks us (`me`) something before anyone joins (its pre-meeting
+/// consent, a CAPTCHA), said while its invitation rings, waits beside a
+/// call, or is being answered: noted on the one whose callback tag the event
+/// carries. Asked while our answer is out, the mic is shut at once, and the
+/// call is left as it would be stored. Whether it asks.
+fn meeting_asks_first(slot: &CallSlot, json: &str, me: impl FnOnce() -> String) -> bool {
+    if !json.contains("enforceConsentToJoin") && !json.contains("enableCaptcha") {
+        return false;
+    }
+    let (Some(tag), Ok(v)) = (
+        event_call_tag(json),
+        serde_json::from_str::<serde_json::Value>(json),
+    ) else {
+        return false;
+    };
+    let own = |t: Option<&str>| t.is_some_and(|t| t.eq_ignore_ascii_case(&tag));
+    if let Some(call) = [slot.ringing.as_ref(), slot.waiting.as_ref()]
+        .into_iter()
+        .flatten()
+        .find(|c| own(c.callback_tag().as_deref()))
+    {
+        return call.asks().note(&v, &me());
+    }
+    match &slot.answering_asks {
+        Some((t, asks, mute)) if slot.answering.is_some() && own(t.as_deref()) => {
+            let asked = asks.note(&v, &me());
+            if asked {
+                mute.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            asked
+        }
+        _ => false,
+    }
+}
+
 /// A recording consent change of a call of ours that isn't the one shown,
 /// taken by that call where it is (TASK-1321): the main meeting on hold for
 /// a breakout room or waiting in its lobby, the meeting a move is leaving
@@ -6797,6 +6839,90 @@ mod answering_tests {
         // An answer to an invitation with no call id takes any end.
         slot.answering = Some(String::new());
         assert!(slot.ends_answering(Some("c2")));
+    }
+
+    /// A meeting's question before anyone joins reaches its invitation while
+    /// it rings, waits and is being answered (the mic shut then), another's
+    /// doesn't, and a stored call isn't touched by it.
+    #[test]
+    fn a_meetings_question_reaches_its_own_invitation() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let invite = |id: &str| {
+            IncomingCall::parse(&format!(
+                r#"{{"callNotification":{{"links":{{"attach":"https://x"}}}},"debugContent":{{"callId":"{id}"}}}}"#
+            ))
+            .unwrap()
+        };
+        let asks = |call: &IncomingCall, own: serde_json::Value| {
+            serde_json::json!({
+                "callAgentPath": "conversation/conversationUpdate/",
+                "callTag": call.callback_tag(),
+                "body": { "selfParticipant": own },
+            })
+            .to_string()
+        };
+        let consent = serde_json::json!({ "enforceConsentToJoin": true });
+        let me = || "8:orgid:me".to_string();
+        let (rings, waits, answered) = (invite("c1"), invite("c2"), invite("c3"));
+        let mute = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut slot = CallSlot {
+            ringing: Some(rings.clone()),
+            waiting: Some(waits.clone()),
+            answering: Some("c3".into()),
+            answering_asks: Some((
+                answered.callback_tag(),
+                answered.asks().clone(),
+                mute.clone(),
+            )),
+            ..Default::default()
+        };
+        assert!(!meeting_asks_first(
+            &slot,
+            &asks(&invite("c4"), consent.clone()),
+            me
+        ));
+        let no = serde_json::json!({ "enforceConsentToJoin": false });
+        assert!(!meeting_asks_first(&slot, &asks(&answered, no), me));
+        assert!(!rings.asks().any() && !waits.asks().any() && !answered.asks().any());
+        assert!(!mute.load(SeqCst));
+        for call in [&rings, &waits] {
+            assert!(meeting_asks_first(&slot, &asks(call, consent.clone()), me));
+            assert!(call.asks().any());
+        }
+        assert!(!answered.asks().any() && !mute.load(SeqCst));
+        assert!(meeting_asks_first(
+            &slot,
+            &asks(&answered, consent.clone()),
+            me
+        ));
+        assert!(answered.asks().any() && mute.load(SeqCst));
+        // Stored: its mic is no longer ours to shut here.
+        mute.store(false, SeqCst);
+        slot.answering = None;
+        assert!(!meeting_asks_first(&slot, &asks(&answered, consent), me));
+        assert!(!mute.load(SeqCst));
+
+        // The answer names itself before the lock is let go, and is looked
+        // at again under the lock it is stored under.
+        let src = include_str!("backend_calling.rs");
+        let answer = &src[src.find("    pub(super) fn answer_rung(").unwrap()..];
+        let at = |s: &str| {
+            answer
+                .find(s)
+                .unwrap_or_else(|| panic!("not in answer_rung: {s}"))
+        };
+        let named = at("slot.answering_asks = Some((");
+        assert!(at("slot.answering = Some(") < named && named < at("drop(slot);"));
+        // (No drop of the slot in between: the block's end lets go of it.)
+        let looked = at("if asks.any() {");
+        let block = answer[..looked].rfind("let stored = {").unwrap();
+        let lock = answer[..looked].rfind("let mut slot = call_slot().lock().await;");
+        assert!(named < block && block < lock.unwrap());
+        let taken = at("slot.answering = None;");
+        assert!(looked < taken && taken < at("slot.active = Some(active);"));
+        let left = answer.find("match stored {").unwrap();
+        assert!(answer[left..].contains("Err((active, asked)) => {"));
+        assert!(!answer[block..left].contains("active.leave()"));
     }
 }
 
@@ -12861,6 +12987,17 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // consult, one we moved out of, the preheat, the kept or held main
     // meeting, the lobby return) it belongs to.
     let call_tag = event_call_tag(json);
+    // What a meeting that rings or is being answered asks before anyone
+    // joins, before the handlers below end at their own.
+    let me = || {
+        teams_cli::config::Config::load()
+            .ok()
+            .and_then(|c| c.self_mri())
+            .unwrap_or_default()
+    };
+    if meeting_asks_first(&*call_slot().lock().await, json, me) {
+        tracing::info!("the meeting that calls us in asks something before anyone joins");
+    }
     // The recording consent of a call that isn't the one shown: its own,
     // before the handlers below, which each end at that call's other news.
     if names_consent(json)

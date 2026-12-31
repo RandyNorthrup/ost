@@ -527,6 +527,7 @@ async fn an_invitation_with_nothing_to_answer_is_refused() {
         attached: None,
         group_thread: None,
         context: Default::default(),
+        asks: Default::default(),
     };
     let e = auth()
         .answer(call.clone(), false, true)
@@ -1604,6 +1605,7 @@ fn invitations_tell_group_calls_meetings_and_tenants() {
         attached: None,
         group_thread: None,
         context: Default::default(),
+        asks: Default::default(),
     };
     assert_eq!(empty.call_id(), None);
     assert_eq!(empty.caller_id(), None);
@@ -2339,6 +2341,81 @@ async fn a_meeting_answered_while_its_recording_asks_consent_starts_muted() {
             .muted
             .load(std::sync::atomic::Ordering::SeqCst)
     );
+}
+
+/// A meeting that asks its pre-meeting consent or a CAPTCHA before anyone
+/// joins isn't answered: the invitation is declined, and neither a media
+/// answer nor an acceptance goes out, whether the attach's answer says so
+/// (for us, in either place it can stand) or an update while it rang.
+#[tokio::test]
+async fn a_meeting_that_asks_before_anyone_joins_is_declined() {
+    let consent = json!({ "enforceConsentToJoin": true });
+    let captcha = json!({ "enableCaptcha": true });
+    let answered = |server: &MockServer| {
+        let sent = |p: &str| server.requests_to(&cc(p)).len();
+        (sent("accept2") + sent("ma2"), sent("reject"))
+    };
+    let own = |checks: &serde_json::Value| json!({ "selfParticipant": checks });
+    let listed = |who: &str| {
+        let mut people = json!({});
+        people[who] = json!({ "enableCaptcha": true });
+        json!({ "roster": { "participants": people } })
+    };
+    let mine = format!("8:orgid:{}", crate::test_support::ME_OID);
+    let _ep = Endpoint::set();
+    // (What the attach says, an update while it rang, is it asked?)
+    for (what, says, update, asks) in [
+        ("consent", own(&consent), None, true),
+        ("a CAPTCHA", own(&captcha), None, true),
+        ("a CAPTCHA in our roster entry", listed(&mine), None, true),
+        ("an update", json!({}), Some(own(&consent)), true),
+        (
+            "somebody else's CAPTCHA",
+            listed("8:orgid:abc"),
+            None,
+            false,
+        ),
+        ("nothing", json!({}), Some(json!({})), false),
+    ] {
+        let server = MockServer::start();
+        server.sign_in();
+        for p in ["accept2", "ma2"] {
+            server.json("POST", &cc(p), 200, json!({}));
+        }
+        server.json("DELETE", &cc("reject"), 200, json!({}));
+        let mut output = json!({ "links": { "updateEndpointMetadata": cc("meta") } });
+        for (k, v) in says.as_object().unwrap() {
+            output[k] = v.clone();
+        }
+        server.json(
+            "POST",
+            &cc("attach"),
+            200,
+            json!({
+                "callInvitation": {
+                    "callModalities": ["Audio"],
+                    "links": { "acceptance": cc("accept2"), "mediaAnswer": cc("ma2") },
+                },
+                "participants": { "from": { "id": "8:orgid:abc" } },
+                "additionalActionResponses": [{ "output": output }],
+            }),
+        );
+        let call = IncomingCall::parse(&forked().to_string()).unwrap();
+        if let Some(u) = update {
+            let noted = call.asks().note(&u, &mine);
+            assert_eq!(noted, asks, "{what}");
+        }
+        let result = auth().answer(call, false, true).await;
+        assert_eq!(server.requests_to(&cc("attach")).len(), 1, "{what}");
+        if asks {
+            let e = result.err().expect(what).to_string();
+            assert!(e.contains("before you join"), "{what}: {e}");
+            assert_eq!(answered(&server), (0, 1), "{what}");
+        } else {
+            assert!(result.is_ok(), "{what}");
+            assert_eq!(answered(&server), (1, 0), "{what}");
+        }
+    }
 }
 
 /// TASK-1200: a meeting answered while its recording asks our agreement
