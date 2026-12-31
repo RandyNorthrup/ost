@@ -203,6 +203,28 @@ Item {
             verify(!off.searchContext().flags.includes("voicemail"))
         }
 
+        // Teams' three lists offer the call group only with someone in it, so
+        // nobody can send their calls to an empty one.
+        function test_an_empty_call_group_is_not_offered_data() {
+            return [
+                { tag: "every call", list: "Choose how all your calls will be forwarded", forwarding: { isEnabled: true, forwardingType: "Immediate", targetType: "Voicemail" }, choice: "Forward to call group" },
+                { tag: "also ring", list: "When you receive a call", forwarding: rules.callForwardingSettings, choice: "Also ring a call group" },
+                { tag: "unanswered", list: "When you can't answer a call", forwarding: rules.callForwardingSettings, choice: "Redirect to a call group" }
+            ]
+        }
+        function test_an_empty_call_group_is_not_offered(data) {
+            const offered = group => {
+                const redirection = Object.assign({}, rules, { callForwardingSettings: data.forwarding, callGroupDetails: group })
+                const v = calls({ voice: { callRedirectionSettings: redirection }, callingPolicy: { ev: true, allowCallGroups: true } })
+                const lists = all(v, i => i.accessibleName === data.list && i.options !== undefined, []).filter(i => i.visible)
+                compare(lists.length, 1)
+                return lists[0].options.some(o => o.label === data.choice)
+            }
+            verify(offered({ callOrder: "simultaneous", delaySeconds: 0, targets: ["8:orgid:a"] }))
+            verify(!offered({ callOrder: "simultaneous", delaySeconds: 0, targets: [] }))
+            verify(!offered(undefined))
+        }
+
         // The call group is part of the forwarding settings.
         function test_call_group() {
             const policy = { ev: true, allowCallGroups: true }

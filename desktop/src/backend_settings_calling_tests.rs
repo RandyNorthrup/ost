@@ -591,6 +591,22 @@ async fn the_call_group_takes_nobody_twice() {
     assert_eq!(s.written(), [""; 0]);
 }
 
+/// The group picked was emptied on another device since: nothing is saved,
+/// and Settings shows what the service has. (Teams' rule for an empty group
+/// would send every call to voicemail.)
+#[tokio::test]
+async fn calls_are_not_sent_to_a_group_emptied_elsewhere() {
+    for op in ["forwardAll", "alsoRing", "unanswered"] {
+        let mut now = elsewhere();
+        now["voice"]["callGroupDetails"]["targets"] = json!([]);
+        let s = service(&now);
+        let pick = json!({ "op": op, "targetType": "Group" });
+        let picked = s.change(&shown(&before()), "forwarding", &pick);
+        assert_eq!(picked.save(&s.client).await.unwrap(), now["voice"], "{op}");
+        assert_eq!(s.written(), [""; 0], "{op}");
+    }
+}
+
 /// Only the settings the service keeps as a whole are saved here.
 #[test]
 fn which_settings_are_saved_as_a_whole() {
