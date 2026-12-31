@@ -3,11 +3,11 @@ id: TASK-1214
 title: >-
   Calendar: a refused write says what Teams says for the service's error code
   (Teams' calendar error map), the codes a person can get in OST first
-status: In Progress
+status: Done
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-26T12:59:00Z'
-updated_date: '2026-12-31T10:44:00Z'
+updated_date: '2026-12-31T11:24:00Z'
 labels:
   - calendar
   - reliability
@@ -25,7 +25,7 @@ TASK-1174 shows Teams' sentence for the write that failed, and Teams' overload s
 <!-- AC:BEGIN -->
 - [x] #1 The codes a person can get through OST's writes are listed with how each was found (a live answer or the code path), end before start, cancelled, not found and quota first
 - [x] #2 Each listed code shows Teams' sentence for it by its calendar id, the action's sentence staying the fallback; ApplicationThrottled and the quota codes with Teams' title where Teams shows one
-- [ ] #3 A test per listed code with the answer's shape as the service sends it (the middle tier's errorCode, Graph's and Outlook's error.code)
+- [x] #3 A test per listed code with the answer's shape as the service sends it (the middle tier's errorCode, Graph's and Outlook's error.code)
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -46,4 +46,15 @@ Still open, #3: calendar_error_words_net_tests has a test per listed code in eac
 - Then Outlook's RespondToCalendarEvent: 200, its body an Error with ErrorInvalidRequest, "The request is invalid., Your request can't be completed. You can't respond to a meeting that's been canceled."
 - OST said "Unable to accept '<subject>'. Close and try again." and "Unable to respond to '<subject>'. Close and try again."
 So the codes in Teams' map (ErrorCalendarIsCancelledForAccept, ...ForTentative) didn't come: Microsoft sends the general ErrorInvalidRequest, and "This event has been canceled." isn't shown for it. What Teams itself shows then wasn't read. Decline wasn't tried.
+
+Built on 2026-12-31: a refusal of an answer with the general ErrorInvalidRequest makes OST read the meeting once more; canceled says "This event has been canceled." and the calendar is read again, anything else (or a read that fails) keeps the action's words. Microsoft's own sentence isn't matched. A refusal with another code reads nothing more. On a personal account the middle tier is asked, not Graph.
+#3: calendar_error_words_net_tests has the refusal as both services sent it on 2026-12-31 (a_general_refusal_of_an_answer_goes_by_the_meeting_itself: work and personal account, the meeting canceled, not canceled, unreadable), and another_refusal_of_an_answer_reads_nothing_more.
+Checked in the cloud: 272 desktop and 264 engine tests around the calendar passed, both clippys clean. Five drills with their predictions written first, each red. Two predictions were not quite right: reading after every refusal also turned an_answer_the_service_may_have_taken_isnt_sent_again_through_outlook red (it counts the reads), and leaving out Outlook's code did not touch the overload test, whose refusal comes from Graph.
+Not tried live: Decline, which takes the same path, and the new words themselves. What Teams shows in this case wasn't read. That the calendar is read again has no test of its own.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Every refusal a person can get from a calendar write says Teams' sentence for its code, with Teams' title where Teams has one (#1116). An answer to a meeting canceled in the meantime, which Microsoft refuses with a general code only, is now told by the meeting itself: "This event has been canceled.", and the calendar is read again.
+<!-- SECTION:FINAL_SUMMARY:END -->
