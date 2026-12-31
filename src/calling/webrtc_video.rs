@@ -214,6 +214,9 @@ pub struct Depacketizer {
     timestamp: Option<u32>,
     /// A packet went missing: wait for the next IDR.
     broken: bool,
+    /// This picture would pass [`MAX_ACCESS_UNIT`]: the rest of it is left
+    /// out, an IDR slice too, so it counts as lost.
+    cut: bool,
     has_idr: bool,
     /// The picture has a slice that isn't I (it needs what came before).
     has_inter: bool,
@@ -284,14 +287,39 @@ pub fn has_idr_nal(au: &[u8]) -> bool {
 }
 
 impl Depacketizer {
+    /// Whether a NAL unit of `len` bytes still fits after its start code.
+    fn fits(&self, len: usize) -> bool {
+        self.au.len() + START.len() + len <= MAX_ACCESS_UNIT
+    }
+
+    /// The picture is too large to go on whole: drop it, and wait for the
+    /// next keyframe.
+    fn cut_picture(&mut self) {
+        self.drop_picture();
+        self.cut = true;
+    }
+
+    /// What was gathered of the picture is of no use.
+    fn drop_picture(&mut self) {
+        self.au.clear();
+        self.fu = None;
+        self.has_idr = false;
+        self.has_inter = false;
+        self.broken = true;
+    }
+
     fn push_nal(&mut self, nal: &[u8]) {
-        if nal.is_empty() || self.au.len() + nal.len() + 4 > MAX_ACCESS_UNIT {
+        if nal.is_empty() || self.cut {
             return;
         }
         // X-H264UC (MS-H264PF): the base layer decodes as H.264; SVC
         // prefix (14) and extension slices (20) are left out, as PACSI
         // (30) is.
         if matches!(nal[0] & 0x1f, 14 | 20) {
+            return;
+        }
+        if !self.fits(nal.len()) {
+            self.cut_picture();
             return;
         }
         if nal[0] & 0x1f == 5 || starts_i_picture(nal) {
@@ -314,18 +342,16 @@ impl Depacketizer {
         self.last_seq = Some(p.seq);
         // A new timestamp starts a new picture; whatever was pending is
         // incomplete.
-        if self.timestamp.is_some_and(|t| t != p.timestamp) && !self.au.is_empty() {
-            lost = true;
+        if self.timestamp.is_some_and(|t| t != p.timestamp) {
+            lost |= !self.au.is_empty();
+            self.cut = false;
         }
         if lost {
-            self.au.clear();
-            self.fu = None;
-            self.has_idr = false;
-            self.has_inter = false;
-            self.broken = true;
+            self.drop_picture();
         }
         self.timestamp = Some(p.timestamp);
 
+        let was_cut = self.cut;
         let data = &p.payload;
         if let Some(&first) = data.first() {
             match first & 0x1f {
@@ -347,14 +373,21 @@ impl Depacketizer {
                 28 if data.len() >= 2 => {
                     // FU-A
                     let (ind, hdr) = (data[0], data[1]);
+                    let body = &data[2..];
                     if hdr & 0x80 != 0 {
-                        let mut nal = vec![(ind & 0xe0) | (hdr & 0x1f)];
-                        nal.extend_from_slice(&data[2..]);
-                        self.fu = Some(nal);
-                    } else if let Some(nal) = self.fu.as_mut()
-                        && nal.len() + data.len() <= MAX_ACCESS_UNIT
-                    {
-                        nal.extend_from_slice(&data[2..]);
+                        self.fu = Some(vec![(ind & 0xe0) | (hdr & 0x1f)]);
+                    }
+                    // (An SVC unit is left out at its end, whatever its size.)
+                    let have = self.fu.as_ref().map(Vec::len);
+                    if have.is_some_and(|n| !self.fits(n + body.len())) {
+                        if matches!(hdr & 0x1f, 14 | 20) {
+                            self.fu = None;
+                        } else {
+                            self.cut_picture();
+                        }
+                    }
+                    if let Some(nal) = self.fu.as_mut() {
+                        nal.extend_from_slice(body);
                     }
                     if hdr & 0x40 != 0
                         && let Some(nal) = self.fu.take()
@@ -366,6 +399,7 @@ impl Depacketizer {
             }
         }
 
+        lost |= self.cut && !was_cut;
         if !p.marker {
             return if lost { Output::Lost } else { Output::Pending };
         }
@@ -373,6 +407,7 @@ impl Depacketizer {
         // A keyframe: an IDR picture, or an I picture with no slice that
         // isn't I (slice_type 2 promises that for its own slice only).
         let idr = std::mem::take(&mut self.has_idr) & !std::mem::take(&mut self.has_inter);
+        self.cut = false;
         self.fu = None;
         self.timestamp = None;
         if self.broken && !idr {
