@@ -347,7 +347,10 @@ Popup {
         font.underline: ltHover.hovered || lt.activeFocus
         Rectangle { visible: lt.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 4; color: "transparent"; border.width: 2; border.color: root.ring }
         HoverHandler { id: ltHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: lt.trigger() }
+        // On an Item over the words: on the Text itself the page under it
+        // takes the press back, and the click is lost.
+        // keyboard: the Text around it has the focus, the keys, the role and the name
+        Item { anchors.fill: parent; TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: lt.trigger() } }
         activeFocusOnTab: true
         onActiveFocusChanged: if (activeFocus) root.revealFocused(lt)
         Keys.onReturnPressed: e => { e.accepted = true; lt.trigger() }

@@ -504,6 +504,32 @@ Item {
             compare(opened().length, 3)
         }
 
+        // Every link takes a click, though the page under it scrolls.
+        function test_a_link_takes_a_click_data() {
+            return ["Microsoft AppSource", "View Terms", "Atlassian", "View detailed permissions", "more"].map(t => ({ tag: t }))
+        }
+        function test_a_link_takes_a_click(row) {
+            openWith()
+            const link = all(it => it.visible && it.activated !== undefined && it.trigger !== undefined
+                                   && (it.text === row.tag || row.tag === "more" && / more$/.test(it.text)))[0]
+            verify(link, row.tag)
+            let took = 0
+            const count = () => took++
+            link.activated.connect(count)
+            // (What still loads above it moves it on.)
+            const flick = byName("app-details-flick")
+            tryVerify(() => {
+                dialog.revealFocused(link)
+                waitForRendering(top)
+                const y = link.mapToItem(flick, 0, 0).y
+                return y >= 80 && y + link.height <= flick.height
+            })
+            mouseClick(link)
+            compare(took, 1)
+            if (row.tag === "View detailed permissions") compare(dialog.view, "permissions")
+            else if (row.tag !== "more") compare(opened().length, 1)
+        }
+
         // ---- Jumps to a section ----
         // A fact's tile and the footer's "permissions" bring their section
         // right under the 80 px header, as Teams does: its first line is
