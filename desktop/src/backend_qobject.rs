@@ -31,6 +31,7 @@ static WEBENGINE_PRELOADED: std::sync::atomic::AtomicBool =
 impl qobject::Backend {
     pub fn start(mut self: Pin<&mut Self>) {
         let _ = QT_THREAD.set(self.qt_thread());
+        teams_cli::auth::pin::on_refused(another_account_refused);
         identity_mask::on_republish(republish_people_views_soon);
         let _ = GUI_THREAD.set(std::thread::current().id());
         // What other launches handed over while OST started (TASK-1202).
@@ -325,11 +326,14 @@ impl qobject::Backend {
                         .set_device_sign_in_json(QString::from(v.as_str()));
                 }
             });
+            let here = crate::account_restart::sign_in_here();
             let result = teams_cli::auth::finish_sign_in(pending).await.map_err(|e| {
                 tracing::warn!("device sign-in failed: {}", short_error(&e));
                 failed(&e)
             });
             let _ = qt.queue(move |mut this| {
+                // (Until its checks below are through, TASK-1205.)
+                let _here = here;
                 if !current() {
                     return;
                 }
@@ -535,8 +539,11 @@ impl qobject::Backend {
         }
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            let here = crate::account_restart::sign_in_here();
             let result = teams_cli::auth::finish_browser_sign_in(&pending, &code).await;
             let _ = qt.queue(move |mut this| {
+                // (Until its checks below are through, TASK-1205.)
+                let _here = here;
                 if !silent {
                     this.as_mut().set_busy(false);
                 }
@@ -631,6 +638,7 @@ impl qobject::Backend {
             if crate::account_restart::restarting() {
                 tracing::info!("the same account signed in again: no restart");
                 crate::account_restart::cancel_restart();
+                self.as_mut().errors_speak();
             }
             return false;
         }
@@ -640,28 +648,81 @@ impl qobject::Backend {
             // process starts with its sign-in, stored now (TASK-1188).
             crate::account_restart::another_account_meanwhile();
             let words = restart_waits_words(crate::account_restart::waiting_for());
-            self.as_mut().set_status_text(QString::from(words.as_str()));
+            self.as_mut().say_restart(&words);
             return true;
         }
         tracing::info!("another account signed in: restarting");
-        self.as_mut().set_status_text(QString::from(tr(
-            "Restarting to sign in as another account…",
-        )));
-        let state = calling::call_state().to_string();
-        let in_call = !state.is_empty() && state != "ended";
-        if in_call {
-            CALL.with(|c| c.hang_up());
-        }
+        self.as_mut().set_errors_quiet(true);
+        self.as_mut()
+            .say_restart(&tr("Restarting to sign in as another account…"));
+        // (Every call of this process ends as OST quits, each with its own
+        // account's token: main.rs, end_every_call_at_exit.)
         RESTART.store(true, Ordering::SeqCst);
-        // (Its leave a moment to go out: with the call's own token, the
-        // stored one being another account's, or not at all; TASK-1172.)
-        let wait = std::time::Duration::from_secs(if in_call { 3 } else { 0 });
+        let qt = self.qt_thread();
+        let _ = qt.queue(|_| quit_application());
+        true
+    }
+
+    /// What the restart says: in the status line, and kept apart from it
+    /// for while errors are quiet (`errors_quiet`).
+    fn say_restart(mut self: Pin<&mut Self>, words: &str) {
+        self.as_mut().set_restart_status(QString::from(words));
+        self.as_mut().set_status_text(QString::from(words));
+    }
+
+    /// No restart after all: errors show again.
+    fn errors_speak(mut self: Pin<&mut Self>) {
+        self.as_mut().set_errors_quiet(false);
+        self.as_mut().set_restart_status(QString::default());
+    }
+
+    /// A request of this window was refused: another account's sign-in is
+    /// stored (TASK-1205). The errors that follow from it aren't shown, and
+    /// OST restarts, unless what is stored settles otherwise
+    /// ([`crate::account_restart::sign_in_settles`]).
+    pub(super) fn another_accounts_sign_in_stored(mut self: Pin<&mut Self>) {
+        if *self.errors_quiet() {
+            return;
+        }
+        self.as_mut().set_errors_quiet(true);
+        // (A restart waits already, for a refused sign-in: it goes, or ends
+        // the quiet when it is called off.)
+        if crate::account_restart::restarting() {
+            return;
+        }
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            tokio::time::sleep(wait).await;
-            let _ = qt.queue(|_| quit_application());
+            crate::account_restart::sign_in_settles().await;
+            let _ = qt.queue(|this| this.restart_for_the_stored_account());
         });
-        true
+    }
+
+    /// [`Self::another_accounts_sign_in_stored`], the sign-in settled: still
+    /// another account's, and nothing here restarts for it yet, OST
+    /// restarts as a load that finds one does (refresh), but what the
+    /// person started first has its time (a message being sent). A call
+    /// doesn't hold it, as there: it ends as OST quits.
+    fn restart_for_the_stored_account(mut self: Pin<&mut Self>) {
+        if crate::account_restart::restarting() {
+            return;
+        }
+        if !teams_cli::auth::pin::another_is_stored() {
+            self.errors_speak();
+            return;
+        }
+        // (The checks of a sign-in in this window: one cancelled as it was
+        // stored had none.)
+        if self.as_mut().refuse_second_personal() || self.as_mut().refuse_by_policy() {
+            self.errors_speak();
+            return;
+        }
+        if !crate::account_restart::begin_restart() {
+            return;
+        }
+        tracing::info!("another account's sign-in is stored: restarting");
+        self.as_mut()
+            .say_restart(&tr("Restarting to sign in as another account…"));
+        self.restart_when_free(teams_cli::auth::session(), false);
     }
 
     /// An account the organization's policy doesn't allow (a personal one
@@ -721,9 +782,9 @@ impl qobject::Backend {
                 tr("What you typed for a new event couldn't be kept.")
             );
         }
-        self.as_mut().set_status_text(QString::from(words.as_str()));
+        self.as_mut().say_restart(&words);
         if restart {
-            self.restart_when_free(refused);
+            self.restart_when_free(refused, true);
         }
     }
 
@@ -750,18 +811,20 @@ impl qobject::Backend {
     /// call we have (then the page says so), something the person started
     /// (account_restart::held_now). Called off when the same account signs
     /// in again meanwhile (cancel_restart). `refused`: the refused sign-in's
-    /// session ([`teams_cli::auth::session`] at the refusal).
-    fn restart_when_free(self: Pin<&mut Self>, refused: u64) {
+    /// session ([`teams_cli::auth::session`] at the refusal). `call_holds`:
+    /// a call we have holds it (a refusal's); a restart for another
+    /// account's sign-in waits for none.
+    fn restart_when_free(self: Pin<&mut Self>, refused: u64, call_holds: bool) {
         let begun = crate::account_restart::restart_now();
         crate::account_restart::waits_for(None);
-        self.restart_once_free(refused, begun);
+        self.restart_once_free(refused, begun, call_holds);
     }
 
     /// [`Self::restart_when_free`]'s wait for the restart `begun`
     /// ([`crate::account_restart::restart_now`]), and the restart; waiting
     /// again when something took a hold between its last look and the
     /// restart (a download from its click on).
-    fn restart_once_free(self: Pin<&mut Self>, refused: u64, begun: u64) {
+    fn restart_once_free(self: Pin<&mut Self>, refused: u64, begun: u64, call_holds: bool) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let mut said: Option<crate::account_restart::Waits> = None;
@@ -779,7 +842,7 @@ impl qobject::Backend {
                         crate::account_restart::HoldKind::Send,
                     ));
                 }
-                let call = call_slot().lock().await.has_call();
+                let call = call_holds && call_slot().lock().await.has_call();
                 if !call && !crate::account_restart::held_now() {
                     // (A message outside the outbox still on its way after
                     // its time: one line, its kind only.)
@@ -805,9 +868,7 @@ impl qobject::Backend {
                     said = Some(waits);
                     let _ = qt.queue(move |mut this| {
                         if !*this.signed_in() {
-                            this.as_mut().set_status_text(QString::from(
-                                restart_waits_words(waits).as_str(),
-                            ));
+                            this.as_mut().say_restart(&restart_waits_words(waits));
                         }
                     });
                 }
@@ -821,7 +882,7 @@ impl qobject::Backend {
                 };
                 // (Held since the wait's last look: it waits on.)
                 if crate::account_restart::held_now() {
-                    this.as_mut().restart_once_free(refused, begun);
+                    this.as_mut().restart_once_free(refused, begun, call_holds);
                     return;
                 }
                 // (The refused sign-in's tokens go, so the new process loads
@@ -845,6 +906,7 @@ impl qobject::Backend {
                             if !crate::account_restart::restart_goes(dropped, stored) {
                                 tracing::info!("signed in since the refusal: no restart");
                                 crate::account_restart::cancel_restart();
+                                this.as_mut().errors_speak();
                                 return;
                             }
                         }
@@ -854,6 +916,7 @@ impl qobject::Backend {
                                 short_error(&e)
                             );
                             crate::account_restart::cancel_restart();
+                            this.as_mut().errors_speak();
                             // (Nothing runs any more: the page says why again.)
                             this.as_mut().set_status_text(QString::from(
                                 refusal_words(decided.reason).as_str(),
@@ -861,6 +924,11 @@ impl qobject::Backend {
                             return;
                         }
                     }
+                } else {
+                    // (What is kept of the account before goes, as at a
+                    // load; after a sign-in in this window it went.)
+                    views_of_another_go();
+                    forget_another_accounts_state();
                 }
                 tracing::info!("refused sign-in: restarting");
                 RESTART.store(true, Ordering::SeqCst);
@@ -1603,10 +1671,20 @@ impl qobject::Backend {
         // replay queued sends at startup and every 10 minutes (Teams'
         // OfflineActionsSyncStrategy); Trouter connects replay too (below).
         if let Some(qt) = CHAT.thread() {
+            let page = qt.clone();
             let mut changes = outbox().changes();
             runtime().spawn(async move {
                 while changes.changed().await.is_ok() {
                     let _ = qt.queue(|mut this| this.as_mut().refresh_lies());
+                }
+            });
+            // Your posts that some of their channels didn't get: those kept
+            // from an earlier run, then each change (TASK-1335).
+            let mut missed = api::cross_post::changes();
+            api::cross_post::open(state_file(MISSED_CHANNELS_STEM));
+            runtime().spawn(async move {
+                while missed.changed().await.is_ok() {
+                    let _ = page.queue(|mut this| this.as_mut().show_missed_channels());
                 }
             });
             runtime().spawn(async {
@@ -2090,49 +2168,37 @@ impl qobject::Backend {
         status_label: &QString,
         name_line: &QString,
     ) {
-        let (kind, label, name) = (
-            kind.to_string(),
-            status_label.to_string(),
-            name_line.to_string(),
-        );
-        static TRAY: std::sync::OnceLock<
-            tokio::sync::OnceCell<Option<ksni::Handle<crate::tray::OstTray>>>,
-        > = std::sync::OnceLock::new();
+        let shown = crate::tray::Shown {
+            name_line: name_line.to_string(),
+            kind: kind.to_string(),
+            status_label: status_label.to_string(),
+        };
+        static SHOWN: std::sync::OnceLock<tokio::sync::watch::Sender<crate::tray::Shown>> =
+            std::sync::OnceLock::new();
+        if let Some(tx) = SHOWN.get() {
+            tx.send_replace(shown);
+            return;
+        }
+        let (tx, rx) = tokio::sync::watch::channel(shown);
+        let _ = SHOWN.set(tx);
+        let (actions, mut asked) = tokio::sync::mpsc::unbounded_channel();
+        let qt = self.qt_thread();
+        // (No tray host: closing the window quits instead.)
+        runtime().spawn(crate::tray::keep(rx, actions, move |missing| {
+            let _ = qt.queue(move |this| this.set_tray_missing(missing));
+        }));
+        // The tray's requests, done on the Qt thread.
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let cell = TRAY.get_or_init(tokio::sync::OnceCell::new);
-            let handle = cell
-                .get_or_init(|| async {
-                    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-                    let handle = crate::tray::spawn(crate::tray::OstTray::new(tx)).await;
-                    // (No tray host: closing the window quits instead.)
-                    let missing = handle.is_none();
-                    let _ = qt.queue(move |this| this.set_tray_missing(missing));
-                    // The tray's requests, done on the Qt thread.
-                    tokio::spawn(async move {
-                        while let Some(action) = rx.recv().await {
-                            let _ = qt.queue(move |mut this| match action {
-                                crate::tray::Action::Show => this.as_mut().tray_show(),
-                                crate::tray::Action::Quit => this.as_mut().tray_quit(),
-                                crate::tray::Action::CollectSupportFiles => {
-                                    this.collect_support_files()
-                                }
-                                crate::tray::Action::Status(key) => {
-                                    this.as_mut().set_my_status(&QString::from(key))
-                                }
-                            });
-                        }
-                    });
-                    handle
-                })
-                .await;
-            if let Some(h) = handle {
-                h.update(|t| {
-                    t.kind = kind;
-                    t.status_label = label;
-                    t.name_line = name;
-                })
-                .await;
+            while let Some(action) = asked.recv().await {
+                let _ = qt.queue(move |mut this| match action {
+                    crate::tray::Action::Show => this.as_mut().tray_show(),
+                    crate::tray::Action::Quit => this.as_mut().tray_quit(),
+                    crate::tray::Action::CollectSupportFiles => this.collect_support_files(),
+                    crate::tray::Action::Status(key) => {
+                        this.as_mut().set_my_status(&QString::from(key))
+                    }
+                });
             }
         });
     }
@@ -3086,24 +3152,7 @@ impl qobject::Backend {
         let catalog = emoticon_catalog().read().unwrap().clone();
         let qt = self.qt_thread();
         let Some(catalog) = catalog else {
-            static LOADING: AtomicBool = AtomicBool::new(false);
-            if !LOADING.swap(true, Ordering::SeqCst) {
-                runtime().spawn(async move {
-                    match api::emoticons::load_catalog(&cache_base(), "en-us").await {
-                        Ok(c) => {
-                            *emoticon_catalog().write().unwrap() = Some(std::sync::Arc::new(c));
-                            let _ = qt.queue(|mut this| {
-                                let v = this.rust().emoticons_version + 1;
-                                this.as_mut().set_emoticons_version(v);
-                            });
-                        }
-                        Err(e) => {
-                            tracing::warn!("emoticons unavailable: {}", short_error(&e));
-                            LOADING.store(false, Ordering::SeqCst);
-                        }
-                    }
-                });
-            }
+            load_emoticon_catalog(qt);
             return QString::default();
         };
         let Some(url) = catalog.image_url(&key.to_string(), size.max(16) as u32, false) else {
@@ -3299,6 +3348,42 @@ impl qobject::Backend {
             return QString::default();
         }
         self.remote_picture(url, false)
+    }
+
+    pub fn card_icon(self: Pin<&mut Self>, name: &QString) -> QString {
+        let Some(url) = api::emoticons::fluent_icon_url(&name.to_string()) else {
+            return QString::default();
+        };
+        match emoticon_files().begin(&url) {
+            api::disk_cache::Fetch::Ready(json) => return QString::from(json.as_str()),
+            api::disk_cache::Fetch::Wait => return QString::default(),
+            api::disk_cache::Fetch::Start => {}
+        }
+        if let Some(json) = api::emoticons::kept_fluent_icon(&url, &cache_base()) {
+            emoticon_files().done(&url, json.clone());
+            return QString::from(json.as_str());
+        }
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            match api::emoticons::fluent_icon(&url, &cache_base()).await {
+                Ok(json) => {
+                    emoticon_files().done(&url, json);
+                    emoticon_landed(&qt);
+                }
+                Err(e) => {
+                    emoticon_files().failed(&url);
+                    tracing::warn!("card icon failed: {}", short_error(&e))
+                }
+            }
+        });
+        QString::default()
+    }
+
+    pub fn box_picture(self: Pin<&mut Self>, url: &QString) -> QString {
+        match api::emoticons::box_picture_url(&url.to_string()) {
+            Some(url) => self.remote_picture(url, false),
+            None => QString::default(),
+        }
     }
 
     pub fn picture(self: Pin<&mut Self>, url: &QString) -> QString {
@@ -3565,7 +3650,11 @@ impl qobject::Backend {
         }
         let name = match emoticon_catalog().read().unwrap().as_ref() {
             Some(c) => c.reaction_name(&key),
-            None => api::emoticons::parse_key(&key).0,
+            None => {
+                // (The caller is told to ask again: emoticonsVersion.)
+                load_emoticon_catalog(self.qt_thread());
+                api::emoticons::name_without_catalog(&key)
+            }
         };
         QString::from(name.as_str())
     }
@@ -6106,6 +6195,11 @@ impl qobject::Backend {
     pub fn banner_window_keys(&self, on: bool, exclusive: bool) {
         // SAFETY: on the Qt thread; the title is a C string.
         unsafe { ost_banner_keys(BANNER_WINDOW_TITLE.as_ptr(), on, exclusive) }
+    }
+
+    pub fn banner_window_reply_hover(&self, hovered: bool) {
+        // SAFETY: on the Qt thread; the title is a C string.
+        unsafe { ost_banner_reply_hover(BANNER_WINDOW_TITLE.as_ptr(), hovered) }
     }
 
     pub fn prepare_annotation_overlay(&self, title: &QString) -> bool {

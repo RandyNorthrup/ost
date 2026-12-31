@@ -313,7 +313,7 @@ QtObject {
                 // opens a chat opened it again while it loaded; TASK-0916.)
                 const o = Qt.createQmlObject(RcEval.source(arg), harness, "rc-js")
                 const r = RcEval.result(o.objectName)
-                o.destroy()
+                if (!RcEval.makes(arg)) o.destroy()
                 if (r.error) console.warn("RC js error", r.text)
                 else console.warn("RC js", r.text)
             } catch (e) { console.warn("RC js error", e) }

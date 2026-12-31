@@ -200,7 +200,7 @@ async fn access_token_once(scope: &str, force: bool) -> Result<(String, Option<u
     // (read before the config: a sign-out or new sign-in after it ends
     // this request's session)
     let started = SESSION.current();
-    let config = Config::shared()?;
+    let config = Config::of_window()?;
     let rt = config
         .get_refresh_token()
         .context("Not signed in (no refresh token)")?;
@@ -238,7 +238,9 @@ async fn mint_rotating(
             SESSION.current() == started,
             "Signed out or signed in again before the {what} token was minted"
         );
-        let mut config = Config::load()?;
+        // (Read under the lock, as each use rotates the refresh token: this one
+        // is checked too, and used.)
+        let mut config = (*Config::of_window()?).clone();
         let client = stored_client(&config);
         let t = crate::net::timed(
             &format!("token minted for {what}"),
@@ -612,7 +614,7 @@ pub async fn refresh_expired() -> Result<bool> {
     let one = REFRESHING.lock().await;
     to_its_save(one, async {
         let started = SESSION.current();
-        let mut config = Config::load()?;
+        let mut config = (*Config::of_window()?).clone();
         if config.get_refresh_token().is_none() {
             return Ok(false);
         }
@@ -641,7 +643,7 @@ pub async fn refresh() -> Result<bool> {
     REFRESHING
         .coalesced(|| async {
             let started = SESSION.current();
-            let mut config = Config::load()?;
+            let mut config = (*Config::of_window()?).clone();
             if config.get_refresh_token().is_none() {
                 return Ok(false);
             }
@@ -1043,7 +1045,7 @@ async fn brokered_tokens_once(
     claims: Option<&str>,
     force: bool,
 ) -> Result<TokenSet> {
-    let config = Config::shared()?;
+    let config = Config::of_window()?;
     let key = format!(
         "{}\n{app_client_id}\n{app_origin}\n{scope}\n{}",
         identity_key(&config),
@@ -1304,8 +1306,12 @@ async fn store_personal_sign_in(
 
 /// A new sign-in: none of an earlier sign-in's tokens are kept (review
 /// H3.4: a work sign-in whose Skype, Graph, IC3 or recorder token couldn't
-/// be had kept the earlier account's), nor what came with them.
+/// be had kept the earlier account's), nor what came with them, nor whose
+/// it was: the new one's tokens say, and one that can't be told is told as
+/// unknown, never as the account before (TASK-1205).
 fn drop_earlier_sign_in(config: &mut Config) {
+    config.identity = None;
+    config.tenant_id = None;
     config.refresh_token = None;
     config.refresh_token_ends = None;
     config.skype_token = None;
@@ -1753,6 +1759,7 @@ fn remove_desktop_account_files(
         "scheduled-cancels",
         "user-actions",
         "draft-deletes",
+        "missed-channels",
     ] {
         let f = state.join(format!("{stem}{suffix}.json"));
         match std::fs::remove_file(&f) {
@@ -2219,9 +2226,18 @@ mod serialization_tests {
             region_gtms: Some("{}".into()),
             license_details: Some("{}".into()),
             auth_flow: Some(crate::auth::TEAMS_WEB_FLOW.into()),
+            identity: Some(crate::identity::AccountIdentity::work(
+                "11111111-2222-3333-4444-555555555555",
+                None,
+                None,
+                None,
+            )),
+            tenant_id: Some("t".into()),
             ..Default::default()
         };
         drop_earlier_sign_in(&mut c);
+        // (whose they were, too: TASK-1205)
+        assert!(c.identity.is_none() && c.tenant_id.is_none());
         assert!(c.refresh_token.is_none() && c.access_token.is_none());
         assert!(c.skype_token.is_none() && c.graph_token.is_none());
         assert!(c.ic3_token.is_none() && c.recorder_token.is_none());
@@ -2359,3 +2375,7 @@ mod to_its_save_net_tests;
 #[cfg(test)]
 #[path = "oauth_held_net_tests.rs"]
 mod held_net_tests;
+
+#[cfg(test)]
+#[path = "oauth_pin_net_tests.rs"]
+mod pin_net_tests;

@@ -1347,6 +1347,15 @@ Item {
     function editorHtml() { return input.getFormattedText(0, input.length) }
     // The picked items still in the text (Qt's HTML escapes an address's
     // "&" as "&amp;").
+    /// The edit's pictures kept as they came (a "kept" item, TASK-1398)
+    /// still in the box, as a screen reader names them: "Image" and
+    /// each one's alt text.
+    readonly property string keptPicturesText: {
+        if (!root.editing || !media.some(m => m.kind === "kept")) return ""
+        void input.length
+        return mediaInUse().filter(m => m.kind === "kept")
+            .map(m => m.title ? qsTr("Image %1").arg(m.title) : qsTr("Image")).join(", ")
+    }
     function mediaInUse() {
         const html = input.getFormattedText(0, input.length)
         return media.filter(m => html.indexOf(m.src) >= 0 || html.indexOf(root.th.esc(m.src)) >= 0)
@@ -1467,7 +1476,7 @@ Item {
         input.remove(at, to)
         input.cursorPosition = at
         insertMedia({ src: root.emoticonSrc(key),
-                      kind: "emoji", id: key, title: root.app.emoticonName(key), unicode: root.app.emoticonUnicode(key) })
+                      kind: "emoji", id: key, title: EmojiNames.nameOf(key), unicode: root.app.emoticonUnicode(key) })
         emojiBusy = false
     }
     Connections {
@@ -2813,6 +2822,9 @@ Item {
                     // A Tab stop, as Teams' message is (Shift+Tab from its
                     // toolbar comes back to it).
                     activeFocusOnTab: true
+                    // A picture of the message kept as it came (TASK-1398) is a
+                    // frame with its alt text; a screen reader hears it named.
+                    Accessible.description: root.keptPicturesText
                     onCursorRectangleChanged: root.keepCursorInView()
                     width: parent.width - 12 - 16
                     wrapMode: TextEdit.Wrap
@@ -2914,6 +2926,8 @@ Item {
                         root.pasteFrom = input.selectionStart; Qt.callLater(root.autoLinkPaste)
                         return false
                     }
+                    // An emoji's or a sticker's picture, asked by netguard.cpp.
+                    function ostPicture(url) { return root.app.boxPicture(url) }
                     // (Later, not inside the layout that changed it: at a narrow
                     // width the line count follows the editor's width, which
                     // follows `grown` through multiline, a binding loop. Its
@@ -3691,7 +3705,9 @@ Item {
     /// editor HTML (Conversation's) gives its own.
     property var sendPlan: null
     function replyPlan() {
-        return { kind: "reply", body: root.formattedText(), media: root.mediaInUse(), quote: root.quote, scheduleAt: root.scheduleAt, clip: root.clipForCheck() }
+        // (An edit asks as one of its message: that message's own kept
+        // pictures go with it, TASK-1398.)
+        return { kind: root.editing ? "edit:" + root.editDraftOf : "reply", body: root.formattedText(), media: root.mediaInUse(), quote: root.quote, scheduleAt: root.scheduleAt, clip: root.clipForCheck() }
     }
     /// The box's recorded clip as the check counts its card ({id, url,
     /// duration, width, height}), or null.
@@ -5084,6 +5100,7 @@ Item {
                 }
                 Text {
                     id: conflictBody
+                    function ostPicture(url) { return root.app.boxPicture(url) }
                     x: 24.7; y: 90; width: 600 - 49.3
                     wrapMode: Text.Wrap
                     textFormat: Text.RichText

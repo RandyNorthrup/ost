@@ -18,6 +18,20 @@ pub(super) struct Ringing {
     pub peer_id: String,
 }
 
+/// Whether the call shown is on a hold of yours: a replacement is neither
+/// answered nor rung then, and the call stays as it is, as in Teams (26334:
+/// the app finds the call on local hold and leaves the invitation).
+pub(super) fn on_your_hold(slot: &mut CallSlot) -> bool {
+    let counts = slot.own_hold_counts();
+    MediaCall::of(slot).is_some_and(|shown| is_your_hold(counts, shown.is_held()))
+}
+
+/// The call's media is held, and not for a merge or a consult of ours
+/// (`counts`: [`CallSlot::own_hold_counts`]).
+fn is_your_hold(counts: bool, held: bool) -> bool {
+    counts && held
+}
+
 /// A replacement takes the place of the call shown, whichever that is: an
 /// answered one's person and id are noted (its end isn't the new call's),
 /// and both kinds leave the slot, for the caller to hang up.
@@ -25,6 +39,10 @@ pub(super) fn take_replaced(slot: &mut CallSlot) -> Dropped {
     let old = slot.active.as_ref().map(|c| (c.peer_id(), c.call_id()));
     if let Some((peer, id)) = old {
         note_replaced(slot, peer, id);
+    } else if slot.outgoing.is_some() {
+        // (A placed call's events are told by its tag; the person of an
+        // earlier replacement may be the new call's.)
+        slot.replaced_peer = None;
     }
     // The new call is answered (untagged): its end is ours, whatever
     // an earlier transfer or park left behind.
@@ -194,6 +212,20 @@ impl TransferEvent {
     }
 }
 
+/// Whether a transfer's or a park's outcome (its event's callback tag,
+/// `tag`) is for the call shown: tagged as that call, or not at all. One
+/// tagged for a call that has ended says nothing of the call we're in now.
+/// With no call left it still tells how that one went, but not over a call
+/// that rings or is being placed.
+pub(super) fn outcome_counts(slot: &CallSlot, tag: Option<&str>) -> bool {
+    use teams_cli::calling::incoming::tag_owns;
+    match (&slot.active, &slot.outgoing) {
+        (Some(shown), _) => tag_owns(shown.call_tag(), tag),
+        (None, Some(shown)) => tag_owns(Some(shown.call_tag()), tag),
+        (None, None) => tag.is_none() || !slot.busy(),
+    }
+}
+
 /// Whether a transfer's acceptance is its outcome: a blind one's, still
 /// out.
 pub(super) fn acceptance_ends(slot: &CallSlot) -> bool {
@@ -206,6 +238,28 @@ pub(super) fn consult_replaced(slot: &mut CallSlot) -> Option<OutgoingCall> {
     slot.consult_state = Default::default();
     slot.consult_tag = None;
     slot.consult.take()
+}
+
+/// The breakout room's call (none when the room never came) hung up.
+pub(super) async fn leave_room_call(room: Option<OutgoingCall>) {
+    if let Some(room) = room
+        && let Err(e) = room.hang_up().await
+    {
+        tracing::warn!("leaving the room: {}", short_error(&e));
+    }
+}
+
+/// Leave meeting from a breakout room: the room's call and the main meeting
+/// held behind it are hung up together. The main meeting's hang-up never
+/// waits for the answer to the room's: OST quitting while the room was slow
+/// to answer lost it, and we stayed in the meeting (TASK-1360).
+pub(super) async fn leave_room_and_main(room: Option<OutgoingCall>, main: OutgoingCall) {
+    let main = async {
+        if let Err(e) = main.hang_up().await {
+            tracing::warn!("leaving the meeting: {}", short_error(&e));
+        }
+    };
+    tokio::join!(main, leave_room_call(room));
 }
 
 /// The transfer failed: the call stays with us, a consult call too.

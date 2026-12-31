@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import com.ost.desktop
+import "key_press.mjs" as KeyPress
 
 // A channel meeting's added tab: Teams' Rename and Remove dialogs (the
 // platform dialog the channel tabs use, Conversation.qml's TabDialog: 600
@@ -83,7 +84,17 @@ Popup {
                     color: aboutHover.hovered ? root.th.menuHover : "transparent"
                     Text { anchors.centerIn: parent; text: qsTr("About"); font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.onFill(aboutButton, root.th.brandLink) }
                     HoverHandler { id: aboutHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: root.about(root.tab) }
+                    TapHandler { onTapped: aboutButton.clicked() }
+                    // (By keyboard as by mouse, TASK-0857.03: a Tab stop;
+                    // Enter, Return or Space acts once.)
+                    signal clicked()
+                    onClicked: root.about(root.tab)
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) aboutButton.clicked() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) aboutButton.clicked() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) aboutButton.clicked() }
+                    FocusRing { th: root.th }
+                    Accessible.focusable: true; Accessible.onPressAction: aboutButton.clicked()
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("About")
                 }
                 Rectangle {
@@ -92,7 +103,15 @@ Popup {
                     color: closeHover.hovered ? root.th.menuHover : "transparent"
                     FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(closeButton, root.th.textStrong) }
                     HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: root.close() }
+                    TapHandler { onTapped: closeButton.clicked() }
+                    signal clicked()
+                    onClicked: root.close()
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) closeButton.clicked() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) closeButton.clicked() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) closeButton.clicked() }
+                    FocusRing { th: root.th }
+                    Accessible.focusable: true; Accessible.onPressAction: closeButton.clicked()
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
                 }
             }
@@ -116,6 +135,8 @@ Popup {
                 selectByMouse: true
                 Keys.onReturnPressed: root.commit()
                 Keys.onEnterPressed: root.commit()
+                activeFocusOnTab: true
+                Accessible.role: Accessible.EditableText
                 Accessible.name: qsTr("Tab name")
             }
             Rectangle { visible: field.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: root.th.brand }
@@ -155,7 +176,20 @@ Popup {
                     color: root.th.onFill(primary, "white"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold
                 }
                 HoverHandler { id: ph; cursorShape: primary.on ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                TapHandler { enabled: primary.on; onTapped: root.commit() }
+                TapHandler { enabled: primary.on; onTapped: primary.clicked() }
+                // (No stop while it's off: a name in error, or busy. Off
+                // while it has the focus, after its press, it stays one
+                // until the focus moves on: Qt keeps the active focus item
+                // a Tab stop.)
+                signal clicked()
+                onClicked: root.commit()
+                activeFocusOnTab: primary.on || primary.activeFocus
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e, primary.on)) primary.clicked() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e, primary.on)) primary.clicked() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e, primary.on)) primary.clicked() }
+                FocusRing { th: root.th }
+                Accessible.focusable: primary.on; Accessible.onPressAction: if (primary.on) primary.clicked()
+                readonly property bool enabledState: primary.on
                 Accessible.role: Accessible.Button
                 Accessible.name: root.kind === "rename" ? qsTr("Save") : qsTr("Remove")
             }

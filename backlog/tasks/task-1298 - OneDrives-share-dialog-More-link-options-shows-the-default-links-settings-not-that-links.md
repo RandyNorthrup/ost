@@ -3,11 +3,11 @@ id: TASK-1298
 title: >-
   OneDrive's share dialog: More link options shows the default link's settings,
   not that link's
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-27T14:40:00Z'
-updated_date: '2026-12-28T05:08:00Z'
+updated_date: '2026-12-28T12:19:00Z'
 labels:
   - desktop
   - onedrive
@@ -37,4 +37,16 @@ Manage Access, Links: the gear on a link sets the pending scope and role to the 
 - The rows of a person's Access summary had no name for a screen reader; they have one now.
 - Not built, with a task of its own: the people of a link and Block download.
 - To look at on a real file: change the date, the role and the password of three links and read back that each kept its address; a password on an Anyone link; what SharePoint says to a date past the organisation's limit.
+
+Built so far (#1243): all three criteria. CI's build and tests and the Coverage run passed at 423e42fc70. The look on a real file named above wasn't made.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The gear on a link in OneDrive's share dialog opens a page of that link, as OneDrive's own dialog does, with its own scope, role, expiration date and password state. Apply changes that link and makes no new one (#1243).
+
+The people of a link and Block download aren't on the page; they have a task of their own.
+
+Not tried on a real file: that a link keeps its address after its date, role or password was changed, a password on an Anyone link, and what SharePoint says to a date past the organisation's limit. A fault found there becomes a task of its own.
+<!-- SECTION:FINAL_SUMMARY:END -->

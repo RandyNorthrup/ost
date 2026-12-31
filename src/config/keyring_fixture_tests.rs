@@ -11,6 +11,8 @@
 //! first; elsewhere, start them and run with `--include-ignored`.
 
 use super::*;
+use crate::calling::global_shortcuts::fixture_tests::Bus;
+use ashpd::zbus;
 
 /// The keyring is one for the whole run: one test at a time sets it.
 static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -388,4 +390,78 @@ fn a_save_while_the_keyring_is_locked_never_keeps_another_accounts_copy() {
             "{name}: another person's token was taken"
         );
     }
+}
+
+/// A sign-in renewed after the session's message bus was restarted under
+/// OST, with the keyring on it, is in the keyring, and signing out removes
+/// it; the same after a restart of the keyring alone.
+#[tokio::test]
+#[cfg_attr(
+    not(ost_coverage),
+    ignore = "needs dbus-daemon and Python's D-Bus bindings (the Coverage job's fixtures)"
+)]
+async fn the_keyring_is_there_again_after_the_message_bus_was_restarted() {
+    let Some(dir) = crate::test_support::own_session(
+        "config::fixture_tests::the_keyring_is_there_again_after_the_message_bus_was_restarted",
+    ) else {
+        return;
+    };
+    let mut bus = Bus::start_in(dir).await;
+    let daemon = keyring_on(&bus).await;
+    // (Alone in a process of its own: no other test to keep out while it waits.)
+    let (one, account, entry) = fresh("restarted");
+    drop(one);
+    SecretStore::set(&entry, "before").expect("saved");
+    assert_eq!(stored(&account), ["before"]);
+    drop(daemon);
+    bus.stop().await;
+    assert!(SecretStore::get(&entry).is_err(), "no keyring");
+    bus.start_again().await;
+    // (The stand-in keeps nothing over its end.)
+    let again = |renewed: &str| {
+        assert_eq!(SecretStore::get(&entry), Ok(None), "before {renewed}");
+        SecretStore::set(&entry, renewed).expect(renewed);
+        assert_eq!(stored(&account), [renewed]);
+        assert_eq!(SecretStore::get(&entry), Ok(Some(renewed.to_owned())));
+        SecretStore::delete(&entry).expect(renewed);
+        assert!(stored(&account).is_empty(), "after {renewed}");
+    };
+    let daemon = keyring_on(&bus).await;
+    again("renewed after the bus");
+    drop(daemon);
+    let _daemon = keyring_on(&bus).await;
+    again("renewed after the keyring");
+}
+
+/// The fixtures' keyring on `bus`; it ends when it's dropped.
+struct Daemon(std::process::Child);
+
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+async fn keyring_on(bus: &Bus) -> Daemon {
+    let root = std::env::var_os("CARGO_MANIFEST_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")));
+    let daemon = std::process::Command::new("python3")
+        .arg("-I")
+        .arg(root.join("tools/coverage/mock_secret_service.py"))
+        .env("DBUS_SESSION_BUS_ADDRESS", &bus.address)
+        .spawn()
+        .expect("python3 with the D-Bus bindings");
+    let daemon = Daemon(daemon);
+    let c = bus.connect().await;
+    let names = zbus::fdo::DBusProxy::new(&c).await.expect("the bus");
+    let name = zbus::names::BusName::try_from("org.freedesktop.secrets").unwrap();
+    for _ in 0..200 {
+        if names.name_has_owner(name.clone()).await.unwrap_or(false) {
+            return daemon;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("the stand-in keyring didn't come up");
 }

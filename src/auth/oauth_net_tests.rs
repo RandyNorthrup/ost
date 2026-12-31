@@ -17,10 +17,11 @@ use serde_json::json;
 pub(crate) static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub(crate) const WORK_TOKEN: &str = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
-const WEB_TOKEN: &str = "https://login.microsoftonline.com/organizations/oauth2/v2.0/token";
-const LIVE_TOKEN: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
-const AUTHZ: &str = "https://teams.microsoft.com/api/authsvc/v1.0/authz";
-const AUTHZ_PERSONAL: &str = "https://teams.live.com/api/auth/v2.0/authz/consumer";
+pub(crate) const WEB_TOKEN: &str =
+    "https://login.microsoftonline.com/organizations/oauth2/v2.0/token";
+pub(crate) const LIVE_TOKEN: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
+pub(crate) const AUTHZ: &str = "https://teams.microsoft.com/api/authsvc/v1.0/authz";
+pub(crate) const AUTHZ_PERSONAL: &str = "https://teams.live.com/api/auth/v2.0/authz/consumer";
 
 /// A form body's fields.
 pub(super) fn form(r: &crate::test_support::Request) -> std::collections::HashMap<String, String> {
@@ -616,7 +617,7 @@ async fn a_browser_sign_in_redeems_its_code_from_teams_origin() {
 }
 
 /// An unsigned JWT with `claims` (the sign-in code reads claims only).
-fn jwt(claims: serde_json::Value) -> String {
+pub(crate) fn jwt(claims: serde_json::Value) -> String {
     use base64::Engine;
     let b = |v: &serde_json::Value| {
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v.to_string())

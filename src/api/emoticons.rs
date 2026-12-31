@@ -352,6 +352,28 @@ pub struct Catalog {
     by_id: HashMap<String, Emoticon>,
 }
 
+/// The six classic reactions' names, in the app language
+/// (`icons_${id}_reactions`). They need no catalogue.
+fn classic_name(id: &str) -> Option<String> {
+    use crate::i18n::tr_id;
+    Some(match id {
+        "like" | "yes" => tr_id("Like", "messaging:k4e5xa0ih"),
+        "heart" => tr_id("Heart", "messaging:kaxpfkm2m"),
+        "laugh" => tr_id("Laugh", "messaging:kbg81yub9"),
+        "surprised" => tr_id("Surprised", "messaging:k7tq6d4o3"),
+        "sad" => tr_id("Sad", "messaging:kbhybxwjq"),
+        "angry" => tr_id("Angry", "messaging:k27xecwgd"),
+        _ => return None,
+    })
+}
+
+/// A reaction's name while the catalogue isn't there: a classic one's, else
+/// the bare id.
+pub fn name_without_catalog(key: &str) -> String {
+    let (id, _) = parse_key(key);
+    classic_name(&id).unwrap_or(id)
+}
+
 impl Catalog {
     pub fn from_json(json: &[u8]) -> Result<Self> {
         let m: Metadata = serde_json::from_slice(json).context("emoticon metadata")?;
@@ -372,20 +394,12 @@ impl Catalog {
     }
 
     /// A reaction's name as Teams shows it: the six classic ones by name,
-    /// otherwise the emoticon's description (226455); the six in the app
-    /// language (`icons_${id}_reactions`).
+    /// otherwise the emoticon's description (226455).
     pub fn reaction_name(&self, key: &str) -> String {
-        use crate::i18n::tr_id;
         let (id, _) = parse_key(key);
-        match id.as_str() {
-            "like" | "yes" => tr_id("Like", "messaging:k4e5xa0ih"),
-            "heart" => tr_id("Heart", "messaging:kaxpfkm2m"),
-            "laugh" => tr_id("Laugh", "messaging:kbg81yub9"),
-            "surprised" => tr_id("Surprised", "messaging:k7tq6d4o3"),
-            "sad" => tr_id("Sad", "messaging:kbhybxwjq"),
-            "angry" => tr_id("Angry", "messaging:k27xecwgd"),
-            _ => self.get(&id).map(|e| e.description.clone()).unwrap_or(id),
-        }
+        classic_name(&id)
+            .or_else(|| self.get(&id).map(|e| e.description.clone()))
+            .unwrap_or(id)
     }
 
     /// The emoji character for a key (for text and accessibility).
@@ -706,6 +720,15 @@ pub fn fun_media_host(url: &str) -> bool {
     })
 }
 
+/// The address of a picture in a message box's text, an emoji or a sticker:
+/// https from the hosts that have Teams' own, by exact name; None for any
+/// other.
+pub fn box_picture_url(url: &str) -> Option<String> {
+    super::qt_picture_url(url, |h| {
+        h == "statics.teams.cdn.office.net" || h == "teams.public.onecdn.static.microsoft"
+    })
+}
+
 /// The raster formats a remote picture may be in, by their magic bytes,
 /// with the extension the cached file gets (Qt picks its decoder by it).
 fn raster_kind(bytes: &[u8]) -> Option<&'static str> {
@@ -838,6 +861,68 @@ pub fn kept_remote_image(url: &str, cache_dir: &Path, svg: bool) -> Option<PathB
         &picture_base(cache_dir, "card-images", url),
         svg || microsoft_static(url),
     )
+}
+
+/// Where Teams' cards take a Fluent icon's drawings from (`{Name}/{Name}.json`:
+/// SVG paths per style and size).
+const FLUENT_ICONS: &str = "https://res-1.cdn.office.net/assets/fluentui-react-icons/2.0.226";
+/// The most an icon's drawings may take (Settings' are 12 KB).
+const FLUENT_ICON_MAX_BYTES: usize = 1024 * 1024;
+
+/// The address of the Fluent icon a card names (its letters, digits and `_`
+/// only, as Teams' names are); None when nothing is left.
+pub fn fluent_icon_url(name: &str) -> Option<String> {
+    let name: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
+    (!name.is_empty()).then(|| format!("{FLUENT_ICONS}/{name}/{name}.json"))
+}
+
+/// Where [`fluent_icon`] keeps the drawings from `url`: beside the cards'
+/// pictures.
+fn fluent_icon_path(url: &str, cache_dir: &Path) -> PathBuf {
+    picture_base(cache_dir, "card-images", url).with_extension("json")
+}
+
+/// The drawings from `url` that [`fluent_icon`] kept already, without
+/// fetching anything.
+pub fn kept_fluent_icon(url: &str, cache_dir: &Path) -> Option<String> {
+    std::fs::read_to_string(fluent_icon_path(url, cache_dir)).ok()
+}
+
+/// A Fluent icon's drawings ([`fluent_icon_url`]) as the CDN's JSON text,
+/// through the pictures' checked fetch the first time, then from the cache.
+pub async fn fluent_icon(url: &str, cache_dir: &Path) -> Result<String> {
+    let fetch = fetch_limited(url, None, FLUENT_ICON_MAX_BYTES, REMOTE_IMAGE_TIMEOUT);
+    fluent_icon_with(url, cache_dir, fetch).await
+}
+
+/// `fluent_icon` with its download (tests give one of their own).
+async fn fluent_icon_with(
+    url: &str,
+    cache_dir: &Path,
+    fetch: impl std::future::Future<Output = Result<(Vec<u8>, Option<url::Url>)>>,
+) -> Result<String> {
+    if let Some(text) = kept_fluent_icon(url, cache_dir) {
+        return Ok(text);
+    }
+    let (bytes, landed) = fetch.await?;
+    anyhow::ensure!(
+        landed.is_some_and(|u| microsoft_static(u.as_str())),
+        "The icon came from another site"
+    );
+    let text = String::from_utf8(bytes).context("Not an icon's drawings")?;
+    anyhow::ensure!(
+        serde_json::from_str::<serde_json::Value>(&text).is_ok_and(|v| v.is_object()),
+        "Not an icon's drawings"
+    );
+    let path = fluent_icon_path(url, cache_dir);
+    if let Some(dir) = path.parent() {
+        crate::private_fs::create_private_dir(dir)?;
+    }
+    crate::private_fs::write_private(&path, text.as_bytes())?;
+    Ok(text)
 }
 
 /// A message's GIF or sticker on disk, downloading it the first time, as
@@ -1777,6 +1862,27 @@ mod tests {
             assert!(fetch_anonymous(&u, 1024).await.is_err(), "{u}");
         }
         assert!(hit.try_recv().is_err(), "a private address was contacted");
+    }
+
+    /// Before the catalogue is there, the six classic reactions have their
+    /// names all the same; any other has its bare id until then (TASK-1385).
+    #[test]
+    fn the_classic_reactions_have_names_without_the_catalogue() {
+        let c = catalog();
+        for (key, name) in [
+            ("yes", "Like"),
+            ("yes-tone3", "Like"),
+            ("like", "Like"),
+            ("heart", "Heart"),
+            ("laugh", "Laugh"),
+            ("surprised", "Surprised"),
+            ("sad", "Sad"),
+            ("angry", "Angry"),
+        ] {
+            assert_eq!(name_without_catalog(key), name, "{key}");
+            assert_eq!(c.reaction_name(key), name, "{key}, with the catalogue");
+        }
+        assert_eq!(name_without_catalog("1f680_rocket"), "1f680_rocket");
     }
 
     #[test]

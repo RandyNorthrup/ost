@@ -21,7 +21,11 @@ has, and they don't count HMAC-SHA1 as a known serious weakness. Agreed in
 principle, waiting for [PR 3192](https://github.com/ossf/best-practices-badge/pull/3192): the answer stays Unmet until it is merged and
 live. The risks and mitigations its new text asks for are in
 [cryptography.md, "MD5 in TURN and HMAC-SHA1 in STUN"](cryptography.md#md5-in-turn-and-hmac-sha1-in-stun-risks-and-what-limits-them).
-**Gold** stands at 74% on the form (2026-12-22). Of its 6 unmet MUSTs:
+**Gold** stands at 74% on the form (2026-12-22), with 6 unmet MUSTs. Two of
+them are met since 2026-12-28 and are still to be entered there: 90% of lines
+(`test_statement_coverage90`, at 91.46%) and 80% of branches
+(`test_branch_coverage80`, at 82.66%), both of the app code that can run in
+CI (TASK-0657). Of the other 4:
 - **2 can't be met by a one-person project**, and stay **No**: a second
   maintainer (`bus_factor`) and review by a person other than the author on
   half of the changes (`two_person_review`). Automated reviews aren't
@@ -31,8 +35,6 @@ live. The risks and mitigations its new text asks for are in
   count. The criterion allows the project's own members to do it.
 - **1 waits on the badge team**: `achieve_silver`, through
   `crypto_weaknesses`: agreed in principle, waiting for PR 3192 (above).
-- **2 are work in progress**: 90% of lines (`test_statement_coverage90`, at
-  89.84%) and 80% of branches (`test_branch_coverage80`, at 79.58%), TASK-0657.
 
 Every other gold criterion is answered with its evidence. The
 [OpenSSF Baseline](#openssf-baseline) controls are answered as well: level
@@ -100,7 +102,7 @@ Links are to `main`; "the form" means the bestpractices.dev questionnaire.
 | `build_floss_tools` | SHOULD | Yes | Rust, Qt, GCC/Clang, CMake: all FLOSS |
 | `test`: an automated test suite, documented | MUST | Yes | `cargo test` (engine, desktop backend, video effects), `node --test desktop/tests/*.test.mjs`; [CONTRIBUTING.md "Test"](../../CONTRIBUTING.md#test) |
 | `test_invocation`: the standard way | SHOULD | Yes | `cargo test`, `node --test` |
-| `test_most`: most of the code | SUGGESTED | Partly | The Rust code mostly is: the unit tests cover 89.84% of the lines of app code that can run in CI and 75.25% of all of its app code; the tests themselves aren't counted (cargo-llvm-cov, the Coverage workflow, 2026-12-26, Coverage run 51956244825 of PR #1057, which counts `desktop/src/hfp_calls.rs` again; [coverage.md](../testing/coverage.md)). The QML interface (about 172k lines) is not yet measured: FLOSS QML coverage tools exist ([qoverage](https://github.com/SanderVocke/qoverage)) but are immature, and a qoverage trial found them unable to measure OST's QML ([coverage.md](../testing/coverage.md#qml)). Until then QML is checked with the test harness, much of it by hand rather than in CI, and its JavaScript modules by Node tests. So the code as a whole isn't mostly covered by automated tests yet |
+| `test_most`: most of the code | SUGGESTED | Partly | The Rust code mostly is: the unit tests cover 91.46% of the lines of app code that can run in CI and 78.06% of all of its app code; the tests themselves aren't counted (cargo-llvm-cov, the Coverage workflow, 2026-12-28, Coverage run 52276531899 of PR #1265; [coverage.md](../testing/coverage.md)). The QML interface (about 172k lines) is not yet measured: FLOSS QML coverage tools exist ([qoverage](https://github.com/SanderVocke/qoverage)) but are immature, and a qoverage trial found them unable to measure OST's QML ([coverage.md](../testing/coverage.md#qml)). Until then QML is checked with the test harness, much of it by hand rather than in CI, and its JavaScript modules by Node tests. So the code as a whole isn't mostly covered by automated tests yet |
 | `test_continuous_integration` | SUGGESTED | Yes | [.github/workflows/ci.yml](../../.github/workflows/ci.yml): every push and pull request |
 | `test_policy`: tests added with new functionality | MUST | Yes | [CONTRIBUTING.md "Test"](../../CONTRIBUTING.md#test): "Tests come with the change" |
 | `tests_are_added`: evidence the policy is followed | MUST | Yes | Changes land with their tests, e.g. TASK-0462 (12b79502: app host hardening, `desktop/tests/media_gate.test.mjs`), TASK-0483 (e451434a), TASK-0470 (420a5663); `git log --diff-filter=A -- desktop/tests` lists more, and the Rust tests sit in each module's `#[cfg(test)]` |
@@ -203,7 +205,7 @@ rows marked **No** below are MUST criteria that don't hold today.
 | `interfaces_current`: no deprecated APIs | SHOULD | Yes | Rust deprecation warnings fail CI (`-D warnings`) |
 | `automated_integration_testing` | MUST | Yes | CI's "Build and test" on every push and pull request, with a pass/fail report per job |
 | `regression_tests_added50`: regression tests for ≥ 50% of bug fixes in 6 months | MUST | Yes | The policy ([CONTRIBUTING.md "Test"](../../CONTRIBUTING.md#test)) asks for a test with every bug fix. Merged pull requests titled as fixes (2026-11-25 to 2026-12-03): #164, #181, #185, #191 and #194 added automated tests; #198 (a C++ shutdown crash) and #180 (remote control) were checked live; #2 was a formatting fix |
-| `test_statement_coverage80` | MUST | Yes | Rust statement (line) coverage of app code by the unit tests, measured with cargo-llvm-cov by the [Coverage workflow](../../.github/workflows/coverage.yml) on every push to `main`: **89.84%** of the app code that can run in CI, **75.25%** of all app code (2026-12-26, Coverage run 51956244825 of PR #1057, which counts `desktop/src/hfp_calls.rs` again). Left out: the tests themselves (every `#[cfg(test)]` item, marked `coverage(off)` and checked by CI's Lint job, the `*_tests.rs` files and the test server); by the glue rule, the desktop's QObject and Qt-thread files whose decisions moved into measured `*_logic.rs` files; and by the hardware rule, the camera, audio-device, headset, Bluetooth, portal, live-call, scene-graph and logind files. [docs/testing/coverage.md](../testing/coverage.md) lists each file with its size and reason. The workflow fails below its floor (88.9%, on the first figure). QML (about 172k lines) is not measured ([coverage.md](../testing/coverage.md#qml)) |
+| `test_statement_coverage80` | MUST | Yes | Rust statement (line) coverage of app code by the unit tests, measured with cargo-llvm-cov by the [Coverage workflow](../../.github/workflows/coverage.yml) on every push to `main`: **91.46%** of the app code that can run in CI, **78.06%** of all app code (2026-12-28, Coverage run 52276531899 of PR #1265). Left out: the tests themselves (every `#[cfg(test)]` item, marked `coverage(off)` and checked by CI's Lint job, the `*_tests.rs` files and the test server); by the glue rule, the desktop's QObject and Qt-thread files whose decisions moved into measured `*_logic.rs` files; and by the hardware rule, the camera, audio-device, headset, Bluetooth, portal, live-call, scene-graph and logind files. [docs/testing/coverage.md](../testing/coverage.md) lists each file with its size and reason. The workflow fails below its floor (90.5%, on the first figure). QML (about 172k lines) is not measured ([coverage.md](../testing/coverage.md#qml)) |
 | `test_policy_mandated` | MUST | Yes | [CONTRIBUTING.md "Test"](../../CONTRIBUTING.md#test): "Tests come with the change" |
 | `tests_documented_added` | MUST | Yes | CONTRIBUTING.md "Test" and "Pull requests" |
 | `warnings_strict` | MUST | Yes | `-D warnings` in CI |
@@ -231,7 +233,7 @@ rows marked **No** below are MUST criteria that don't hold today.
 ## Gold
 
 Gold needs silver plus these. **Not reachable today**: the form reads 74%
-(2026-12-22), with 6 MUSTs unmet.
+(2026-12-22), with 6 MUSTs unmet there.
 - **Not possible for a one-person project**: a second maintainer
   (`bus_factor`) and review by a second person (`two_person_review`).
   Automated tools can't stand in for a person, so they're marked **No**
@@ -241,7 +243,7 @@ Gold needs silver plus these. **Not reachable today**: the form reads 74%
   tool, which doesn't count.
 - **Waiting on the badge team**: `achieve_silver`, blocked by `crypto_weaknesses` (agreed in principle, waiting for PR 3192)
   ([ossf/best-practices-badge#3181](https://github.com/ossf/best-practices-badge/issues/3181)).
-- **In progress**: 90% of lines and 80% of branches (TASK-0657).
+- **Met since 2026-12-28**: 90% of lines and 80% of branches (TASK-0657).
 
 | Criterion | Level | Met | Evidence |
 |---|---|---|---|
@@ -259,8 +261,8 @@ Gold needs silver plus these. **Not reachable today**: the form reads 74%
 | `build_reproducible` | MUST | Yes | As `build_repeatable`: [reproducible-builds.md](reproducible-builds.md), checked weekly by [reproducible.yml](../../.github/workflows/reproducible.yml) |
 | `test_invocation` | MUST | Yes | `cargo test` and `node --test`, the standard runners: https://github.com/RandyNorthrup/ost/blob/main/CONTRIBUTING.md#test |
 | `test_continuous_integration` | MUST | Yes | [ci.yml](../../.github/workflows/ci.yml) |
-| `test_statement_coverage90` | MUST | **No** | 89.84% of the lines of app code with the files in [coverage.md](../testing/coverage.md) left out (16,624 of 163,686 lines missed); the tests themselves aren't counted (2026-12-26, Coverage run 51956244825 of PR #1057, which counts `desktop/src/hfp_calls.rs` again: TASK-0657.14's re-check of the left-out files put it back). Without it main read 90.00% (run 51941882636); that figure isn't claimed while a file the rule counts is left out. TASK-0657 adds tests toward 90% of app code, and TASK-0943 moves backend.rs's call-event decisions, its largest uncovered part, into tested functions |
-| `test_branch_coverage80` | MUST | **No** | Measured every night with nightly Rust: 79.58% of the branches of app code with the same files left out (6,372 of 31,210 missed; 2026-12-26, Coverage run 51956244825 of PR #1057, with `desktop/src/hfp_calls.rs` counted again), 65.29% of all app code; the tests' own branches (their `assert!`s' failure arms) aren't counted. The branch job fails below a floor that only rises (79.3%, TASK-0657.14). About 130 more branches are needed; TASK-0657 plans them with the lines |
+| `test_statement_coverage90` | MUST | Yes | **91.46%** of the lines of app code with the files in [coverage.md](../testing/coverage.md) left out (15,181 of 177,666 lines missed), **78.06%** of all app code; the tests themselves aren't counted (2026-12-28, Coverage run 52276531899 of PR #1265). What is left out, by which rule and why is as for `test_statement_coverage80` above. The workflow fails below 90.5% of the first figure, a floor that only rises. TASK-0943 moves backend.rs's call-event decisions, its largest uncovered part, into tested functions |
+| `test_branch_coverage80` | MUST | Yes | Measured every night with nightly Rust: **82.66%** of the branches of app code with the same files left out (5,900 of 34,026 missed; 2026-12-28, Coverage run 52276531899 of PR #1265), **68.53%** of all app code; the tests' own branches (their `assert!`s' failure arms) aren't counted. The branch job fails below a floor that only rises (81.9%, TASK-0657.14) |
 | `crypto_used_network` | MUST | Yes | As silver: no plain-text protocol remains (TASK-0467 removed the `ws://` fallback) |
 | `crypto_tls12` | MUST | Yes | As silver |
 | `hardened_site` | MUST | Yes | The site is github.com (repository, releases, wiki): it sends CSP, HSTS, `X-Content-Type-Options: nosniff` and `X-Frame-Options: deny` (re-checked 2026-12-08 on https://github.com/RandyNorthrup/ost) |
@@ -364,7 +366,7 @@ blocked. Only the repository owner can bypass them.
 
 | Gap | Level | Who can close it |
 |---|---|---|
-| Statement coverage to 80% (`test_statement_coverage80`) | Silver | Done 2026-12-05 (TASK-0529..0537); on app code only (test code left out since 2026-12-11), 89.84% with the files in docs/testing/coverage.md left out and 75.25% of all app code (2026-12-26, Coverage run 51956244825); the Coverage workflow's floor (88.9%) keeps it |
+| Statement coverage to 80% (`test_statement_coverage80`) | Silver | Done 2026-12-05 (TASK-0529..0537); on app code only (test code left out since 2026-12-11), 91.46% with the files in docs/testing/coverage.md left out and 78.06% of all app code (2026-12-28, Coverage run 52276531899); the Coverage workflow's floor (90.5%) keeps it |
 | MD5 in TURN and HMAC-SHA1 in STUN (`crypto_weaknesses`) | Silver | Not OST's choice: Teams' relays require them (re-checked 2026-12-08: no RFC 8489 SHA-256 offered). Agreed in principle, waiting for [PR 3192](https://github.com/ossf/best-practices-badge/pull/3192) (the interoperable-protocol exception); stays **No** until it is merged and live, then Met with [cryptography.md, "MD5 in TURN and HMAC-SHA1 in STUN"](cryptography.md#md5-in-turn-and-hmac-sha1-in-stun-risks-and-what-limits-them). Silver stays at 98% until then |
 | A second maintainer (`bus_factor`) | Silver (SHOULD), gold | The maintainer, per [GOVERNANCE.md](../../GOVERNANCE.md#becoming-a-maintainer) |
 | Review by a second person on half of the changes (`two_person_review`) | Gold | Needs a second human reviewer |
@@ -373,7 +375,7 @@ blocked. Only the repository owner can bypass them.
 | A human security review (`security_review`) | Gold | The maintainer (project members may do it) reviews the security requirements and boundaries; no human review has been done yet (the December 2026 review was by an AI tool, which doesn't count) |
 | Copyright and SPDX lines in every source file | Gold | Done (TASK-0648) |
 | "Good first issue" labels (`small_tasks`) | Gold | Done 2026-12-08: #321, #322, #323 |
-| 90% statement and 80% branch coverage | Gold | Contributors (TASK-0657), on app code only (test code left out): 89.84% of lines with the files in docs/testing/coverage.md left out and 75.25% of all app code; 79.58% and 65.29% of branches (2026-12-26, Coverage run 51956244825 of PR #1057, with `desktop/src/hfp_calls.rs` counted). About 260 lines and 130 branches to go |
+| 90% statement and 80% branch coverage | Gold | Done 2026-12-28 (TASK-0657), on app code only (test code left out): 91.46% of lines with the files in docs/testing/coverage.md left out and 78.06% of all app code; 82.66% and 68.53% of branches (2026-12-28, Coverage run 52276531899 of PR #1265). The Coverage workflow's floors (90.5% and 81.9%) keep both. Still to be entered on the form |
 | Fuzzing as a release gate (`dynamic_analysis`) | Gold | Done 2026-12-09: release.yml needs a fuzzing run on the tagged commit |
 
 ## OpenSSF Scorecard

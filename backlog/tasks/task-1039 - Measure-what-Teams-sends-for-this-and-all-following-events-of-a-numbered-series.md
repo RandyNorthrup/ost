@@ -3,11 +3,11 @@ id: TASK-1039
 title: >-
   Measure what Teams sends for this and all following events of a numbered
   series
-status: In Progress
+status: Done
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-23T18:58:00Z'
-updated_date: '2026-12-27T06:13:00Z'
+updated_date: '2026-12-28T12:19:00Z'
 labels:
   - calendar
 dependencies: []
@@ -63,3 +63,13 @@ Decision (coordinator, 2026-12-25 12:2x UTC): for a this-and-following edit with
 - Cloud run on Ubuntu 26.04, 2026-12-27, on #1117's branch: 1288 desktop and 4775 engine tests passed, clippy both ways.
 - Built so far: #1 and #2 whole; open is one live save read back through Graph.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+What Teams sends for "this and all following events" of a numbered series is measured and written down (#1), and OST follows the decision taken from it (#2, #1162). With only the title changed it sends no repeat, as Teams does. With the Start date moved it sends the number of meetings left and shows it in the form before saving, where Teams drops the end without a word. When none is left the form says so, and nothing is sent.
+
+Tests: calendar_moved_start_tests.rs, calendar_count_left_tests.rs and tst_calendar_kept_words.qml, each seen red with its fault put back.
+
+Not tried: a live save with OST, read back through Graph. What Exchange makes of the count is known only from Teams' own saves. A fault found there becomes a task of its own.
+<!-- SECTION:FINAL_SUMMARY:END -->

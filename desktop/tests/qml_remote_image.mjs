@@ -8,8 +8,8 @@
 // bytes are and nothing kept on disk. Every remote picture goes through the
 // engine's checked fetch instead (backend.picture, backend.appPicture,
 // backend.cardImage, backend.funImage and the other Rust calls below, which
-// hand QML a cache file), and the engine's network access refuses anything
-// but a short list of Microsoft's static hosts (native.cpp). This lint keeps
+// hand QML a cache file), and the engine's network access reads local
+// resources only (netguard.cpp). This lint keeps
 // it that way: each `source:` of such an item (or of a QML file or inline
 // component whose root is one) must be, in every value it can take,
 //   - a string literal that isn't a remote address (a bundled asset);
@@ -23,7 +23,7 @@
 // The condition of a ?: and the left side of || can be anything; a
 // `{ backend.emoticonsVersion; return … }` block is read through its
 // return. JavaScript that assigns `.source` imperatively is out of scope
-// (the engine's network allowlist still applies to it).
+// (the engine's network guard still applies to it).
 //
 // Usage: node desktop/tests/qml_remote_image.mjs [qml dir]   (exit 1 on findings)
 

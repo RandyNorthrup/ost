@@ -11,6 +11,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const main = readFileSync(new URL("../qml/Main.qml", import.meta.url), "utf8");
+// The status line's own block, to its closing brace.
+const at = main.indexOf("id: statusBar");
+const block = main.slice(at, main.indexOf("\n    }\n", at));
 
 test("views anchor below the status line, which sits under the app banner", () => {
     const tops = [...main.matchAll(/anchors\s*\{[^}]*\btop:\s*([A-Za-z]+)\.bottom/g)].map(m => m[1]);
@@ -22,7 +25,6 @@ test("views anchor below the status line, which sits under the app banner", () =
 
 test("nothing is anchored to the status line's top, or keeps it at the window's bottom", () => {
     assert.doesNotMatch(main, /statusBar\.top/);
-    const block = main.slice(main.indexOf("id: statusBar"), main.indexOf("id: statusBar") + 300);
     assert.doesNotMatch(block, /bottom:\s*parent\.bottom/);
 });
 
@@ -30,7 +32,6 @@ test("nothing is anchored to the status line's top, or keeps it at the window's 
 // button on the bottom line): Main's StatusBanner is dismissible and its
 // button clears the line through the backend.
 test("the status line can be dismissed, through the backend", () => {
-    const block = main.slice(main.indexOf("id: statusBar"), main.indexOf("id: statusBar") + 600);
     assert.match(block, /\bdismissible:\s*true\b/);
     assert.match(block, /onDismissRequested:\s*backend\.dismissStatus\(\)/);
 });
@@ -38,6 +39,12 @@ test("the status line can be dismissed, through the backend", () => {
 // TASK-1214: Teams' title for an error shows only while the text it came
 // with is the one shown (so another status drops it without clearing it).
 test("the status line's title belongs to its own text", () => {
-    const block = main.slice(main.indexOf("id: statusBar"), main.indexOf("id: statusBar") + 600);
-    assert.match(block, /\btitle:\s*backend\.statusTitleFor\s*===\s*backend\.statusText\s*\?\s*backend\.statusTitle\s*:\s*""/);
+    assert.match(block, /\btitle:\s*!backend\.errorsQuiet\s*&&\s*backend\.statusTitleFor\s*===\s*backend\.statusText\s*\?\s*backend\.statusTitle\s*:\s*""/);
+});
+
+// TASK-1205: while OST restarts for another account's sign-in the line says
+// that alone, not the errors of the requests refused for it (nor, above,
+// their title).
+test("while OST restarts for another account the status line says only that", () => {
+    assert.match(block, /\btext:\s*backend\.errorsQuiet\s*\?\s*backend\.restartStatus\s*:\s*backend\.statusText\n/);
 });

@@ -2732,6 +2732,8 @@ Rectangle {
                             boundsBehavior: Flickable.StopAtBounds
                             TextEdit {
                                 id: description
+                                // A pasted emoji's or sticker's picture, asked by netguard.cpp.
+                                function ostPicture(url) { return Backends.core.boxPicture(url) }
                                 width: parent.width
                                 textFormat: TextEdit.RichText
                                 wrapMode: TextEdit.Wrap; font.family: root.th.font; font.pixelSize: 14; color: root.th.text; selectByMouse: true
@@ -4166,6 +4168,8 @@ Rectangle {
                                 boundsBehavior: Flickable.StopAtBounds
                                 TextEdit {
                                     id: edBody
+                                    // A pasted emoji's or sticker's picture, asked by netguard.cpp.
+                                    function ostPicture(url) { return Backends.core.boxPicture(url) }
                                     width: parent.width
                                     textFormat: TextEdit.RichText
                                     wrapMode: TextEdit.Wrap; font.family: root.th.font; font.pixelSize: 14; color: root.th.text; selectByMouse: true

@@ -170,10 +170,13 @@ fn a_picture_without_a_description_is_still_known_to_the_edit() {
     let html = "<p>a<img src=\"https://evil.example/track.gif\">b</p>";
     assert_eq!(sanitize_html(html), "<p>ab</p>");
     let (out, pics) = marked(html);
-    assert_eq!(out, "<p>a<!--ost-unknown-pic:-->b</p>");
-    assert!(pics.is_empty(), "{pics:?}");
+    assert_eq!(out, "<p>a<!--ost-unknown-pic:0-->b</p>");
+    assert_eq!(pics, ["img src=\"https://evil.example/track.gif\""]);
     assert_eq!(unknown_pic_marks_dropped(&out), "<p>ab</p>");
-    assert_eq!(unknown_pics_kept(&out).matches(KEPT_PIC_SRC).count(), 1);
+    assert_eq!(
+        unknown_pics_kept(&out, &pics).matches(KEPT_PIC_SRC).count(),
+        1
+    );
 }
 
 /// The paragraph Teams' code block editor leaves is dropped with its

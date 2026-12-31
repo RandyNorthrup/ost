@@ -18,6 +18,8 @@ mod audio_start;
 mod avatars;
 mod backend;
 mod better_together;
+#[cfg(feature = "test-harness")]
+mod box_pictures_test;
 #[cfg(test)]
 mod call_slot_scopes;
 mod cameo_feed;
@@ -53,6 +55,7 @@ mod log_lint_tests;
 mod loopback_ws;
 mod meeting_palette;
 mod mem_trim;
+mod message_bus;
 #[cfg(feature = "test-harness")]
 mod net_guard_test;
 mod net_state;
@@ -168,13 +171,17 @@ unsafe extern "C" {
     fn ost_install_input_watch();
     /// Report Ctrl's next press once, or stop (src/native.cpp).
     pub(crate) fn ost_watch_ctrl(on: bool);
-    /// The QML engine's network allowlist and rich text's file guard,
-    /// with OST's own folders (newline-separated; src/netguard.cpp).
+    /// The QML engine's network guard (local resources only) and rich
+    /// text's file guard, with OST's own folders (newline-separated;
+    /// src/netguard.cpp).
     fn ost_install_net_guard(engine: *mut core::ffi::c_void, roots: *const core::ffi::c_char);
-    /// The network allowlist's verdict on a URL: 1 allowed, 0 refused, -1
-    /// not a network address (src/netguard.cpp; for tests).
+    /// Whether the network guard lets QML read a URL: a local resource
+    /// (src/netguard.cpp; for tests).
     #[cfg_attr(not(test), allow(dead_code))]
-    fn ost_net_allowed(url: *const core::ffi::c_char) -> core::ffi::c_int;
+    fn ost_net_local(url: *const core::ffi::c_char) -> bool;
+    /// The message boxes that wait for a picture ask for it again
+    /// (src/netguard.cpp; GUI thread).
+    pub(crate) fn ost_rich_pictures_landed();
     /// Qt's and QML's messages to [`ost_qt_message`] (src/native.cpp).
     fn ost_install_qt_message_handler();
 }
@@ -290,67 +297,47 @@ mod paste_tests {
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod net_guard_tests {
-    fn verdict(url: &str) -> i32 {
+    fn local(url: &str) -> bool {
         let c = std::ffi::CString::new(url).unwrap();
         // SAFETY: a NUL-terminated string alive for the call; the C++ only
         // parses it.
-        unsafe { super::ost_net_allowed(c.as_ptr()) }
+        unsafe { super::ost_net_local(c.as_ptr()) }
     }
 
-    /// The QML engine reaches only Microsoft's static hosts, by exact
-    /// name, over https (TASK-0583).
+    /// The QML engine reads local resources only and reaches no host: not
+    /// Teams' own, and not through Qt's other schemes that connect.
     #[test]
-    fn the_engine_reaches_only_the_static_hosts() {
+    fn the_engine_reaches_no_host() {
         for u in [
             "https://statics.teams.cdn.office.net/evergreen-assets/a.png",
             "https://teams.public.onecdn.static.microsoft/evergreen-assets/b.svg",
-            "https://TFLTEAMS.public.onecdn.static.microsoft/c.webp",
+            "https://tflteams.public.onecdn.static.microsoft/c.webp",
             "https://res.public.onecdn.static.microsoft/files/d.png",
             "https://res.cdn.office.net/teamsappdata/e.png",
             "https://res-1.cdn.office.net/assets/fluentui-react-icons/2.0.226/Add/Add.json",
-            "https://statics.teams.cdn.office.net:443/f.png",
-        ] {
-            assert_eq!(verdict(u), 1, "{u}");
-        }
-        for u in [
-            // plain http, another port, credentials
-            "http://statics.teams.cdn.office.net/a.png",
-            "https://statics.teams.cdn.office.net:8443/a.png",
-            "https://user:pw@statics.teams.cdn.office.net/a.png",
-            // not on the list, or only made to look like it
             "https://evil.example/a.png",
-            "https://statics.teams.cdn.office.net.evil.example/a.png",
-            "https://evil.statics.teams.cdn.office.net/a.png",
-            "https://media0.giphy.com/media/a/giphy.gif",
-            "https://teams.microsoft.com/a.png",
-            // loopback, private, link-local and other addresses
+            "http://evil.example/a.png",
+            "HTTPS://evil.example/a.png",
             "https://127.0.0.1/a.png",
-            "https://127.1/a.png",
-            "https://2130706433/a.png",
             "https://localhost/a.png",
-            "https://a.localhost/a.png",
-            "https://10.0.0.1/a.png",
-            "https://172.16.5.4/a.png",
-            "https://192.168.1.1/a.png",
-            "https://169.254.169.254/latest/meta-data",
-            "https://100.64.0.1/a.png",
-            "https://0.0.0.0/a.png",
             "https://[::1]/a.png",
-            "https://[fe80::1]/a.png",
-            "https://[fd00::1]/a.png",
-            "https://[::ffff:127.0.0.1]/a.png",
-            "https://13.107.6.171/a.png",
             "https:///a.png",
+            "preconnect-https://evil.example",
+            "preconnect-http://evil.example",
+            "unix+http://run/a.sock",
+            "local+http://run/a.sock",
+            "ftp://evil.example/a.png",
+            "a.png",
+            "",
         ] {
-            assert_eq!(verdict(u), 0, "{u}");
+            assert!(!local(u), "{u}");
         }
         for u in [
             "file:///home/u/.cache/ost/a.png",
             "qrc:/qt/qml/com/ost/desktop/assets/a.svg",
-            "image://fluent/chat",
             "data:image/png;base64,iVBORw0K",
         ] {
-            assert_eq!(verdict(u), -1, "{u}");
+            assert!(local(u), "{u}");
         }
     }
 }
@@ -2199,10 +2186,10 @@ fn main() {
     tracing::info!(target: "ost_tls", "TLS: {}", teams_cli::tls::summary());
     backend::apply_policy_at_start();
     // Unsandboxed, OST names itself to xdg-desktop-portal before any portal
-    // request (once, as the registry allows; each portal path waits for it):
-    // KDE's camera portal cancels an app it can't name (TASK-0819).
+    // request (each waits for it): KDE's camera portal cancels an app it
+    // can't name (TASK-0819).
     if !check_web {
-        backend::runtime().spawn(teams_cli::calling::global_shortcuts::register_host_app());
+        backend::runtime().spawn(teams_cli::calling::portal_bus::connection());
     }
 
     // Qt's and QML's messages lose credentials as OST's logs do.
@@ -2307,6 +2294,7 @@ fn main() {
         a == "--room"
             || a.starts_with("--video-item-")
             || a.starts_with("--net-guard-test")
+            || a.starts_with("--box-pictures-")
             || a == "--glue-test"
             || a.starts_with("--a11y-press-test")
             || a == "--quit-signal-test"
@@ -2329,6 +2317,8 @@ fn main() {
     let video_test = video_item_test::start(&args);
     #[cfg(feature = "test-harness")]
     let guard_test = net_guard_test::start(&args);
+    #[cfg(feature = "test-harness")]
+    let box_pictures = box_pictures_test::start(&args);
     // --glue-test: the C++ glue QML calls, on their own (TASK-0591).
     #[cfg(feature = "test-harness")]
     let glue_test = args.iter().any(|a| a == "--glue-test");
@@ -2381,8 +2371,8 @@ fn main() {
                 )
             };
         }
-        // The engine's network access refuses everything but Microsoft's
-        // static hosts, and rich text reads local pictures only from OST's
+        // The engine's network access refuses everything but local
+        // resources, and rich text reads local pictures only from OST's
         // own folders (TASK-0583); before any QML loads.
         let roots = net_guard_roots();
         // SAFETY: the engine as above, on the GUI thread with the
@@ -2470,6 +2460,7 @@ fn main() {
             unsafe { ost_install_a11y_press() };
         }
         // --net-guard-test: rich text against the guards above;
+        // --box-pictures-test: the message box's pictures through them;
         // --video-item-test / --video-item-bench: VideoFrame on its own;
         // --glue-test: the C++ glue's QML items.
         #[cfg(feature = "test-harness")]
@@ -2477,6 +2468,11 @@ fn main() {
             engine.load_data(
                 &cxx_qt_lib::QByteArray::from(run.qml.as_str()),
                 &QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/NetGuardTest.qml"),
+            );
+        } else if let Some(run) = &box_pictures {
+            engine.load_data(
+                &cxx_qt_lib::QByteArray::from(run.qml.as_str()),
+                &QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/BoxPicturesTest.qml"),
             );
         } else if video_test.is_some() {
             engine.load(&QUrl::from(
@@ -2524,6 +2520,10 @@ fn main() {
     // (The harness tests' QML ends with its own status.)
     remove_other_qml_caches();
     let _qml_status = app.as_mut().map(|app| app.exec()).unwrap_or(0);
+    // Every way out ends here (Quit, the tray's, the window closed, a
+    // signal, Sign out, Refresh license, another account's restart): every
+    // call of this process is ended before anything goes (TASK-1153).
+    backend::end_every_call_at_exit();
     // Main.qml didn't load (a damaged install, TASK-1137): from here on
     // another launch starts by itself, as this one has no window to show. It
     // waits for this process's instance lock, so the rest of the way out
@@ -2594,6 +2594,16 @@ fn main() {
     #[cfg(feature = "test-harness")]
     if let Some(run) = guard_test {
         let status = net_guard_test::finish(run, _qml_status);
+        drop(engine);
+        drop(app);
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+        write_coverage_profile();
+        // SAFETY: as exit_without_static_teardown, with the run's status.
+        unsafe { libc::_exit(exit_status(status)) };
+    }
+    #[cfg(feature = "test-harness")]
+    if let Some(run) = &box_pictures {
+        let status = box_pictures_test::finish(run, _qml_status);
         drop(engine);
         drop(app);
         let _ = std::io::Write::flush(&mut std::io::stdout());

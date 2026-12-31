@@ -53,6 +53,8 @@ Item {
         function replyAttached(list, i) { return false }
         function dayLabel(t) { return "" }
         function deleteFailed(m) { return false }
+        function missedChannels(m) { return null }
+        function missedChannelNames(e) { return [] }
         function conversationStamp(t) { return "" }
         function highlight(id) {}
         function menuOpenFor(id) { return false }

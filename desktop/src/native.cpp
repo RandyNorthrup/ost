@@ -543,6 +543,7 @@ extern "C" int ost_first_audio_devices() noexcept
 #include <QtGui/QScreen>
 #include <QtGui/QSurfaceFormat>
 #include <QtGui/qguiapplication_platform.h>
+#include <QtQuick/QQuickWindow>
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
@@ -628,6 +629,7 @@ struct WaylandGlobals
     void *queue = nullptr;
     void *output_order = nullptr;
     bool layer_shell = false;
+    bool hyprland = false; // offers a hyprland_* global
     // The outputs in KDE's order as of its last "done", and those named since.
     QStringList order, order_pending;
     int (*dispatch_queue_pending)(void *, void *) = nullptr;
@@ -652,6 +654,8 @@ const WlRegistryListener globals_listener {
                 return;
             if (std::strcmp(interface, "zwlr_layer_shell_v1") == 0)
                 g->layer_shell = true;
+            if (std::strncmp(interface, "hyprland_", 9) == 0)
+                g->hyprland = true;
             if (std::strcmp(interface, output_order_interface.name) == 0 && !g->output_order) {
                 // wl_registry.bind is request 0: (name, interface name, version, new_id).
                 g->output_order = g->marshal_constructor_versioned(registry, 0, &output_order_interface, 1, name,
@@ -1137,6 +1141,18 @@ extern "C" int ost_layer_keys_mode(unsigned state) noexcept
 }
 
 namespace {
+// A layer surface's new keyboard interactivity counts from its next commit,
+// which comes with a frame. QWindow::requestUpdate() alone swaps one only in
+// Qt's threaded render loop; the basic and the software loop (no usable GPU)
+// draw without a swap unless QQuickWindow::update() asked.
+void commit_with_a_frame(QWindow *w)
+{
+    if (auto *q = qobject_cast<QQuickWindow *>(w))
+        q->update();
+    else if (w)
+        w->requestUpdate();
+}
+
 struct LayerKeysWatch : QObject
 {
     QObject *target;
@@ -1154,9 +1170,6 @@ struct LayerKeysWatch : QObject
     {
         setObjectName(QStringLiteral("ost-layer-keys"));
     }
-    // The banner's hold (ost_banner_keys): 1 exclusive while Ctrl+Alt+T
-    // holds the keyboard on wlroots, 2 while it holds it on KWin; 0: the rule.
-    int hold = 0;
     void step(int event)
     {
         state = ost_layer_keys_step(state, event);
@@ -1164,15 +1177,14 @@ struct LayerKeysWatch : QObject
     }
     void apply()
     {
-        const int m = hold ? hold : ost_layer_keys_mode(state);
+        const int m = ost_layer_keys_mode(state);
         if (m == mode)
             return;
         mode = m;
         const LayerShell *ls = surface ? layer_shell() : nullptr;
         if (ls)
             ls->setKeyboardInteractivity(surface, m); // 2 OnDemand, 0 None
-        if (auto *w = qobject_cast<QWindow *>(target))
-            w->requestUpdate();
+        commit_with_a_frame(qobject_cast<QWindow *>(target));
     }
     bool eventFilter(QObject *o, QEvent *e) override
     {
@@ -1193,7 +1205,6 @@ struct LayerKeysWatch : QObject
             break;
         case QEvent::Hide:
             ++press;
-            hold = 0;
             step(LayerKeysHidden);
             break;
         case QEvent::MouseButtonPress:
@@ -1233,7 +1244,6 @@ LayerKeysWatch *layer_keys_watch(QObject *w, void *s)
         k->surface = s;
         k->state = 0;
         k->mode = 0;
-        k->hold = 0;
         ++k->press;
         return k;
     }
@@ -1253,9 +1263,306 @@ void layer_keys_by_hover(QWindow *w, void *s)
 }
 } // namespace
 
+// The keyboard for the notification banners on Wayland (TASK-0802). The
+// compositors treat a layer surface that may take the keyboard differently
+// (their sources: KWin 6.6, Hyprland 0.52, sway 1.11), so each has its rule:
+//
+// - KWin gives the keyboard to a surface as it goes from none to on-demand,
+//   and does nothing as it goes back. Pointing at a banner leaves it at none;
+//   Ctrl+Alt+T and a click in Send a quick reply make it on-demand.
+// - Hyprland gives an on-demand surface the keyboard at the next pointer
+//   motion over it, never for a click. Pointing leaves it at none; the click
+//   makes it exclusive, which takes the keyboard at once, until it has it
+//   (500 ms at most), then on-demand. A click in the window that had the
+//   keyboard before doesn't take it back from an on-demand surface unless the
+//   pointer's motion does (input:follow_mouse other than 1), so the pointer
+//   leaving the banner ends it. Ctrl+Alt+T makes it exclusive.
+// - sway gives an on-demand surface the keyboard for a click on it, and any
+//   click elsewhere takes it back. It has to be on-demand before the click:
+//   while the pointer is over Send a quick reply (or the compact banner's
+//   Reply), 1 s after a touch or pen press, and while the reply is written.
+//   Ctrl+Alt+T makes it exclusive. The other wlroots compositors go by this.
+enum BannerKeysCompositor : std::uint8_t {
+    BannerCompositorWlroots = 0,
+    BannerCompositorKWin = 1,
+    BannerCompositorHyprland = 2,
+};
+enum BannerKeysBit : std::uint8_t {
+    BannerKeysReplyHover = 1, // the pointer is over Send a quick reply or Reply
+    BannerKeysTaken = 2,      // a click in the reply took the keyboard
+    BannerKeysHeld = 4,       // Ctrl+Alt+T holds it
+    BannerKeysActive = 8,     // the window has the keyboard
+    BannerKeysTouch = 16,     // a touch or pen press less than 1 s ago (wlroots)
+    BannerKeysClickGrab = 32, // Hyprland: exclusive for a click, until it has the keyboard
+};
+enum BannerKeysEvent : std::uint8_t {
+    BannerKeysEvReplyHoverOn = 0,
+    BannerKeysEvReplyHoverOff = 1,
+    BannerKeysEvTake = 2,
+    BannerKeysEvHold = 3,
+    BannerKeysEvRelease = 4,
+    BannerKeysEvActivated = 5,
+    BannerKeysEvDeactivated = 6,
+    BannerKeysEvHidden = 7,
+    BannerKeysEvLeave = 8,
+    BannerKeysEvOtherPress = 9, // a press in another of OST's windows
+    BannerKeysEvTouchOrPen = 10,
+    BannerKeysEvTimer = 11,
+};
+
+// Which rule: KWin alone offers kde_output_order_v1. Hyprland offers its own
+// hyprland_* globals and names its instance in the environment; the globals
+// alone are no sign, as other wlroots compositors offer some of them too.
+extern "C" int ost_banner_compositor(bool output_order, bool hyprland_global, const char *hyprland_instance) noexcept
+{
+    if (output_order)
+        return BannerCompositorKWin;
+    if (hyprland_global && hyprland_instance && *hyprland_instance)
+        return BannerCompositorHyprland;
+    return BannerCompositorWlroots;
+}
+
+extern "C" unsigned ost_banner_keys_step(unsigned state, int compositor, int event) noexcept
+{
+    switch (event) {
+    case BannerKeysEvReplyHoverOn:
+        return state | BannerKeysReplyHover;
+    case BannerKeysEvReplyHoverOff:
+        return state & ~unsigned(BannerKeysReplyHover);
+    case BannerKeysEvTake: {
+        unsigned next = (state | BannerKeysTaken) & ~unsigned(BannerKeysTouch);
+        if (compositor == BannerCompositorHyprland && !(state & (BannerKeysActive | BannerKeysHeld)))
+            next |= BannerKeysClickGrab;
+        return next;
+    }
+    case BannerKeysEvHold:
+        return (state | BannerKeysHeld) & ~unsigned(BannerKeysTouch | BannerKeysClickGrab);
+    case BannerKeysEvRelease:
+        return state
+                & ~unsigned(BannerKeysTaken | BannerKeysHeld | BannerKeysReplyHover | BannerKeysTouch
+                            | BannerKeysClickGrab);
+    case BannerKeysEvActivated:
+        return (state | BannerKeysActive) & ~unsigned(BannerKeysTouch | BannerKeysClickGrab);
+    case BannerKeysEvDeactivated:
+        return state
+                & ~unsigned(BannerKeysActive | BannerKeysTaken | BannerKeysHeld | BannerKeysTouch
+                            | BannerKeysClickGrab);
+    case BannerKeysEvHidden:
+        return 0;
+    case BannerKeysEvLeave: {
+        unsigned gone = BannerKeysReplyHover;
+        if (compositor == BannerCompositorHyprland)
+            gone |= BannerKeysTaken | BannerKeysClickGrab;
+        return state & ~gone;
+    }
+    case BannerKeysEvOtherPress:
+        return state
+                & ~unsigned(BannerKeysTaken | BannerKeysHeld | BannerKeysReplyHover | BannerKeysTouch
+                            | BannerKeysClickGrab);
+    case BannerKeysEvTouchOrPen:
+        if (compositor != BannerCompositorWlroots || (state & (BannerKeysActive | BannerKeysTaken | BannerKeysHeld)))
+            return state;
+        return state | BannerKeysTouch;
+    case BannerKeysEvTimer: {
+        unsigned next = state & ~unsigned(BannerKeysTouch | BannerKeysClickGrab);
+        if (compositor == BannerCompositorHyprland && (state & BannerKeysClickGrab) && !(state & BannerKeysActive))
+            next &= ~unsigned(BannerKeysTaken);
+        return next;
+    }
+    default:
+        return state;
+    }
+}
+
+extern "C" int ost_banner_keys_mode(unsigned state, int compositor) noexcept
+{
+    switch (compositor) {
+    case BannerCompositorKWin:
+        return state & (BannerKeysTaken | BannerKeysHeld) ? 2 : 0;
+    case BannerCompositorHyprland:
+        if (state & (BannerKeysHeld | BannerKeysClickGrab))
+            return 1;
+        return state & BannerKeysTaken ? 2 : 0;
+    default:
+        if (state & BannerKeysHeld)
+            return 1;
+        return state & (BannerKeysTaken | BannerKeysReplyHover | BannerKeysTouch) ? 2 : 0;
+    }
+}
+
+namespace {
+int banner_compositor()
+{
+    const WaylandGlobals *g = wayland_globals();
+    return ost_banner_compositor(compositor_is_kwin(), g && g->hyprland, std::getenv("HYPRLAND_INSTANCE_SIGNATURE"));
+}
+
+struct BannerKeysWatch : QObject
+{
+    QWindow *target;
+    void *surface;
+    int compositor;
+    unsigned state = 0;
+    int mode = 0;
+    unsigned timerGen = 0;
+    QPointer<QObject> pressWatch;
+
+    BannerKeysWatch(QWindow *t, void *s, int comp)
+        : QObject(t)
+        , target(t)
+        , surface(s)
+        , compositor(comp)
+    {
+        setObjectName(QStringLiteral("ost-banner-keys"));
+    }
+    ~BannerKeysWatch() override { clearPressWatch(); }
+    void clearPressWatch()
+    {
+        if (QObject *w = pressWatch.data()) {
+            pressWatch = nullptr;
+            if (qApp)
+                qApp->removeEventFilter(w);
+            w->deleteLater();
+        }
+    }
+    void installPressWatch()
+    {
+        clearPressWatch();
+        if (compositor == BannerCompositorKWin)
+            return;
+        struct PressWatch : QObject
+        {
+            QPointer<BannerKeysWatch> owner;
+            QWindow *banner;
+            PressWatch(BannerKeysWatch *o, QWindow *b)
+                : QObject(qApp)
+                , owner(o)
+                , banner(b)
+            { }
+            bool eventFilter(QObject *o, QEvent *e) override
+            {
+                if (e->type() == QEvent::MouseButtonPress && o != banner && o->isWindowType()) {
+                    if (QPointer<BannerKeysWatch> w = owner) {
+                        w->clearPressWatch();
+                        w->step(BannerKeysEvOtherPress);
+                    } else {
+                        if (qApp)
+                            qApp->removeEventFilter(this);
+                        deleteLater();
+                    }
+                }
+                return false;
+            }
+        };
+        auto *watch = new PressWatch(this, target);
+        QObject::connect(target, &QObject::destroyed, watch, &QObject::deleteLater);
+        qApp->installEventFilter(watch);
+        pressWatch = watch;
+    }
+    void step(int event)
+    {
+        const unsigned prev = state;
+        state = ost_banner_keys_step(state, compositor, event);
+        switch (event) {
+        case BannerKeysEvHidden:
+        case BannerKeysEvRelease:
+        case BannerKeysEvActivated:
+        case BannerKeysEvDeactivated:
+        case BannerKeysEvHold:
+        case BannerKeysEvOtherPress:
+        case BannerKeysEvTimer:
+            ++timerGen;
+            break;
+        default:
+            break;
+        }
+        if (!(prev & BannerKeysClickGrab) && (state & BannerKeysClickGrab)) {
+            const unsigned gen = ++timerGen;
+            QTimer::singleShot(500, this, [this, gen] {
+                if (gen == timerGen)
+                    step(BannerKeysEvTimer);
+            });
+        } else if (!(prev & BannerKeysTouch) && (state & BannerKeysTouch)) {
+            const unsigned gen = ++timerGen;
+            QTimer::singleShot(1000, this, [this, gen] {
+                if (gen == timerGen)
+                    step(BannerKeysEvTimer);
+            });
+        }
+        if (compositor == BannerCompositorKWin && (event == BannerKeysEvHidden || event == BannerKeysEvDeactivated))
+            banner_keys_from() = nullptr;
+        apply();
+    }
+    void apply()
+    {
+        if (!(state & (BannerKeysTaken | BannerKeysHeld | BannerKeysClickGrab)))
+            clearPressWatch();
+        const int m = ost_banner_keys_mode(state, compositor);
+        if (m == mode)
+            return;
+        mode = m;
+        const LayerShell *ls = surface ? layer_shell() : nullptr;
+        if (ls)
+            ls->setKeyboardInteractivity(surface, m);
+        commit_with_a_frame(target);
+    }
+    bool eventFilter(QObject *o, QEvent *e) override
+    {
+        if (o != target)
+            return false;
+        switch (e->type()) {
+        case QEvent::Leave:
+            step(BannerKeysEvLeave);
+            break;
+        case QEvent::FocusIn:
+            step(BannerKeysEvActivated);
+            break;
+        case QEvent::FocusOut:
+            step(BannerKeysEvDeactivated);
+            break;
+        case QEvent::Hide:
+            step(BannerKeysEvHidden);
+            break;
+        case QEvent::TouchBegin:
+        case QEvent::TabletPress:
+            step(BannerKeysEvTouchOrPen);
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+};
+
+BannerKeysWatch *banner_keys_of(QObject *w)
+{
+    return w ? static_cast<BannerKeysWatch *>(
+                       w->findChild<QObject *>(QStringLiteral("ost-banner-keys"), Qt::FindDirectChildrenOnly))
+             : nullptr;
+}
+
+BannerKeysWatch *banner_keys_watch(QWindow *w, void *s, int comp)
+{
+    BannerKeysWatch *k = banner_keys_of(w);
+    if (k) {
+        k->surface = s;
+        k->compositor = comp;
+        k->state = 0;
+        k->mode = 0;
+        ++k->timerGen;
+        k->clearPressWatch();
+        return k;
+    }
+    k = new BannerKeysWatch(w, s, comp);
+    w->installEventFilter(k);
+    return k;
+}
+} // namespace
+
 // Ready the window titled `title` before it is first shown: it appears
 // without taking focus; on Wayland it becomes a layer-shell surface above
-// windows that takes the keyboard only when clicked (the quick reply).
+// windows that takes the keyboard only when asked (Ctrl+Alt+T or a click in
+// Send a quick reply).
 extern "C" bool ost_banner_prepare(const char *title) noexcept
 {
     if (!onGuiThread())
@@ -1274,12 +1581,9 @@ extern "C" bool ost_banner_prepare(const char *title) noexcept
     // Above full-screen windows too: Teams 26334's toast shows over a
     // full-screen window on the primary monitor (testpc2, 2026-12-12), and
     // KWin keeps the top layer under one.
-    ls->setLayer(s, 3); // LayerOverlay
-    // No keyboard as it appears (a compositor focuses an on-demand layer
-    // surface as it maps: KWin, Hyprland), on-demand while the pointer is
-    // over it, so a click in Send a quick reply takes the keyboard
-    // (layer_keys_by_hover); Ctrl+Alt+T holds it (ost_banner_keys).
-    layer_keys_by_hover(w, s);
+    ls->setLayer(s, 3);                 // LayerOverlay
+    ls->setKeyboardInteractivity(s, 0); // KeyboardInteractivityNone
+    banner_keys_watch(w, s, banner_compositor());
     ls->setActivateOnShow(s, false);
     ls->setScope(s, QStringLiteral("ost-notifications"));
     return true;
@@ -1288,9 +1592,10 @@ extern "C" bool ost_banner_prepare(const char *title) noexcept
 // Let the banner window titled `title` take the keyboard (`on`: Ctrl+Alt+T,
 // a click in Send a quick reply) or refuse it again (Wayland layer shell);
 // `exclusive` when Ctrl+Alt+T asked (TASK-0802).
-// On X11, the window it took the keyboard from gets it back as it lets go,
-// unless the keyboard has gone elsewhere already (a click in another
-// window, a switch to another application).
+// On X11, and on KWin while another banner still shows, OST's window it took
+// the keyboard from gets it back as it lets go, unless the keyboard has gone
+// elsewhere already (a click in another window, a switch to another
+// application).
 extern "C" void ost_banner_keys(const char *title, bool on, bool exclusive) noexcept
 {
     if (!onGuiThread())
@@ -1312,60 +1617,42 @@ extern "C" void ost_banner_keys(const char *title, bool on, bool exclusive) noex
     const LayerShell *ls = layer_shell();
     if (!ls || !QGuiApplication::platformName().startsWith(QLatin1String("wayland")))
         return;
-    static QPointer<QObject> pressWatch;
-    delete pressWatch.data();
-    LayerKeysWatch *k = layer_keys_of(w);
+    BannerKeysWatch *k = banner_keys_of(w);
     if (!k)
         return;
     // Let go (Escape, dismissed, sent, 5 s without a key, its expiry: the
-    // banner's QML): no keyboard, even with the pointer still over it, so the
-    // window it came from gets it back.
+    // banner's QML). KWin leaves the keyboard with a banner that still shows:
+    // OST's window it came from asks for it back. (Another program's can't be
+    // asked for.)
     if (!on) {
-        k->hold = 0;
-        k->step(LayerKeysHidden);
-        return;
-    }
-    // A click took it: the rule keeps it while the banner holds it.
-    if (!exclusive)
-        return;
-    // KWin gives an on-demand surface the keyboard when it asks to be
-    // activated, as Teams' toast takes it on Ctrl+Alt+T.
-    if (compositor_is_kwin()) {
-        k->hold = 2;
-        k->apply();
-        return;
-    }
-    // wlroots compositors give an on-demand surface the keyboard only for a
-    // click on it. Ctrl+Alt+T has no click: the banner is exclusive until it
-    // lets go or OST's main window is clicked (then none, and the compositor
-    // gives the keyboard back as it would after a click there; exclusive
-    // changed while it holds the keyboard gives it back at once: sway,
-    // Hyprland, 2026-12-24).
-    k->hold = 1;
-    k->apply();
-    struct PressWatch : QObject
-    {
-        QWindow *banner;
-        PressWatch(QWindow *b)
-            : QObject(qApp)
-            , banner(b)
-        { }
-        bool eventFilter(QObject *o, QEvent *e) override
-        {
-            if (e->type() == QEvent::MouseButtonPress && o != banner && o->isWindowType()) {
-                if (LayerKeysWatch *lk = layer_keys_of(banner)) {
-                    lk->hold = 0;
-                    lk->step(LayerKeysHidden);
-                }
-                deleteLater();
-            }
-            return false;
+        if (k->compositor == BannerCompositorKWin) {
+            QWindow *back = banner_keys_from();
+            banner_keys_from() = nullptr;
+            if (back && back->isVisible() && w->isVisible() && QGuiApplication::focusWindow() == w)
+                back->requestActivate();
         }
-    };
-    auto *watch = new PressWatch(w);
-    QObject::connect(w, &QObject::destroyed, watch, &QObject::deleteLater);
-    qApp->installEventFilter(watch);
-    pressWatch = watch;
+        k->step(BannerKeysEvRelease);
+        return;
+    }
+    if (k->compositor == BannerCompositorKWin) {
+        QWindow *focus = QGuiApplication::focusWindow();
+        if (focus != w)
+            banner_keys_from() = focus;
+    } else {
+        k->installPressWatch();
+    }
+    k->step(exclusive ? BannerKeysEvHold : BannerKeysEvTake);
+}
+
+// Whether the pointer is over a quick-reply target in the banner window
+// titled `title` (Send a quick reply input or compact Reply button).
+extern "C" void ost_banner_reply_hover(const char *title, bool hovered) noexcept
+{
+    if (!onGuiThread())
+        return;
+    QWindow *w = window_titled(title);
+    if (BannerKeysWatch *k = banner_keys_of(w))
+        k->step(hovered ? BannerKeysEvReplyHoverOn : BannerKeysEvReplyHoverOff);
 }
 
 // Rust's work_area.rs, which these mirror: what the X server says about
@@ -1823,7 +2110,6 @@ extern "C" void ost_toolbar_place(const char *title, int x, int y) noexcept
 }
 
 #include <QtQuick/QQuickItem>
-#include <QtQuick/QQuickWindow>
 
 // WindowTool (src/window_tool.rs): the window a QML item is in.
 namespace {

@@ -19,6 +19,8 @@ use std::time::{Duration, Instant};
 
 use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
+use crate::message_bus;
+
 // Its decisions and BlueZ's answers read, apart from the system bus I/O
 // below, so they're measured and unit-tested.
 #[path = "room_ble_logic.rs"]
@@ -41,10 +43,15 @@ pub(crate) fn hear_room_for_tests(b: teams_cli::api::rooms::Beacon) {
 /// Start the scan task (BlueZ discovery while anything wants it).
 fn spawn_scan() {
     crate::backend::runtime().spawn(async {
+        let mut pace = message_bus::Pace::default();
         loop {
-            if let Err(e) = scan().await {
-                tracing::info!("Bluetooth discovery: {e}");
-                tokio::time::sleep(Duration::from_secs(5)).await;
+            let mut answered = false;
+            if let Err(e) = scan(&message_bus::system(), &mut answered).await {
+                let (say, pause) = scan_lost(&mut pace, answered, tokio::time::Instant::now());
+                if say {
+                    tracing::info!("Bluetooth discovery: {e}; trying again");
+                }
+                tokio::time::sleep(pause).await;
             }
             if !scan_task_ended() {
                 return;
@@ -77,13 +84,22 @@ async fn objects(bus: &zbus::Connection) -> zbus::Result<Objects> {
     reply.body().deserialize::<Objects>()
 }
 
-async fn scan() -> zbus::Result<()> {
-    let bus = zbus::Connection::system().await?;
+/// Scan until nothing wants it any more. An error is the connection's to
+/// the message bus, which had `answered` before or not.
+async fn scan(connect: &message_bus::Connect, answered: &mut bool) -> zbus::Result<()> {
+    let bus = connect()
+        .await
+        .inspect_err(|_| set_state(BleState::default()))?;
     let mut adapter: Option<OwnedObjectPath> = None;
     loop {
         let wanted = scanning_wanted();
-        let objs = match objects(&bus).await {
+        let found = objects(&bus).await;
+        // (An error from the bus is an answer: no BlueZ here.)
+        *answered |= matches!(found, Ok(_) | Err(zbus::Error::MethodError(..)));
+        let objs = match found {
             Ok(o) => o,
+            // The connection was lost, not BlueZ: scan again on a new one.
+            Err(e) if bus.is_closed() => return Err(e),
             Err(e) => {
                 // No BlueZ: no Bluetooth (Teams' isBleSupported false).
                 set_state(BleState::default());
@@ -181,35 +197,52 @@ const ADVERT_PATH: &str = "/com/ost/room/beacon";
 
 /// Advertise the room `object_id`'s beacon with each validation code
 /// `codes` sends, until it closes (BlueZ reads an advertisement's data
-/// once, so each new code registers it again).
+/// once, so each new code registers it again). BlueZ drops it when OST's
+/// connection to the message bus is lost: then it's registered again too.
 pub fn advertise(object_id: String, mut codes: tokio::sync::watch::Receiver<u16>) {
     crate::backend::runtime().spawn(async move {
-        let mut registered: Option<OwnedObjectPath> = None;
+        let mut registered: Option<(zbus::Connection, OwnedObjectPath)> = None;
+        let mut pace = message_bus::Pace::default();
         loop {
             let code = *codes.borrow_and_update();
             match register(&object_id, code, registered.take()).await {
-                Ok(adapter) => {
-                    tracing::debug!(adapter = adapter.as_str(), "Teams Rooms beacon advertised");
-                    registered = Some(adapter);
+                Ok(now) => {
+                    tracing::debug!(adapter = now.1.as_str(), "Teams Rooms beacon advertised");
+                    pace.following();
+                    registered = Some(now);
                 }
                 Err(e) => tracing::info!("Teams Rooms beacon: {e}"),
             }
+            let lost = async {
+                match &registered {
+                    Some((bus, _)) => bus.closed().await,
+                    None => std::future::pending().await,
+                }
+            };
             tokio::select! {
                 r = codes.changed() => if r.is_err() { break },
+                () = lost => {
+                    registered = None;
+                    if pace.ended(true, tokio::time::Instant::now()).is_some() {
+                        tracing::info!("Teams Rooms beacon: the connection to the message bus was lost; advertising again");
+                    }
+                    tokio::time::sleep(pace.pause()).await;
+                }
                 // A failed advertisement is tried again (no adapter yet,
                 // the radio off).
                 _ = tokio::time::sleep(Duration::from_secs(30)), if registered.is_none() => {}
             }
         }
-        if let Some(adapter) = registered {
+        if let Some((_, adapter)) = registered {
             let _ = unregister(&adapter).await;
         }
     });
 }
 
 async fn system_bus() -> zbus::Result<zbus::Connection> {
-    static BUS: tokio::sync::OnceCell<zbus::Connection> = tokio::sync::OnceCell::const_new();
-    BUS.get_or_try_init(zbus::Connection::system).await.cloned()
+    static BUS: tokio::sync::Mutex<Option<zbus::Connection>> = tokio::sync::Mutex::const_new(None);
+    let (bus, _) = message_bus::kept(&BUS, &message_bus::system()).await?;
+    Ok(bus)
 }
 
 async fn unregister(adapter: &OwnedObjectPath) -> zbus::Result<()> {
@@ -234,9 +267,9 @@ async fn unregister(adapter: &OwnedObjectPath) -> zbus::Result<()> {
 async fn register(
     object_id: &str,
     code: u16,
-    previous: Option<OwnedObjectPath>,
-) -> zbus::Result<OwnedObjectPath> {
-    if let Some(p) = previous {
+    previous: Option<(zbus::Connection, OwnedObjectPath)>,
+) -> zbus::Result<(zbus::Connection, OwnedObjectPath)> {
+    if let Some((_, p)) = previous {
         let _ = unregister(&p).await;
     }
     let data = teams_cli::api::rooms::beacon_data(object_id, code)
@@ -257,5 +290,5 @@ async fn register(
         &(path, options),
     )
     .await?;
-    Ok(adapter)
+    Ok((bus, adapter))
 }

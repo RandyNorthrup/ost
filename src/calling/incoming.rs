@@ -1261,8 +1261,6 @@ pub async fn answer_transfer_request(
     Ok(())
 }
 
-/// A transfer's outcome from `call/transferCompletion`: Some(Ok) when the
-/// target took the call, Some(Err(phrase)) when it failed.
 /// Whether an event is a transfer's acceptance (`call/transferAcceptance`,
 /// `{transferAcceptance: {}}`): the one transferred has taken the call. A
 /// blind transfer is done then (Teams resolves its BlindTransfer on it);
@@ -1281,6 +1279,15 @@ pub fn transfer_accepted(json: &str) -> bool {
                 || v.get("transferAcceptance").is_some()))
 }
 
+/// Whether a completion's `code` says that it worked: 0 and nothing else, as
+/// in Teams (26334). Text, null, a negative number or none at all is a
+/// failure: taken for a success, OST would leave a call that goes on.
+fn completed(completion: &serde_json::Value) -> bool {
+    completion.get("code").and_then(|c| c.as_i64()) == Some(0)
+}
+
+/// A transfer's outcome from `call/transferCompletion`: Some(Ok) when the
+/// target took the call ([`completed`]), Some(Err(phrase)) when it failed.
 pub fn transfer_outcome(json: &str) -> Option<std::result::Result<(), String>> {
     let v: serde_json::Value = serde_json::from_str(json).ok()?;
     let path = v
@@ -1291,8 +1298,7 @@ pub fn transfer_outcome(json: &str) -> Option<std::result::Result<(), String>> {
         .pointer("/body/transferCompletion")
         .or_else(|| v.get("transferCompletion"))
         .filter(|_| path.is_empty() || path.starts_with("call/transferCompletion"))?;
-    let code = t.get("code").and_then(|c| c.as_u64()).unwrap_or(0);
-    if code < 300 {
+    if completed(t) {
         Some(Ok(()))
     } else {
         Some(Err(t
@@ -1311,8 +1317,7 @@ pub fn retarget_hold(json: &str) -> Option<bool> {
     let r = v
         .pointer("/body/retargetCompleted")
         .or_else(|| v.get("retargetCompleted"))?;
-    let ok = r.get("code").and_then(|c| c.as_u64()).unwrap_or(0) < 300;
-    Some(ok && r.get("audioBotType").and_then(|b| b.as_str()) == Some("audioPlayback"))
+    Some(completed(r) && r.get("audioBotType").and_then(|b| b.as_str()) == Some("audioPlayback"))
 }
 
 /// POST a JSON body to a call-controller link and return the JSON reply
@@ -1514,9 +1519,11 @@ fn find_key<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::V
     }
 }
 
-/// An answered call. Dropping it stops the media; call [`ActiveCall::hang_up`]
+/// An answered call. Dropping it stops the media; call [`ActiveCall::leave`]
 /// to also end the call for the other side.
 pub struct ActiveCall {
+    /// It counts as a call to be ended while it is there.
+    _open: super::open_calls::OpenCall,
     notification: CallNotification,
     /// The accepted leg (the acceptance's callLeg link), for keep-alives
     /// and hang-up.
@@ -1798,6 +1805,7 @@ impl ActiveCall {
         // (As every answer does: a new address is told of what was given.)
         me.given.note("call/end/");
         let mut call = ActiveCall {
+            _open: super::open_calls::OpenCall::begin(),
             notification,
             call_leg: None,
             keep_alive: None,
@@ -1914,6 +1922,7 @@ impl ActiveCall {
         notification.conversation = Some(conversation);
         notification.meeting_details = meeting_details;
         ActiveCall {
+            _open: super::open_calls::OpenCall::begin(),
             notification,
             call_leg: None,
             keep_alive: None,
@@ -2489,6 +2498,8 @@ impl ActiveCall {
 
     /// A state update for a session we joined (newer than the last), or
     /// its end: (correlation id, Some(new state)) or (correlation id, None).
+    /// (One without a number is taken as the newest, and the last number is
+    /// lost with it; Teams 26334 does the same.)
     pub fn content_event(&mut self, event: &serde_json::Value) -> Option<(String, Option<String>)> {
         use super::content_sharing as cs;
         if let Some((corr, state, seq)) = cs::session_update(event) {
@@ -3224,15 +3235,29 @@ impl ActiveCall {
         }
     }
 
-    /// Stop media and end the call.
-    pub async fn hang_up(mut self, http: &reqwest::Client, skype_token: &str) -> Result<()> {
-        if let Some(a) = self.audio.as_mut() {
+    /// Our microphone, camera and screen stop.
+    async fn stop_media(&mut self) {
+        self.webrtc = None;
+        if let Some(mut a) = self.audio.take() {
             a.stop().await;
         }
-        if let Some(v) = self.video.as_mut() {
+        if let Some(mut v) = self.video.take() {
             v.stop().await;
         }
-        self.webrtc = None;
+    }
+
+    /// Leave the call: our media stops first, then the call is ended with
+    /// the stored sign-in, which may have to be renewed for it.
+    pub async fn leave(mut self) -> Result<()> {
+        self.stop_media().await;
+        let key = self.key.clone();
+        CallAuth::load(&key).await?.hang_up(self).await
+    }
+
+    /// Stop media and end the call. (For a sign-in at hand; [`Self::leave`]
+    /// where one is loaded first.)
+    pub(crate) async fn hang_up(mut self, http: &reqwest::Client, skype_token: &str) -> Result<()> {
+        self.stop_media().await;
         if let Some(k) = self.keep_alive.take() {
             k.end();
         }
@@ -3314,6 +3339,8 @@ pub async fn answer_unless_left(
         call.notification.is_some() || call.attached.is_some() || call.forked.is_some(),
         "Not a call invitation"
     );
+    // (Until it is answered, and then counts itself, or is withdrawn.)
+    let _open = super::open_calls::OpenCall::begin();
     let key = call.key.clone();
     // Answered while the push channel is (re)connecting: the answer waits
     // for it, as a placed call does (TASK-0803); Leave stops the wait.
@@ -3568,6 +3595,7 @@ async fn answer_notification(
     };
 
     let call = ActiveCall {
+        _open: super::open_calls::OpenCall::begin(),
         notification,
         call_leg: leg.url,
         keep_alive,
@@ -3703,6 +3731,7 @@ async fn answer_webrtc(
         Err(e) => (None, Some(anyhow::anyhow!("WebRTC audio task failed: {e}"))),
     };
     let call = ActiveCall {
+        _open: super::open_calls::OpenCall::begin(),
         notification,
         call_leg: leg.url,
         keep_alive,
@@ -3848,6 +3877,7 @@ async fn answer_meeting_offer(
         ),
     };
     let call = ActiveCall {
+        _open: super::open_calls::OpenCall::begin(),
         notification,
         call_leg: leg.url,
         keep_alive,
@@ -4510,7 +4540,9 @@ impl CallAuth {
         }))
     }
 
-    pub async fn hang_up(&self, call: ActiveCall) -> Result<()> {
+    /// Not for the desktop: loading this first would leave the call's media
+    /// running meanwhile ([`ActiveCall::leave`]).
+    pub(crate) async fn hang_up(&self, call: ActiveCall) -> Result<()> {
         call.hang_up(&self.http, &self.skype_token.token).await
     }
 }
@@ -4708,6 +4740,50 @@ mod tests {
             r#"{"callAgentPath":"call/end/","body":{"code":0}}"#
         ));
         assert!(!transfer_accepted("not json"));
+    }
+
+    /// Only the number 0 is a success (Teams: `0 === code`): anything else
+    /// isn't, and the call stays with us.
+    #[test]
+    fn only_code_zero_completes_a_transfer_or_a_hold() {
+        let completion = |body: serde_json::Value| {
+            serde_json::json!({
+                "callAgentPath": "call/transferCompletion/",
+                "body": { "transferCompletion": body },
+            })
+            .to_string()
+        };
+        let held = |mut body: serde_json::Value| {
+            body["audioBotType"] = "audioPlayback".into();
+            retarget_hold(&serde_json::json!({ "body": { "retargetCompleted": body } }).to_string())
+        };
+        let ok = serde_json::json!({ "code": 0, "phrase": "OK" });
+        assert_eq!(transfer_outcome(&completion(ok.clone())), Some(Ok(())));
+        assert_eq!(held(ok), Some(true));
+        for code in [
+            serde_json::json!("486"),
+            serde_json::json!("0"),
+            serde_json::json!(-1),
+            serde_json::json!(200),
+            serde_json::json!(486),
+            serde_json::json!(true),
+            serde_json::Value::Null,
+        ] {
+            let failed = serde_json::json!({ "code": code, "phrase": "Busy Here" });
+            let outcome = transfer_outcome(&completion(failed.clone()));
+            assert_eq!(outcome, Some(Err("Busy Here".into())), "code {code}");
+            assert_eq!(held(failed), Some(false), "code {code}");
+        }
+        // No code, and no phrase that says why.
+        for none in [
+            serde_json::json!({}),
+            serde_json::json!({ "phrase": null }),
+            serde_json::Value::Null,
+        ] {
+            let outcome = transfer_outcome(&completion(none.clone()));
+            assert_eq!(outcome, Some(Err("Transfer failed".into())), "{none}");
+        }
+        assert_eq!(held(serde_json::json!({})), Some(false));
     }
 
     #[test]

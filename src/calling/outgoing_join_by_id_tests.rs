@@ -9,8 +9,11 @@
 //! and the main meeting's conversation joined again without a call.
 
 use super::*;
+use crate::calling::open_calls::{count, count_here};
 use crate::test_support::{MockServer, Reply, signed_in_config};
 use serde_json::json;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const EPCONV: &str = "https://api.flightproxy.teams.microsoft.com/api/v2/epconv";
 const CONV: &str = "https://api.flightproxy.teams.microsoft.com/api/v2/ep/conv/kept-1";
@@ -56,7 +59,15 @@ async fn a_meeting_id_resolves_to_its_meeting() {
             "groupChat": { "threadId": "19:meeting_Qnk=@thread.v2" }
         }),
     );
-    server.on("DELETE", &leave, |_| Reply::status(204));
+    // (Joined, it counts as a call to be ended until the probe is left:
+    // quitting waits for that, TASK-1153.)
+    let _here = count_here();
+    let (open, at_leave) = (count(), Arc::new(AtomicUsize::new(0)));
+    let (now, into) = (count(), at_leave.clone());
+    server.on("DELETE", &leave, move |_| {
+        into.store(*now.borrow(), Ordering::SeqCst);
+        Reply::status(204)
+    });
     let (link, subject) = resolve_meeting_id(" 123 456 ", "p w").await.unwrap();
     assert_eq!(subject, "Weekly sync");
     assert_eq!(link.thread_id, "19:meeting_Qnk=@thread.v2");
@@ -70,6 +81,8 @@ async fn a_meeting_id_resolves_to_its_meeting() {
     // Its callbacks go to this call's own tag under our endpoint.
     assert!(sent.to_string().contains(SURL), "{sent}");
     assert_eq!(server.requests_to(&leave).len(), 1, "the probe is left");
+    assert_eq!(at_leave.load(Ordering::SeqCst), 1);
+    assert_eq!(*open.borrow(), 0);
 }
 
 /// Joined with an ID before the push channel has connected (OST just
@@ -137,7 +150,14 @@ async fn the_main_meetings_conversation_is_kept_without_a_call() {
     let server = MockServer::start();
     connected(&server);
     let leave = format!("{CONV}/leave");
-    server.json("POST", CONV, 200, json!({ "links": { "leave": leave } }));
+    // (It counts as a call to be ended from its joining on, TASK-1153.)
+    let _here = count_here();
+    let (open, joining) = (count(), Arc::new(AtomicUsize::new(0)));
+    let (now, into, links) = (count(), joining.clone(), leave.clone());
+    server.on("POST", CONV, move |_| {
+        into.store(*now.borrow(), Ordering::SeqCst);
+        Reply::json(200, json!({ "links": { "leave": links } }))
+    });
     let link = MeetingLink {
         thread_id: "19:meeting_main@thread.v2".into(),
         message_id: "0".into(),
@@ -147,6 +167,8 @@ async fn the_main_meetings_conversation_is_kept_without_a_call() {
     };
     let join = "https://teams.microsoft.com/l/meetup-join/main";
     let kept = keep_conversation(join, &link, CONV).await.unwrap();
+    assert_eq!(joining.load(Ordering::SeqCst), 1, "while it is joined");
+    assert_eq!(*open.borrow(), 1, "and kept");
     assert_eq!(kept.join_url, join);
     assert_eq!(kept.link, link);
     assert_eq!(kept.controller, CONV);

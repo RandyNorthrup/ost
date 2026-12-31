@@ -80,11 +80,9 @@ impl ScreenCapture {
             Source::Screen => SourceType::MONITOR,
             Source::Window => SourceType::WINDOW,
         };
-        // OST named to the portal first (TASK-0819).
-        super::global_shortcuts::register_host_app().await;
-        let proxy = Screencast::new()
-            .await
-            .context("The desktop's screen-sharing portal isn't available")?;
+        let gone = "The desktop's screen-sharing portal isn't available";
+        let bus = super::portal_bus::connection().await.context(gone)?;
+        let proxy = Screencast::with_connection(bus).await.context(gone)?;
         let session = proxy.create_session(Default::default()).await?;
         let restore = RestoreFile::from_env();
         let token = restore.as_ref().and_then(RestoreFile::token);

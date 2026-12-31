@@ -1,0 +1,20 @@
+# A group chat made in Skype in the main window (TASK-1375): its id ends like a
+# team's old channel's ("@thread.skype"), and the chat list names it as a chat.
+# It opens as a group, one you are no longer in says so, and it can be picked
+# in the share form. A one-to-one chat with a thread's id (a Teams free user's)
+# stays one, and an old channel no team lists stays out of the list.
+timeout 120
+like chat
+expect 30 chatList.chats.filter(c => !c.isSelf).map(c => [c.id, c.isGroup]).sort() == [["19:flowskype@thread.skype",true],["19:flowskypeleft@thread.skype",true],["19:uni01_flowfree@thread.v2",false]]
+rc js chatBackend.selectChat("19:flowskype@thread.skype", "Old Skype crew")
+expect 15 JSON.parse(chatBackend.chatMembersJson || "[]").length == 2
+expect 5 [conversation.isGroup, conversation.isChannel, conversation.notMember] == [true,false,false]
+rc js chatBackend.selectChat("19:flowskypeleft@thread.skype", "Old Skype club")
+expect 15 [conversation.isGroup, conversation.composeDisabledText] == [true,"You can't send messages because you are not a member of the chat."]
+rc js chatBackend.selectChat("19:uni01_flowfree@thread.v2", "Flow Colleague")
+expect 15 JSON.parse(chatBackend.chatMembersJson || "[]").length == 2
+expect 5 [conversation.isGroup, conversation.notMember] == [false,false]
+# (No row tells of these: the backend's rule.)
+expect 5 ["19:flowoldchannel@thread.skype", "19:flownew@thread.v2"].map(id => chatStore.isGroup(id)) == [false,true]
+rc js (() => { window.needAppShare().query = "old skype" })()
+expect 5 window.appShare.chats.map(c => c.name).sort() == ["Old Skype club","Old Skype crew"]

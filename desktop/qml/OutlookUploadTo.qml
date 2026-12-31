@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
+import "key_press.mjs" as KeyPress
 
 // Attach ▸ Upload and share: Outlook's "Upload to" (Teams desktop on winpc,
 // 2026-11-24, CSS px), a white dialog (radius 8) centred over the page:
@@ -63,23 +64,44 @@ Popup {
         naming = false
         if (!folders[folder.id] && form) { loadingFolders = true; form.calendarCall("driveFolders", { folderId: folder.id }) }
     }
-    function changeLocation() { browsing = true; trail = []; browse({ id: "root", name: qsTr("Files") }) }
+    function changeLocation() { const keys = changeStop.activeFocus; browsing = true; trail = []; browseByKey({ id: "root", name: qsTr("Files") }, keys) }
+    /// The keyboard goes on in the folder just opened: on its first folder,
+    /// or on Create new folder when it has none. It waits for them on the
+    /// list; if it was moved on meanwhile, it stays where it went.
+    property bool toFirst: false
+    function browseByKey(folder, keys) {
+        browse(folder)
+        toFirst = keys
+        if (keys) folderList.forceActiveFocus(Qt.TabFocusReason)
+        settle()
+    }
+    function settle() {
+        if (!toFirst || loadingFolders || !here || !folders[here.id]) return
+        folderList.currentIndex = 0
+        land(folderList.count > 0 ? folderList : newFolder)
+    }
+    function land(on: Item) {
+        if (toFirst && folderList.activeFocus) on.forceActiveFocus(Qt.TabFocusReason)
+        toFirst = false
+    }
     function answer(op, r, error) {
         if (op === "driveFolders") {
             loadingFolders = false
-            if (error) return
+            if (error) { land(newFolder); return }
             const f = Object.assign({}, folders); f[r.folderId] = r.folders || []; folders = f
+            settle()
         } else if (op === "createFolder") {
             if (error) { nameError = /in use/.test(error) ? qsTr("This folder name is already in use.") : qsTr("We weren't able to create a new folder. Please try again."); return }
+            const keys = nameInput.activeFocus
             naming = false; nameError = ""
             const parentId = here ? here.id : "root"
             const f = Object.assign({}, folders); f[parentId] = (f[parentId] || []).concat([{ id: r.id, name: r.name }]).sort((a, b) => a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1); folders = f
-            browse({ id: r.id, name: r.name })
+            browseByKey({ id: r.id, name: r.name }, keys)
         }
     }
     function createFolder(name) {
         name = name.trim()
-        if (!name || !form) { naming = false; return }
+        if (!name || !form) { naming = false; newFolder.forceActiveFocus(Qt.TabFocusReason); return }
         form.calendarCall("createFolder", { parentId: here ? here.id : "root", name: name })
     }
     function doUpload() { upload(path, here ? here.id : ""); close() }
@@ -99,10 +121,8 @@ Popup {
         Text {
             x: 22.67; y: 146.67; height: 20; verticalAlignment: Text.AlignVCenter
             text: qsTr("Change location"); font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.brandLink
-            font.underline: changeHover.hovered
-            HoverHandler { id: changeHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: dlg.changeLocation() }
-            Accessible.role: Accessible.Button; Accessible.name: text
+            font.underline: changeStop.hovered
+            KeyStop { id: changeStop; th: dlg.th; label: parent.text; anchors.fill: parent; radius: 4; onClicked: dlg.changeLocation() }
         }
         UpButton { x: 136.67; y: 182.67; primary: true; label: qsTr("Upload"); onClicked: dlg.doUpload() }
         UpButton { x: 246.67; y: 182.67; label: qsTr("Cancel"); onClicked: dlg.close() }
@@ -119,20 +139,23 @@ Popup {
             x: dlg.trail.length > 1 ? 28.67 : 27.67; y: dlg.trail.length > 1 ? 59.67 : 59.33; height: 31.33
             spacing: 0
             readonly property var shown: dlg.trail.length > 1 ? dlg.trail.slice(-2) : dlg.trail
-            Rectangle {
+            KeyStop {
+                id: parentsButton
+                th: dlg.th; label: qsTr("Parent folders")
                 visible: dlg.trail.length > 1
-                width: 32; height: 31.33; radius: 4; color: parentsHover.hovered ? dlg.th.rowHover : "transparent"
+                width: 32; height: 31.33; radius: 4; color: hovered ? dlg.th.rowHover : "transparent"
+                property bool byKey: false
+                onClicked: { byKey = activeFocus; parentsMenu.open() }
                 FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: dlg.th.textStrong }
-                HoverHandler { id: parentsHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: parentsMenu.open() }
-                ToolTip.visible: parentsHover.hovered && !parentsMenu.opened
+                ToolTip.visible: (hovered || activeFocus) && !parentsMenu.opened
                 ToolTip.text: qsTr("Parent folders")
-                Accessible.role: Accessible.Button; Accessible.name: qsTr("Parent folders")
+                Accessible.role: Accessible.ButtonMenu
                 MenuPopup {
                     id: parentsMenu
                     y: parent.height
                     items: [{ label: dlg.orgLabel }].concat(dlg.trail.slice(0, -2).map(f => ({ label: f.name })))
-                    onPicked: i => { if (i > 0) dlg.browse(dlg.trail[i - 1]) }
+                    // (Once the menu has given the focus back.)
+                    onPicked: i => { if (i > 0) { const to = dlg.trail[i - 1]; Qt.callLater(() => dlg.browseByKey(to, parentsButton.byKey)) } }
                 }
             }
             Item { visible: dlg.trail.length > 1; width: 2; height: 1 }
@@ -154,8 +177,8 @@ Popup {
                     Text {
                         height: 18.67; textFormat: Text.PlainText; text: crumb.modelData.name; font.family: dlg.th.font; font.pixelSize: 14
                         font.weight: crumb.last ? Font.DemiBold : Font.Normal; color: dlg.th.textSecondary
-                        HoverHandler { enabled: !crumb.last; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { enabled: !crumb.last; onTapped: dlg.browse(crumb.modelData) }
+                        // (A parent folder goes there; the last is the one shown.)
+                        KeyStop { th: dlg.th; label: crumb.modelData.name; visible: !crumb.last; anchors.fill: parent; radius: 4; onClicked: dlg.browseByKey(crumb.modelData, activeFocus) }
                     }
                 }
             }
@@ -168,17 +191,37 @@ Popup {
             clip: true; boundsBehavior: Flickable.StopAtBounds
             model: parent.list
             ScrollBar.vertical: ScrollBar {}
+            // keyboard-group: one Tab stop (TASK-0857.03); Up and Down, Home and
+            // End go over the folders, Enter or Space opens one, and the
+            // keyboard is on the first folder of the one opened
+            activeFocusOnTab: folderList.count > 0 || folderList.activeFocus
+            // (Heard while the folders load.)
+            Accessible.role: Accessible.List
+            Accessible.name: dlg.here ? dlg.here.name : ""
+            Keys.onPressed: e => {
+                if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
+                if (e.key !== Qt.Key_Home && e.key !== Qt.Key_End) return
+                folderList.currentIndex = e.key === Qt.Key_Home ? 0 : folderList.count - 1
+                e.accepted = true
+            }
             delegate: Rectangle {
                 id: frow
                 required property var modelData
+                required property int index
                 width: 340.67; height: 42
                 color: frowHover.hovered ? dlg.th.pick("#F5F5F5", "#2E2E2E", "#000000") : dlg.th.surface
                 FluentIcon { x: 12; y: 11; name: "folder-20"; size: 20; color: dlg.th.textSecondary }
                 Text { x: 52; width: 270; height: 42; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: frow.modelData.name; font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.textSecondary }
                 HoverHandler { id: frowHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: dlg.browse(frow.modelData) }
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) dlg.browseByKey(frow.modelData, true) }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) dlg.browseByKey(frow.modelData, true) }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) dlg.browseByKey(frow.modelData, true) }
+                FocusRing { th: dlg.th; radius: 4; anchors.margins: 0 }
                 Accessible.role: Accessible.Button
                 Accessible.name: frow.modelData.name
+                Accessible.focusable: true
+                Accessible.onPressAction: dlg.browse(frow.modelData)
             }
         }
         // An empty folder.
@@ -206,9 +249,13 @@ Popup {
                 x: 51.67; height: 35.33; verticalAlignment: Text.AlignVCenter
                 text: qsTr("Create new folder"); font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.pick("#444791", "#9EA2FF", "#FFFF00")
             }
-            HoverHandler { enabled: !dlg.naming; cursorShape: Qt.PointingHandCursor }
-            TapHandler { enabled: !dlg.naming; onTapped: { dlg.naming = true; dlg.nameError = ""; nameInput.text = ""; nameInput.forceActiveFocus() } }
-            Accessible.role: Accessible.Button; Accessible.name: qsTr("Create new folder")
+            KeyStop {
+                id: newFolder
+                th: dlg.th; label: qsTr("Create new folder")
+                visible: !dlg.naming
+                anchors.fill: parent; radius: 4
+                onClicked: { dlg.naming = true; dlg.nameError = ""; nameInput.text = ""; nameInput.forceActiveFocus() }
+            }
             Rectangle {
                 visible: dlg.naming
                 x: 51.67; y: 1.67; width: 269; height: 32; radius: 2
@@ -219,7 +266,9 @@ Popup {
                     font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.textSecondary
                     Keys.onReturnPressed: dlg.createFolder(text)
                     Keys.onEnterPressed: dlg.createFolder(text)
-                    Keys.onEscapePressed: e => { dlg.naming = false; e.accepted = true }
+                    Keys.onEscapePressed: e => { dlg.naming = false; newFolder.forceActiveFocus(Qt.TabFocusReason); e.accepted = true }
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.EditableText
                     onActiveFocusChanged: if (!activeFocus && dlg.naming && !text.trim()) dlg.naming = false
                     Accessible.name: qsTr("Enter your folder name")
                     Text { visible: !nameInput.text; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Enter your folder name"); font: nameInput.font; color: dlg.th.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
@@ -235,29 +284,22 @@ Popup {
         UpButton { x: 148.67; y: 470.67; primary: true; label: qsTr("Upload"); enabledState: !dlg.naming && !!dlg.here; onClicked: dlg.doUpload() }
         UpButton { x: 258.67; y: 470.67; label: qsTr("Cancel"); onClicked: dlg.close() }
     }
-    Rectangle {
-        x: 341.33; y: 18.67; width: 32; height: dlg.browsing ? 31.33 : 32; radius: 4; color: closeHover.hovered ? dlg.th.rowHover : "transparent"
+    KeyStop {
+        th: dlg.th; label: qsTr("Close")
+        x: 341.33; y: 18.67; width: 32; height: dlg.browsing ? 31.33 : 32; radius: 4; color: hovered ? dlg.th.rowHover : "transparent"
+        onClicked: dlg.close()
         FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: dlg.th.textStrong }
-        HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: dlg.close() }
-        Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
     }
 
     // Fluent's buttons as the dialog draws them (96 x 31.33, radius 4;
     // Upload brand, greyed #F0F0F0 / #BDBDBD; Cancel a 0.67 #D1D1D1 edge).
-    component UpButton: Rectangle {
+    component UpButton: KeyStop {
         id: ub
-        property string label
         property bool primary: false
-        property bool enabledState: true
-        signal clicked()
+        th: dlg.th
         width: 96; height: 31.33; radius: 4
-        color: !enabledState ? dlg.th.pick("#F0F0F0", "#2E2E2E", "#000000") : primary ? (ubh.hovered ? dlg.th.brandHover : dlg.th.brandFill) : (ubh.hovered ? dlg.th.rowHover : dlg.th.surface)
+        color: !enabledState ? dlg.th.pick("#F0F0F0", "#2E2E2E", "#000000") : primary ? (hovered ? dlg.th.brandHover : dlg.th.brandFill) : (hovered ? dlg.th.rowHover : dlg.th.surface)
         border.width: 0.67; border.color: primary || !enabledState ? "transparent" : dlg.th.stroke
-        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: ub.label; font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: !ub.enabledState ? dlg.th.disabled : ub.primary ? "white" : dlg.th.text }
-        HoverHandler { id: ubh; enabled: ub.enabledState; cursorShape: Qt.PointingHandCursor }
-        TapHandler { enabled: ub.enabledState; onTapped: ub.clicked() }
-        Accessible.role: Accessible.Button
-        Accessible.name: ub.label
+        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: ub.label; font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: !ub.enabledState ? dlg.th.disabled : ub.primary ? dlg.th.onFill(ub, "white") : dlg.th.text }
     }
 }

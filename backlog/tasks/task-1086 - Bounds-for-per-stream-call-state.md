@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-24T09:35:00Z'
-updated_date: '2026-12-28T02:18:00Z'
+updated_date: '2026-12-28T10:45:00Z'
 labels:
   - calls
   - security
@@ -45,4 +45,6 @@ Built so far (#1213): the part shipped in 0.6.10, ported to main.
 - Tests on main 65f3c5324 together with #1211: teams-cli 5133 passed, ost-desktop 1612, ost-vfx 156, none failed. CI, CodeQL and Coverage passed at dc4df39e4.
 - Red drills, both as predicted: live rows never counted as the other side's turn words_say_whether_a_1_1_calls_other_side_sent_them red; a certificate limit of 8 KB doesn't compile.
 - Not tried in a live call on main. #1, #2 and #3 stay open for the reasons above.
+
+Parked (2026-12-28): the branch parked/task-1086-fuzz (79519f3254, one commit on main 4357cabced) has a fuzz target for the call's data channel (data_channel), its seeds and the replay test. It asserts the stream and message limits, so it is a part of #3. Before a pull request: build the target, replay the seeds, and give #3's other state (live text, transcript rows, certificates) the same.
 <!-- SECTION:NOTES:END -->

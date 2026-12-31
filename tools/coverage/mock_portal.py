@@ -31,6 +31,10 @@ that may use the camera.
   RetrieveSecret writes the app's secret (here 64 bytes, 0 to 63) to the
   file descriptor it's given and answers 0. It asks for no registration: a
   sandboxed app, which it is for, has none.
+- The ScreenCast and RemoteDesktop portals (org.freedesktop.portal.
+  ScreenCast, version 5, and RemoteDesktop, version 2), up to the desktop's
+  dialog: a session is made, what to pick from is taken, and Start answers
+  that the person cancelled.
 - The control interface (CONTROL), for tests: SetBindAnswer(response,
   triggers) sets the answer to the next binds (0 bound, 1 cancelled by the
   person, 2 refused, as a Request's Response; NEVER, no answer at all: the
@@ -50,8 +54,8 @@ that may use the camera.
   Response (a key pressed as the keys are bound; "" for none); Sessions()
   lists the sessions with what they bound.
 - With OST_MOCK_PORTAL_REQUIRE_REGISTRATION=1 in its environment, the
-  Camera and GlobalShortcuts calls are refused (org.freedesktop.portal.Error.NotAllowed) on a
-  connection that hasn't registered OST's ID, so a missing registration
+  Camera, GlobalShortcuts, ScreenCast and RemoteDesktop calls are refused
+  (org.freedesktop.portal.Error.NotAllowed) on a connection that hasn't registered OST's ID, so a missing registration
   fails the test.
 
 Run by fixtures.sh with the fixtures' environment; stops with its bus.
@@ -73,6 +77,8 @@ REGISTRY = "org.freedesktop.host.portal.Registry"
 SHORTCUTS = "org.freedesktop.portal.GlobalShortcuts"
 SESSION = "org.freedesktop.portal.Session"
 SECRET = "org.freedesktop.portal.Secret"
+SCREENCAST = "org.freedesktop.portal.ScreenCast"
+REMOTE = "org.freedesktop.portal.RemoteDesktop"
 CONTROL = "io.github.RandyNorthrup.ost.MockPortal"
 # SetBindAnswer's and SetConfigureAnswer's "no answer".
 NEVER = 99
@@ -117,7 +123,37 @@ class Session(dbus.service.Object):
         self.remove_from_connection()
 
 
-class Portal(dbus.service.Object):
+# (Classes of their own: dbus-python calls a D-Bus method by its Python
+# name, and three portals have a CreateSession.)
+class ScreenCast(dbus.service.Object):
+    @dbus.service.method(SCREENCAST, in_signature="a{sv}", out_signature="o", sender_keyword="sender")
+    def CreateSession(self, options, sender=None):  # noqa: N802
+        return self.new_session(sender, options)
+
+    @dbus.service.method(SCREENCAST, in_signature="oa{sv}", out_signature="o", sender_keyword="sender")
+    def SelectSources(self, session_handle, options, sender=None):  # noqa: N802
+        return self.asked(sender, session_handle, options, 0)
+
+    @dbus.service.method(SCREENCAST, in_signature="osa{sv}", out_signature="o", sender_keyword="sender")
+    def Start(self, session_handle, parent_window, options, sender=None):  # noqa: N802
+        return self.asked(sender, session_handle, options, 1)
+
+
+class RemoteDesktop(dbus.service.Object):
+    @dbus.service.method(REMOTE, in_signature="a{sv}", out_signature="o", sender_keyword="sender")
+    def CreateSession(self, options, sender=None):  # noqa: N802
+        return self.new_session(sender, options)
+
+    @dbus.service.method(REMOTE, in_signature="oa{sv}", out_signature="o", sender_keyword="sender")
+    def SelectDevices(self, session_handle, options, sender=None):  # noqa: N802
+        return self.asked(sender, session_handle, options, 0)
+
+    @dbus.service.method(REMOTE, in_signature="osa{sv}", out_signature="o", sender_keyword="sender")
+    def Start(self, session_handle, parent_window, options, sender=None):  # noqa: N802
+        return self.asked(sender, session_handle, options, 1)
+
+
+class Portal(ScreenCast, RemoteDesktop):
     def __init__(self, bus):
         super().__init__(bus, PATH)
         self.bus = bus
@@ -157,6 +193,18 @@ class Portal(dbus.service.Object):
         if session is None or not str(handle).startswith(bus_path(sender, "session", "")):
             raise refused("org.freedesktop.portal.Error.NotFound", f"no session {handle} of {sender}")
         return session
+
+    def new_session(self, sender, options):
+        self.portal_call(sender)
+        path = bus_path(sender, "session", str(options.get("session_handle_token", "ost")))
+        self.sessions[path] = Session(self.bus, path, self.sessions)
+        return self.respond(sender, options, 0, {"session_handle": dbus.String(path)})
+
+    def asked(self, sender, handle, options, response):
+        """A step of sharing or control on the caller's session."""
+        self.portal_call(sender)
+        self.session_of(sender, handle)
+        return self.respond(sender, options, response, {})
 
     def shortcut_list(self, bound):
         def info(description, trigger):
@@ -230,10 +278,7 @@ class Portal(dbus.service.Object):
 
     @dbus.service.method(SHORTCUTS, in_signature="a{sv}", out_signature="o", sender_keyword="sender")
     def CreateSession(self, options, sender=None):  # noqa: N802
-        self.portal_call(sender)
-        path = bus_path(sender, "session", str(options.get("session_handle_token", "ost")))
-        self.sessions[path] = Session(self.bus, path, self.sessions)
-        return self.respond(sender, options, 0, {"session_handle": dbus.String(path)})
+        return self.new_session(sender, options)
 
     @dbus.service.method(SHORTCUTS, in_signature="oa(sa{sv})sa{sv}", out_signature="o", sender_keyword="sender")
     def BindShortcuts(self, session_handle, shortcuts, parent_window, options, sender=None):  # noqa: N802
@@ -356,6 +401,10 @@ class Portal(dbus.service.Object):
             return {"version": dbus.UInt32(1)}
         if interface == SHORTCUTS:
             return {"version": dbus.UInt32(self.version)}
+        if interface == SCREENCAST:
+            return {"version": dbus.UInt32(5)}
+        if interface == REMOTE:
+            return {"version": dbus.UInt32(2)}
         raise refused("org.freedesktop.DBus.Error.UnknownInterface", f"no interface {interface}")
 
 

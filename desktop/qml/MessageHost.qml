@@ -88,6 +88,21 @@ Item {
     function deleteFailed(m) { return !!m && root.deleteFailedIds[m.id] === true && !m.deleted }
     /// A new attempt takes the mark off, as another chat does.
     function clearDeleteFailed(id) { if (root.deleteFailedIds[id]) { const o = Object.assign({}, root.deleteFailedIds); delete o[id]; root.deleteFailedIds = o } }
+    /// Your posts for several channels that didn't reach each of them
+    /// (TASK-1335), kept until a retry reaches them or Cancel; the post
+    /// itself says so (MissedChannels, MissedChannelsButtons).
+    readonly property var missedPosts: Backends.chat.missedChannelsJson ? JSON.parse(Backends.chat.missedChannelsJson) : []
+    function missedChannels(m) { return m && !m.deleted && root.missedPosts.find(p => p.post === m.id && p.channel === root.chatId) || null }
+    /// Those channels as Teams names them, by team.
+    function missedChannelNames(missed) {
+        if (!missed) return []
+        const teams = Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []
+        const names = []
+        for (const t of teams) for (const c of t.channels || [])
+            if (missed.channels.indexOf(c.id) >= 0) names.push(qsTr("%1 - %2", "channels:k8odz0ass").arg(t.name).arg(c.general ? qsTr("General") : c.name))
+        while (names.length < missed.channels.length) names.push(qsTr("Unknown Channel", "channels:k27hziv00"))
+        return names
+    }
     /// The deletes asked for in this view: a refusal is read out once, by
     /// the view that asked (Teams' useMessageDelete, chats and channels).
     property var deletesAsked: Object.create(null)
@@ -307,7 +322,7 @@ Item {
     // A pill's name, with its skin tones when it has them (Teams' `Fe`).
     readonly property var toneWords: ["", qsTr("light"), qsTr("medium light"), qsTr("medium"), qsTr("medium dark"), qsTr("dark")]
     function pillLabel(r) {
-        const name = Backends.core.emoticonName(r.key)
+        const name = EmojiNames.nameOf(r.key)
         const n = r.count
         const tones = (r.variants || [r.key]).map(k => { var m = /-tone(\d)$/.exec(k); return m ? Number(m[1]) : 0 })
         if (tones.length === 1 && tones[0] === 0) return qsTr("%n %1 reactions.", "", n).arg(name)
@@ -862,7 +877,7 @@ Item {
                     HoverHandler { id: stripHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: stripBtn.activate() }
                     Accessible.role: Accessible.Button
-                    Accessible.name: Backends.core.emoticonName(modelData)
+                    Accessible.name: EmojiNames.nameOf(modelData)
                 }
             }
             BarButton { id: stripMore; focusRingShown: activeFocus && root.messageMenuNow().focusRing; icon: "emoji-add-20"; tip: qsTr("More reactions"); onClicked: { const m = root.messageMenuNow().message; const a = root.messageMenuNow().parent; root.messageMenuNow().close(); root.openReactionPicker(m.id, a) } }
@@ -970,7 +985,7 @@ Item {
                 root.insertPicked({
                     // (A skin tone is the base emoticon's "_s{tone+1}" file.)
                     src: (m => "https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/" + (m ? m[1] : id) + "/default/20_f" + (m ? "_s" + (Number(m[2]) + 1) : "") + ".png")(/^(.+)-tone([1-5])$/.exec(id)),
-                    kind: "emoji", id: id, title: Backends.core.emoticonName(id), unicode: Backends.core.emoticonUnicode(id) })
+                    kind: "emoji", id: id, title: EmojiNames.nameOf(id), unicode: Backends.core.emoticonUnicode(id) })
             }
             onAddCustomEmoji: root.customEmojiAddNow().start()
             onPickedGif: g => root.pickGif(g)

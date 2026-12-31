@@ -4526,7 +4526,10 @@ impl qobject::CallBackend {
         let start_muted = REPLACEMENT_START_MUTED.load(Ordering::SeqCst);
         let mute = begin_mute(start_muted);
         calling::set_call_muted(start_muted);
+        // An exit waits for this answer, its hang-up included (TASK-1153).
+        let running = call_teardown::running();
         runtime().spawn(async move {
+            let _running = running;
             // A probe of the ringing call's invitation finishes first (the
             // answer reuses it).
             drop(ringing_probe().lock().await);
@@ -4582,14 +4585,7 @@ impl qobject::CallBackend {
             let result = match result {
                 Ok(active) if withdrawn => {
                     tracing::info!("left while the call was answered; hanging it up");
-                    let ended = async {
-                        CallAuth::load(&active.key().clone())
-                            .await?
-                            .hang_up(active)
-                            .await
-                    }
-                    .await;
-                    if let Err(e) = ended {
+                    if let Err(e) = active.leave().await {
                         tracing::warn!("hang up failed: {}", short_error(&e));
                     }
                     Err(anyhow::anyhow!("Call cancelled"))
@@ -4788,7 +4784,9 @@ impl qobject::CallBackend {
 
     pub fn decline_call(mut self: Pin<&mut Self>) {
         self.as_mut().end_call_ui();
-        runtime().spawn(async {
+        let declining = call_teardown::running();
+        runtime().spawn(async move {
+            let _declining = declining;
             let Some(call) = call_slot().lock().await.ringing.take() else {
                 return;
             };
@@ -5234,7 +5232,11 @@ impl qobject::CallBackend {
         let qt = self.qt_thread();
         let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
         let placing_id = set_cancel_placing(cancel_tx);
+        // An exit waits for this placement: its cancel, or the leave of a
+        // call it connected (TASK-1153).
+        let running = call_teardown::running();
         runtime().spawn(async move {
+            let _running = running;
             let unpark = matches!(placement, Placement::Unpark(_));
             let result = teams_cli::calling::webrtc_audio::with_call_mute(mute.clone(), async {
                 match placement {
@@ -5285,6 +5287,9 @@ impl qobject::CallBackend {
                     let can_dtmf = call.can_dtmf();
                     let can_video = call.can_send_video();
                     let can_share = call.can_share();
+                    // Consent kept while it rang, taken before a live update can
+                    // reach it (Codex on #1139), and before the camera starts.
+                    adopt_early_consent_placed(&mut slot, &mut call);
                     // A video call starts with the camera on.
                     let camera = video
                         && can_video
@@ -5314,9 +5319,6 @@ impl qobject::CallBackend {
                     let id = call.call_id().to_string();
                     // Its mute as its start had it (a click while it rang), the
                     // window so, queued while the slot is ours.
-                    // Consent kept while it joined, taken before a live update can
-                    // reach it (Codex on #1139).
-                    adopt_early_consent_placed(&mut slot, &mut call);
                     let shown = settle_start_gated(
                         &mute,
                         call.recording_consent_required(),
@@ -5330,6 +5332,7 @@ impl qobject::CallBackend {
                     slot.outgoing = Some(call);
                     // Queued while the slot is held: a change of the call's
                     // consent or camera from here on is shown after it.
+                    tell_stored_consent(&qt, &mut slot);
                     let _ = qt.queue(move |mut this| {
                         // Muted while it rang: the other side is told.
                         this.as_mut().unmute_as_shown(id, true);
@@ -5528,7 +5531,10 @@ impl qobject::CallBackend {
             Some(teams_cli::calling::signaling::GroupCallKind::Join) => "join",
             None => "",
         };
+        // An exit waits for this placement (TASK-1153).
+        let running = call_teardown::running();
         runtime().spawn(async move {
+            let _running = running;
             let result = teams_cli::calling::webrtc_audio::with_call_mute(mute.clone(), async {
                 match kind {
                     _ if test => outgoing::start_test_call(cancel_rx).await,
@@ -5593,6 +5599,7 @@ impl qobject::CallBackend {
                     show_started_mute(&qt, shown);
                     window_shows_audio(call.audio_on());
                     slot.outgoing = Some(call);
+                    tell_stored_consent(&qt, &mut slot);
                     drop(slot);
                     spawn_call_stats_logger(qt.clone());
                     let _ = qt.queue(move |mut this| {
@@ -6012,36 +6019,33 @@ impl qobject::CallBackend {
             // A participant's main meeting held under a refused room: its
             // breakout state comes back with it.
             let (breakout, breakout_room) = slot.held_breakout.take().unwrap_or_default();
+            // The room's own end is that call's, not the main meeting's.
+            slot.left_tags
+                .extend(room.as_ref().map(|r| r.call_tag().to_string()));
             drop(slot);
-            if let Some(room) = room {
-                // The room's own end is that call's, not the main meeting's.
-                let tag = room.call_tag().to_string();
-                call_slot().lock().await.left_tags.push(tag);
-                if let Err(e) = room.hang_up().await {
-                    tracing::warn!("leaving the room: {}", short_error(&e));
-                }
-            }
             let Some((mut main, url, title)) = held else {
+                call_handover_logic::leave_room_call(room).await;
                 let _ = qt.queue(|mut this| this.as_mut().end_call_ui());
                 return;
             };
             if !resume {
                 held_main_compliance().clear();
-                if let Err(e) = main.hang_up().await {
-                    tracing::warn!("leaving the meeting: {}", short_error(&e));
-                }
+                call_handover_logic::leave_room_and_main(room, main).await;
                 let _ = qt.queue(|mut this| {
                     calling::set_call_held_meeting_json(QString::default());
                     this.as_mut().end_call_ui();
                 });
                 return;
             }
+            call_handover_logic::leave_room_call(room).await;
             // The mute and the audio as the window shows them (the room's,
             // or the main meeting's if the room never came), set before
             // it's resumed, in the slot at once so a click reaches it.
             let (view, id, roster, reduced) = {
                 let mut slot = call_slot().lock().await;
-                adopt_early_consent_back(&mut slot, &mut main);
+                // Consent changes that came while the room was being left
+                // (in no slot then): taken before anything is sent again.
+                adopt_early_consent_placed(&mut slot, &mut main);
                 as_window_shows(&main, true);
                 tracing::info!(
                     muted = main.is_muted(),
@@ -6332,7 +6336,10 @@ impl qobject::CallBackend {
             .as_ref()
             .is_some_and(|u| u.breakout_room_json.is_empty());
         let (target_url, target_title) = (join_url.clone(), title.clone());
+        // An exit waits for this join (TASK-1153).
+        let running = call_teardown::running();
         runtime().spawn(async move {
+            let _running = running;
             // Into a room or back (a move, or an organizer's Join over the
             // held main meeting): the call carries the meeting's code, as
             // Teams' do; going back to the main meeting we kept, straight
@@ -6775,14 +6782,7 @@ call.mute_flag().as_ref(),
             let Some(call) = active else {
                 return;
             };
-            let result = async {
-                CallAuth::load(&call.key().clone())
-                    .await?
-                    .hang_up(call)
-                    .await
-            }
-            .await;
-            if let Err(e) = result {
+            if let Err(e) = call.leave().await {
                 tracing::warn!("hang up failed: {}", short_error(&e));
             }
         });
@@ -8701,7 +8701,9 @@ call.mute_flag().as_ref(),
                         "join meeting: another call started meanwhile; leaving the preheated call"
                     );
                     let tag = call.call_tag().to_string();
+                    let leaving = call_teardown::running();
                     runtime().spawn(async move {
+                        let _leaving = leaving;
                         call_slot().lock().await.left_tags.push(tag);
                         match call.leave().await {
                             Ok(()) => tracing::info!("left the preheated call"),
@@ -8731,7 +8733,9 @@ call.mute_flag().as_ref(),
         let Some(link) = outgoing::MeetingLink::parse_join(&url) else {
             // (Never left behind: a preheated call that can't be joined
             // is left.)
+            let leaving = call_teardown::running();
             runtime().spawn(async move {
+                let _leaving = leaving;
                 if let Err(e) = call.leave().await {
                     tracing::warn!("leaving the preheated call: {}", short_error(&e));
                 }
@@ -8758,7 +8762,11 @@ call.mute_flag().as_ref(),
         calling::set_call_state(QString::from("connecting"));
         tracing::info!(mic_on, with_audio, "join meeting (preheated)");
         let qt = self.qt_thread();
+        // An exit waits for this join (TASK-1153): its call is in no slot
+        // until the meeting has answered.
+        let joining = call_teardown::running();
         runtime().spawn(async move {
+            let _joining = joining;
             // (The pre-join's answers to the meeting's checks, if any.)
             let answers = take_prejoin_answers();
             let joined = call
@@ -9203,6 +9211,12 @@ call.mute_flag().as_ref(),
                         this.as_mut().ask_recording_consent("mic");
                     }
                 });
+                return;
+            }
+            // So with a consult's own; the window asks once it's the call.
+            if !muted && consult_blocks(&slot) {
+                tracing::info!("unmute held back: the consult's recording asks for consent");
+                show_consult_muted(&qt, &slot);
                 return;
             }
             // The meeting muted us: unmuting asks it first; the mic opens
@@ -9817,7 +9831,9 @@ call.mute_flag().as_ref(),
         let qt = self.qt_thread();
         let tag = outgoing::new_call_tag();
         let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
+        let running = call_teardown::running();
         runtime().spawn(async move {
+            let _running = running;
             // The first call: the one held for the consult.
             let first = {
                 let mut slot = call_slot().lock().await;
@@ -9920,6 +9936,7 @@ call.mute_flag().as_ref(),
                         |m| call.set_muted(m),
                     );
                     show_started_mute(&qt, shown);
+                    first_takes_window_mute(&slot);
                     window_shows_audio(call.audio_on());
                     slot.consult = Some(call);
                     let (next, _) = slot.consult_state.step(Event::Answered);
@@ -10134,6 +10151,9 @@ call.mute_flag().as_ref(),
                     }
                     slot.outgoing = slot.consult.take();
                     publish_consult(&qt, &slot);
+                    // Its own recording consent, which nobody was asked
+                    // while it was a consult (TASK-1324).
+                    tell_stored_consent(&qt, &mut slot);
                     drop(slot);
                     // A silent merge moves the person's leg out of the held
                     // call: leaving it before the service has done so loses
@@ -10144,14 +10164,8 @@ call.mute_flag().as_ref(),
                         if silent {
                             tokio::time::sleep(MERGE_LEAVE_DELAY).await;
                         }
-                        if let Some(call) = first_outgoing {
-                            let _ = call.hang_up().await;
-                        }
-                        if let Some(call) = first_active
-                            && let Ok(auth) = CallAuth::load(call.key()).await
-                        {
-                            let _ = auth.hang_up(call).await;
-                        }
+                        let what = "leaving the held call after the merge";
+                        leave_calls(first_outgoing, first_active, what).await;
                         tracing::info!(silent, "left the held call after the merge");
                     });
                     let names = format!("{first_name}, {}", target.name);
@@ -12966,6 +12980,7 @@ pub(crate) async fn take_transfer(
     qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     request: teams_cli::calling::incoming::TransferRequest,
 ) {
+    let _running = call_teardown::running();
     // (The call we're transferred from: its own sign-in, TASK-1172.)
     let key = {
         let slot = call_slot().lock().await;
@@ -12988,11 +13003,12 @@ pub(crate) async fn take_transfer(
         .unwrap_or_default();
     let (chat, extras) = calling_logic::transfer_call(&my_oid, &request);
     let tag = outgoing::new_call_tag();
-    let (_cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
+    let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
     // The new call's mute: the call we're transferred from's, from its
     // first frame, and a click while it's placed reaches it (TASK-1131).
     let mute = {
-        let slot = call_slot().lock().await;
+        let mut slot = call_slot().lock().await;
+        slot.cancel_transfers.push(cancel_tx);
         begin_mute(slot.shown_mute())
     };
     let result = teams_cli::calling::webrtc_audio::with_call_mute(
@@ -13000,6 +13016,11 @@ pub(crate) async fn take_transfer(
         outgoing::place_transfer_call(&chat, &request.target_mri, &extras, &tag, cancel_rx),
     )
     .await;
+    {
+        let mut slot = call_slot().lock().await;
+        // (Ours is closed now: the placement is over.)
+        slot.cancel_transfers.retain(|c| !c.is_closed());
+    }
     if result.is_err() {
         end_start(&mute);
     }
@@ -13013,7 +13034,9 @@ pub(crate) async fn take_transfer(
             // after, TASK-1131.)
             let muted = {
                 let slot = call_slot().lock().await;
-                let muted = transfer_mute(slot.shown_mute(), mute.load(Ordering::SeqCst));
+                // (Shut if the meeting's reply already asks our agreement.)
+                let muted = transfer_mute(slot.shown_mute(), mute.load(Ordering::SeqCst))
+                    || call.recording_consent_required();
                 call.set_muted(muted);
                 muted
             };
@@ -13025,13 +13048,14 @@ pub(crate) async fn take_transfer(
             // The hand-over: the mute (the old call's, which the window
             // controlled until now), the conversation told when muted; the
             // calls we leave end on their own, their events not ours.
-            let muted = slot.transfer_hand_over(&mute);
+            // Consent kept while it joined, taken before a live update can
+            // reach it (Codex on #1139): needed, it's muted whatever the old
+            // call was, and shown and told so.
+            adopt_early_consent_placed(&mut slot, &mut call);
+            let muted = slot.transfer_hand_over(&mute) || call.recording_consent_required();
             let tell = call.take_over_mute(muted);
             // Nothing of a share in it carries over to the new call.
             shared_call_gone(&qt);
-            // Consent kept while it joined, taken before a live update can
-            // reach it (Codex on #1139).
-            adopt_early_consent_placed(&mut slot, &mut call);
             settle_start_gated(
                 &mute,
                 call.recording_consent_required(),
@@ -13044,6 +13068,7 @@ pub(crate) async fn take_transfer(
             // then queues its own update) comes after this one, never
             // under it.
             show_started_mute(&qt, muted);
+            tell_stored_consent(&qt, &mut slot);
             drop(slot);
             // Only now (the old call superseded, its events no longer ours,
             // the new one in its place) tell the transferor: it leaves the

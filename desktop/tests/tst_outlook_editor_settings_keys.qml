@@ -113,6 +113,12 @@ Item {
             for (const c of it.children) n += named(c, name)
             return n
         }
+        // (Shown only: a list that did nothing, for a screen reader.)
+        function test_the_proofing_language_is_text() {
+            const d = make()
+            const roles = it => (/^Proofing language,/.test(it.Accessible.name) ? [it.Accessible.role] : []).concat(...Array.from(it.children).map(roles))
+            compare(roles(d.contentItem), [Accessible.StaticText])
+        }
         function test_a_switch_is_one_check_box() {
             const d = make()
             compare(named(d.contentItem, "Spelling"), 1)

@@ -20,8 +20,10 @@ fn good() -> String {
     )
 }
 
-/// AMS pictures the client can't show: (tag, its text).
-fn rejected() -> Vec<(String, &'static str)> {
+/// AMS pictures the client can't show: (tag, its text). (Also the other
+/// places that read a message's content: the chat list's preview, a
+/// notification, Activity, the unread state.)
+pub(crate) fn rejected() -> Vec<(String, &'static str)> {
     vec![
         // No itemid.
         (

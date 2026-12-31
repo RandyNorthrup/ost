@@ -558,7 +558,7 @@
   },
   "desktop/qml/MeetingForm.qml": {
    "missing-property": 13,
-   "unqualified": 980,
+   "unqualified": 916,
    "use-proper-function": 1
   },
   "desktop/qml/MeetingInfoPane.qml": {
@@ -633,7 +633,6 @@
    "unqualified": 1
   },
   "desktop/qml/NotificationBanners.qml": {
-   "missing-property": 1,
    "unqualified": 3
   },
   "desktop/qml/OdslBlock.qml": {

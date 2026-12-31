@@ -246,7 +246,7 @@ Window {
             chatId: win.chatId
             chatName: win.chatName
             // (A 19:uni01_… one-on-one the chat list knows as such isn't.)
-            isGroup: (win.chatId.endsWith("@thread.v2") || win.chatId.indexOf("meeting_") >= 0) && ((chatStore.byId[win.chatId] || {}).isGroup !== false)
+            isGroup: chatStore.isGroup(win.chatId)
             isChannel: win.isChannel
             myName: Backends.core.userName
             messages: win.messages

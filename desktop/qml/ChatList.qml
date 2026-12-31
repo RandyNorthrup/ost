@@ -70,23 +70,63 @@ Rectangle {
     /// Saved messages.
     property int savedCount: 0
     /// Followed threads and Saved as the list counts them, loaded at sign-in
-    /// and whenever Teams pushes a change to 48:threads or 48:saved.
-    function loadQuickCounts() {
+    /// and whenever Teams pushes a change to 48:threads or 48:saved. Saved is
+    /// read only when its kept count doesn't stand any more (its row in the
+    /// chat list moved on, or a save here), or `always` (TASK-0909).
+    function loadQuickCounts(always) {
         if (!root.appBackend.signedIn) return
         root.backendRef.channelAction("quick-followed", "", "", "")
-        root.backendRef.channelAction("quick-saved", "", "", "")
+        root.backendRef.channelAction("quick-saved", "", "", always ? "" : "unless-unchanged")
+    }
+    /// The counts kept from the last run (backend_kept_start.rs), shown until
+    /// each one's read comes; nothing is announced for them.
+    property bool followedKept: false
+    property int remindersKept: 0
+    function showKeptCounts(kept) {
+        if (kept.saved !== undefined) root.savedCount = kept.saved
+        if (kept.followed !== undefined && !root.followedItems) {
+            root.followedCount = kept.followed
+            root.followedUnread = kept.followed_unread || 0
+            root.followedKept = true
+        }
+        if (kept.reminders_due !== undefined) root.remindersKept = kept.reminders_due
+    }
+    /// The account went (another one's load, a refused sign-in, a sign-out):
+    /// its counts with it.
+    function forgetQuickCounts() {
+        quickRetry.stop()
+        root.savedCount = 0
+        root.followedItems = null
+        root.followedCount = 0
+        root.followedUnread = 0
+        root.followedKept = false
+        root.remindersKept = 0
     }
     Connections {
         target: root.backendRef
-        function onQuickViewsVersionChanged() { root.loadQuickCounts() }
+        function onQuickViewsVersionChanged() { root.loadQuickCounts(true) }
+        function onChannelActionResultChanged() {
+            const r = JSON.parse(root.backendRef.channelActionResult || "{}")
+            if (r.op === "quick-kept") root.showKeptCounts(r.data || {})
+        }
+        function onAccountGone() { root.forgetQuickCounts() }
     }
-    onQuickOpenChanged: { loadQuickCounts(); if (quickOpen) communityOpen = "" }
+    Connections {
+        target: root.appBackend
+        function onSignedInChanged() { if (!root.appBackend.signedIn) root.forgetQuickCounts() }
+    }
+    onQuickOpenChanged: { loadQuickCounts(true); if (quickOpen) communityOpen = "" }
     // The followed threads as last read: counted again when the teams are
     // known (a followed thread counts only where its channel is), without
     // reading the stream again (TASK-0909: the start read it twice), and a
-    // little later if the service didn't answer.
-    property var followedItems: []
+    // little later if the service didn't answer. Null before they're read:
+    // the kept count stays, and with channels among them until the teams are
+    // read too, so it doesn't jump up and down again.
+    property var followedItems: null
     function countFollowed() {
+        if (!root.followedItems) return
+        if (root.followedKept && !root.teams.length && !root.backendRef.teamsJson && root.followedItems.some(i => i.channel)) return
+        root.followedKept = false
         const known = id => root.teams.some(t => (t.channels || []).some(c => c.id === id))
         const items = root.followedItems.filter(i => !i.channel || !root.teams.length || known(i.thread_id))
         root.followedCount = items.length
@@ -96,8 +136,12 @@ Rectangle {
     Timer { id: quickRetry; interval: 15000; onTriggered: root.loadQuickCounts() }
     property int quickRetries: 0
     signal openQuick(string kind)
-    /// Your reminders (root.backendRef.remindersJson), for Quick views ▸ Reminders.
-    readonly property var reminders: { try { return JSON.parse(root.backendRef.remindersJson || "[]") } catch (e) { return [] } }
+    /// Your reminders (root.backendRef.remindersJson), for Quick views ▸ Reminders:
+    /// before they're read, as many due ones as were kept.
+    readonly property var reminders: {
+        if (!root.backendRef.remindersJson) return Array(root.remindersKept).fill({ is_due: true })
+        try { return JSON.parse(root.backendRef.remindersJson) } catch (e) { return [] }
+    }
     property bool remindersSeen: Backends.settings.setting("remindersSliceSeen") === "true"
     Connections {
         target: root
@@ -2260,7 +2304,7 @@ Rectangle {
                 x: parent.width - 16 - 32; y: 4; width: 24; height: 24; radius: 4
                 color: crMoreHover.hovered ? root.th.hover : "transparent"
                 FluentIcon { anchors.centerIn: parent; name: crMoreHover.hovered ? "more-horizontal-20-filled" : "more-horizontal-20"; size: 20; color: root.th.onFill([crMore, crFill], root.th.textStrong) }
-                FocusRing { visible: root.moreRingOn(cr.community.id) }
+                ChatRing { visible: root.moreRingOn(cr.community.id) }
                 HoverHandler { id: crMoreHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: cr.openMenu(0, 0, crMore) }
                 Accessible.role: Accessible.Button
@@ -2890,7 +2934,7 @@ Rectangle {
             x: parent.width - 16 - (row.twoLine ? 36 : 32); y: row.twoLine ? 14 : 4; width: 24; height: 24; radius: 4
             color: moreHover.hovered ? root.th.hover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: moreHover.hovered ? "more-horizontal-20-filled" : "more-horizontal-20"; size: 20; color: root.th.onFill([moreButton, hcFill2], root.th.textStrong) }
-            FocusRing { visible: root.moreRingOn(row.chat.id) }
+            ChatRing { visible: root.moreRingOn(row.chat.id) }
             HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: row.openMenu(0, 0, moreButton) }
             Accessible.role: Accessible.Button
@@ -3369,7 +3413,7 @@ Rectangle {
             width: 24; height: 24; radius: root.th.radius
             color: chMoreHover.hovered ? root.th.hover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill([chMore, chFill], chRow.menuOpen ? root.th.brand : root.th.textStrong) }
-            FocusRing { visible: root.moreRingOn(chRow.navId) }
+            ChatRing { visible: root.moreRingOn(chRow.navId) }
             HoverHandler { id: chMoreHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.openChannelMenu(chRow.channel, chRow.team, chMore, null, null, chRow.dragGroup, chRow.underTeam) }
             Accessible.role: Accessible.Button
@@ -3422,7 +3466,7 @@ Rectangle {
     }
 
     // Fluent's keyboard focus ring on a row's ··· (2 px, radius 4).
-    component FocusRing: Rectangle { anchors.fill: parent; radius: 4; color: "transparent"; border.width: 2; border.color: root.ringColor }
+    component ChatRing: Rectangle { anchors.fill: parent; radius: 4; color: "transparent"; border.width: 2; border.color: root.ringColor }
 
     // Teams' "New" badge: brand pill, 10/14 semibold.
     // (small: a channel row's, Fluent's small Badge as Teams 26334 draws it
@@ -3513,7 +3557,7 @@ Rectangle {
                 width: 24; height: 24; radius: root.th.radius
                 color: teamMoreHover.hovered ? root.th.hover : "transparent"
                 FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill([teamMore, teamFill], teamHeader.menuOpen ? root.th.brand : root.th.textStrong) }
-                FocusRing { visible: root.moreRingOn("team:" + teamRows.team.id) }
+                ChatRing { visible: root.moreRingOn("team:" + teamRows.team.id) }
                 HoverHandler { id: teamMoreHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.openTeamMenu(teamRows.team, teamMore, 0, -teamMenu.menu.implicitHeight - 3) }
                 Accessible.role: Accessible.Button
@@ -3642,7 +3686,7 @@ Rectangle {
             x: parent.width - 16 - 32; y: 4; width: 24; height: 24; radius: 4
             color: lrMoreHover.hovered ? root.th.hover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: lrMoreHover.hovered ? "more-horizontal-20-filled" : "more-horizontal-20"; size: 20; color: root.th.onFill([lrMore, lrFill], root.th.textStrong) }
-            FocusRing { visible: !!lr.navId && root.moreRingOn(lr.navId) }
+            ChatRing { visible: !!lr.navId && root.moreRingOn(lr.navId) }
             HoverHandler { id: lrMoreHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: lr.moreRequested(lrMore, 0, 0) }
             Accessible.role: Accessible.Button
@@ -3752,7 +3796,7 @@ Rectangle {
             HoverHandler { id: shEmojiHover }
             ToolTip.visible: shEmojiHover.hovered && !!sh.emoji
             ToolTip.delay: 600
-            ToolTip.text: sh.emoji ? root.appBackend.emoticonName(sh.emoji) : ""
+            ToolTip.text: sh.emoji ? EmojiNames.nameOf(sh.emoji) : ""
         }
         Text {
             id: shLabel
@@ -3801,7 +3845,7 @@ Rectangle {
             x: parent.width - 16 - 32; y: 2; width: 24; height: 23.3; radius: 4
             color: smHover.hovered ? root.th.hover : "transparent"
             FluentIcon { id: hcIcon4; anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFill4, sh.moreOpen ? root.th.brand : root.th.textStrong) }
-            FocusRing { visible: root.moreRingOn(sh.navId) }
+            ChatRing { visible: root.moreRingOn(sh.navId) }
             HoverHandler { id: smHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: sh.menuRequested(parent.x, parent.y + parent.height) }
             Accessible.role: Accessible.Button

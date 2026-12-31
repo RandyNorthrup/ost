@@ -414,6 +414,11 @@ fn spelling_mark_centre(base: f64, dpr: f64) -> f64 {
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
+#[path = "rich_text_edit_table_tests.rs"]
+mod edit_table;
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -740,7 +745,7 @@ mod tests {
     /// `html` put in the box as an edit does (Qt's import, then RichText's
     /// "imported"), then `steps` done (see ost_rich_test_edit_steps):
     /// (the message's HTML, whether the box is empty).
-    fn edit_steps(html: &str, steps: &str) -> (String, bool) {
+    pub(super) fn edit_steps(html: &str, steps: &str) -> (String, bool) {
         let (h, st) = (CString::new(html).unwrap(), CString::new(steps).unwrap());
         // SAFETY: NUL-terminated strings; the result is freed by `take`.
         let out = take(unsafe { ost_rich_test_edit_steps(h.as_ptr(), st.as_ptr()) });
@@ -1562,6 +1567,7 @@ mod tests {
     fn exported_code_blocks() {
         // One test (one thread) for everything needing Qt's GUI parts.
         formatting_commands();
+        super::edit_table::every_edit_form_saves_as_it_came();
         markdown_autoformat();
         a_table_gains_no_empty_line_however_often_it_is_edited();
         blank_lines_come_back_from_every_edit();

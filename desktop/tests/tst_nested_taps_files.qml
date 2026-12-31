@@ -149,12 +149,8 @@ Item {
             const from = list.contentY, p = link.mapToItem(top, 10, link.height / 2)
             filesBackend.mockCalls = []
             const steps = 12
-            if (row.touch) {
-                const t = touchEvent(top)
-                t.press(0, top, p.x, p.y).commit()
-                for (let i = 1; i <= steps; ++i) t.move(0, top, p.x, p.y - 10 * i).commit()
-                t.release(0, top, p.x, p.y - 10 * steps).commit()
-            } else {
+            if (row.touch) fingerDrag(top, p.x, p.y, -10 * steps)
+            else {
                 mousePress(top, p.x, p.y)
                 for (let i = 1; i <= steps; ++i) mouseMove(top, p.x, p.y - 10 * i)
                 mouseRelease(top, p.x, p.y - 10 * steps)

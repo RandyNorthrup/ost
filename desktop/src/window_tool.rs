@@ -421,4 +421,181 @@ mod tests {
             .collect();
         assert_eq!(events, [MOUSE_PRESS, -1, -1, -1]);
     }
+
+    // native.cpp's rule for the notification banners' keyboard on each
+    // compositor (TASK-0802): its compositors, events and modes.
+    unsafe extern "C" {
+        fn ost_banner_compositor(
+            output_order: bool,
+            hyprland_global: bool,
+            hyprland_instance: *const core::ffi::c_char,
+        ) -> i32;
+        fn ost_banner_keys_step(state: u32, compositor: i32, event: i32) -> u32;
+        fn ost_banner_keys_mode(state: u32, compositor: i32) -> i32;
+    }
+    const WLROOTS: i32 = 0;
+    const KWIN: i32 = 1;
+    const HYPRLAND: i32 = 2;
+    const EXCLUSIVE: i32 = 1;
+    const REPLY_HOVER_ON: i32 = 0;
+    const REPLY_HOVER_OFF: i32 = 1;
+    const TAKE: i32 = 2;
+    const HOLD: i32 = 3;
+    const RELEASE: i32 = 4;
+    const GOT_KEYS: i32 = 5;
+    const LOST_KEYS: i32 = 6;
+    const HIDE: i32 = 7;
+    const POINTER_LEFT: i32 = 8;
+    const OTHER_PRESS: i32 = 9;
+    const TAP: i32 = 10;
+    const TIMER: i32 = 11;
+
+    fn banner_modes(compositor: i32, events: &[i32]) -> Vec<i32> {
+        let mut state = 0;
+        events
+            .iter()
+            .map(|&e| {
+                // SAFETY: pure functions of their arguments (native.cpp).
+                unsafe {
+                    state = ost_banner_keys_step(state, compositor, e);
+                    ost_banner_keys_mode(state, compositor)
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn hyprland_is_told_by_its_globals_and_its_instance() {
+        let of = |order, global, instance: Option<&core::ffi::CStr>| {
+            let i = instance.map_or(std::ptr::null(), |i| i.as_ptr());
+            // SAFETY: a pure function; `i` is null or a C string that lives on.
+            unsafe { ost_banner_compositor(order, global, i) }
+        };
+        assert_eq!(of(true, false, None), KWIN);
+        assert_eq!(of(false, true, Some(c"a1b2")), HYPRLAND);
+        // Other wlroots compositors offer hyprland_* globals too, and a
+        // compositor started inside Hyprland has the instance's name.
+        assert_eq!(of(false, true, None), WLROOTS);
+        assert_eq!(of(false, true, Some(c"")), WLROOTS);
+        assert_eq!(of(false, false, Some(c"a1b2")), WLROOTS);
+    }
+
+    #[test]
+    fn a_banner_on_kwin_takes_the_keyboard_only_when_asked() {
+        // KWin gives it the keyboard as it goes on-demand: never for pointing.
+        assert_eq!(
+            banner_modes(KWIN, &[REPLY_HOVER_ON, REPLY_HOVER_OFF, POINTER_LEFT, TAP]),
+            [NONE, NONE, NONE, NONE]
+        );
+        // A click in the reply and Ctrl+Alt+T do, and no way to end it
+        // leaves it on-demand.
+        for take in [TAKE, HOLD] {
+            for end in [RELEASE, HIDE, LOST_KEYS] {
+                assert_eq!(
+                    banner_modes(KWIN, &[take, GOT_KEYS, POINTER_LEFT, end]),
+                    [ON_DEMAND, ON_DEMAND, ON_DEMAND, NONE],
+                    "{take} {end}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_banner_on_hyprland_is_exclusive_for_a_click_only_until_it_has_the_keyboard() {
+        // On-demand would take the keyboard at the pointer's next motion.
+        assert_eq!(
+            banner_modes(HYPRLAND, &[REPLY_HOVER_ON, REPLY_HOVER_OFF, TAP]),
+            [NONE, NONE, NONE]
+        );
+        assert_eq!(
+            banner_modes(HYPRLAND, &[REPLY_HOVER_ON, TAKE, GOT_KEYS]),
+            [NONE, EXCLUSIVE, ON_DEMAND]
+        );
+        // The keyboard never comes: 500 ms, then none.
+        assert_eq!(
+            banner_modes(HYPRLAND, &[TAKE, TIMER, GOT_KEYS]),
+            [EXCLUSIVE, NONE, NONE]
+        );
+        // A second click while it has the keyboard grabs nothing.
+        assert_eq!(
+            banner_modes(HYPRLAND, &[TAKE, GOT_KEYS, TAKE]),
+            [EXCLUSIVE, ON_DEMAND, ON_DEMAND]
+        );
+        // Every way out ends it, also before the keyboard came. The pointer
+        // leaving is one: with input:follow_mouse 2, a click in the program
+        // that had the keyboard doesn't take it back from the banner.
+        for end in [RELEASE, HIDE, LOST_KEYS, OTHER_PRESS, POINTER_LEFT] {
+            assert_eq!(
+                banner_modes(HYPRLAND, &[TAKE, GOT_KEYS, end]),
+                [EXCLUSIVE, ON_DEMAND, NONE],
+                "{end}"
+            );
+            assert_eq!(
+                banner_modes(HYPRLAND, &[TAKE, end]),
+                [EXCLUSIVE, NONE],
+                "{end}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_banner_on_sway_waits_for_a_click_only_under_the_reply() {
+        // sway's focus_follows_mouse gives the keyboard to an on-demand
+        // surface the pointer is over: the reply only, not the whole banner.
+        assert_eq!(banner_modes(WLROOTS, &[POINTER_LEFT]), [NONE]);
+        for off in [REPLY_HOVER_OFF, POINTER_LEFT] {
+            assert_eq!(
+                banner_modes(WLROOTS, &[REPLY_HOVER_ON, GOT_KEYS, off]),
+                [ON_DEMAND, ON_DEMAND, NONE],
+                "{off}"
+            );
+        }
+        // Clicked, it stays while the reply is written, wherever the pointer
+        // goes: a click elsewhere takes the keyboard back.
+        assert_eq!(
+            banner_modes(
+                WLROOTS,
+                &[
+                    REPLY_HOVER_ON,
+                    GOT_KEYS,
+                    TAKE,
+                    REPLY_HOVER_OFF,
+                    POINTER_LEFT,
+                    LOST_KEYS
+                ]
+            ),
+            [ON_DEMAND, ON_DEMAND, ON_DEMAND, ON_DEMAND, ON_DEMAND, NONE]
+        );
+        // A touch or pen press has no pointer over it first: 1 s.
+        assert_eq!(banner_modes(WLROOTS, &[TAP, TIMER]), [ON_DEMAND, NONE]);
+        assert_eq!(
+            banner_modes(WLROOTS, &[TAP, TAKE, TIMER]),
+            [ON_DEMAND, ON_DEMAND, ON_DEMAND]
+        );
+    }
+
+    /// Ctrl+Alt+T's exclusive hold keeps other programs from the keyboard:
+    /// every way out ends it, also with the pointer over the reply.
+    #[test]
+    fn the_shortcuts_hold_ends_with_the_banner() {
+        for compositor in [WLROOTS, HYPRLAND] {
+            for end in [RELEASE, HIDE, LOST_KEYS, OTHER_PRESS] {
+                let modes = banner_modes(compositor, &[HOLD, GOT_KEYS, TIMER, POINTER_LEFT, end]);
+                assert_eq!(
+                    modes,
+                    [EXCLUSIVE, EXCLUSIVE, EXCLUSIVE, EXCLUSIVE, NONE],
+                    "{compositor} {end}"
+                );
+            }
+            // Taken by a click first, then held.
+            assert_eq!(
+                banner_modes(compositor, &[TAKE, GOT_KEYS, HOLD, RELEASE])[2..],
+                [EXCLUSIVE, NONE]
+            );
+            assert_eq!(
+                banner_modes(compositor, &[REPLY_HOVER_ON, HOLD, GOT_KEYS, RELEASE])[1..],
+                [EXCLUSIVE, EXCLUSIVE, NONE]
+            );
+        }
+    }
 }

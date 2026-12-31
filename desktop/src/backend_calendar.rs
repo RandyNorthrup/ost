@@ -732,8 +732,6 @@ impl qobject::CalendarBackend {
         let failed = calendar_logic::failed_answer(&op, &args);
         // (A refused write's words: TASK-1174.)
         let refused = calendar_logic::refused_words(&op, &args);
-        // (A new meeting's create that can be tried again: TASK-1213.)
-        let retry_safe = calendar_logic::retry_safe(&op, &args);
         runtime().spawn(async move {
             let s = |k: &str| args[k].as_str().unwrap_or_default().to_string();
             let result: anyhow::Result<serde_json::Value> = async {
@@ -1341,7 +1339,7 @@ impl qobject::CalendarBackend {
                     // sent) keeps today's words and is logged as such.
                     Err(e) if !refused.is_empty() => {
                         let detail = calendar_logic::refusal_detail(&e);
-                        let (words, open) = calendar_logic::failed_write_shown(&e, refused, retry_safe);
+                        let (words, open) = calendar_logic::failed_write_shown(&op2, &e, refused);
                         if !open {
                             title = calendar_logic::refusal_title(&e).unwrap_or_default();
                         }
@@ -1381,9 +1379,7 @@ impl qobject::CalendarBackend {
                             }
                             None => failed,
                         };
-                        if open && retry_safe {
-                            tracing::warn!(op = %op2, %detail, "calendar write failed, outcome open, safe to try again");
-                        } else if open {
+                        if open {
                             tracing::warn!(op = %op2, %detail, "calendar write failed, outcome open");
                         } else {
                             tracing::warn!(op = %op2, %detail, "calendar write refused");

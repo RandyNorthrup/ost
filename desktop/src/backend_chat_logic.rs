@@ -4,7 +4,7 @@
 //! The Chat domain's decisions, apart from its Qt glue (backend_chat.rs),
 //! so they're unit-tested.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 
 use serde_json::{Value, json};
 use teams_cli::{api::messages::MessageView, calling::outgoing};
@@ -101,6 +101,21 @@ pub(super) fn redecorated(
         .collect();
     crate::scheduled_cancels::decorate(&mut rows, stale, |c| displayed(c, chat, channels));
     serde_json::to_string(&rows).unwrap_or_else(|_| "[]".into())
+}
+
+/// missedChannelsJson: your posts that some of their channels didn't get,
+/// by their own channel and id there, without one being asked for again
+/// (Teams says nothing of it until its answer; TASK-1335).
+pub(super) fn missed_channels(missed: &BTreeMap<String, api::cross_post::Missed>) -> String {
+    let rows: Vec<Value> = missed
+        .iter()
+        .filter(|(_, m)| !m.retrying)
+        .map(|(id, m)| {
+            json!({ "id": id, "channel": m.channel, "post": m.post, "edit": m.edit,
+                    "channels": m.channels, "can_retry": m.can_retry })
+        })
+        .collect();
+    Value::from(rows).to_string()
 }
 
 pub(super) async fn localize_scheduled(client: &TeamsClient, list: &mut [Scheduled]) {
@@ -578,6 +593,38 @@ mod tests {
         assert_eq!(asked.get(), 2);
         assert!(displayed("19:legacy@thread.skype", None, &channels));
         assert!(!displayed("19:group@thread.skype", None, &channels));
+    }
+
+    /// The page has each post by its own channel and id; one being asked
+    /// for again says nothing until its answer (TASK-1335).
+    #[test]
+    fn the_page_gets_the_channels_a_post_missed() {
+        let missed = |post: &str, edit, retrying| api::cross_post::Missed {
+            channel: "19:own@thread.tacv2".into(),
+            post: post.into(),
+            edit,
+            channels: vec!["19:a@thread.tacv2".into(), "19:b@thread.tacv2".into()],
+            taken_out: vec![],
+            can_retry: !edit,
+            retrying,
+        };
+        let all = BTreeMap::from([
+            ("cp1".to_string(), missed("100", false, false)),
+            ("cp2".to_string(), missed("200", true, false)),
+            ("cp3".to_string(), missed("300", false, true)),
+        ]);
+        let rows: Value = serde_json::from_str(&missed_channels(&all)).unwrap();
+        let channels = ["19:a@thread.tacv2", "19:b@thread.tacv2"];
+        assert_eq!(
+            rows,
+            json!([
+                { "id": "cp1", "channel": "19:own@thread.tacv2", "post": "100",
+                  "edit": false, "channels": channels, "can_retry": true },
+                { "id": "cp2", "channel": "19:own@thread.tacv2", "post": "200",
+                  "edit": true, "channels": channels, "can_retry": false },
+            ])
+        );
+        assert_eq!(missed_channels(&BTreeMap::new()), "[]");
     }
 
     #[test]

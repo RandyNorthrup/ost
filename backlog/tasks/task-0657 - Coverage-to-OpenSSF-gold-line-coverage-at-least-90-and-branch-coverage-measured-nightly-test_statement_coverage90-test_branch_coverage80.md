@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@coverage-agent'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-26T07:05:00Z'
+updated_date: '2026-12-28T11:36:00Z'
 labels:
   - testing
   - openssf
@@ -23,10 +23,10 @@ OpenSSF gold asks for 90% statement coverage (test_statement_coverage90) and 80%
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Line coverage on main's Coverage run is at least 90% with docs/testing/coverage.md's files left out (no new exclusions unless Randy approves one with its reason in coverage.md), and COVERAGE_FLOOR is raised to match
+- [x] #1 Line coverage on main's Coverage run is at least 90% with docs/testing/coverage.md's files left out (no new exclusions unless Randy approves one with its reason in coverage.md), and COVERAGE_FLOOR is raised to match
 - [x] #2 Branch coverage is measured by a scheduled nightly cargo llvm-cov --branch job, and its figure is in coverage.md and the OpenSSF doc (80% is gold's bar; the doc says honestly where it lands)
 - [ ] #3 Each new test checks behaviour and asserts outcomes (pure-logic unit tests or the MockServer net-test pattern), and runs in CI
-- [ ] #4 coverage.md's figures table and docs/security/openssf-best-practices.md quote the new line and branch figures with their run ids
+- [x] #4 coverage.md's figures table and docs/security/openssf-best-practices.md quote the new line and branch figures with their run ids
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -118,4 +118,6 @@ Figures as of the 2026-12-25 backlog collection. Lines: main's last finished pus
 - Criteria: none ticked yet. #2's nightly job runs, but coverage.md's branch figures are from 2026-12-10/11 and the OpenSSF doc's from 2026-12-22. A docs PR after tonight's nightly brings both up to date, with run ids.
 
 State check 2026-12-26: AC #2 met: coverage.yml's branch-coverage job runs every night (cron 23 1 * * *, nightly toolchain, cargo llvm-cov --branch); its figure is in docs/testing/coverage.md (Branch coverage: 72.02% on run 48456006372, 76.56% of app code on run 48889669143) and in docs/security/openssf-best-practices.md (test_branch_coverage80: 78.06%, run 50944804516), which says plainly that it is below gold's 80%. Not met: #1 (lines at 89.04%, under 90%), #4 (the final line and branch figures aren't in yet). #3 holds for every test added so far (behaviour asserted, run in CI) and is checked again at the end, so it stays open.
+
+State check 2026-12-28 (#1265): #1 and #4 met. Main's Coverage run 52270338346 (49e2ed188) reads 91.40 % of lines with coverage.md's files left out, and #1265 raises COVERAGE_FLOOR to 90.5 and COVERAGE_BRANCH_FLOOR to 81.9 and takes two files off the left-out list. Its own run 52276531899 reads 91.46 % of lines and 82.66 % of branches (78.06 % and 68.53 % of all app code); coverage.md and the OpenSSF doc quote both with the run id. Both gold criteria read Yes in the doc; the form still has to follow. #3 is checked once the open packages are done.
 <!-- SECTION:NOTES:END -->

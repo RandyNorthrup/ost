@@ -544,3 +544,7 @@ mod tests {
         assert_eq!(super::node_name_of("not json"), None);
     }
 }
+
+#[cfg(test)]
+#[path = "pw_defaults_fixture_tests.rs"]
+mod fixture_tests;

@@ -400,6 +400,8 @@ Popup {
         }
         TextEdit {
             id: note
+            // A pasted emoji's or sticker's picture, asked by netguard.cpp.
+            function ostPicture(url) { return Backends.core.boxPicture(url) }
             x: 12.67; y: root.formatting ? 43.67 : 10; width: parent.width - 28.67
             wrapMode: TextEdit.Wrap; textFormat: TextEdit.RichText
             selectByMouse: true; selectionColor: root.th.selectionFill; selectedTextColor: root.th.text

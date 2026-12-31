@@ -767,6 +767,7 @@ Item {
                     // ending 108 down (winpc 2026-12-01, OST test channel's
                     // post view).
                     readonly property bool tomb: !!m && m.deleted === true && !win.meetingPost && !editing
+                    readonly property var missed: thost.missedChannels(m)
                     height: !m ? 64 : editing ? (postEdit.item ? (postEdit.item as Item).height : 0) + 8 : tomb ? postBody.y + postBody.height + 12 : win.selecting ? postBody.y + postBody.height + postFiles.height + 20 : postBody.y + postBody.height + postFiles.height + 17 + 26 + 8.7
                     // Picking: the content 52 in, no picture.
                     readonly property real cx: win.selecting ? 52 : 18
@@ -822,6 +823,10 @@ Item {
                         DeleteFailedNotice {
                             visible: thost.deleteFailed(postItem.m)
                             th: win.th
+                            lineHeight: 17.14; lineHeightMode: Text.FixedHeight
+                        }
+                        MissedChannels {
+                            th: win.th; missed: postItem.missed; names: thost.missedChannelNames(postItem.missed)
                             lineHeight: 17.14; lineHeightMode: Text.FixedHeight
                         }
                         Text {
@@ -936,6 +941,8 @@ Item {
                         onTapped: point => thost.openMessageMenu(postItem.m, postItem, true, point.position.x, point.position.y, "post")
                     }
                 }
+                // Some of its channels didn't get your post (TASK-1335).
+                MissedChannelsButtons { th: win.th; width: card.width; inset: 52; missed: win.selecting ? null : postItem.missed }
                 Rectangle {
                     visible: win.replies.length > 0 && !win.selecting
                     width: parent.width; height: win.th.tableBorder

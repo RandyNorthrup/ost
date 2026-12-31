@@ -136,6 +136,7 @@ Item {
             compare(form.acceptTimes.length, 3)
             tabs(1)
             on("Start time")
+            compare(focused().Accessible.description, "9:00 AM", "a screen reader hears the time")
             keyClick(Qt.Key_Return)
             tryVerify(() => nameOf(focused()) === "12:00 AM", 1000, "its menu, on the first time")
             keyClick(Qt.Key_Down)

@@ -703,6 +703,32 @@ async fn group_calls_ring_the_chats_members_read_now_when_none_are_kept() {
     assert_eq!(server.requests_to(&format!("{CHAT}/v1/threads/")).len(), 1);
 }
 
+/// A text of several lines keeps them with files, as it does without
+/// (TASK-1365): with and without a delivery option.
+#[tokio::test]
+async fn a_text_of_several_lines_keeps_them_with_files() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let prefix = format!("{CHAT}/v1/users/ME/conversations/");
+    server.json("POST", &prefix, 201, json!({ "OriginalArrivalTime": 1 }));
+    let (to, file) = ("19:lines@thread.v2", json!({ "fileName": "a.txt" }));
+    let text = "one\ntwo <2>\n\nfour";
+    send_with_files(&client, to, text, vec![file.clone()])
+        .await
+        .unwrap();
+    send_with_files_marked(&client, to, text, vec![file], "high")
+        .await
+        .unwrap();
+    let sent = server.requests_to(&prefix);
+    assert_eq!(sent.len(), 2);
+    for (r, importance) in sent.iter().zip(["", "high"]) {
+        let b = r.json();
+        assert_eq!(b["content"], "<p>one<br>two &lt;2&gt;<br><br>four</p>");
+        assert_eq!(b["content"], crate::api::outbox::plain_html(text));
+        assert_eq!(b["properties"]["importance"], importance);
+    }
+}
+
 #[tokio::test]
 async fn messages_with_files_are_posted_as_teams_posts_them() {
     let server = MockServer::start();

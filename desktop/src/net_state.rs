@@ -8,6 +8,8 @@
 
 use futures::StreamExt;
 
+use crate::message_bus::{Follow, Up};
+
 #[zbus::proxy(
     interface = "org.freedesktop.NetworkManager",
     default_service = "org.freedesktop.NetworkManager",
@@ -27,23 +29,33 @@ pub(crate) fn offline_state(state: u32) -> bool {
     matches!(state, 10 | 20)
 }
 
-/// Follow the network state until the app exits; `changed(offline)` on
-/// each change (and once at the start).
-pub(crate) async fn watch(changed: impl Fn(bool)) {
-    let run = async {
-        let bus = zbus::Connection::system().await?;
-        let nm = NetworkManagerProxy::new(&bus).await?;
-        changed(offline_state(nm.state().await?));
+/// Follow the network state until the app exits, over a lost connection to
+/// the system's bus too; `changed(offline)` on each change (and once each
+/// time it starts to follow).
+pub(crate) async fn watch(changed: impl Fn(bool) + Send + Sync) {
+    let net = Net(changed);
+    crate::message_bus::keep(crate::message_bus::system(), net).await;
+}
+
+/// NetworkManager's state; whether it's offline goes to the function.
+pub(crate) struct Net<F>(pub(crate) F);
+
+impl<F: Fn(bool) + Send + Sync> Follow for Net<F> {
+    fn what(&self) -> &'static str {
+        "the network state"
+    }
+
+    async fn follow(&mut self, bus: &zbus::Connection, up: &mut Up<'_>) -> zbus::Result<()> {
+        let nm = NetworkManagerProxy::new(bus).await?;
         let mut states = nm.receive_state_changed().await;
+        (self.0)(offline_state(nm.state().await?));
+        up.following();
         while let Some(s) = states.next().await {
             if let Ok(v) = s.get().await {
-                changed(offline_state(v));
+                (self.0)(offline_state(v));
             }
         }
-        zbus::Result::Ok(())
-    };
-    if let Err(e) = run.await {
-        tracing::info!("network state unavailable: {e:#}");
+        Ok(())
     }
 }
 

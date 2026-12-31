@@ -9,7 +9,9 @@
 //!   after each answer ([`Leg`]);
 //! - the leg's callbacks at a new push address (TASK-1042, Teams'
 //!   updateKeepAliveUrl): one `callParticipantUpdate` naming them there
-//!   ([`Leg::update_for`]);
+//!   ([`Leg::update_for`]); a leg that missed it is told with its next
+//!   keep-alive (TASK-1326: Teams' stays empty, and the leg's updates stay
+//!   away until the address changes again);
 //! - the conversation's keep-alive (TASK-1043): the whole
 //!   UpdateConversationLinks again, 2700 s less 10 to 20% after each of its
 //!   answers ([`Conversation`]);
@@ -30,6 +32,7 @@ use std::collections::BTreeSet;
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
+use tokio::sync::broadcast;
 use tokio::time::Instant;
 
 /// A callback base: Trouter's surl with the call's tag, and the endpoint id.
@@ -96,8 +99,12 @@ pub(crate) trait Kept: Clone + Send + Sync + 'static {
     fn stops(status: Option<u16>) -> bool;
     /// It was answered, and its link is still the one in use.
     fn took(&self) {}
-    /// The one the timer sent was answered.
-    fn kept_alive(&self) {}
+    /// The keep-alive as it goes now, when the timer sends it.
+    fn refreshed(self) -> Self {
+        self
+    }
+    /// The one the timer sent was answered, with `answer`.
+    fn kept_alive(&self, _answer: &Value) {}
 }
 
 struct Now<R> {
@@ -236,11 +243,11 @@ impl<R: Kept> Keeper<R> {
             let due = now.due.is_some_and(|at| at <= Instant::now());
             now.request.clone().filter(|_| due)
         };
-        let Some(request) = request else {
+        let Some(request) = request.map(R::refreshed) else {
             return;
         };
         match self.out(&request).await {
-            Ok(_) => request.kept_alive(),
+            Ok(answer) => request.kept_alive(&answer),
             // (The message alone: a transport error under it names the URL.)
             Err(e) => tracing::warn!("calls: keep-alive: {e}"),
         }
@@ -425,6 +432,21 @@ impl LegAt {
             None => self.taken != *live,
         }
     }
+
+    /// The address last asked that the leg hasn't taken: none once OST's
+    /// changed again (the leg is asked for that one next).
+    fn missed(&self) -> Option<Base> {
+        let (asked, _) = self.asked.as_ref()?;
+        (*asked != self.taken && is_live(asked)).then(|| asked.clone())
+    }
+}
+
+/// Whether `at` is a callback base at the Trouter session connected now.
+fn is_live(at: &Base) -> bool {
+    crate::trouter::current_endpoint().is_some_and(|(surl, epid)| {
+        let rest = at.0.strip_prefix(surl.trim_end_matches('/'));
+        at.1 == epid && rest.is_some_and(|r| r.is_empty() || r.starts_with('/'))
+    })
 }
 
 /// A `callParticipantUpdate` for a call's leg.
@@ -437,11 +459,21 @@ pub struct LegUpdate {
     key: CallKey,
     /// The address it moves the callbacks to; none: a keep-alive.
     to: Option<Base>,
+    given: Given,
     at: Arc<Mutex<LegAt>>,
     keeper: Weak<Keeper<LegUpdate>>,
 }
 
 impl LegUpdate {
+    /// The request that has the leg take the call's callbacks at `to`.
+    fn moving_to(self, to: Base) -> Self {
+        Self {
+            body: self.given.body(&to),
+            to: Some(to),
+            ..self
+        }
+    }
+
     /// What it sends.
     pub fn body(&self) -> &Value {
         &self.body
@@ -500,6 +532,16 @@ impl Kept for LegUpdate {
     fn took(&self) {
         if let Some(to) = &self.to {
             lock(&self.at).taken = to.clone();
+        }
+    }
+
+    /// Empty, but for a leg that missed the move to the address it was last
+    /// asked for (both tries): that one names the callbacks there.
+    fn refreshed(self) -> Self {
+        let missed = lock(&self.at).missed();
+        match missed {
+            Some(to) => self.moving_to(to),
+            None => self,
         }
     }
 }
@@ -563,6 +605,7 @@ impl Leg {
             http: http.clone(),
             key: key.clone(),
             to: None,
+            given: self.given.clone(),
             at: self.at.clone(),
             keeper: Arc::downgrade(&self.keeping.keeper),
         });
@@ -589,11 +632,7 @@ impl Leg {
             return None;
         }
         at.asked = Some((live.clone(), request.url.clone()));
-        Some(LegUpdate {
-            body: self.given.body(live),
-            to: Some(live.clone()),
-            ..request
-        })
+        Some(request.moving_to(live.clone()))
     }
 
     /// The call is being ended: nothing more is sent.
@@ -651,6 +690,27 @@ pub fn count_roster_pushes_with(count: fn(&str) -> u64) {
     let _ = ROSTER_PUSHES.set(count);
 }
 
+/// A call's conversation that took its callbacks at a new push address with
+/// a keep-alive: both tries of the move there had failed.
+#[derive(Debug, Clone)]
+pub struct MadeGood {
+    /// The call's callback tag.
+    pub tag: String,
+    /// The conversation's answer, as a move's.
+    pub answer: Value,
+}
+
+fn made_good_tx() -> &'static broadcast::Sender<MadeGood> {
+    static TX: OnceLock<broadcast::Sender<MadeGood>> = OnceLock::new();
+    TX.get_or_init(|| broadcast::channel(16).0)
+}
+
+/// The missed moves made good from now on: who joined or left in between is
+/// read then, as after a move that worked (TASK-1326).
+pub fn made_good() -> broadcast::Receiver<MadeGood> {
+    made_good_tx().subscribe()
+}
+
 impl Kept for LinksUpdate {
     fn url(&self) -> &str {
         &self.link
@@ -672,10 +732,20 @@ impl Kept for LinksUpdate {
         !may_pass(status)
     }
 
-    fn kept_alive(&self) {
+    fn kept_alive(&self, answer: &Value) {
         // (A leg's says so itself, with its status.)
         tracing::debug!("calls: keep-alive: UpdateConversationLinks answered");
-        self.answered(ROSTER_PUSHES.get().map_or(0, |count| count(&self.tag)));
+        let pushes = ROSTER_PUSHES.get().map_or(0, |count| count(&self.tag));
+        if self.first_answered(pushes) {
+            tracing::info!(
+                "calls: the conversation took the call's callbacks at the new push address with its keep-alive"
+            );
+            // (No one listens: a call without the app.)
+            let _ = made_good_tx().send(MadeGood {
+                tag: self.tag.clone(),
+                answer: answer.clone(),
+            });
+        }
     }
 }
 

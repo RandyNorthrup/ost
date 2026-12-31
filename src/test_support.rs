@@ -1173,3 +1173,38 @@ pub fn log_lines() -> (LogLines, tracing::subscriber::DefaultGuard) {
         .finish();
     (lines, tracing::subscriber::set_default(subscriber))
 }
+
+/// For a test of what finds the session's message bus by itself, through the
+/// environment (the keyring, the tray): runs the test `name` (as `cargo test`
+/// lists it) once more in a process of its own, where a private bus is the
+/// session's and can be restarted, and checks that it passed there. In that
+/// process: the folder in which the test starts the bus, as `bus`.
+pub fn own_session(name: &str) -> Option<std::path::PathBuf> {
+    const FOLDER: &str = "OST_TEST_OWN_SESSION";
+    if let Some(dir) = std::env::var_os(FOLDER) {
+        return Some(dir.into());
+    }
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "ost-session-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a scratch directory");
+    let bus = format!("unix:path={}", dir.join("bus").display());
+    let out = std::process::Command::new(std::env::current_exe().expect("this test's program"))
+        .args([name, "--exact", "--include-ignored", "--nocapture"])
+        .env(FOLDER, &dir)
+        .env("DBUS_SESSION_BUS_ADDRESS", bus)
+        .output()
+        .expect("the test in its own process");
+    let _ = std::fs::remove_dir_all(&dir);
+    let said = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success() && said.contains("1 passed"),
+        "{name} in its own process: {}\n{said}",
+        out.status
+    );
+    None
+}

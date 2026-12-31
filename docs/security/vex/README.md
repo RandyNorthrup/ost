@@ -95,16 +95,22 @@ platform, a Chrome browser component QtWebEngine doesn't build, a malicious
 extension (OST loads none) or DevTools (OST never opens it) is
 `not_affected`; everything else is `affected`.
 
-## The state on 2026-12-27 (for the release after 0.6.9)
+## The state on 2026-12-28 (for the release after 0.6.12)
 
-Made from 0.6.9's published SBOM (`--version 0.6.9+main`, the Flatpak's
-QtWebEngine 6.11.3 from its release run), for every bundled library but
-OpenSSL (`libssl3t64`), whose records aren't in it yet: 1558 statements, 801
-affected, 671 not affected, 85 fixed, 1 under investigation.
+Made from 0.6.12's published SBOM (`--version 0.6.12+main`, the Flatpak's
+QtWebEngine 6.11.3 from its release run); the AppImage built from main the
+same day bundles the same libraries at the same versions. 1565 statements,
+801 affected, 678 not affected, 85 fixed, 1 under investigation.
 
-- **Ubuntu packages, without OpenSSL:** 42 records: 3 affected (OpenJPEG's
-  CVE-2019-6988, CVE-2023-39328 and CVE-2023-39329), 38 not affected, 1
-  fixed.
+- **Ubuntu packages:** 49 records: 3 affected (OpenJPEG's CVE-2019-6988,
+  CVE-2023-39328 and CVE-2023-39329), 45 not affected, 1 fixed.
+- **OpenSSL 3.5.5** (`libssl3t64`, used only on systems without an
+  OpenSSL 3), 7 of those records, new in this document: none affects OST.
+  CVE-2026-120664 rests on two rules of OST's own code: calls have OpenSSL
+  check no certificate chain (`src/calling/webrtc_audio.rs`), and nothing in
+  OST opens a connection through Qt, whose TLS plugin accepts every
+  certificate error at first (`desktop/src/netguard.cpp`). Whoever changes
+  either looks at that record again.
 - **FFmpeg 9.1:** 342 records: 6 affected, 55 fixed in the release, 281 not
   affected.
 - **Qt 6.12.1:** 42 records for its modules: 3 affected (qtbase 1, qtsvg 2),

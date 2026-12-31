@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@ci-agent'
 created_date: '2026-12-27T15:26:00Z'
-updated_date: '2026-12-27T19:04:00Z'
+updated_date: '2026-12-28T13:52:00Z'
 labels:
   - bug
   - accessibility
@@ -37,6 +37,12 @@ Built 2026-12-27. The name was read from the delegate's parent, the row, which h
 Built so far (#1166): both criteria.
 
 #1: heard on 2026-12-27 in Orca 50.2 (Qt 6.11.2, NotificationBanners.qml of this PR in a small test window, not the whole app). With the menu open, Orca's object navigation says "Like emoji, button", "Heart emoji, button", "Laugh emoji, button", "Surprised emoji, button". The words are Teams' own ("%1 emoji" with its emoticon names). The menu around them says only "dialog", as most of OST's dialogs do; that is a task of its own. Other screen readers weren't tried.
+
+Reopened 2026-12-28: #1 was ticked after Orca read the names in a small test window with stand-in names; in the real app, right after its start, the same names are "yes emoji", "heart emoji", "laugh emoji" and "surprised emoji", because OST's emoji names load late and the text isn't read again. That is a task of its own; #1 is ticked again once its fix is read in the real app.
+
+#1 again, 2026-12-28: with names that arrive late handled, the real app was read over the accessibility bus right after its start (two starts, no account, a virtual screen): "Like emoji", "Heart emoji", "Surprised emoji", before Teams' emoji names were there and after. Laugh's place held another emoji in that run; its name comes from the same list and is checked by a unit test. Not heard again in a screen reader.
+
+In the real app on a real desktop, 2026-12-28 13:42 UTC, on linuxlt (KDE Plasma, 1920x1080), no account, with Teams' emoji names loaded beforehand: the accessibility bus gives "Send reaction" once, with the actions Press and SetFocus; with the reactions open it gives "Like emoji", "Heart emoji", "Laugh emoji" and "Surprised emoji". Not heard in a screen reader this time. The build was main of 2026-12-28 00:45 UTC with work that wasn't merged yet on top: more translated texts, OneDrive's filter field and the recap window's pills and High contrast colors.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

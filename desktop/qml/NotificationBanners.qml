@@ -84,8 +84,8 @@ Window {
     function letGo() {
         keysIdle.stop()
         if (!takesKeys) { byKeyboard = false; return }
-        byKeyboard = false
         takesKeys = false
+        byKeyboard = false
         // (Nothing inside keeps the focus or its ring.)
         root.contentItem.forceActiveFocus()
         Qt.callLater(remap)
@@ -127,8 +127,10 @@ Window {
         // (Wayland: the compositor activates the surface only once it has
         // committed its new keyboard interactivity; KWin refused the
         // activation asked for in the same frame. So: a frame, and the
-        // activation as it's swapped, which commits the change.)
-        if (asked && !x11) { activateOnFrame = true; activateLater.tries = 0; activateLater.restart(); requestUpdate() }
+        // activation as it's swapped, which commits the change. update():
+        // requestUpdate() alone swaps no frame in Qt's basic and software
+        // render loops.)
+        if (asked && !x11) { activateOnFrame = true; activateLater.tries = 0; activateLater.restart(); update() }
         else Qt.callLater(activateNow)
     }
     property Item keysFor: null
@@ -370,6 +372,20 @@ Window {
         Backends.core.bannerWindowKeys(takesKeys, byKeyboard)
     }
     onByKeyboardChanged: if (takesKeys) Backends.core.bannerWindowKeys(true, byKeyboard)
+    /// The pointer is over a card's Send a quick reply (or the compact
+    /// card's Reply): sway gives the keyboard only to a surface that wanted
+    /// it before the click (native.cpp, ost_banner_keys_step; TASK-0802).
+    property bool replyHovered: false
+    function syncReplyHover() {
+        let over = false
+        for (let i = 0; i < cardRepeater.count && !over; i++) {
+            const slot = cardRepeater.itemAt(i) as Loader
+            const card = slot ? slot.item as Card : null
+            over = !!card && card.replyHovered
+        }
+        replyHovered = over
+    }
+    onReplyHoveredChanged: Backends.core.bannerWindowReplyHover(replyHovered)
 
     Timer {
         interval: 100; repeat: true
@@ -468,6 +484,8 @@ Window {
         id: card
         property var toast
         property bool held: hover.hovered || activeFocus
+        property bool replyHovered: false
+        onReplyHoveredChanged: root.syncReplyHover()
         signal activated()
         width: 360; height: root.cardHeight(toast)
         radius: 8
@@ -637,7 +655,7 @@ Window {
                         MouseArea { anchors.fill: parent; onClicked: { reactMenu.close(); rb.reacted(parent.key) } }
                         Accessible.role: Accessible.Button
                         // (Teams' words; Teams puts the reaction's id in them, "yes".)
-                        Accessible.name: qsTr("%1 emoji").arg(Backends.core.emoticonName(quick.key))
+                        Accessible.name: qsTr("%1 emoji").arg(EmojiNames.nameOf(quick.key))
                     }
                 }
             }
@@ -707,10 +725,12 @@ Window {
         id: qr
         property var toast
         property alias input: field
+        readonly property bool hovered: visible && qrHover.hovered
         signal sent()
         height: 32; radius: 4
         color: root.th.hc("#383966", "#000000")
         border.width: root.th.highContrast ? 1 : 0; border.color: "white"
+        HoverHandler { id: qrHover }
         TextInput {
             id: field
             x: 12.67; width: parent.width - 12.67 - 34; height: parent.height
@@ -760,6 +780,7 @@ Window {
             readonly property bool quick: !!toast && !!toast.quickReply
             property bool replying: false
             property string reaction: ""
+            replyHovered: comfyReply.hovered || compactReply.hovered || (replyButton.visible && replyHover.hovered)
             onActivated: {
                 if (!toast) return
                 if (toast.view) root.openView(toast.view)
@@ -817,6 +838,7 @@ Window {
                 }
             }
             QuickReply {
+                id: comfyReply
                 visible: !root.compact && sc.quick
                 x: 16; y: 112; width: 328
                 toast: sc.toast
@@ -876,7 +898,7 @@ Window {
                         Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Reply"); font.family: root.th.font; font.pixelSize: 12; color: "white" }
                     }
                     HoverHandler { id: replyHover; cursorShape: Qt.PointingHandCursor }
-                    MouseArea { anchors.fill: parent; onClicked: { sc.replying = true; root.takeKeys(compactReply.input) } }
+                    MouseArea { anchors.fill: parent; onClicked: { root.takeKeys(compactReply.input); sc.replying = true } }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Reply")
                 }

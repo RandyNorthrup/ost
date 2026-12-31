@@ -147,3 +147,42 @@ async fn a_banners_picture_joins_the_posts_others() {
         ])
     );
 }
+
+/// An announcement's banner stands beside the post's other cards: a Loop
+/// component and an app's card for a link stay, each with its place in the
+/// text (TASK-1330).
+#[test]
+fn a_banners_card_joins_the_posts_others() {
+    let ids = |o: &Outgoing| -> Vec<String> {
+        let cards = post_body(o)["properties"]["cards"].clone();
+        let cards: Vec<serde_json::Value> = serde_json::from_str(cards.as_str().unwrap()).unwrap();
+        cards
+            .iter()
+            .map(|c| c["appId"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let mut o = super::body_tests::chat_message();
+    o.conversation_id = "19:0123456789abcdef0123456789abcdef@thread.tacv2".into();
+    o.banner_theme = Some("0".into());
+    assert_eq!(ids(&o), ["announcement-card"]);
+
+    o.loop_component = Some(LoopEmbed {
+        component_url: "https://contoso.sharepoint.com/x.loop".into(),
+        card_client_id: "card-1".into(),
+    });
+    assert_eq!(ids(&o), ["FluidEmbedCard", "announcement-card"]);
+    let b = post_body(&o);
+    assert_eq!(b["postType"], "Announcement");
+    assert!(b["content"].as_str().unwrap().contains("itemid=\"card-1\""));
+
+    o.loop_component = None;
+    let card = super::super::link_unfurl::AppCard {
+        app_id: "an-app".into(),
+        content: json!({ "title": "A link" }),
+        ..Default::default()
+    };
+    o.app_card = Some((card, "app-preview-card-1".into()));
+    assert_eq!(ids(&o), ["an-app", "announcement-card"]);
+    o.banner_theme = None;
+    assert_eq!(ids(&o), ["an-app"]);
+}

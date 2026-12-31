@@ -76,6 +76,7 @@ pub mod mic_queue;
 pub mod much;
 pub mod muted_speech;
 pub mod network_quality;
+pub mod open_calls;
 pub mod outgoing;
 pub mod p2p_video_sub;
 #[cfg(feature = "video")]
@@ -86,6 +87,8 @@ pub mod phone_lines;
 pub mod pixfmt;
 #[cfg(feature = "audio")]
 pub mod playout;
+/// The connection to the desktop's portal.
+pub mod portal_bus;
 pub mod presenter_mode;
 #[cfg(all(feature = "audio", target_os = "linux"))]
 pub mod pw_defaults;

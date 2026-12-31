@@ -3,6 +3,8 @@
 
 import QtQuick
 import QtTest
+import com.ost.desktop
+import "../qml" as Ost
 import "../qml/rc_eval.mjs" as RcEval
 
 // The harness's remote-control js command (desktop/qml/rc_eval.mjs,
@@ -17,17 +19,40 @@ Item {
     property string page: ""
 
     // As HarnessTimers.qml's js command: made in this file's context (its expression runs once,
-    // when the object is made), its result read, destroyed. A thrown error comes back as one.
+    // when the object is made), its result read, destroyed unless the expression
+    // makes something. A thrown error comes back as one.
     function evalOnce(expr) {
         const o = Qt.createQmlObject(RcEval.source(expr), root, "rc-js")
         const r = RcEval.result(o.objectName)
-        o.destroy()
+        if (!RcEval.makes(expr)) o.destroy()
         if (r.error) throw new Error(r.text)
         return r.text
     }
 
+    Ost.Theme { id: theme }
+    Backend { id: backend }
+    Component.onCompleted: Backends.core = backend
+
     TestCase {
         name: "RcEval"
+        when: windowShown
+
+        // (TASK-1370: with the object it was made in destroyed, the menu opened with no rows.)
+        function test_what_it_makes_goes_on_working() {
+            const url = Qt.resolvedUrl("../qml/look.qml")
+            compare(root.evalOnce("!!Qt.createQmlObject(\"import QtQuick; Item { objectName: 'made'; property alias menu: m; property int twice: 2 * width; function three() { return 3 }"
+                    + " MenuPopup { id: m; items: [{ label: 'One' }, { label: 'Two' }] } }\", root, '" + url + "')"), "true")
+            wait(100)
+            const made = findChild(root, "made")
+            made.width = 21
+            compare(made.twice, 42, "a binding")
+            compare(made.three(), 3, "a function")
+            made.menu.open()
+            tryVerify(() => made.menu.opened)
+            verify(made.menu.rowsMade, "the menu's rows")
+            made.menu.close()
+            made.destroy()
+        }
 
         function test_a_side_effect_runs_once() {
             root.hits = 0

@@ -238,6 +238,29 @@ fn group_chat_ids_are_the_group_chats() {
     assert!(group_chat_ids("{}").is_empty());
 }
 
+/// What a chat no row tells of yet is shown as, by its id: a group made in
+/// Skype is one once the chat list named it (TASK-1375); an old channel, a
+/// one-to-one chat, a bot's and your own chat never are.
+#[test]
+fn a_chat_no_row_tells_of_is_a_groups_by_its_id() {
+    const SKYPE: &str = "19:1375shown@thread.skype";
+    assert!(!is_group_thread(SKYPE), "not named yet");
+    teams_cli::test_support::chat_list_names_skype_group(SKYPE);
+    for (id, group) in [
+        (SKYPE, true),
+        ("19:a@thread.v2", true),
+        ("19:meeting_1375@thread.v2", true),
+        ("19:1375oldchannel@thread.skype", false),
+        ("19:a@thread.tacv2", false),
+        ("19:a_b@unq.gbl.spaces", false),
+        ("48:notes", false),
+        ("28:bot", false),
+        ("", false),
+    ] {
+        assert_eq!(is_group_thread(id), group, "{id}");
+    }
+}
+
 /// The chats a one-to-one call can go on in when someone is added: group
 /// chats without a name of their own, one made in Skype as well (TASK-1352).
 #[test]
@@ -2610,6 +2633,18 @@ fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
         ..Default::default()
     });
     edit_drafts::keep(chat, "1", edit_drafts::EditBack::default());
+    let missed = dir.join("missed-channels.json");
+    let kept = api::cross_post::Missed {
+        channel: chat.into(),
+        post: "1".into(),
+        edit: false,
+        channels: vec!["19:other-0967@thread.tacv2".into()],
+        taken_out: vec![],
+        can_retry: true,
+        retrying: false,
+    };
+    std::fs::write(&missed, json!({ "cp0967": kept }).to_string()).unwrap();
+    api::cross_post::open(Some(missed.clone()));
     answered_requests()
         .lock()
         .unwrap()
@@ -2667,6 +2702,11 @@ fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
             ("a draft to delete", !draft_deletes::kept().is_empty()),
             ("its file", deletes.exists()),
             ("an unsaved edit", edit_drafts::draft(chat, "1").is_some()),
+            (
+                "the channels a post missed",
+                api::cross_post::all().contains_key("cp0967"),
+            ),
+            ("their file", missed.exists()),
             ("an answered request", request_listed(chat, true)),
             (
                 "a chat read back",
@@ -2700,7 +2740,35 @@ fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
         }
         v
     };
-    assert_eq!(held().len(), 22, "all of it to begin with: {:?}", held());
+    // (By name, not a count: two branches that each add one can't agree on a
+    // wrong number.)
+    let all = [
+        "a queued send",
+        "the queue's file",
+        "a cancel on its way",
+        "the cancels' file",
+        "an action waiting out a hold",
+        "the waiting actions' file",
+        "a draft to delete",
+        "its file",
+        "an unsaved edit",
+        "the channels a post missed",
+        "their file",
+        "an answered request",
+        "a chat read back",
+        "a call's tag",
+        "the organization's backgrounds",
+        "a timeline",
+        "listing d",
+        "listing d on disk",
+        "listing c",
+        "listing c on disk",
+        "listing p",
+        "listing p on disk",
+        "listing s",
+        "listing s on disk",
+    ];
+    assert_eq!(held(), all, "all of it to begin with");
     let ended = forget_what_is_held(&outbox);
     let ended: Vec<_> = ended.iter().map(|w| w.message.as_str()).collect();
     assert_eq!(ended, ["1"], "what was waiting is handed back, to say so");

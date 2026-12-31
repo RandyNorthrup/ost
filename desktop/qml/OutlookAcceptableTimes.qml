@@ -297,7 +297,7 @@ Popup {
             x: modelData[0] + pop.tx; y: 236.67; width: 105.33; height: 33.33; radius: 2
             color: "transparent"; border.width: 0.67; border.color: pop.th.pick("#BDBDBD", "#666666", "#FFFFFF")
             opacity: pop.custom ? 1 : 0.6
-            Text { x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pop.minLabel(tbox.modelData[1] ? pop.customFrom : pop.customTo); font.family: pop.th.font; font.pixelSize: 14; color: pop.th.textSecondary }
+            Text { id: timeText; x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pop.minLabel(tbox.modelData[1] ? pop.customFrom : pop.customTo); font.family: pop.th.font; font.pixelSize: 14; color: pop.th.textSecondary }
             FluentIcon { x: 84.67; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: pop.th.textSecondary }
             TapHandler { enabled: !!pop.custom; onTapped: timeMenu.open() }
             // Opened by keyboard, with the menu's outline; it gives the focus
@@ -319,6 +319,7 @@ Popup {
             }
             Accessible.role: Accessible.ComboBox
             Accessible.name: tbox.modelData[1] ? qsTr("Start time") : qsTr("End time")
+            Accessible.description: timeText.text
         }
     }
     FluentIcon { x: 376 + pop.tx; y: 243.33; name: "arrow-right-20"; size: 20; color: pop.th.textStrong }

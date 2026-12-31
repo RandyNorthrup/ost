@@ -382,7 +382,8 @@ where `{{otherTargets}}` = "# other" / "# others" and n = targets − 1.
   - An announcement's `properties.cards` is
     `[{appId:"announcement-card", cardClientId:"announcement-card-<32 hex>",
     contentType:"application/vnd.microsoft.teams.messaging-announcementBanner",
-    content:{colorTheme:"0".."11"}}]`.
+    content:{colorTheme:"0".."11"}}]`. It goes after the post's other cards
+    (a Loop component's, an app's), which stay (26334's code, 2026-12-28).
   - A picture banner adds `content.imageData {origImage{src},
     croppedImage{src, imageWidth, imageHeight, imageAltText},
     isTeamsIllustration, colorTheme}`.
@@ -1047,6 +1048,7 @@ Groups are separated by dividers; empty groups are skipped.
   - Multiple channels adds the cross-post row under the author row: a 24 px "+" (white, 0.67 #D1D1D1, radius 4) 16.7 in and 10.3 under the row, then the channels as 95 × 24 chips (#F5F5F5, radius 4, 100 apart from 49.7): the team's picture (24), the channel's name (14 px at 29, cut), and on the other channels a 20 px remove button at the end. The subject moves 43.4 down.
   - "+" opens **Choose channels**: 600 wide (padding 28 0 32, radius 8); "Choose channels" (20/28 600), "Pick the channels where you want this message posted. Replies to the original post won't be included." (14/20), a Search box (506.7 × 31.3, the glyph at its end), your teams (40 tall: the picture 28, the name at 43 with a chevron; the first open) and their standard channels (32 tall: the name at 43, a 16 px checkbox 12 after it, radius 2, brand when ticked); the post's own reads "{name} (Source)" in #BDBDBD, ticked and fixed. "N channel(s) selected", Cancel and Update (96 × 32; Update grey until the choice changes).
   - A new post for several channels goes as `POST {csa}/v1/teams/users/me/crossposts` {message (the post, without crossPostChannels), parentChannelId, channelIds (the others), amsStorageLocations {}}; the reply names `crossPostId` and the post (`parentMessageId`).
+  - **Channels it didn't reach** (Teams 26334's code, read 2026-12-28, not seen in Teams; TASK-1335): the reply to a new post, to its edit (PUT) and to a post given other channels has `failedChannelIds` {channel id: HTTP status}. Your own copy of the post then says "Failed to post in N channels." (an edit: "Failed to edit to N channels.") on its name line, small, RedForeground3; hovering it lists those channels under "Failed to post in". In its row of actions: "Retry post in N channels" ("Retry for N channels"), only when one of the statuses is 408, 409, 412, 429 or 500, and "Cancel post in N channels" ("Cancel for N channels"), which only takes the words away. Retry asks `POST {csa}/v1/teams/users/me/crossposts/{crossPostId}` with no body, its answer read the same way; after an edit it saves the post again to all of its channels, as the service lists those that have it; OST also asks for one the edit added and missed, and leaves out one it took out and missed. Nothing is said while a retry is on its way. OST lists the channels in a tooltip where Teams has a popover by team, and leaves the post's replies line in place, where Teams puts these buttons instead of it.
 
   Then installed apps, then suggestions (sort "Recent"/"A-Z"). Layout
   breakpoints: Small <480px, Medium <720px wide.

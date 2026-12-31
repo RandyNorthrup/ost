@@ -834,6 +834,7 @@ Item {
             // the italic "This message has been deleted." 58 in beside it, in
             // a 44 row under the header; the post ends 108 down.
             readonly property bool tomb: !!post && post.deleted === true && !meeting
+            readonly property var missed: root.host ? root.host.missedChannels(post) : null
             // Picking messages: the post's content moves 32 in.
             readonly property real sx: root.selecting ? 32 : 0
             x: list.cardX
@@ -912,6 +913,7 @@ Item {
                                 color: root.th.textSecondary
                             }
                             DeleteFailedNotice { visible: !!root.host && root.host.deleteFailed(card.post); th: root.th }
+                            MissedChannels { th: root.th; missed: card.missed; names: root.host ? root.host.missedChannelNames(card.missed) : [] }
                             Text {
                                 visible: !!card.post && card.post.edited === true
                                 text: qsTr("Edited")
@@ -1196,6 +1198,8 @@ Item {
                         }
                     }
                 }
+                // Some of its channels didn't get your post (TASK-1335).
+                MissedChannelsButtons { th: root.th; width: card.width; inset: 52; missed: root.selecting ? null : card.missed }
                 // An ended meeting's "See details" (response-summary-button,
                 // 12 px brand, 18 in and 12 down in a 40.7 row): its thread.
                 Item {

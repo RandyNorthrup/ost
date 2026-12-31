@@ -61,7 +61,8 @@ coverage of OST, so both are left out:
   test-only module) and the QML cache key (`desktop/src/qml_cache_key.rs`:
   build.rs's own code, compiled into the desktop only for the tests that
   recompute it), and the test harness's own checks
-  (`desktop/src/net_guard_test.rs`, `desktop/src/video_item_test.rs`,
+  (`desktop/src/box_pictures_test.rs`, `desktop/src/net_guard_test.rs`,
+  `desktop/src/video_item_test.rs`,
   `desktop/src/websso_redirect_test.rs`, `desktop/src/backend_identity_mask_walk.rs`: `test-harness` builds only). The same check fails on a test-only module in a file
   of its own (`#[cfg(test)] mod x;`) that the pattern doesn't match.
 
@@ -82,7 +83,7 @@ RUSTFLAGS="--cfg ost_coverage" RUSTC_BOOTSTRAP=teams_cli,ost_desktop,ost_vfx \
 LLVM_COV=/usr/bin/llvm-cov-21 LLVM_PROFDATA=/usr/bin/llvm-profdata-21 \
 cargo llvm-cov --lib --bins -p teams-cli -p ost-desktop -p ost-vfx \
   --features teams-cli/audio,teams-cli/video,teams-cli/screencast --summary-only \
-  --ignore-filename-regex '(_tests|/src/test_support|desktop/src/call_slot_scopes|desktop/src/qml_cache_key|desktop/src/net_guard_test|desktop/src/video_item_test|desktop/src/websso_redirect_test|desktop/src/backend_identity_mask_walk)\.rs$'
+  --ignore-filename-regex '(_tests|/src/test_support|desktop/src/call_slot_scopes|desktop/src/qml_cache_key|desktop/src/box_pictures_test|desktop/src/net_guard_test|desktop/src/video_item_test|desktop/src/websso_redirect_test|desktop/src/backend_identity_mask_walk)\.rs$'
 ```
 
 ## Branch coverage
@@ -105,11 +106,10 @@ line figure.
 **The branch floor.** The branch-coverage job fails when branch coverage
 (with the files below left out) is below `COVERAGE_BRANCH_FLOOR` in the
 workflow: a measured figure at least 0.2 lower, rounded down to the 0.1
-step, so an unrelated change doesn't fail it by noise (79.3%, from 79.58%
-on PR #1057's Coverage run 51956244825 with `desktop/src/hfp_calls.rs`
-counted). TASK-0657's owner raises it, by the same rule, after a nightly
-that reads 0.3 or more above it; as with the line floor, never lower it
-to make a run pass.
+step, so an unrelated change doesn't fail it by noise (81.9%, from 82.12%
+on main's nightly run 52202369011, 2026-12-28). TASK-0657's owner raises
+it, by the same rule, after a nightly that reads 0.3 or more above it; as
+with the line floor, never lower it to make a run pass.
 
 First measured on 2026-12-10, with test code counted (the Coverage run
 48456006372 of PR #366, on main 860e977): **72.02%** of branches with the files below left out (7,104
@@ -124,13 +124,18 @@ is below gold's 80%; the largest gaps are the call engine's handlers in
 files below left out (5,512 of 23,514 missed), **61.41%** of all app code
 (11,601 of 30,065). Gold's bar is 80% of the first figure.
 
+**Past gold's bar** (app code only, 2026-12-28, the Coverage run 52276531899
+of PR #1265 on main 4357cabced): **82.66%** of branches with the files below
+left out (5,900 of 34,026 missed), **68.53%** of all app code (13,373 of
+42,494).
+
 Run it locally with a nightly that has the `llvm-tools` component:
 
 ```bash
 RUSTFLAGS="--cfg ost_coverage" \
 cargo +nightly llvm-cov --lib --bins -p teams-cli -p ost-desktop -p ost-vfx \
   --features teams-cli/audio,teams-cli/video,teams-cli/screencast --branch --summary-only \
-  --ignore-filename-regex '(_tests|/src/test_support|desktop/src/call_slot_scopes|desktop/src/qml_cache_key|desktop/src/net_guard_test|desktop/src/video_item_test|desktop/src/websso_redirect_test|desktop/src/backend_identity_mask_walk)\.rs$'
+  --ignore-filename-regex '(_tests|/src/test_support|desktop/src/call_slot_scopes|desktop/src/qml_cache_key|desktop/src/box_pictures_test|desktop/src/net_guard_test|desktop/src/video_item_test|desktop/src/websso_redirect_test|desktop/src/backend_identity_mask_walk)\.rs$'
 ```
 
 ## Testing network code
@@ -194,6 +199,13 @@ machine with speakers, read back that they're still muted.
 
 - a camera: SPA's `videotestsrc` as a PipeWire Video/Source node in the
   Camera role, `node.name` `ost-fixture-camera` (`OST_FIXTURE_CAMERA_NODE`);
+- speakers and a microphone: two of SPA's null audio sinks,
+  `ost-fixture-speaker` (the default speaker, `OST_FIXTURE_SPEAKER_NODE`)
+  and `ost-fixture-ringer` (`OST_FIXTURE_RINGER_NODE`), whose monitors a
+  test records with `pw-record` to hear what played on them (the ring and
+  the chime, `src/calling/ringtone_fixture_tests.rs`), and SPA's test tone
+  as `ost-fixture-mic` (the default microphone, `OST_FIXTURE_MIC_NODE`),
+  the defaults WirePlumber's (`src/calling/pw_defaults_fixture_tests.rs`);
 - the desktop portal's Camera interface on that bus
   ([`tools/coverage/mock_portal.py`](../../tools/coverage/mock_portal.py)):
   access granted, and a PipeWire remote to the server above. The Coverage
@@ -394,8 +406,6 @@ summary, and the branch job does the same for branches. Quote both.
 | `src/calling/hfp.rs` | 360 | Bluetooth hands-free audio through PipeWire. |
 | `src/calling/audio.rs` | 835 | Microphone capture and speaker playback through cpal. |
 | `src/calling/audio_test.rs` | 144 | Settings' speaker and microphone test: plays on the speaker, records the microphone. |
-| `src/calling/ringtone.rs` | 81 | Plays the ringtone on the speaker. |
-| `src/calling/pw_defaults.rs` | 223 | PipeWire's default audio devices. |
 | `src/calling/system_sound.rs` | 288 | Capture of the computer's sound through PipeWire (Include computer sound). |
 | `src/calling/screencast.rs` | 505 | Screen capture through the ScreenCast portal and its PipeWire stream. |
 | `src/calling/remote_input.rs` | 179 | Remote control input through the RemoteDesktop portal. |
@@ -435,14 +445,15 @@ without one; with `OST_GPU_TESTS=1` they fail instead
 | **2026-12-11, app code only** (test code left out, PR #415 on main e37ded6; Coverage run 48889669143) | **69.88%** (50,102 of 166,330 lines missed) | **87.27%** (16,623 of 130,588 lines missed) | 87.2% |
 | 2026-12-21 (main df4d46e60, before TASK-0657's calling tests; Coverage run 50793101129) | 73.78% (48,817 of 186,189 lines missed) | 88.95% (16,221 of 146,781 lines missed) | 87.2% |
 | 2026-12-21 (TASK-0657's calling tests, PR #844 on main d96e44fb4; Coverage run 50815030483) | 73.88% (48,687 of 186,433 lines missed) | 89.06% (16,090 of 147,020 lines missed) | 88.9% |
+| 2026-12-28 (`ringtone.rs` and `pw_defaults.rs` counted again, PR #1265 on main 4357cabced; Coverage run 52276531899) | 78.06% (48,759 of 222,251 lines missed) | 91.46% (15,181 of 177,666 lines missed) | 90.5% |
 
 Until 2026-12-11 the figures counted test code too (cargo-llvm-cov's
 default); from the row in bold on, only app code is counted ("How it's
 measured"). The same run's figures differ by about 2.9 points of lines:
 90.15% with test code counted, 87.27% without. The files left out hold
-35,742 of the 166,330 lines of app code (21%). Quote the two figures
-together, as in the table: line coverage is 87.27% of the app code that can
-run in CI and 69.88% of all of it (PR #415's run 48889669143); gold's bar is
+44,585 of the 222,251 lines of app code (20%). Quote the two figures
+together, as in the table: line coverage is 91.46% of the app code that can
+run in CI and 78.06% of all of it (PR #1265's run 52276531899); gold's bar is
 90% of the first.
 
 ## QML

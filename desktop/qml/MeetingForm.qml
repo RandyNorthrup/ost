@@ -19,6 +19,7 @@ import "series_kept.mjs" as SeriesKept
 import "new_meeting_options.mjs" as PaneOptions
 import "repeat_choices.mjs" as RepeatChoices
 import "key_press.mjs" as KeyPress
+import "section_cycle.mjs" as SectionCycle
 
 // Teams' own scheduling form ("calv2": New meeting, a channel meeting, the
 // organizer's meeting details) and the attendee's event page, measured in
@@ -1338,7 +1339,28 @@ Item {
     // changed. (Esc as a key the form's fields pass up, not a Shortcut:
     // a menu or dialog open over the form keeps its own Esc.)
     Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter"]; enabled: root.visible && !root.readOnly && root.primaryKind === "send" && root.primaryEnabled; onActivated: root.primaryAction() }
-    Keys.onEscapePressed: e => { if (!discardDialog.visible) { root.requestClose(); e.accepted = true } }
+    // (Outlook's page: Esc closes an open Graphics or Accessibility pane
+    // first, then the page; OST's own, not read in Teams.)
+    Keys.onEscapePressed: e => { if (!discardDialog.visible) { if (formPane.visible) sidePane = ""; else root.requestClose(); e.accepted = true } }
+    // Ctrl+F6 and Ctrl+Shift+F6 on Outlook's page: from the page to its
+    // command bar's first button, as in Teams (desktop 26334, 2026-12-27),
+    // and back to where they came from, or with the bar entered by Tab to
+    // the first stop after it (OST's own: what Teams does then wasn't
+    // read). F6 is the window's (TASK-0857.02).
+    property Item barFrom: null
+    function barKey(e) {
+        return outlookPage && e.key === Qt.Key_F6 && (e.modifiers & Qt.ControlModifier) && !(e.modifiers & Qt.AltModifier)
+            && !SectionCycle.inPopup(root.Window.activeFocusItem)
+    }
+    Keys.onShortcutOverride: e => { if (barKey(e)) e.accepted = true }
+    Keys.onPressed: e => {
+        if (!barKey(e)) return
+        const f = root.Window.activeFocusItem
+        if (!SectionCycle.within(f, obBar)) { barFrom = f; obBar.current = null; obBar.lastIndex = -1; obBar.forceActiveFocus(Qt.TabFocusReason) }
+        else if (barFrom && barFrom.visible && barFrom.enabled && SectionCycle.within(barFrom, root)) barFrom.forceActiveFocus(Qt.BacktabFocusReason)
+        else root.tabStep(1)
+        e.accepted = true
+    }
     // ── the keyboard's Tab order (TASK-1095) ─────────────────────────
     // Teams 26334's New meeting (TASK-0857's walk, 2026-12-24): from Add
     // title, Tab goes through the attendees, Response options, the date
@@ -1377,6 +1399,11 @@ Item {
         walk(root)
         const inside = (it, o) => { for (var p = it; p; p = p.parent) if (p === o) return true; return false }
         const part = o => all.filter(it => inside(it, o))
+        // (Outlook's page: as it stands, the title strip, the command bar,
+        // the page, its pane. Qt's own Tab goes the same way there: every
+        // stop is activeFocusOnTab, and outerStart and outerEnd close the
+        // round.)
+        if (outlookPage) return all
         if (!fields.visible) {
             const own = [headerButtons, tabRow, bar, optionsPane]
             const page = all.filter(it => !own.some(o => inside(it, o)))
@@ -1399,8 +1426,8 @@ Item {
     }
     /// Tab (1) or Shift+Tab (-1) from where the keyboard is: the next
     /// stop of tabChain(), round; from anywhere else in the form the
-    /// title, or with another tab open that tab. False when the form has
-    /// no chain (Outlook's page).
+    /// title, or with another tab open that tab. False from outside the
+    /// form, or when nothing in it is a stop.
     function tabStep(by) {
         const f = root.Window.activeFocusItem
         // (Not from outside the form: a dialog's menu, its opener in the
@@ -1418,8 +1445,8 @@ Item {
         // (Inside a page's item that isn't a stop: on from its place in
         // the page; past its ends, the stops either side of the page.)
         let from = -1
-        const own = [headerButtons, tabRow, bar, optionsPane]
-        if (at < 0 && f !== root && !fields.visible && !own.some(o => root.treeInside(f, o))) {
+        const own = outlookPage ? [] : [headerButtons, tabRow, bar, optionsPane]
+        if (at < 0 && f !== root && (outlookPage || !fields.visible) && !own.some(o => root.treeInside(f, o))) {
             const page = c.filter(x => !own.some(o => root.treeInside(x, o)))
             if (page.length && by > 0) {
                 const n = page.find(x => root.treeBefore(f, x))
@@ -1480,6 +1507,49 @@ Item {
         const next = c[((at + by) % c.length + c.length) % c.length]
         next.forceActiveFocus(Qt.TabFocusReason)
         root.showStop(next)
+    }
+    /// Qt's Tab out of Outlook's page (outerStart, outerEnd). From inside
+    /// the form: round to its other end. From outside it (the app bar): in
+    /// at the start, or back in at its end.
+    function tabRound(by) {
+        const c = tabChain()
+        if (!c.length) { root.forceActiveFocus(Qt.TabFocusReason); return }
+        const first = focusWasInside ? by > 0 : by < 0
+        const n = !first ? c[c.length - 1] : focusWasInside ? c[0] : root.chainStart(c)
+        n.forceActiveFocus(Qt.TabFocusReason)
+        root.showStop(n)
+    }
+    /// Whether the keyboard was in the form before one of the two got it.
+    property bool focusWasInside: false
+    readonly property Item focusItem: root.Window.activeFocusItem
+    onFocusItemChanged: {
+        if (focusItem === outerStart || focusItem === outerEnd) return
+        focusWasInside = root.treeInside(focusItem, root)
+        // (Ctrl+F6 goes back only from the visit it began.)
+        if (focusWasInside && !root.treeInside(focusItem, obBar)) barFrom = null
+    }
+    // Outlook's page hides what has the keyboard (its pane closed, the bar
+    // folded narrower, the page turned to reading): Qt leaves it there, on
+    // nothing that shows. It goes on (TASK-0857.02).
+    Connections {
+        target: root.outlookPage && root.treeInside(root.focusItem, root) ? root.focusItem : null
+        function onVisibleChanged() { Qt.callLater(root.leaveHidden) }
+    }
+    /// From an item just hidden: out of the pane to the page's Tracking
+    /// button, which opens it again; in the bar to its first button; else
+    /// to the next stop of the page, or the last when none follows. (Not
+    /// from formPane: that gives it back to the button it was opened from.)
+    function leaveHidden() {
+        const f = focusItem
+        if (!outlookPage || !f || f.visible || !treeInside(f, root) || treeInside(f, formPane)) return
+        const c = tabChain()
+        // (None when the page itself is hidden.)
+        if (!c.length) return
+        const n = treeInside(f, optionsPane) && trackButton.visible ? trackButton
+            : treeInside(f, obBar) && obBar.visible ? obBar
+            : c.find(x => treeBefore(f, x)) || c[c.length - 1]
+        n.forceActiveFocus(Qt.TabFocusReason)
+        showStop(n)
     }
     /// Where the chain starts from outside it: the title, else the open
     /// tab's own stop, else its first.
@@ -1631,6 +1701,15 @@ Item {
     // (In Teams 26334's window: #1F1F1F in dark and high contrast.)
     Rectangle { anchors.fill: parent; color: root.outlookPage ? theme.pick("#FAFAFA", root.windowed ? "#1F1F1F" : "#141414", root.windowed ? "#1F1F1F" : "#000000") : theme.surface }
 
+    // Outlook's page: Qt's Tab past its first stop lands here, past its last
+    // on outerEnd (tabRound).
+    Item {
+        id: outerStart
+        activeFocusOnTab: root.outlookPage  // focus-stop: hands the focus on at once
+        Accessible.ignored: true
+        onActiveFocusChanged: if (activeFocus) root.tabRound(-1)
+    }
+
     // ── header ──────────────────────────────────────────────────────
     Item {
         id: header
@@ -1656,7 +1735,18 @@ Item {
                 color: obPopHover.hovered ? theme.rowHover : "transparent"
                 FluentIcon { anchors.centerIn: parent; name: "open-20"; size: 20; color: theme.onFill(obPop, theme.textStrong) }
                 HoverHandler { id: obPopHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.command("popout") }
+                TapHandler { onTapped: obPop.clicked() }
+                // (By keyboard as by mouse, TASK-0857.02: a Tab stop; Enter,
+                // Return or Space acts once.)
+                signal clicked()
+                onClicked: root.command("popout")
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) obPop.clicked() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) obPop.clicked() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) obPop.clicked() }
+                FocusRing { th: root.th; radius: 4; anchors.margins: 2 }
+                Accessible.focusable: true
+                Accessible.onPressAction: obPop.clicked()
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Open in new window")
             }
@@ -1667,7 +1757,16 @@ Item {
                 FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(obClose, theme.textStrong) }
                 HoverHandler { id: obCloseHover; cursorShape: Qt.PointingHandCursor }
                 // (As Esc: Discard event first when something changed, TASK-0739.)
-                TapHandler { id: obCloseTap; onTapped: root.requestClose() }
+                TapHandler { id: obCloseTap; onTapped: obClose.clicked() }
+                signal clicked()
+                onClicked: root.requestClose()
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) obClose.clicked() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) obClose.clicked() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) obClose.clicked() }
+                FocusRing { th: root.th; radius: 4; anchors.margins: 2 }
+                Accessible.focusable: true
+                Accessible.onPressAction: obClose.clicked()
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Close")
             }
@@ -1776,13 +1875,14 @@ Item {
                         onTapped: (ev) => tabItem.contextMenu(ev.position.x, ev.position.y)
                     }
                     property bool tabStop: true
+                    activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                     Accessible.focusable: true
                     Keys.onReturnPressed: e => { if (KeyPress.acts(e)) tabItem.press() }
                     Keys.onEnterPressed: e => { if (KeyPress.acts(e)) tabItem.press() }
                     Keys.onSpacePressed: e => { if (KeyPress.acts(e)) tabItem.press() }
                     // (The Menu key and Shift+F10: the right click's menu.)
                     Keys.onPressed: e => { if (tabItem.added && (e.key === Qt.Key_Menu || e.key === Qt.Key_F10 && e.modifiers === Qt.ShiftModifier)) { e.accepted = true; if (KeyPress.acts(e)) tabItem.contextMenu(0, tabItem.height) } }
-                    FocusRing {}
+                    FocusRing { th: root.th }
                     Accessible.role: Accessible.PageTab
                     Accessible.name: modelData[1]
                     Accessible.selected: on
@@ -1797,9 +1897,10 @@ Item {
                 HoverHandler { id: tabMoreHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: tabMoreMenu.open() }
                 property bool tabStop: true
+                activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                 Accessible.focusable: true
                 Keys.onPressed: e => root.pressKey(e, () => tabMoreMenu.open())
-                FocusRing {}
+                FocusRing { th: root.th }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("%1 more tabs.").arg(tabRow.hidden.length)
                 // (An added tab has its menu beside its row: Teams'
@@ -1833,9 +1934,10 @@ Item {
                 HoverHandler { id: addTabHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.addTabRequested(root.tabHome) }
                 property bool tabStop: true
+                activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                 Accessible.focusable: true
                 Keys.onPressed: e => root.pressKey(e, () => root.addTabRequested(root.tabHome))
-                FocusRing {}
+                FocusRing { th: root.th }
                 ToolTip.visible: addTabHover.hovered
                 ToolTip.delay: 500
                 ToolTip.text: qsTr("Add a tab")
@@ -1868,7 +1970,12 @@ Item {
             anchors.right: parent.right; anchors.rightMargin: 8
             anchors.verticalCenter: parent.verticalCenter
             spacing: 8
+            // (The page's two buttons are stops of the form's own Tab order
+            // (tabChain, tabStop), which takes Tab on the page as Teams
+            // goes through it; in Qt's chain as well they'd come twice.
+            // TASK-0857.03.)
             FormButton {
+                tabbable: false
                 visible: !!root.primaryKind && (root.primaryKind !== "join" || (!!root.event.join_url && !(root.teamsPage && root.event.is_cancelled)))
                 primary: true; label: root.primaryLabel; enabledState: root.primaryEnabled
                 // (Join without its camera on the page beside Activity: cal32.)
@@ -1879,7 +1986,7 @@ Item {
             // New meeting window has Save only, TASK-0758. Teams' page
             // beside Activity's feed has no Close either: Open meeting
             // details in new window, its open icon.)
-            FormButton { visible: !root.poppedOut && !root.teamsPage; label: qsTr("Close"); onClicked: root.closed() }
+            FormButton { tabbable: false; visible: !root.poppedOut && !root.teamsPage; label: qsTr("Close"); onClicked: root.closed() }
             BarButton {
                 id: teamsPop
                 visible: root.teamsPage && !root.poppedOut
@@ -1919,258 +2026,272 @@ Item {
         FluentSurface {
             visible: root.outlookPage
             anchors.fill: parent; depth: 4; radius: 8; color: root.pageCard; borderColor: "transparent"
-            Row {
-                id: obLeft
-                x: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                // Too narrow for all of it, the bar's last items go under
-                // its "…", as Outlook's command bar folds them: Print, Apps,
-                // Private, Categories, Reminder, Busy, Duplicate, Share
-                // (CommandBar.barFold, from the items' own widths; the "…"
-                // kept at the end). Items say `shown`; folded ones hide.
-                readonly property real room: parent.width - obRight.width - 24
-                readonly property int fold: {
-                    let w = -spacing
-                    for (const c of children) if (c.shown === true) w += c.width + spacing
-                    if (w <= room) return 0
-                    const gap = x => x.shown ? x.width + spacing : 0
-                    return CommandBar.barFold(w, room - (obMore.shown ? 0 : obMore.width + spacing),
-                        [gap(obPrint), gap(obApps) + gap(obAppsSep), gap(obPrivate), gap(obCats), gap(obReminder), gap(obShowAs) + gap(obSepB), gap(obDup), gap(obShare) + gap(obSepA)])
-                }
-                // An answered invitation: one menu with your answer
-                // (Teams' event page on testpc2 as OST Test 2, 2026-11-29:
-                // "✓ Accepted ▾", 112 wide; its menu the other answers, then
-                // RSVP with note and Propose new time).
-                OutlookBarButton {
-                    id: obAnswer
-                    shown: root.outlookRead && !!root.outlookAnswer
-                    icon: ({ accepted: "checkmark-20", tentativelyAccepted: "question-20", declined: "dismiss-20" })[root.event.response] || ""
-                    iconColor: ({ accepted: theme.hc("#498205", "#3FF23F"), tentativelyAccepted: theme.textStrong, declined: theme.hc("#A4262C", "#FFFFFF") })[root.event.response] || theme.textStrong
-                    label: root.outlookAnswer; chevron: true
-                    onClicked: obAnswerMenu.open()
-                    MenuPopup {
-                        id: obAnswerMenu
-                        tabOut: by => root.tabStep(by)
-                        y: obAnswer.height + 1
-                        readonly property var answers: [
-                            { r: "Accept", key: "accepted", label: qsTr("Accept"), icon: "checkmark-20", iconColor: theme.hc("#498205", "#3FF23F") },
-                            { r: "Decline", key: "declined", label: qsTr("Decline"), icon: "dismiss-20", iconColor: theme.hc("#A4262C", "#FFFFFF") },
-                            { r: "Follow", key: "following", label: qsTr("Follow"), icon: "calendar-eye-20", iconColor: theme.hc("#881798", "#FFFFFF") },
-                            { r: "Tentative", key: "tentativelyAccepted", label: qsTr("Tentative"), icon: "question-20", iconColor: theme.hc("#0078D4", "#FFFFFF") }
-                        ].filter(a => a.key !== root.event.response)
-                        items: answers.map(a => ({ label: a.label, icon: a.icon, iconColor: a.iconColor }))
-                            .concat(root.noteOffered ? [{ label: qsTr("RSVP with note"), icon: "note-20" }] : [])
-                            .concat(root.event.allow_new_time_proposals !== false ? [{ label: qsTr("Propose new time"), icon: "calendar-clock-20" }] : [])
-                        onPicked: i => {
-                            if (i < answers.length) {
-                                const r = answers[i].r
-                                if (root.isSeries) { seriesMenu.response = r; seriesMenu.parent = obAnswer; seriesMenu.y = obAnswer.height + 4; seriesMenu.open() }
-                                else root.answerInvite(r, true, "", false)
-                            } else if (root.noteOffered && i === answers.length) rsvpDialog.openFor()
-                            else root.barCommand("owa:Propose new time")
-                        }
+            // (By keyboard one Tab stop, as Teams' (Teams desktop 26334,
+            // 2026-12-27): Left and Right go over every button, Event and
+            // Series too, and press none; Home and End; Enter and Space
+            // press; Tab leaves the bar. Its right end is part of it.)
+            RovingRow {
+                id: obBar
+                anchors.fill: parent
+                leftPadding: 8; rightPadding: 8
+                spacing: width - 16 - obLeft.width - obRight.width
+                // (The answers' Repeater stands for its buttons, in their order:
+                // among the children they may come last.)
+                items: [...obLeft.children, ...obRight.children].filter(c => c === obAnswers || c.enabledState !== undefined && c.modelData === undefined)
+                Row {
+                    id: obLeft
+                    anchors.verticalCenter: parent.verticalCenter; spacing: 4
+                    // Too narrow for all of it, the bar's last items go under
+                    // its "…", as Outlook's command bar folds them: Print, Apps,
+                    // Private, Categories, Reminder, Busy, Duplicate, Share
+                    // (CommandBar.barFold, from the items' own widths; the "…"
+                    // kept at the end). Items say `shown`; folded ones hide.
+                    readonly property real room: parent.width - obRight.width - 24
+                    readonly property int fold: {
+                        let w = -spacing
+                        for (const c of children) if (c.shown === true) w += c.width + spacing
+                        if (w <= room) return 0
+                        const gap = x => x.shown ? x.width + spacing : 0
+                        return CommandBar.barFold(w, room - (obMore.shown ? 0 : obMore.width + spacing),
+                            [gap(obPrint), gap(obApps) + gap(obAppsSep), gap(obPrivate), gap(obCats), gap(obReminder), gap(obShowAs) + gap(obSepB), gap(obDup), gap(obShare) + gap(obSepA)])
                     }
-                }
-                // An invitation's answers.
-                Repeater {
-                    model: root.outlookRead && !root.outlookAnswer ? [
-                        { r: "Accept", t: qsTr("Accept"), icon: "checkmark-20", c: theme.hc("#498205", "#3FF23F") },
-                        { r: "Decline", t: qsTr("Decline"), icon: "dismiss-20", c: theme.hc("#A4262C", "#FFFFFF") },
-                        { r: "Follow", t: qsTr("Follow"), icon: "calendar-eye-20", c: theme.hc("#881798", "#FFFFFF") }
-                    ] : []
+                    // An answered invitation: one menu with your answer
+                    // (Teams' event page on testpc2 as OST Test 2, 2026-11-29:
+                    // "✓ Accepted ▾", 112 wide; its menu the other answers, then
+                    // RSVP with note and Propose new time).
                     OutlookBarButton {
-                        id: rsvpBtn2
-                        required property var modelData
-                        icon: modelData.icon; iconColor: modelData.c; label: modelData.t
-                        onClicked: {
-                            if (root.isSeries) { seriesMenu.response = modelData.r; seriesMenu.parent = rsvpBtn2; seriesMenu.y = rsvpBtn2.height + 4; seriesMenu.open() }
-                            else root.answerInvite(modelData.r, true, "", false)
+                        id: obAnswer
+                        shown: root.outlookRead && !!root.outlookAnswer
+                        icon: ({ accepted: "checkmark-20", tentativelyAccepted: "question-20", declined: "dismiss-20" })[root.event.response] || ""
+                        iconColor: ({ accepted: theme.hc("#498205", "#3FF23F"), tentativelyAccepted: theme.textStrong, declined: theme.hc("#A4262C", "#FFFFFF") })[root.event.response] || theme.textStrong
+                        label: root.outlookAnswer; chevron: true
+                        onClicked: obAnswerMenu.open()
+                        MenuPopup {
+                            id: obAnswerMenu
+                            tabOut: by => root.tabStep(by)
+                            y: obAnswer.height + 1
+                            readonly property var answers: [
+                                { r: "Accept", key: "accepted", label: qsTr("Accept"), icon: "checkmark-20", iconColor: theme.hc("#498205", "#3FF23F") },
+                                { r: "Decline", key: "declined", label: qsTr("Decline"), icon: "dismiss-20", iconColor: theme.hc("#A4262C", "#FFFFFF") },
+                                { r: "Follow", key: "following", label: qsTr("Follow"), icon: "calendar-eye-20", iconColor: theme.hc("#881798", "#FFFFFF") },
+                                { r: "Tentative", key: "tentativelyAccepted", label: qsTr("Tentative"), icon: "question-20", iconColor: theme.hc("#0078D4", "#FFFFFF") }
+                            ].filter(a => a.key !== root.event.response)
+                            items: answers.map(a => ({ label: a.label, icon: a.icon, iconColor: a.iconColor }))
+                                .concat(root.noteOffered ? [{ label: qsTr("RSVP with note"), icon: "note-20" }] : [])
+                                .concat(root.event.allow_new_time_proposals !== false ? [{ label: qsTr("Propose new time"), icon: "calendar-clock-20" }] : [])
+                            onPicked: i => {
+                                if (i < answers.length) {
+                                    const r = answers[i].r
+                                    if (root.isSeries) { seriesMenu.response = r; seriesMenu.parent = obAnswer; seriesMenu.y = obAnswer.height + 4; seriesMenu.open() }
+                                    else root.answerInvite(r, true, "", false)
+                                } else if (root.noteOffered && i === answers.length) rsvpDialog.openFor()
+                                else root.barCommand("owa:Propose new time")
+                            }
+                        }
+                    }
+                    // An invitation's answers.
+                    Repeater {
+                        id: obAnswers
+                        model: root.outlookRead && !root.outlookAnswer ? [
+                            { r: "Accept", t: qsTr("Accept"), icon: "checkmark-20", c: theme.hc("#498205", "#3FF23F") },
+                            { r: "Decline", t: qsTr("Decline"), icon: "dismiss-20", c: theme.hc("#A4262C", "#FFFFFF") },
+                            { r: "Follow", t: qsTr("Follow"), icon: "calendar-eye-20", c: theme.hc("#881798", "#FFFFFF") }
+                        ] : []
+                        OutlookBarButton {
+                            id: rsvpBtn2
+                            required property var modelData
+                            icon: modelData.icon; iconColor: modelData.c; label: modelData.t
+                            onClicked: {
+                                if (root.isSeries) { seriesMenu.response = modelData.r; seriesMenu.parent = rsvpBtn2; seriesMenu.y = rsvpBtn2.height + 4; seriesMenu.open() }
+                                else root.answerInvite(modelData.r, true, "", false)
+                            }
+                        }
+                    }
+                    OutlookBarButton { shown: root.outlookRead && !root.outlookAnswer && root.noteOffered; icon: "note-20"; accessible: qsTr("RSVP with note"); onClicked: rsvpDialog.openFor() }
+                    OutlookBarButton { shown: root.outlookRead && !root.outlookAnswer && root.event.allow_new_time_proposals !== false; icon: "calendar-clock-20"; accessible: qsTr("Propose new time"); onClicked: root.barCommand("owa:Propose new time") }
+                    OutlookBarButton {
+                        id: obRespMore
+                        shown: root.outlookRead && !root.outlookAnswer
+                        icon: "chevron-down-20"; accessible: qsTr("More options")
+                        onClicked: obRespMoreMenu.open()
+                        MenuPopup {
+                            id: obRespMoreMenu
+                            tabOut: by => root.tabStep(by)
+                            y: obRespMore.height + 1
+                            items: [{ label: qsTr("Tentative"), icon: "question-circle-20" }]
+                            onPicked: i => { if (root.isSeries) { seriesMenu.response = "Tentative"; seriesMenu.parent = obRespMore; seriesMenu.y = obRespMore.height + 4; seriesMenu.open() } else root.answerInvite("Tentative", true, "", false) }
+                        }
+                    }
+                    ObSep { shown: root.outlookRead }
+                    OutlookBarButton { shown: root.outlookRead; icon: "delete-20"; accessible: qsTr("Delete"); onClicked: root.barCommand("delete") }
+                    // Your one-off event: Event | Series.
+                    OutlookBarButton {
+                        shown: root.outlookEdit && !root.isSeries
+                        radio: true; checked: !root.recurrence; icon: "calendar-empty-20-filled"; label: qsTr("Event")
+                        onClicked: if (root.recurrence) { root.recurrence = null; root.markDirty() }
+                    }
+                    OutlookBarButton {
+                        shown: root.outlookEdit && !root.isSeries
+                        radio: true; checked: !!root.recurrence; icon: "arrow-repeat-all-20"; label: qsTr("Series")
+                        onClicked: if (!root.recurrence) { root.recurrence = root.defaultSeries(); root.markDirty(); root.timeOpen = true }
+                    }
+                    ObSep { shown: root.outlookEdit && !root.isSeries }
+                    OutlookBarButton {
+                        id: obCancel
+                        shown: root.outlookEdit
+                        icon: "calendar-cancel-20"; iconColor: theme.pick("#A4262C", "#DC5F63", "#DC5F63"); label: qsTr("Cancel")
+                        chevron: root.seriesScoped && root.scope === "occurrence"
+                        onClicked: { if (chevron) pageCancelMenu2.open(); else root.openCancel(root.seriesScoped ? root.scope : "") }
+                        MenuPopup {
+                            id: pageCancelMenu2
+                            tabOut: by => root.tabStep(by)
+                            y: obCancel.height + 1
+                            items: [{ label: qsTr("This event") }, { label: qsTr("This and all following events") }, { label: qsTr("All events in the series") }]
+                            onPicked: i => root.openCancel(["occurrence", "following", "series"][i])
+                        }
+                    }
+                    OutlookBarButton {
+                        id: obShare
+                        folded: obLeft.fold > 7
+                        // (#3595DE in Dark and High contrast: Teams 26304, cal30b.)
+                        icon: "arrow-forward-20"; iconColor: theme.pick("#0078D4", "#3595DE", "#3595DE"); chevron: true; accessible: qsTr("Share")
+                        onClicked: obShareMenu.open()
+                        MenuPopup {
+                            id: obShareMenu
+                            tabOut: by => root.tabStep(by)
+                            y: obShare.height + 1
+                            items: [{ label: qsTr("Forward this event"), icon: "arrow-forward-20", iconColor: theme.hc("#0078D4", "#FFFFFF") }]
+                                .concat(root.event.join_url ? [{ label: qsTr("Copy join link"), icon: "link-20" }] : [])
+                            onPicked: i => root.barCommand(i === 0 ? "owa:Forward" : "copy")
+                        }
+                    }
+                    OutlookBarButton { id: obDup; folded: obLeft.fold > 6; icon: "square-multiple-20"; accessible: qsTr("Duplicate event"); onClicked: root.barCommand("owa:Duplicate") }
+                    ObSep { id: obSepA; folded: obLeft.fold > 7 }
+                    // Busy ▾ (show as), Reminder ▾, Categories ▾, Private ▾:
+                    // saved as they're picked, as Outlook does.
+                    OutlookBarButton {
+                        id: obShowAs
+                        folded: obLeft.fold > 5
+                        icon: "calendar-pattern-20"; label: root.outlookShowAs[root.showAs] || qsTr("Busy"); chevron: true
+                        enabledState: root.personalEditable
+                        onClicked: obShowAsMenu.open()
+                        MenuPopup {
+                            id: obShowAsMenu
+                            tabOut: by => root.tabStep(by)
+                            y: obShowAs.height + 1
+                            radioColumn: true; radioLabelX: 26
+                            items: ["Free", "WorkingElsewhere", "Tentative", "Busy", "Oof"].map(k => ({ label: root.outlookShowAs[k], checked: root.showAs === k }))
+                            onPicked: i => { const k = ["Free", "WorkingElsewhere", "Tentative", "Busy", "Oof"][i]; root.showAs = k; root.barCommand("showAs:" + ({ Free: "free", WorkingElsewhere: "workingElsewhere", Tentative: "tentative", Busy: "busy", Oof: "oof" })[k]) }
+                        }
+                    }
+                    OutlookBarButton {
+                        id: obReminder
+                        folded: obLeft.fold > 4
+                        icon: "clock-alarm-20"; chevron: true; enabledState: root.personalEditable
+                        accessible: qsTr("Reminder, %1 selected").arg(root.reminderLabel(root.reminder))
+                        onClicked: obReminderMenu.open()
+                        MenuPopup {
+                            id: obReminderMenu
+                            tabOut: by => root.tabStep(by)
+                            y: obReminder.height + 1
+                            radioColumn: true; radioLabelX: 26
+                            items: root.reminderChoices.map(m => ({ label: root.reminderLabel(m), checked: root.reminder === m }))
+                                .concat([{ separator: true }, { label: root.emailReminders.length ? qsTr("Edit email reminder") : qsTr("Add email reminder") }])
+                            onPicked: i => {
+                                if (i < root.reminderChoices.length) { root.reminder = root.reminderChoices[i]; root.barCommand("reminder:" + root.reminder) }
+                                else emailReminderDialog.openFor(root.emailReminders)
+                            }
+                        }
+                    }
+                    OutlookBarButton {
+                        id: obCats
+                        folded: obLeft.fold > 3
+                        icon: "tag-20"; chevron: true; enabledState: root.personalEditable; accessible: qsTr("Categories")
+                        onClicked: obCatsMenu.open()
+                        MenuPopup {
+                            id: obCatsMenu
+                            tabOut: by => root.tabStep(by)
+                            y: obCats.height + 1
+                            radioColumn: true; radioLabelX: 50
+                            items: (root.categories || []).map(c => ({ label: c.name, tag: root.categoryTag(c.color), checked: root.eventCategories.indexOf(c.name) >= 0, persist: true }))
+                                .concat([{ separator: true }, { label: qsTr("New category") }])
+                            onPicked: i => {
+                                const c = (root.categories || [])[i]
+                                if (!c) { newCategoryDialog.openNew(); return }
+                                const l = root.eventCategories.slice(), k = l.indexOf(c.name)
+                                if (k >= 0) l.splice(k, 1); else l.push(c.name)
+                                root.eventCategories = l
+                                root.barCommand("cat:" + c.name)
+                            }
+                        }
+                    }
+                    OutlookBarButton {
+                        id: obPrivate
+                        folded: obLeft.fold > 2
+                        icon: root.sensitivity === "private" ? "lock-closed-20" : "lock-open-20"; chevron: true
+                        enabledState: root.personalEditable && root.scope !== "occurrence"
+                        accessible: root.sensitivity === "private" ? qsTr("Private") : qsTr("Not private")
+                        onClicked: obPrivateMenu.open()
+                        MenuPopup {
+                            id: obPrivateMenu
+                            tabOut: by => root.tabStep(by)
+                            y: obPrivate.height + 1
+                            radioColumn: true; radioLabelX: 26
+                            items: [{ label: qsTr("Private"), checked: root.sensitivity === "private" }, { label: qsTr("Not private"), checked: root.sensitivity !== "private" }]
+                            onPicked: i => { const s = i === 0 ? "private" : "normal"; if (s !== root.sensitivity) { root.sensitivity = s; root.barCommand("private") } }
+                        }
+                    }
+                    ObSep { id: obSepB; folded: obLeft.fold > 5 }
+                    // A Teams meeting's Apps (its meeting apps) and divider.
+                    OutlookBarButton { id: obApps; shown: !!root.event.join_url; folded: obLeft.fold > 1; icon: "app-folder-20"; accessible: qsTr("Apps"); onClicked: root.barCommand("apps") }
+                    ObSep { id: obAppsSep; shown: !!root.event.join_url; folded: obLeft.fold > 1 }
+                    OutlookBarButton { id: obPrint; folded: obLeft.fold > 0; icon: "print-20"; accessible: qsTr("Print"); onClicked: root.barCommand("owa:Print") }
+                    // (Answered, the bar has room for Save as .ics; otherwise
+                    // it waits under ···.)
+                    OutlookBarButton { shown: root.outlookRead && !!root.outlookAnswer; icon: "arrow-download-20"; accessible: qsTr("Save as .ics"); onClicked: root.barCommand("owa:Save as .ics") }
+                    OutlookBarButton {
+                        id: obMore
+                        shown: (root.outlookRead && !root.outlookAnswer) || (!root.outlookRead && !!root.event.join_url)
+                        visible: shown || obLeft.fold > 0
+                        icon: "more-horizontal-20"; accessible: qsTr("More options")
+                        onClicked: obMoreMenu.open()
+                        MenuPopup {
+                            id: obMoreMenu
+                            tabOut: by => root.tabStep(by)
+                            y: obMore.height + 1
+                            // What the bar folded, first, in its order (a menu
+                            // as its submenu), then the "…"'s own.
+                            readonly property var foldedItems: [
+                                { item: obShare, label: qsTr("Share"), icon: "arrow-forward-20", menu: obShareMenu },
+                                { item: obDup, label: qsTr("Duplicate event"), icon: "square-multiple-20", cmd: "owa:Duplicate" },
+                                { item: obShowAs, label: obShowAs.label, icon: "calendar-pattern-20", menu: obShowAsMenu },
+                                { item: obReminder, label: qsTr("Reminder"), icon: "clock-alarm-20", menu: obReminderMenu },
+                                { item: obCats, label: qsTr("Categories"), icon: "tag-20", menu: obCatsMenu },
+                                { item: obPrivate, label: obPrivate.accessible, icon: obPrivate.icon, menu: obPrivateMenu },
+                                { item: obApps, label: qsTr("Apps"), icon: "app-folder-20", cmd: "apps" },
+                                { item: obPrint, label: qsTr("Print"), icon: "print-20", cmd: "owa:Print" }
+                            ].filter(f => f.item.shown && f.item.folded)
+                            items: foldedItems.map(f => f.menu ? { label: f.label, icon: f.icon, submenu: f.menu.items, enabled: f.item.enabledState } : { label: f.label, icon: f.icon, enabled: f.item.enabledState })
+                                .concat(!obMore.shown ? [] : root.outlookRead ? [{ label: qsTr("Save as .ics"), icon: "arrow-download-20" }] : [{ label: qsTr("Breakout rooms"), icon: "people-community-20" }])
+                            onPicked: i => {
+                                if (i < foldedItems.length) { if (foldedItems[i].cmd) root.barCommand(foldedItems[i].cmd) }
+                                else root.barCommand(root.outlookRead ? "owa:Save as .ics" : "owa:Breakout rooms")
+                            }
+                            onSubPicked: (i, j) => { if (foldedItems[i] && foldedItems[i].menu) foldedItems[i].menu.picked(j) }
                         }
                     }
                 }
-                OutlookBarButton { shown: root.outlookRead && !root.outlookAnswer && root.noteOffered; icon: "note-20"; accessible: qsTr("RSVP with note"); onClicked: rsvpDialog.openFor() }
-                OutlookBarButton { shown: root.outlookRead && !root.outlookAnswer && root.event.allow_new_time_proposals !== false; icon: "calendar-clock-20"; accessible: qsTr("Propose new time"); onClicked: root.barCommand("owa:Propose new time") }
-                OutlookBarButton {
-                    id: obRespMore
-                    shown: root.outlookRead && !root.outlookAnswer
-                    icon: "chevron-down-20"; accessible: qsTr("More options")
-                    onClicked: obRespMoreMenu.open()
-                    MenuPopup {
-                        id: obRespMoreMenu
-                        tabOut: by => root.tabStep(by)
-                        y: obRespMore.height + 1
-                        items: [{ label: qsTr("Tentative"), icon: "question-circle-20" }]
-                        onPicked: i => { if (root.isSeries) { seriesMenu.response = "Tentative"; seriesMenu.parent = obRespMore; seriesMenu.y = obRespMore.height + 4; seriesMenu.open() } else root.answerInvite("Tentative", true, "", false) }
+                Row {
+                    id: obRight
+                    anchors.verticalCenter: parent.verticalCenter; spacing: 4
+                    OutlookBarButton {
+                        visible: root.outlookEdit && (root.primaryKind === "send" || root.primaryKind === "save")
+                        primary: true; strong: true; icon: root.primaryKind === "save" ? "save-20" : "send-20"; label: root.primaryLabel
+                        onClicked: root.primaryAction()
                     }
+                    OutlookBarButton { visible: !!root.event.join_url; outlined: true; strong: true; icon: "video-20"; label: qsTr("Join"); onClicked: root.join() }
+                    OutlookBarButton { visible: !!root.event.join_url; outlined: true; strong: true; icon: "chat-20"; label: qsTr("Chat"); accessible: qsTr("Chat with participants"); onClicked: root.openChat() }
                 }
-                ObSep { shown: root.outlookRead }
-                OutlookBarButton { shown: root.outlookRead; icon: "delete-20"; accessible: qsTr("Delete"); onClicked: root.barCommand("delete") }
-                // Your one-off event: Event | Series.
-                OutlookBarButton {
-                    shown: root.outlookEdit && !root.isSeries
-                    radio: true; checked: !root.recurrence; icon: "calendar-empty-20-filled"; label: qsTr("Event")
-                    onClicked: if (root.recurrence) { root.recurrence = null; root.markDirty() }
-                }
-                OutlookBarButton {
-                    shown: root.outlookEdit && !root.isSeries
-                    radio: true; checked: !!root.recurrence; icon: "arrow-repeat-all-20"; label: qsTr("Series")
-                    onClicked: if (!root.recurrence) { root.recurrence = root.defaultSeries(); root.markDirty(); root.timeOpen = true }
-                }
-                ObSep { shown: root.outlookEdit && !root.isSeries }
-                OutlookBarButton {
-                    id: obCancel
-                    shown: root.outlookEdit
-                    icon: "calendar-cancel-20"; iconColor: theme.pick("#A4262C", "#DC5F63", "#DC5F63"); label: qsTr("Cancel")
-                    chevron: root.seriesScoped && root.scope === "occurrence"
-                    onClicked: { if (chevron) pageCancelMenu2.open(); else root.openCancel(root.seriesScoped ? root.scope : "") }
-                    MenuPopup {
-                        id: pageCancelMenu2
-                        tabOut: by => root.tabStep(by)
-                        y: obCancel.height + 1
-                        items: [{ label: qsTr("This event") }, { label: qsTr("This and all following events") }, { label: qsTr("All events in the series") }]
-                        onPicked: i => root.openCancel(["occurrence", "following", "series"][i])
-                    }
-                }
-                OutlookBarButton {
-                    id: obShare
-                    folded: obLeft.fold > 7
-                    // (#3595DE in Dark and High contrast: Teams 26304, cal30b.)
-                    icon: "arrow-forward-20"; iconColor: theme.pick("#0078D4", "#3595DE", "#3595DE"); chevron: true; accessible: qsTr("Share")
-                    onClicked: obShareMenu.open()
-                    MenuPopup {
-                        id: obShareMenu
-                        tabOut: by => root.tabStep(by)
-                        y: obShare.height + 1
-                        items: [{ label: qsTr("Forward this event"), icon: "arrow-forward-20", iconColor: theme.hc("#0078D4", "#FFFFFF") }]
-                            .concat(root.event.join_url ? [{ label: qsTr("Copy join link"), icon: "link-20" }] : [])
-                        onPicked: i => root.barCommand(i === 0 ? "owa:Forward" : "copy")
-                    }
-                }
-                OutlookBarButton { id: obDup; folded: obLeft.fold > 6; icon: "square-multiple-20"; accessible: qsTr("Duplicate event"); onClicked: root.barCommand("owa:Duplicate") }
-                ObSep { id: obSepA; folded: obLeft.fold > 7 }
-                // Busy ▾ (show as), Reminder ▾, Categories ▾, Private ▾:
-                // saved as they're picked, as Outlook does.
-                OutlookBarButton {
-                    id: obShowAs
-                    folded: obLeft.fold > 5
-                    icon: "calendar-pattern-20"; label: root.outlookShowAs[root.showAs] || qsTr("Busy"); chevron: true
-                    enabledState: root.personalEditable
-                    onClicked: obShowAsMenu.open()
-                    MenuPopup {
-                        id: obShowAsMenu
-                        tabOut: by => root.tabStep(by)
-                        y: obShowAs.height + 1
-                        radioColumn: true; radioLabelX: 26
-                        items: ["Free", "WorkingElsewhere", "Tentative", "Busy", "Oof"].map(k => ({ label: root.outlookShowAs[k], checked: root.showAs === k }))
-                        onPicked: i => { const k = ["Free", "WorkingElsewhere", "Tentative", "Busy", "Oof"][i]; root.showAs = k; root.barCommand("showAs:" + ({ Free: "free", WorkingElsewhere: "workingElsewhere", Tentative: "tentative", Busy: "busy", Oof: "oof" })[k]) }
-                    }
-                }
-                OutlookBarButton {
-                    id: obReminder
-                    folded: obLeft.fold > 4
-                    icon: "clock-alarm-20"; chevron: true; enabledState: root.personalEditable
-                    accessible: qsTr("Reminder, %1 selected").arg(root.reminderLabel(root.reminder))
-                    onClicked: obReminderMenu.open()
-                    MenuPopup {
-                        id: obReminderMenu
-                        tabOut: by => root.tabStep(by)
-                        y: obReminder.height + 1
-                        radioColumn: true; radioLabelX: 26
-                        items: root.reminderChoices.map(m => ({ label: root.reminderLabel(m), checked: root.reminder === m }))
-                            .concat([{ separator: true }, { label: root.emailReminders.length ? qsTr("Edit email reminder") : qsTr("Add email reminder") }])
-                        onPicked: i => {
-                            if (i < root.reminderChoices.length) { root.reminder = root.reminderChoices[i]; root.barCommand("reminder:" + root.reminder) }
-                            else emailReminderDialog.openFor(root.emailReminders)
-                        }
-                    }
-                }
-                OutlookBarButton {
-                    id: obCats
-                    folded: obLeft.fold > 3
-                    icon: "tag-20"; chevron: true; enabledState: root.personalEditable; accessible: qsTr("Categories")
-                    onClicked: obCatsMenu.open()
-                    MenuPopup {
-                        id: obCatsMenu
-                        tabOut: by => root.tabStep(by)
-                        y: obCats.height + 1
-                        radioColumn: true; radioLabelX: 50
-                        items: (root.categories || []).map(c => ({ label: c.name, tag: root.categoryTag(c.color), checked: root.eventCategories.indexOf(c.name) >= 0, persist: true }))
-                            .concat([{ separator: true }, { label: qsTr("New category") }])
-                        onPicked: i => {
-                            const c = (root.categories || [])[i]
-                            if (!c) { newCategoryDialog.openNew(); return }
-                            const l = root.eventCategories.slice(), k = l.indexOf(c.name)
-                            if (k >= 0) l.splice(k, 1); else l.push(c.name)
-                            root.eventCategories = l
-                            root.barCommand("cat:" + c.name)
-                        }
-                    }
-                }
-                OutlookBarButton {
-                    id: obPrivate
-                    folded: obLeft.fold > 2
-                    icon: root.sensitivity === "private" ? "lock-closed-20" : "lock-open-20"; chevron: true
-                    enabledState: root.personalEditable && root.scope !== "occurrence"
-                    accessible: root.sensitivity === "private" ? qsTr("Private") : qsTr("Not private")
-                    onClicked: obPrivateMenu.open()
-                    MenuPopup {
-                        id: obPrivateMenu
-                        tabOut: by => root.tabStep(by)
-                        y: obPrivate.height + 1
-                        radioColumn: true; radioLabelX: 26
-                        items: [{ label: qsTr("Private"), checked: root.sensitivity === "private" }, { label: qsTr("Not private"), checked: root.sensitivity !== "private" }]
-                        onPicked: i => { const s = i === 0 ? "private" : "normal"; if (s !== root.sensitivity) { root.sensitivity = s; root.barCommand("private") } }
-                    }
-                }
-                ObSep { id: obSepB; folded: obLeft.fold > 5 }
-                // A Teams meeting's Apps (its meeting apps) and divider.
-                OutlookBarButton { id: obApps; shown: !!root.event.join_url; folded: obLeft.fold > 1; icon: "app-folder-20"; accessible: qsTr("Apps"); onClicked: root.barCommand("apps") }
-                ObSep { id: obAppsSep; shown: !!root.event.join_url; folded: obLeft.fold > 1 }
-                OutlookBarButton { id: obPrint; folded: obLeft.fold > 0; icon: "print-20"; accessible: qsTr("Print"); onClicked: root.barCommand("owa:Print") }
-                // (Answered, the bar has room for Save as .ics; otherwise
-                // it waits under ···.)
-                OutlookBarButton { shown: root.outlookRead && !!root.outlookAnswer; icon: "arrow-download-20"; accessible: qsTr("Save as .ics"); onClicked: root.barCommand("owa:Save as .ics") }
-                OutlookBarButton {
-                    id: obMore
-                    shown: (root.outlookRead && !root.outlookAnswer) || (!root.outlookRead && !!root.event.join_url)
-                    visible: shown || obLeft.fold > 0
-                    icon: "more-horizontal-20"; accessible: qsTr("More options")
-                    onClicked: obMoreMenu.open()
-                    MenuPopup {
-                        id: obMoreMenu
-                        tabOut: by => root.tabStep(by)
-                        y: obMore.height + 1
-                        // What the bar folded, first, in its order (a menu
-                        // as its submenu), then the "…"'s own.
-                        readonly property var foldedItems: [
-                            { item: obShare, label: qsTr("Share"), icon: "arrow-forward-20", menu: obShareMenu },
-                            { item: obDup, label: qsTr("Duplicate event"), icon: "square-multiple-20", cmd: "owa:Duplicate" },
-                            { item: obShowAs, label: obShowAs.label, icon: "calendar-pattern-20", menu: obShowAsMenu },
-                            { item: obReminder, label: qsTr("Reminder"), icon: "clock-alarm-20", menu: obReminderMenu },
-                            { item: obCats, label: qsTr("Categories"), icon: "tag-20", menu: obCatsMenu },
-                            { item: obPrivate, label: obPrivate.accessible, icon: obPrivate.icon, menu: obPrivateMenu },
-                            { item: obApps, label: qsTr("Apps"), icon: "app-folder-20", cmd: "apps" },
-                            { item: obPrint, label: qsTr("Print"), icon: "print-20", cmd: "owa:Print" }
-                        ].filter(f => f.item.shown && f.item.folded)
-                        items: foldedItems.map(f => f.menu ? { label: f.label, icon: f.icon, submenu: f.menu.items, enabled: f.item.enabledState } : { label: f.label, icon: f.icon, enabled: f.item.enabledState })
-                            .concat(!obMore.shown ? [] : root.outlookRead ? [{ label: qsTr("Save as .ics"), icon: "arrow-download-20" }] : [{ label: qsTr("Breakout rooms"), icon: "people-community-20" }])
-                        onPicked: i => {
-                            if (i < foldedItems.length) { if (foldedItems[i].cmd) root.barCommand(foldedItems[i].cmd) }
-                            else root.barCommand(root.outlookRead ? "owa:Save as .ics" : "owa:Breakout rooms")
-                        }
-                        onSubPicked: (i, j) => { if (foldedItems[i] && foldedItems[i].menu) foldedItems[i].menu.picked(j) }
-                    }
-                }
-            }
-            Row {
-                id: obRight
-                anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                OutlookBarButton {
-                    visible: root.outlookEdit && (root.primaryKind === "send" || root.primaryKind === "save")
-                    primary: true; strong: true; icon: root.primaryKind === "save" ? "save-20" : "send-20"; label: root.primaryLabel
-                    onClicked: root.primaryAction()
-                }
-                OutlookBarButton { visible: !!root.event.join_url; outlined: true; strong: true; icon: "video-20"; label: qsTr("Join"); onClicked: root.join() }
-                OutlookBarButton { visible: !!root.event.join_url; outlined: true; strong: true; icon: "chat-20"; label: qsTr("Chat"); accessible: qsTr("Chat with participants"); onClicked: root.openChat() }
             }
         }
         Row {
@@ -2420,7 +2541,7 @@ Item {
     // (tabFromPage). Before the pages, and after them (pageEnd).
     Item {
         id: pageStart
-        activeFocusOnTab: true  // focus-stop: hands the focus on at once
+        activeFocusOnTab: !root.outlookPage  // focus-stop: hands the focus on at once
         Accessible.ignored: true
         onActiveFocusChanged: if (activeFocus) root.tabFromPage(-1, pageStart)
     }
@@ -2638,7 +2759,7 @@ Item {
                         Keys.onSpacePressed: e => { if (KeyPress.acts(e)) invNotes.retryCommit() }
                         Keys.onReturnPressed: e => { if (KeyPress.acts(e)) invNotes.retryCommit() }
                         Keys.onEnterPressed: e => { if (KeyPress.acts(e)) invNotes.retryCommit() }
-                        FocusRing {}
+                        FocusRing { th: root.th }
                         Accessible.focusable: true
                         Accessible.role: Accessible.Button; Accessible.name: text; Accessible.onPressAction: invNotes.retryCommit()
                     }
@@ -2676,9 +2797,10 @@ Item {
                         HoverHandler { id: noticeX; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.noticeClosed = true }
                         property bool tabStop: true
+                        activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                         Accessible.focusable: true
                         Keys.onPressed: e => root.pressKey(e, () => { root.noticeClosed = true; root.tabStep(1) })
-                        FocusRing {}
+                        FocusRing { th: root.th }
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Dismiss notice bar")
                     }
                 }
@@ -2761,9 +2883,10 @@ Item {
                     HoverHandler { id: cpH; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: calPickMenu.open() }
                     property bool tabStop: true
+                    activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                     Accessible.focusable: true
                     Keys.onPressed: e => { if (e.key === Qt.Key_Down && (e.modifiers & Qt.AltModifier)) { calPickMenu.open(); e.accepted = true } else root.pressKey(e, () => calPickMenu.open()) }
-                    FocusRing {}
+                    FocusRing { th: root.th }
                     Accessible.role: Accessible.ComboBox
                     Accessible.name: calendarRow.picked ? qsTr("%1 (%2)").arg(calendarRow.picked.name).arg(root.mailbox) : ""
                     MenuPopup {
@@ -2787,6 +2910,7 @@ Item {
                     TextInput {
                         id: titleInput
                         property bool tabStop: true
+                        activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                         Accessible.focusable: true
                         Accessible.role: Accessible.EditableText
                         // (Outlook's form: in its title row, 16 px.)
@@ -2825,6 +2949,7 @@ Item {
                                 TextInput {
                                     id: guestInput
                                     property bool tabStop: true
+                                    activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                                     Accessible.focusable: true
                                     Accessible.role: Accessible.EditableText
                                     x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
@@ -2856,9 +2981,10 @@ Item {
                         HoverHandler { id: addGuestHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.guests = root.guests.concat([{ name: "", email: "" }]) }
                         property bool tabStop: true
+                        activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                         Accessible.focusable: true
                         Keys.onPressed: e => root.pressKey(e, () => { root.guests = root.guests.concat([{ name: "", email: "" }]) })
-                        FocusRing {}
+                        FocusRing { th: root.th }
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Add additional external guest")
                     }
                 }
@@ -2900,6 +3026,7 @@ Item {
                             TextInput {
                                 id: peopleInput
                                 property bool tabStop: true
+                                activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                                 Accessible.focusable: true
                                 Accessible.role: Accessible.EditableText
                                 visible: !root.readOnly && !root.attendeesLocked
@@ -2971,6 +3098,7 @@ Item {
                             TextInput {
                                 id: optionalInput
                                 property bool tabStop: true
+                                activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                                 Accessible.focusable: true
                                 Accessible.role: Accessible.EditableText
                                 visible: !root.readOnly && !root.attendeesLocked
@@ -3043,6 +3171,7 @@ Item {
                         DatePickerField {
                             id: startDate
                             property bool tabStop: true
+                            activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                             Accessible.focusable: true
                             Accessible.role: Accessible.ComboBox
                             width: 134; height: 32
@@ -3066,6 +3195,7 @@ Item {
                         DatePickerField {
                             id: endDate
                             property bool tabStop: true
+                            activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                             Accessible.focusable: true
                             Accessible.role: Accessible.ComboBox
                             width: 134; height: 32
@@ -3119,11 +3249,12 @@ Item {
                             function take() { root.startAt = sugg.s; root.endAt = sugg.e; root.markDirty() }
                             TapHandler { onTapped: sugg.take() }
                             property bool tabStop: true
+                            activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                             Accessible.focusable: true
                             Keys.onReturnPressed: e => { if (KeyPress.acts(e)) sugg.take() }
                             Keys.onEnterPressed: e => { if (KeyPress.acts(e)) sugg.take() }
                             Keys.onSpacePressed: e => { if (KeyPress.acts(e)) sugg.take() }
-                            FocusRing {}
+                            FocusRing { th: root.th }
                             Accessible.role: Accessible.Button
                             Accessible.name: text
                         }
@@ -3151,9 +3282,10 @@ Item {
                     HoverHandler { id: repeatHover; enabled: root.repeatEditable; cursorShape: Qt.PointingHandCursor }
                     TapHandler { enabled: root.repeatEditable; onTapped: repeatMenu.open() }
                     property bool tabStop: root.repeatEditable
+                    activeFocusOnTab: root.outlookPage && (root.repeatEditable || repeatBox.activeFocus)
                     Accessible.focusable: root.repeatEditable
                     Keys.onPressed: e => { if (e.key === Qt.Key_Down && (e.modifiers & Qt.AltModifier)) { repeatMenu.open(); e.accepted = true } else root.pressKey(e, () => repeatMenu.open()) }
-                    FocusRing {}
+                    FocusRing { th: root.th }
                     Accessible.role: Accessible.ComboBox
                     Accessible.name: qsTr("Recurrence")
                     // (The chosen value apart from the name, as Teams' form
@@ -3195,6 +3327,7 @@ Item {
                     TextInput {
                         id: channelInput
                         property bool tabStop: true
+                        activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                         Accessible.focusable: true
                         Accessible.role: Accessible.EditableText
                         visible: !root.channel
@@ -3223,9 +3356,10 @@ Item {
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: { root.channel = null; root.markDirty() } }
                         property bool tabStop: true
+                        activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                         Accessible.focusable: true
                         Keys.onPressed: e => root.pressKey(e, () => { root.channel = null; root.markDirty(); channelInput.forceActiveFocus(Qt.TabFocusReason) })
-                        FocusRing {}
+                        FocusRing { th: root.th }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Remove channel")
                     }
@@ -3316,11 +3450,12 @@ Item {
                                 function removeIt(byKey) { root.removePlaceAt(locChip.index, byKey) }
                                 TapHandler { onTapped: locRemove.removeIt(false) }
                                 property bool tabStop: true
+                                activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                                 Accessible.focusable: true
                                 Keys.onReturnPressed: e => { if (KeyPress.acts(e)) locRemove.removeIt(true) }
                                 Keys.onEnterPressed: e => { if (KeyPress.acts(e)) locRemove.removeIt(true) }
                                 Keys.onSpacePressed: e => { if (KeyPress.acts(e)) locRemove.removeIt(true) }
-                                FocusRing {}
+                                FocusRing { th: root.th }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: locChip.modelData.room ? qsTr("Remove %1, availability %2").arg(locChip.modelData.name).arg(root.placeStatus(locChip.modelData)) : qsTr("Remove %1").arg(locChip.modelData.name)
                             }
@@ -3336,6 +3471,7 @@ Item {
                     TextInput {
                         id: locationInput
                         property bool tabStop: true
+                        activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                         Accessible.focusable: true
                         Accessible.role: Accessible.EditableText
                         // (Outlook's form: its location field, after
@@ -3397,9 +3533,10 @@ Item {
                         HoverHandler { id: poHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.openPersonalOptions() }
                         property bool tabStop: true
+                        activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                         Accessible.focusable: true
                         Keys.onPressed: e => root.pressKey(e, () => root.openPersonalOptions())
-                        FocusRing {}
+                        FocusRing { th: root.th }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Meeting options")
                         Accessible.onPressAction: root.openPersonalOptions()
@@ -3446,9 +3583,10 @@ Item {
                             HoverHandler { id: styleHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: styleMenu.open() }
                             property bool tabStop: true
+                            activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                             Accessible.focusable: true
                             Keys.onPressed: e => { if (e.key === Qt.Key_Down && (e.modifiers & Qt.AltModifier)) { styleMenu.open(); e.accepted = true } else root.pressKey(e, () => styleMenu.open()) }
-                            FocusRing {}
+                            FocusRing { th: root.th }
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("Rich style")
                             MenuPopup {
@@ -3475,7 +3613,10 @@ Item {
                     }
                     TextEdit {
                         id: editor
+                        // A pasted emoji's or sticker's picture, asked by netguard.cpp.
+                        function ostPicture(url) { return Backends.core.boxPicture(url) }
                         property bool tabStop: !editor.readOnly
+                        activeFocusOnTab: root.outlookPage && (!editor.readOnly || editor.activeFocus)
                         Accessible.focusable: !editor.readOnly
                         // (Tab and Ctrl+Tab type a tab here, as Teams'
                         // meeting body does; Shift+Tab goes back. A chat's
@@ -3565,9 +3706,10 @@ Item {
                     HoverHandler { id: agendaHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.addAgenda() }
                     property bool tabStop: true
+                    activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                     Accessible.focusable: true
                     Keys.onPressed: e => root.pressKey(e, () => root.addAgenda())
-                    FocusRing {}
+                    FocusRing { th: root.th }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Add an agenda")
                 }
@@ -3805,6 +3947,7 @@ Item {
                             TextInput {
                                 id: oPeople
                                 property bool tabStop: true
+                                activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                                 width: 120; height: 34
                                 verticalAlignment: TextInput.AlignVCenter
                                 font.family: theme.font; font.pixelSize: 14; color: theme.text
@@ -3836,6 +3979,7 @@ Item {
                             LinkButton { label: qsTr("Open series"); onClicked: root.setScope("series") }
                         }
                         OutlookFieldButton {
+                            id: trackButton
                             x: oAttRow.trackX; y: root.attendeesLocked ? 4.33 : 4.33
                             icon: "people-list-20"; label: qsTr("Tracking")
                             onClicked: root.togglePane()
@@ -3848,6 +3992,7 @@ Item {
                             onClicked: respMenu2.open()
                             OutlookSwitchMenu {
                                 id: respMenu2
+                                tabOut: by => root.tabStep(by)
                                 y: respOpts.height + 1
                                 // (Sent with Send, as Outlook's form does:
                                 // CalendarIsResponseRequested,
@@ -3919,7 +4064,6 @@ Item {
                         readonly property bool live: root.rescheduleSwitchLive
                         FluentIcon { x: 18; y: 10; name: "calendar-sparkle-20"; size: 20; color: theme.textSecondary }
                         OutlookSwitch {
-                            activeFocusOnTab: false  // (as the Teams meeting's below)
                             x: 64; y: 10; on: root.copilotReschedule && (parent.live || root.isSeries); enabledState: parent.live
                             accessible: conflictText.text
                             onToggled: root.copilotReschedule = !root.copilotReschedule
@@ -3930,15 +4074,18 @@ Item {
                         }
                         Text { id: conflictText; x: 116; height: 40; verticalAlignment: Text.AlignVCenter; text: qsTr("If conflicts arise, let Copilot reschedule this event."); font.family: theme.font; font.pixelSize: 14; color: parent.live ? theme.text : theme.disabled
                                TapHandler { enabled: rescheduleRow.live; onTapped: root.copilotReschedule = !root.copilotReschedule } }
-                        Row {
+                        KeyStop {
                             id: acceptable
-                            x: Math.max(conflictText.x + conflictText.implicitWidth + 10, 433.59); height: 40; spacing: 2
-                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Acceptable times"); font.family: theme.font; font.pixelSize: 14; color: root.acceptableLive ? theme.brand : theme.disabled }
-                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-16"; size: 16; color: root.acceptableLive ? theme.textSecondary : theme.disabled }
-                            HoverHandler { enabled: root.acceptableLive; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { enabled: root.acceptableLive; onTapped: acceptPop.open() }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: qsTr("Acceptable times")
+                            th: root.th; label: qsTr("Acceptable times"); radius: 4
+                            enabledState: root.acceptableLive
+                            onClicked: acceptPop.open()
+                            x: Math.max(conflictText.x + conflictText.implicitWidth + 10, 433.59); width: acceptableRow.implicitWidth; height: 40
+                            Row {
+                                id: acceptableRow
+                                height: 40; spacing: 2
+                                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Acceptable times"); font.family: theme.font; font.pixelSize: 14; color: root.acceptableLive ? theme.brand : theme.disabled }
+                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-16"; size: 16; color: root.acceptableLive ? theme.textSecondary : theme.disabled }
+                            }
                             OutlookAcceptableTimes {
                                 id: acceptPop
                                 x: 64 - acceptable.x - 12; y: 40
@@ -4037,6 +4184,7 @@ Item {
                             onClicked: locMenu.open()
                             OutlookSwitchMenu {
                                 id: locMenu
+                                tabOut: by => root.tabStep(by)
                                 y: locSettings.height + 1
                                 rows: [{ label: qsTr("Rebook declined rooms"), on: root.rebookRooms, info: qsTr("Copilot will rebook a similar room if there are room declines or the meeting is rescheduled") }]
                                 onToggled: i => root.rebookRooms = !root.rebookRooms
@@ -4053,10 +4201,7 @@ Item {
                         readonly property bool teams: !!root.event.join_url
                         readonly property bool live: root.outlookEdit && !teams
                         FluentIcon { x: 18; y: 10; name: "video-20"; size: 20; color: theme.textSecondary }
-                        // (No Tab stop yet: tabFromPage would take it for another
-                        // tab's page, and Tab from the app bar pass the title.
-                        // TASK-0857.02 has the page's own stops.)
-                        OutlookSwitch { activeFocusOnTab: false; x: 64; y: 10; on: parent.teams || root.online && root.outlookEdit; enabledState: parent.live; onToggled: { root.online = !root.online; root.onlineExplicit = true; root.markDirty() } }
+                        OutlookSwitch { x: 64; y: 10; on: parent.teams || root.online && root.outlookEdit; enabledState: parent.live; accessible: teamsLabel.text; onToggled: { root.online = !root.online; root.onlineExplicit = true; root.markDirty() } }
                         Text { id: teamsLabel; x: 116; height: 40; verticalAlignment: Text.AlignVCenter; text: qsTr("Microsoft Teams meeting"); font.family: theme.font; font.pixelSize: 14; color: parent.live ? theme.text : theme.disabled }
                         FluentIcon {
                             id: facIcon
@@ -4174,7 +4319,7 @@ Item {
                                     Accessible.name: qsTr("More actions")
                                     MenuPopup {
                                         id: achipMenu
-                                        // (No tabOut: Outlook's page has no chain.)
+                                        tabOut: by => root.tabStep(by)
                                         x: -60; y: achipMore.height + 6
                                         items: [{ label: qsTr("Preview"), icon: "eye-20" }, { label: qsTr("Download"), icon: "arrow-download-20" }, { label: qsTr("Remove attachment"), icon: "dismiss-20" }]
                                         onPicked: i => {
@@ -4466,7 +4611,7 @@ Item {
 
     Item {
         id: pageEnd
-        activeFocusOnTab: true  // focus-stop: hands the focus on at once
+        activeFocusOnTab: !root.outlookPage  // focus-stop: hands the focus on at once
         Accessible.ignored: true
         onActiveFocusChanged: if (activeFocus) root.tabFromPage(1, pageEnd)
     }
@@ -4525,9 +4670,10 @@ Item {
             HoverHandler { id: collapseHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.togglePane() }
             property bool tabStop: true
+            activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
             Accessible.focusable: true
             Keys.onPressed: e => root.pressKey(e, () => root.togglePane())
-            FocusRing {}
+            FocusRing { th: root.th }
             Accessible.role: Accessible.Button
             Accessible.name: (root.existing ? qsTr("Tracking") : qsTr("Options")) + ", " + (root.paneShown ? qsTr("Visible", "calendar:k6nd3g73t") : qsTr("Hidden", "calendar:k3fucthaz"))
         }
@@ -4776,6 +4922,12 @@ Item {
                 }
             }
         }
+    }
+    Item {
+        id: outerEnd
+        activeFocusOnTab: root.outlookPage  // focus-stop: hands the focus on at once
+        Accessible.ignored: true
+        onActiveFocusChanged: if (activeFocus) root.tabRound(1)
     }
     readonly property var trackPeople: ((detail && detail.attendees) || event.attendees || [])
         // (Teams' channel event page lists who set the meeting up only as
@@ -5186,6 +5338,7 @@ Item {
                         onTextEdited: if (+text > 0) recDialog.interval = +text
                         // (A Tab stop, TASK-0857.01.)
                         activeFocusOnTab: true
+                        Accessible.role: Accessible.EditableText
                         Accessible.name: qsTr("Repeat every")
                     }
                 }
@@ -5204,7 +5357,7 @@ Item {
                     Keys.onEnterPressed: e => { if (KeyPress.acts(e)) unitBox.openByKey() }
                     Keys.onSpacePressed: e => { if (KeyPress.acts(e)) unitBox.openByKey() }
                     Keys.onDownPressed: e => { e.accepted = !!(e.modifiers & Qt.AltModifier); if (e.accepted && KeyPress.acts(e)) unitBox.openByKey() }
-                    FocusRing {}
+                    FocusRing { th: root.th }
                     Accessible.focusable: true
                     Accessible.role: Accessible.ComboBox
                     Accessible.name: qsTr("Repeat unit")
@@ -5257,7 +5410,7 @@ Item {
                         // or Return switch the day the focus is on.)
                         Accessible.onPressAction: dayDot.toggle()
                         Accessible.onToggleAction: dayDot.toggle()
-                        FocusRing { radius: 18 }
+                        FocusRing { th: root.th; radius: 18 }
                         Accessible.focusable: true
                         Accessible.role: Accessible.CheckBox
                         Accessible.name: root.dayLabels[index]
@@ -5290,7 +5443,7 @@ Item {
                     Keys.onEnterPressed: e => { if (KeyPress.acts(e)) endPicker.openByKey() }
                     Keys.onSpacePressed: e => { if (KeyPress.acts(e)) endPicker.openByKey() }
                     Keys.onDownPressed: e => { e.accepted = !!(e.modifiers & Qt.AltModifier); if (e.accepted && KeyPress.acts(e)) endPicker.openByKey() }
-                    FocusRing {}
+                    FocusRing { th: root.th }
                     Accessible.focusable: true
                     Accessible.role: Accessible.Button
                     Accessible.name: recDialog.end ? qsTr("End date, %1").arg(root.fmtDate(recDialog.end)) : qsTr("End date")
@@ -5302,15 +5455,15 @@ Item {
                         onPicked: d => recDialog.end = d
                     }
                 }
-                // (Remove, Cancel and Save: Tab stops in the dialog, TASK-0857.01.)
+                // (Remove: a Tab stop in the dialog, TASK-0857.01.)
                 LinkButton { visible: !!recDialog.end; anchors.verticalCenter: parent.verticalCenter; label: qsTr("Remove"); bold: true; activeFocusOnTab: true; onClicked: recDialog.end = null }
             }
             Text { x: 112; textFormat: Text.PlainText; text: root.summary(recDialog.kept()); font.family: theme.font; font.pixelSize: 12; color: theme.text }
             Row {
                 anchors.right: parent.right
                 spacing: 8
-                FormButton { label: qsTr("Cancel"); tabbable: true; onClicked: recDialog.close() }
-                FormButton { primary: true; label: qsTr("Save"); tabbable: true; onClicked: root.saveDialogRepeat() }
+                FormButton { label: qsTr("Cancel"); onClicked: recDialog.close() }
+                FormButton { primary: true; label: qsTr("Save"); onClicked: root.saveDialogRepeat() }
             }
         }
     }
@@ -5331,29 +5484,13 @@ Item {
             Item {
                 width: 336; height: 28
                 Text { text: qsTr("Cancel meeting?"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold; color: theme.text }
-                Item {
-                    id: cancelClose
-                    anchors.right: parent.right; width: 24; height: 28
-                    FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.textStrong }
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: cancelDialog.close() }
-                    // (A Tab stop; Enter, Return or Space close, TASK-0857.01.)
-                    activeFocusOnTab: true
-                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) cancelDialog.close() }
-                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) cancelDialog.close() }
-                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) cancelDialog.close() }
-                    FocusRing {}
-                    Accessible.focusable: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Close")
-                }
+                DialogClose { anchors.right: parent.right; onClicked: cancelDialog.close() }
             }
             NoteBox { id: cancelNote; width: 336; height: 96; placeholder: qsTr("Add a cancellation note (optional)") }
             Row {
                 anchors.right: parent.right
                 // (A series' page: the event or the series it's editing.)
-                // (A Tab stop in the dialog, TASK-0857.01.)
-                FormButton { primary: true; wide: true; label: qsTr("Cancel meeting"); tabbable: true; onClicked: { root.cancelMeeting(cancelNote.text.trim(), root.seriesScoped ? root.scope : ""); cancelDialog.close() } }
+                FormButton { primary: true; wide: true; label: qsTr("Cancel meeting"); onClicked: { root.cancelMeeting(cancelNote.text.trim(), root.seriesScoped ? root.scope : ""); cancelDialog.close() } }
             }
         }
     }
@@ -5411,23 +5548,7 @@ Item {
                     text: root.isSeries ? (root.scope === "occurrence" ? qsTr("Forward occurrence") : qsTr("Forward series")) : qsTr("Forward meeting")
                     font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
                 }
-                Item {
-                    id: forwardClose
-                    anchors.right: parent.right; anchors.rightMargin: -2
-                    width: 20; height: 28
-                    FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.textStrong }
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: forwardDialog.close() }
-                    // (A Tab stop; Enter, Return or Space close, TASK-0857.01.)
-                    activeFocusOnTab: true
-                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) forwardDialog.close() }
-                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) forwardDialog.close() }
-                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) forwardDialog.close() }
-                    FocusRing {}
-                    Accessible.focusable: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Close")
-                }
+                DialogClose { anchors.right: parent.right; anchors.rightMargin: -2; width: 20; onClicked: forwardDialog.close() }
             }
             Item { width: 1; height: 14 }
             FieldBox {
@@ -5514,6 +5635,9 @@ Item {
                         Keys.onEscapePressed: e => { e.accepted = fwdSuggest.visible; if (fwdSuggest.visible) fwdSuggest.shutFor = text }
                         Keys.onEnterPressed: fwdSuggest.pickFirst()
                         Keys.onPressed: e => { if (e.key === Qt.Key_Backspace && !text && forwardDialog.people.length) { forwardDialog.people = forwardDialog.people.slice(0, -1); e.accepted = true } }
+                        // (A Tab stop of the dialog, TASK-0857.03.)
+                        activeFocusOnTab: true
+                        Accessible.role: Accessible.EditableText
                         Accessible.name: qsTr("Add people")
                         Text { visible: !forwardInput.text && forwardDialog.people.length === 0; anchors.verticalCenter: parent.verticalCenter; x: 4; text: qsTr("Add people"); color: theme.textSecondary; font: forwardInput.font }
                     }
@@ -5531,7 +5655,11 @@ Item {
                     wrapMode: TextEdit.Wrap
                     font.family: theme.font; font.pixelSize: 14; color: theme.text
                     selectByMouse: true
-                    Keys.onTabPressed: e => { nextItemInFocusChain().forceActiveFocus(); e.accepted = true }
+                    // (A Tab stop that Tab and Shift+Tab leave, no tab
+                    // character typed, TASK-0857.03.)
+                    activeFocusOnTab: true
+                    Keys.onTabPressed: e => { const n = nextItemInFocusChain(true); if (n) n.forceActiveFocus(Qt.TabFocusReason); e.accepted = true }
+                    Keys.onBacktabPressed: e => { const n = nextItemInFocusChain(false); if (n) n.forceActiveFocus(Qt.BacktabFocusReason); e.accepted = true }
                     Accessible.role: Accessible.EditableText
                     Accessible.name: qsTr("Add an optional note")
                     Text { visible: !forwardNote.text; text: qsTr("Add an optional note"); color: theme.textSecondary; font: forwardNote.font }
@@ -5542,8 +5670,7 @@ Item {
             Item { width: 1; height: 26 }
             Item {
                 width: 436; height: 32
-                // (A Tab stop in the dialog, TASK-0857.01.)
-                FormButton { anchors.right: parent.right; primary: true; label: qsTr("Forward"); width: 84; tabbable: true; onClicked: forwardDialog.send() }
+                FormButton { anchors.right: parent.right; primary: true; label: qsTr("Forward"); width: 84; onClicked: forwardDialog.send() }
             }
         }
     }
@@ -5605,6 +5732,11 @@ Item {
                         id: ocNote
                         width: ocFlick.width; wrapMode: TextEdit.Wrap
                         font.family: theme.font; font.pixelSize: 14; color: theme.text; selectByMouse: true
+                        // (A Tab stop that Tab and Shift+Tab leave, no tab
+                        // character typed, TASK-0857.03.)
+                        activeFocusOnTab: true
+                        Keys.onTabPressed: e => { const n = ocNote.nextItemInFocusChain(true); if (n) n.forceActiveFocus(Qt.TabFocusReason); e.accepted = true }
+                        Keys.onBacktabPressed: e => { const n = ocNote.nextItemInFocusChain(false); if (n) n.forceActiveFocus(Qt.BacktabFocusReason); e.accepted = true }
                         onCursorRectangleChanged: if (cursorRectangle.y + cursorRectangle.height > ocFlick.contentY + ocFlick.height) ocFlick.contentY = cursorRectangle.y + cursorRectangle.height - ocFlick.height
                         Accessible.role: Accessible.EditableText
                         Accessible.name: ocHead.text + ", " + qsTr("Add an optional message.")
@@ -5625,18 +5757,19 @@ Item {
     // #BDBDBD edge.
     component OutlookButton: Rectangle {
         id: ob
+        readonly property Theme th: theme
         property string icon
         property string label
         property bool primary: false
         signal clicked()
         width: obRow.implicitWidth + 33.33; height: 32; radius: 4
-        color: primary ? (obh.hovered ? theme.brandHover : theme.brandFill) : (obh.hovered ? theme.rowHover : theme.surface)
-        border.width: 0.67; border.color: primary ? theme.brandFill : theme.pick("#BDBDBD", "#666666", "#FFFFFF")
+        color: primary ? (obh.hovered ? ob.th.brandHover : ob.th.brandFill) : (obh.hovered ? ob.th.rowHover : ob.th.surface)
+        border.width: 0.67; border.color: primary ? ob.th.brandFill : ob.th.pick("#BDBDBD", "#666666", "#FFFFFF")
         Row {
             id: obRow
             anchors.centerIn: parent; spacing: 8
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: ob.icon; size: 20; color: theme.onFill(ob, ob.primary ? "white" : theme.textSecondary) }
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ob.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(ob, ob.primary ? "white" : theme.textSecondary) }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: ob.icon; size: 20; color: ob.th.onFill(ob, ob.primary ? "white" : ob.th.textSecondary) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ob.label; font.family: ob.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: ob.th.onFill(ob, ob.primary ? "white" : ob.th.textSecondary) }
         }
         HoverHandler { id: obh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ob.clicked() }
@@ -5649,7 +5782,7 @@ Item {
         Keys.onReturnPressed: e => { if (KeyPress.acts(e)) ob.clicked() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e)) ob.clicked() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e)) ob.clicked() }
-        FocusRing { visible: ob.activeFocus && ob.ring }
+        FocusRing { th: ob.th; visible: ob.activeFocus && ob.ring }
         Accessible.role: Accessible.Button
         Accessible.name: ob.label
     }
@@ -5752,7 +5885,7 @@ Item {
                 Keys.onEnterPressed: e => { if (KeyPress.acts(e)) respBox.openByKey() }
                 Keys.onSpacePressed: e => { if (KeyPress.acts(e)) respBox.openByKey() }
                 Keys.onDownPressed: e => { e.accepted = !!(e.modifiers & Qt.AltModifier); if (e.accepted && KeyPress.acts(e)) respBox.openByKey() }
-                FocusRing {}
+                FocusRing { th: root.th }
                 Accessible.focusable: true
                 Accessible.role: Accessible.ComboBox
                 Accessible.name: qsTr("Response")
@@ -5772,9 +5905,8 @@ Item {
             Row {
                 anchors.right: parent.right
                 spacing: 8
-                // (Confirm and Cancel: Tab stops in the dialog, TASK-0857.01.)
-                FormButton { primary: true; label: qsTr("Confirm"); tabbable: true; enabledState: rsvpDialog.response.length > 0; onClicked: { root.answerInvite(rsvpDialog.response, true, rsvpNote.text.trim(), false); rsvpDialog.close() } }
-                FormButton { label: qsTr("Cancel"); tabbable: true; onClicked: rsvpDialog.close() }
+                FormButton { primary: true; label: qsTr("Confirm"); enabledState: rsvpDialog.response.length > 0; onClicked: { root.answerInvite(rsvpDialog.response, true, rsvpNote.text.trim(), false); rsvpDialog.close() } }
+                FormButton { label: qsTr("Cancel"); onClicked: rsvpDialog.close() }
             }
         }
     }
@@ -6254,6 +6386,14 @@ Item {
     /// "RSVP to <title> with note" (the card's answer ▾ ▸ RSVP with note).
     function openRsvpNote() { rsvpDialog.openFor() }
     function openRsvpNoteForTest() { rsvpDialog.openFor() }
+    /// The form's dialogs by id (tst_meeting_form_dialogs, TASK-0857.03).
+    function dialogForTest(name) {
+        return ({ recDialog: recDialog, cancelDialog: cancelDialog, forwardDialog: forwardDialog, outlookCancel: outlookCancel,
+                  audienceDialog: audienceDialog, editSeriesDialog: editSeriesDialog, rsvpDialog: rsvpDialog, rsvpPop: rsvpPop,
+                  discardDialog: discardDialog, meetingTabDialog: meetingTabDialog, meetingTabAbout: meetingTabAbout,
+                  newCategoryDialog: newCategoryDialog, emailReminderDialog: emailReminderDialog, acceptPop: acceptPop,
+                  editorSettings: editorSettings, uploadTo: uploadTo })[name] || null
+    }
     readonly property bool rsvpNoteOpen: rsvpDialog.visible
     function closeRsvpNoteForTest() { rsvpDialog.close() }
     function confirmRsvpNoteForTest(response, note) { if (!noteOffered) return; rsvpNote.text = note || ""; rsvpDialog.response = response; answerInvite(response, true, note || "", false); rsvpDialog.close() }
@@ -6754,11 +6894,12 @@ Item {
     /// A personal account's new meeting, made when its Meeting options
     /// first open (the scheduling service's answer); Save books it.
     property var personalMeeting: null
-    /// A new meeting's TransactionId (TASK-1213), as Teams' form keeps its
-    /// clientOptimisticEventId: made when the form opens, sent unchanged by
-    /// every Save of it, so a Save after one that got no answer can't make
-    /// a second meeting (the service answers ErrorDuplicateTransactionId,
-    /// taken as made). "" for an event that exists.
+    /// A new meeting's TransactionId (TASK-1213), sent where Teams' form
+    /// sends its clientOptimisticEventId: made when the form opens, sent
+    /// unchanged by every Save of it. The service doesn't keep a second
+    /// Save from making a second meeting by it (read live 2026-12-28), so a
+    /// Save with no clear answer says that the meeting may exist. "" for an
+    /// event that exists.
     property string transactionId: ""
     /// What this form's first Save sent (TASK-1213, JSON; CalendarView.qml
     /// sets it): a meeting that try made and the service finds again is
@@ -6923,6 +7064,7 @@ Item {
     // ▾, 49.33 x 32).
     component OutlookFieldButton: Rectangle {
         id: ofb
+        readonly property Theme th: theme
         property string icon
         property string label
         property string accessible: ""
@@ -6930,12 +7072,22 @@ Item {
         signal clicked()
         width: label ? 6.67 + 20 + 6 + ofbText.implicitWidth + 6.67 : 6.67 + 20 + 4 + 12 + 6.67
         height: label ? 31.33 : 32; radius: 4
-        color: ofbHover.hovered ? theme.rowHover : "transparent"
-        FluentIcon { x: 6.67; anchors.verticalCenter: parent.verticalCenter; name: ofb.icon; size: 20; color: theme.onFill(ofb, theme.textStrong) }
-        Text { id: ofbText; visible: !!ofb.label; x: 32.67; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ofb.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(ofb, theme.textStrong) }
-        FluentIcon { visible: ofb.chevron; x: 30.67; y: 10.67; name: "chevron-down-12"; size: 12; color: theme.onFill(ofb, theme.textStrong) }
+        color: ofbHover.hovered ? ofb.th.rowHover : "transparent"
+        FluentIcon { x: 6.67; anchors.verticalCenter: parent.verticalCenter; name: ofb.icon; size: 20; color: ofb.th.onFill(ofb, ofb.th.textStrong) }
+        Text { id: ofbText; visible: !!ofb.label; x: 32.67; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ofb.label; font.family: ofb.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: ofb.th.onFill(ofb, ofb.th.textStrong) }
+        FluentIcon { visible: ofb.chevron; x: 30.67; y: 10.67; name: "chevron-down-12"; size: 12; color: ofb.th.onFill(ofb, ofb.th.textStrong) }
         HoverHandler { id: ofbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ofb.clicked() }
+        // (By keyboard as by mouse, TASK-0857.02: a Tab stop; Enter,
+        // Return or Space acts once; its ring while `ring`.)
+        property bool ring: true
+        activeFocusOnTab: true
+        Accessible.focusable: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) ofb.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) ofb.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) ofb.clicked() }
+        FocusRing { th: ofb.th; visible: ofb.activeFocus && ofb.ring }
+        Accessible.onPressAction: ofb.clicked()
         Accessible.role: Accessible.Button
         Accessible.name: ofb.accessible || ofb.label
     }
@@ -6944,18 +7096,19 @@ Item {
     // at the right (greyed: #F0F0F0 with a #BDBDBD knob).
     component OutlookSwitch: Rectangle {
         id: osw
+        readonly property Theme th: theme
         property bool on: false
         property bool enabledState: true
         property string accessible
         signal toggled()
         width: 40; height: 20; radius: 10
-        color: osw.on ? (osw.enabledState ? theme.checkedFill : theme.pick("#F0F0F0", "#3D3D3D", "#000000")) : "transparent"
+        color: osw.on ? (osw.enabledState ? osw.th.checkedFill : osw.th.pick("#F0F0F0", "#3D3D3D", "#000000")) : "transparent"
         border.width: osw.on ? 0 : 0.67
-        border.color: osw.enabledState ? theme.textSecondary : theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+        border.color: osw.enabledState ? osw.th.textSecondary : osw.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
         Rectangle {
             x: osw.on ? 23 : 3; anchors.verticalCenter: parent.verticalCenter
             width: 14; height: 14; radius: 7
-            color: !osw.enabledState ? theme.disabled : osw.on ? theme.onFill(osw, "white") : theme.textSecondary
+            color: !osw.enabledState ? osw.th.disabled : osw.on ? osw.th.onFill(osw, "white") : osw.th.textSecondary
         }
         HoverHandler { enabled: osw.enabledState; cursorShape: Qt.PointingHandCursor }
         // ReleaseWithinBounds: the click is the switch's alone, not also its
@@ -6972,7 +7125,7 @@ Item {
         Keys.onReturnPressed: e => { if (KeyPress.acts(e, osw.enabledState)) osw.toggled() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e, osw.enabledState)) osw.toggled() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e, osw.enabledState)) osw.toggled() }
-        FocusRing { radius: 12; visible: osw.activeFocus && osw.ring }
+        FocusRing { th: osw.th; radius: 12; visible: osw.activeFocus && osw.ring }
         Accessible.role: Accessible.CheckBox
         Accessible.name: osw.accessible
         Accessible.checked: osw.on
@@ -6982,51 +7135,94 @@ Item {
     // edge; rows 32 tall, 2 apart) and an optional row after a divider.
     component OutlookSwitchMenu: Popup {
         id: osm
+        readonly property Theme th: theme
         property var rows: []
         property string tail: ""
         signal toggled(int index)
         signal tailPicked()
+        /// Tab in it closes it and goes on from the button that opened it,
+        /// as in MenuPopup (its tabOut).
+        property var tabOut: null
+        function leaveByTab(by) {
+            osm.close()
+            if (osm.parent) osm.parent.forceActiveFocus(Qt.TabFocusReason)
+            const on = osm.tabOut
+            if (typeof on === "function") on(by)
+        }
         padding: 4
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        // (By keyboard, TASK-0857.02: a menu of switch rows, as Fluent's
+        // menus are. It opens with the focus on the first row; Up and Down
+        // go round the rows, Home and End to the ends, and Space, Enter or
+        // Return switches a row once (the tail row picks). Esc closes it
+        // and the focus goes back to the button that opened it; Tab closes
+        // it and goes on from there. Each opening
+        // starts on the first row: the group forgets the row it was left on.)
+        focus: true
+        onOpened: {
+            osmRows.current = null
+            osmRows.lastIndex = -1
+            osmRows.forceActiveFocus(Qt.TabFocusReason)
+        }
         background: FluentSurface { depth: 16; radius: 4 }
-        FontMetrics { id: osmMetrics; font.family: theme.font; font.pixelSize: 14 }
+        FontMetrics { id: osmMetrics; font.family: osm.th.font; font.pixelSize: 14 }
         readonly property real labelW: Math.max(0, ...osm.rows.map(r => osmMetrics.advanceWidth(r.label) + (r.info ? 30 : 0)))
-        contentItem: Column {
+        contentItem: RovingColumn {
+            id: osmRows
             spacing: 2
+            wrap: true
+            items: [osmRep, osmTail]
+            Keys.onTabPressed: e => osm.leaveByTab(e.modifiers & Qt.ShiftModifier ? -1 : 1)
+            Keys.onBacktabPressed: osm.leaveByTab(-1)
             Repeater {
-                model: osm.rows
+                id: osmRep
+                // (By count, not the array: the page's rows are a binding on
+                // what they switch, so each switch makes a new array, and an
+                // array model would make every row anew, the focused one
+                // too. By count the rows stay and only their values change.)
+                model: osm.rows.length
                 Rectangle {
                     id: osmRow
-                    required property var modelData
                     required property int index
+                    readonly property var modelData: osm.rows[index] ?? ({})
                     width: 6 + osm.labelW + 6 + 40 + 8; height: modelData.info ? 36.5 : 32; radius: 4
-                    color: osmHover.hovered ? theme.menuHover : "transparent"
-                    Text { x: 6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: osmRow.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(osmRow, theme.textStrong) }
+                    color: osmHover.hovered ? osm.th.menuHover : "transparent"
+                    Text { x: 6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: osmRow.modelData.label; font.family: osm.th.font; font.pixelSize: 14; color: osm.th.onFill(osmRow, osm.th.textStrong) }
                     FluentIcon {
-                        visible: !!osmRow.modelData.info; x: osmRow.width - 8 - 40 - 6 - 24 + 4; anchors.verticalCenter: parent.verticalCenter; name: "info-16-regular"; size: 16; color: theme.textStrong
+                        visible: !!osmRow.modelData.info; x: osmRow.width - 8 - 40 - 6 - 24 + 4; anchors.verticalCenter: parent.verticalCenter; name: "info-16-regular"; size: 16; color: osm.th.textStrong
                         HoverHandler { id: osmInfoHover }
                         ToolTip.visible: osmInfoHover.hovered && typeof osmRow.modelData.info === "string"
                         ToolTip.text: typeof osmRow.modelData.info === "string" ? osmRow.modelData.info : ""
                         Accessible.role: Accessible.StaticText
                         Accessible.name: ToolTip.text
                     }
-                    OutlookSwitch { x: osmRow.width - 8 - 40; anchors.verticalCenter: parent.verticalCenter; on: osmRow.modelData.on; accessible: osmRow.modelData.label; onToggled: osm.toggled(osmRow.index) }
+                    // (The row is the checkbox a screen reader meets: its
+                    // switch isn't one of its own.)
+                    OutlookSwitch { activeFocusOnTab: false; Accessible.ignored: true; x: osmRow.width - 8 - 40; anchors.verticalCenter: parent.verticalCenter; on: osmRow.modelData.on; accessible: osmRow.modelData.label; onToggled: osm.toggled(osmRow.index) }
                     HoverHandler { id: osmHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: osm.toggled(osmRow.index) }
+                    FocusRing { th: osm.th; radius: 4; anchors.margins: 0 }
+                    Accessible.focusable: true
+                    Accessible.onPressAction: osm.toggled(osmRow.index)
+                    Accessible.onToggleAction: osm.toggled(osmRow.index)
                     Accessible.role: Accessible.CheckBox
                     Accessible.name: osmRow.modelData.label
-                    Accessible.checked: osmRow.modelData.on
+                    Accessible.checkable: true
+                    Accessible.checked: !!osmRow.modelData.on
                 }
             }
-            Item { visible: !!osm.tail; width: 1; height: 8.67; Rectangle { y: 4; width: 6 + osm.labelW + 6 + 40 + 8; height: 1; color: theme.dividerSoft } }
+            Item { visible: !!osm.tail; width: 1; height: 8.67; Rectangle { y: 4; width: 6 + osm.labelW + 6 + 40 + 8; height: 1; color: osm.th.dividerSoft } }
             Rectangle {
                 id: osmTail
                 visible: !!osm.tail
                 width: 6 + osm.labelW + 6 + 40 + 8; height: 32; radius: 4
-                color: osmTailHover.hovered ? theme.menuHover : "transparent"
-                Text { x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: osm.tail; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(osmTail, theme.textStrong) }
+                color: osmTailHover.hovered ? osm.th.menuHover : "transparent"
+                Text { x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: osm.tail; font.family: osm.th.font; font.pixelSize: 14; color: osm.th.onFill(osmTail, osm.th.textStrong) }
                 HoverHandler { id: osmTailHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { osm.close(); osm.tailPicked() } }
+                FocusRing { th: osm.th; radius: 4; anchors.margins: 0 }
+                Accessible.focusable: true
+                Accessible.onPressAction: { osm.close(); osm.tailPicked() }
                 Accessible.role: Accessible.MenuItem
                 Accessible.name: osm.tail
             }
@@ -7036,20 +7232,31 @@ Item {
     // centred (the emoji's 22); Attach 46 wide with a 16 px ▾.
     component OutlookToolButton: Rectangle {
         id: otb
+        readonly property Theme th: theme
         property string icon
         property string tip
         property bool chevron: false
         property bool checked: false
         property int glyph: 20
-        property color iconColor: theme.textStrong
+        property color iconColor: otb.th.textStrong
         signal clicked()
         width: chevron ? 46 : 32; height: 32; radius: 2
-        color: otb.checked ? theme.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : otbHover.hovered ? theme.rowHover : "transparent"
-        FluentIcon { x: otb.chevron ? 3 : (32 - otb.glyph) / 2; anchors.verticalCenter: parent.verticalCenter; name: otb.icon; size: otb.glyph; color: theme.onFill(otb, otb.iconColor) }
-        FluentIcon { visible: otb.chevron; x: 27; y: 8; name: "chevron-down-16"; size: 16; color: theme.onFill(otb, theme.textStrong) }
+        color: otb.checked ? otb.th.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : otbHover.hovered ? otb.th.rowHover : "transparent"
+        FluentIcon { x: otb.chevron ? 3 : (32 - otb.glyph) / 2; anchors.verticalCenter: parent.verticalCenter; name: otb.icon; size: otb.glyph; color: otb.th.onFill(otb, otb.iconColor) }
+        FluentIcon { visible: otb.chevron; x: 27; y: 8; name: "chevron-down-16"; size: 16; color: otb.th.onFill(otb, otb.th.textStrong) }
         HoverHandler { id: otbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: otb.clicked() }
-        ToolTip.visible: otbHover.hovered
+        // (By keyboard as by mouse, TASK-0857.02: a Tab stop; Enter,
+        // Return or Space acts once; the tip shows while it has the focus.)
+        property bool ring: true
+        activeFocusOnTab: true
+        Accessible.focusable: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) otb.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) otb.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) otb.clicked() }
+        FocusRing { th: otb.th; radius: 4; visible: otb.activeFocus && otb.ring }
+        Accessible.onPressAction: otb.clicked()
+        ToolTip.visible: otbHover.hovered || (otb.activeFocus && otb.ring)
         ToolTip.text: otb.tip
         ToolTip.delay: 600
         Accessible.role: Accessible.Button
@@ -7466,14 +7673,6 @@ Item {
         FluentIcon { visible: !!fr.icon; x: root.outlookPage ? 18 : 38; y: Math.min(fr.height, root.outlookPage ? 40 : 32) / 2 - 10; name: fr.icon; size: 20; color: theme.textSecondary }
         Item { id: slot; x: root.outlookPage ? 52 : 74; width: fr.width - (root.outlookPage ? 52 : 74); height: fr.height }
     }
-    // The keyboard's focus outline on a stop (as FormButton's): 2 px,
-    // 2 outside it, shown while it has the focus (TASK-1095).
-    component FocusRing: Rectangle {
-        anchors.fill: parent; anchors.margins: -2
-        radius: 6
-        color: "transparent"; border.width: 2; border.color: theme.text
-        visible: !!parent && parent.activeFocus
-    }
     // Teams' filled input: #F5F5F5, radius 4, a 2 px brand line when focused.
     component FieldBox: Rectangle {
         id: fb
@@ -7481,6 +7680,26 @@ Item {
         radius: 4
         color: theme.inputFilled
         Rectangle { visible: fb.focused; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: theme.brand }
+    }
+    // A dialog's Close (dismiss-20 in a 24 x 28 box): a Tab stop that
+    // Enter, Return or Space press once, with the focus ring (TASK-0857.03).
+    component DialogClose: Item {
+        id: dc
+        readonly property Theme th: theme
+        signal clicked()
+        width: 24; height: 28
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: dc.th.textStrong }
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
+        TapHandler { onTapped: dc.clicked() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) dc.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) dc.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) dc.clicked() }
+        FocusRing { th: dc.th }
+        Accessible.focusable: true
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("Close")
+        Accessible.onPressAction: dc.clicked()
     }
     component FormButton: Rectangle {
         id: btn
@@ -7513,8 +7732,15 @@ Item {
         // form, a stop of its Tab order: tabChain.)
         property bool tabStop: true
         Accessible.focusable: true
-        property bool tabbable: false
-        activeFocusOnTab: tabbable  // focus-stop: fixed per use, not a state
+        /// A Tab stop of Qt's own chain (a dialog's): by default, so a new
+        /// dialog's buttons are reached without anybody remembering it;
+        /// false only where Teams reaches the button another way, with the
+        /// reason beside it (TASK-0857.03). A disabled button is no stop.
+        property bool tabbable: true
+        // (Or while it has the focus: Qt keeps the active focus item a
+        // stop, so a button turned off by its own press stays one until
+        // the focus moves on, and then it goes.)
+        activeFocusOnTab: tabbable && (enabledState || btn.activeFocus)
         Keys.onReturnPressed: e => { if (KeyPress.acts(e, btn.enabledState)) btn.clicked() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e, btn.enabledState)) btn.clicked() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e, btn.enabledState)) btn.clicked() }
@@ -7525,8 +7751,9 @@ Item {
     // A command bar button: icon, label (14), an optional chevron.
     component BarButton2: Rectangle {
         id: bb
+        readonly property Theme th: theme
         property string icon: ""
-        property color iconColor: theme.textSecondary
+        property color iconColor: bb.th.textSecondary
         property string label
         property string accessible: ""
         property bool chevron: false
@@ -7538,32 +7765,33 @@ Item {
         property bool enabledState: true
         signal clicked()
         width: bbRow.implicitWidth + 18; height: 40; radius: 4
-        color: bbHover.hovered ? theme.rowHover : "transparent"
+        color: bbHover.hovered ? bb.th.rowHover : "transparent"
         Row {
             id: bbRow
             x: 9; anchors.verticalCenter: parent.verticalCenter
             spacing: 6
-            FluentIcon { visible: !!bb.icon; anchors.verticalCenter: parent.verticalCenter; name: bb.icon; size: bb.strong ? 16 : 20; color: theme.onFill(bb, bb.strong ? theme.brandLink : bb.iconColor) }
+            FluentIcon { visible: !!bb.icon; anchors.verticalCenter: parent.verticalCenter; name: bb.icon; size: bb.strong ? 16 : 20; color: bb.th.onFill(bb, bb.strong ? bb.th.brandLink : bb.iconColor) }
             Text {
                 visible: !!bb.label
                 anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: bb.label
-                font.family: theme.font; font.pixelSize: 14; font.weight: bb.strong || bb.checked ? Font.DemiBold : Font.Normal
-                color: theme.onFill(bb, !bb.enabledState ? theme.disabled : bb.strong ? theme.brandLink : theme.textSecondary)
+                font.family: bb.th.font; font.pixelSize: 14; font.weight: bb.strong || bb.checked ? Font.DemiBold : Font.Normal
+                color: bb.th.onFill(bb, !bb.enabledState ? bb.th.disabled : bb.strong ? bb.th.brandLink : bb.th.textSecondary)
             }
-            FluentIcon { visible: bb.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 16; color: theme.onFill(bb, bb.enabledState ? theme.textSecondary : theme.disabled) }
-            FluentIcon { visible: bb.checked; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-12"; size: 12; color: theme.onFill(bb, theme.brand) }
+            FluentIcon { visible: bb.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 16; color: bb.th.onFill(bb, bb.enabledState ? bb.th.textSecondary : bb.th.disabled) }
+            FluentIcon { visible: bb.checked; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-12"; size: 12; color: bb.th.onFill(bb, bb.th.brand) }
         }
         HoverHandler { id: bbHover; enabled: bb.enabledState; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: bb.enabledState; onTapped: bb.clicked() }
         property bool tabStop: bb.enabledState
+        activeFocusOnTab: root.outlookPage && (bb.enabledState || bb.activeFocus)
         Accessible.focusable: bb.enabledState
         Keys.onReturnPressed: e => { if (KeyPress.acts(e, bb.enabledState)) bb.clicked() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e, bb.enabledState)) bb.clicked() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e, bb.enabledState)) bb.clicked() }
         Keys.onDownPressed: e => { e.accepted = bb.chevron && !!(e.modifiers & Qt.AltModifier); if (e.accepted) bb.clicked() }
-        FocusRing {}
+        FocusRing { th: bb.th }
         Accessible.role: Accessible.Button
         Accessible.name: bb.accessible || bb.label
         Accessible.checkable: bb.toggle
@@ -7641,6 +7869,18 @@ Item {
         }
         HoverHandler { id: obbh; enabled: obb.enabledState; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: obb.enabledState; onTapped: obb.clicked() }
+        // (By keyboard as by mouse, TASK-0857.02: the bar is the Tab stop
+        // (RovingRow), its arrows go over the buttons that can act; Enter,
+        // Return or Space acts once; its ring while `ring`. A folded button
+        // is hidden, so the arrows pass it by: it's in "…".)
+        property bool ring: true
+        readonly property bool disabled: !obb.enabledState
+        Accessible.focusable: obb.enabledState
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e, obb.enabledState)) obb.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e, obb.enabledState)) obb.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e, obb.enabledState)) obb.clicked() }
+        FocusRing { th: obb.th; visible: obb.activeFocus && obb.ring }
+        Accessible.onPressAction: if (obb.enabledState) obb.clicked()
         Accessible.role: obb.radio ? Accessible.RadioButton : Accessible.Button
         Accessible.name: obb.accessible || obb.label
         Accessible.checkable: obb.radio
@@ -7661,12 +7901,13 @@ Item {
     // 4, 12 px #242424, padding 0 8).
     component InfoBarButton: Rectangle {
         id: ibb
+        readonly property Theme th: theme
         property string label
         signal clicked()
         width: ibbText.implicitWidth + 16; height: 23; radius: 4
-        color: ibbh.hovered ? theme.rowHover : theme.surface
-        border.width: 0.67; border.color: theme.stroke
-        Text { id: ibbText; anchors.centerIn: parent; textFormat: Text.PlainText; text: ibb.label; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(ibb, theme.text) }
+        color: ibbh.hovered ? ibb.th.rowHover : ibb.th.surface
+        border.width: 0.67; border.color: ibb.th.stroke
+        Text { id: ibbText; anchors.centerIn: parent; textFormat: Text.PlainText; text: ibb.label; font.family: ibb.th.font; font.pixelSize: 12; color: ibb.th.onFill(ibb, ibb.th.text) }
         HoverHandler { id: ibbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ibb.clicked() }
         Accessible.role: Accessible.Button
@@ -7674,22 +7915,24 @@ Item {
     }
     component LinkButton: Text {
         id: lb
+        readonly property Theme th: theme
         property string label
         property bool bold: false
         signal clicked()
         textFormat: Text.PlainText
         text: lb.label
-        font.family: theme.font; font.pixelSize: 14; font.weight: lb.bold ? Font.DemiBold : Font.Normal
+        font.family: lb.th.font; font.pixelSize: 14; font.weight: lb.bold ? Font.DemiBold : Font.Normal
         font.underline: lbHover.hovered
-        color: theme.brandLink
+        color: lb.th.brandLink
         HoverHandler { id: lbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: lb.clicked() }
         property bool tabStop: true
+        activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
         Accessible.focusable: true
         Keys.onReturnPressed: e => { if (KeyPress.acts(e)) lb.clicked() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e)) lb.clicked() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e)) lb.clicked() }
-        FocusRing {}
+        FocusRing { th: lb.th }
         Accessible.role: Accessible.Link
         Accessible.name: lb.label
     }
@@ -7697,27 +7940,29 @@ Item {
     // All day / Send personal invites (white with a grey ring).
     component SwitchBox: Rectangle {
         id: sw
+        readonly property Theme th: theme
         property bool on: false
         property bool outline: false
         property string accessible
         signal toggled()
         width: 40; height: 20; radius: 10
-        color: on ? theme.checkedFill : theme.surface
-        border.color: on ? "transparent" : theme.textSecondary
+        color: on ? sw.th.checkedFill : sw.th.surface
+        border.color: on ? "transparent" : sw.th.textSecondary
         Rectangle {
             x: sw.on ? sw.width - 17 : 3; anchors.verticalCenter: parent.verticalCenter
             width: 14; height: 14; radius: 7
-            color: sw.on ? theme.onFill(sw, "white") : theme.textSecondary
+            color: sw.on ? sw.th.onFill(sw, "white") : sw.th.textSecondary
             Behavior on x { NumberAnimation { duration: 100 } }
         }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: sw.toggled() }
         property bool tabStop: true
+        activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
         Accessible.focusable: true
         Keys.onReturnPressed: e => { if (KeyPress.acts(e)) sw.toggled() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e)) sw.toggled() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e)) sw.toggled() }
-        FocusRing { radius: 12 }
+        FocusRing { th: sw.th; radius: 12 }
         Accessible.role: Accessible.CheckBox
         Accessible.name: sw.accessible
         Accessible.checked: sw.on
@@ -7729,6 +7974,7 @@ Item {
     // under it, then a 30 wide ✕ (11 px).
     component FieldPersonChip: Item {
         id: fpc
+        readonly property Theme th: theme
         property string name
         property string mail
         property string status
@@ -7741,22 +7987,23 @@ Item {
             id: fpcPill
             x: 8; y: 5; height: 34; radius: 15
             width: 44 + Math.ceil(Math.max(fpcName.implicitWidth, fpcStatus.visible ? fpcStatus.implicitWidth : 0)) + 1 + (fpc.removable ? 30 : 11)
-            color: theme.surface
+            color: fpc.th.surface
             Avatar { x: 0; y: 0; size: 32; name: fpc.name }
-            Text { id: fpcName; x: 44; y: 1; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: fpc.name; font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
-            Text { id: fpcStatus; visible: !!fpc.status; x: 44; y: 15; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: fpc.status; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: fpc.statusColor }
+            Text { id: fpcName; x: 44; y: 1; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: fpc.name; font.family: fpc.th.font; font.pixelSize: 12; color: fpc.th.textStrong }
+            Text { id: fpcStatus; visible: !!fpc.status; x: 44; y: 15; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: fpc.status; font.family: fpc.th.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: fpc.statusColor }
             Item {
                 visible: fpc.removable
                 anchors.right: parent.right; width: 30; height: parent.height
-                FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 11; color: theme.text }
+                FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 11; color: fpc.th.text }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: fpc.remove(false) }
                 property bool tabStop: true
+                activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
                 Accessible.focusable: true
                 Keys.onReturnPressed: e => { if (KeyPress.acts(e)) fpc.remove(true) }
                 Keys.onEnterPressed: e => { if (KeyPress.acts(e)) fpc.remove(true) }
                 Keys.onSpacePressed: e => { if (KeyPress.acts(e)) fpc.remove(true) }
-                FocusRing {}
+                FocusRing { th: fpc.th }
                 Accessible.role: Accessible.Button
                 Accessible.name: fpc.status ? qsTr("Remove %1, availability %2").arg(fpc.name).arg(fpc.status) : qsTr("Remove %1").arg(fpc.name)
             }
@@ -7768,6 +8015,7 @@ Item {
     // availability (10/600), a dismiss.
     component PersonChip: Rectangle {
         id: pc
+        readonly property Theme th: theme
         property string name
         property string mail
         property string status
@@ -7777,7 +8025,7 @@ Item {
         signal remove(bool byKey)
         width: pcRow.implicitWidth + (removable ? 34 : 12); height: 42; radius: 4
         color: "transparent"
-        Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 36; radius: 18; color: theme.surface }
+        Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 36; radius: 18; color: pc.th.surface }
         Row {
             id: pcRow
             x: 2; anchors.verticalCenter: parent.verticalCenter
@@ -7785,23 +8033,24 @@ Item {
             Avatar { anchors.verticalCenter: parent.verticalCenter; size: 32; name: pc.name }
             Column {
                 anchors.verticalCenter: parent.verticalCenter
-                Text { textFormat: Text.PlainText; text: pc.name; font.family: theme.font; font.pixelSize: 12; color: theme.text }
-                Text { visible: !!pc.status; textFormat: Text.PlainText; text: pc.status; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: pc.statusColor }
+                Text { textFormat: Text.PlainText; text: pc.name; font.family: pc.th.font; font.pixelSize: 12; color: pc.th.text }
+                Text { visible: !!pc.status; textFormat: Text.PlainText; text: pc.status; font.family: pc.th.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: pc.statusColor }
             }
         }
         Item {
             visible: pc.removable
             anchors.right: parent.right; anchors.rightMargin: 6
             width: 20; height: parent.height
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 12; color: theme.textSecondary }
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 12; color: pc.th.textSecondary }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: pc.remove(false) }
             property bool tabStop: true
+            activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
             Accessible.focusable: true
             Keys.onReturnPressed: e => { if (KeyPress.acts(e)) pc.remove(true) }
             Keys.onEnterPressed: e => { if (KeyPress.acts(e)) pc.remove(true) }
             Keys.onSpacePressed: e => { if (KeyPress.acts(e)) pc.remove(true) }
-            FocusRing {}
+            FocusRing { th: pc.th }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Remove %1").arg(pc.name)
         }
@@ -7821,6 +8070,7 @@ Item {
         TextInput {
             id: tbInput
             property bool tabStop: true
+            activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
             Accessible.focusable: true
             // (Its list on Alt+Down, as a combobox's.)
             Keys.onDownPressed: e => { e.accepted = !!(e.modifiers & Qt.AltModifier); if (e.accepted) tb.openList(true) }
@@ -7844,21 +8094,23 @@ Item {
     }
     component FmtButton: Rectangle {
         id: fbt
+        readonly property Theme th: theme
         property string icon
         property string tip
         property bool enabledState: true
         signal clicked()
         width: 32; height: 32; radius: 4
-        color: fbtHover.hovered ? theme.rowHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: fbt.icon; size: 16; color: theme.onFill(fbt, fbt.enabledState ? theme.textStrong : theme.disabled) }
+        color: fbtHover.hovered ? fbt.th.rowHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: fbt.icon; size: 16; color: fbt.th.onFill(fbt, fbt.enabledState ? fbt.th.textStrong : fbt.th.disabled) }
         HoverHandler { id: fbtHover; enabled: fbt.enabledState; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: fbt.enabledState; onTapped: fbt.clicked() }
         property bool tabStop: fbt.enabledState
+        activeFocusOnTab: root.outlookPage && (fbt.enabledState || fbt.activeFocus)
         Accessible.focusable: fbt.enabledState
         Keys.onReturnPressed: e => { if (KeyPress.acts(e, fbt.enabledState)) fbt.clicked() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e, fbt.enabledState)) fbt.clicked() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e, fbt.enabledState)) fbt.clicked() }
-        FocusRing {}
+        FocusRing { th: fbt.th }
         ToolTip.visible: fbtHover.hovered
         ToolTip.text: fbt.tip
         ToolTip.delay: 600
@@ -7872,13 +8124,14 @@ Item {
     // A note box: #F5F5F5 (or outlined), a brand line under it.
     component NoteBox: Rectangle {
         id: nb
+        readonly property Theme th: theme
         property alias text: nbEdit.text
         property string placeholder
         property bool outlined: false
         radius: 4
-        color: outlined ? theme.surface : theme.inputFilled
-        border.color: outlined ? theme.stroke : "transparent"
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: theme.brand }
+        color: outlined ? nb.th.surface : nb.th.inputFilled
+        border.color: outlined ? nb.th.stroke : "transparent"
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: nb.th.brand }
         Flickable {
             anchors.fill: parent; anchors.margins: 12
             contentHeight: nbEdit.contentHeight
@@ -7887,7 +8140,7 @@ Item {
                 id: nbEdit
                 width: parent.width
                 wrapMode: TextEdit.Wrap
-                font.family: theme.font; font.pixelSize: 14; color: theme.text
+                font.family: nb.th.font; font.pixelSize: 14; color: nb.th.text
                 selectByMouse: true
                 // (By keyboard as by mouse, TASK-0857.01: a Tab stop that
                 // Tab and Shift+Tab leave, no tab character typed.)
@@ -7896,13 +8149,14 @@ Item {
                 Keys.onBacktabPressed: e => { const n = nbEdit.nextItemInFocusChain(false); if (n) n.forceActiveFocus(Qt.BacktabFocusReason); e.accepted = true }
                 Accessible.role: Accessible.EditableText
                 Accessible.name: nb.placeholder
-                Text { visible: !nbEdit.text; textFormat: Text.PlainText; text: nb.placeholder; color: theme.textSecondary; font: nbEdit.font }
+                Text { visible: !nbEdit.text; textFormat: Text.PlainText; text: nb.placeholder; color: nb.th.textSecondary; font: nbEdit.font }
             }
         }
     }
     // The Options pane's dropdowns: 244 x 32, white with a #D1D1D1 border.
     component PaneDropdown: Rectangle {
         id: pd
+        readonly property Theme th: theme
         /// Tab out of its menu: MenuPopup's tabOut.
         property var tabOut: null
         property string value
@@ -7911,18 +8165,19 @@ Item {
         property string accessible
         signal chosen(string value)
         width: 244; height: 32; radius: 4
-        color: theme.surface; border.color: theme.stroke
-        Text { id: pdText; x: 12; width: parent.width - 44; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: (pd.options.find(o => o[0] === pd.value) || [pd.value, pd.value])[1]; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 20; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.textSecondary }
+        color: pd.th.surface; border.color: pd.th.stroke
+        Text { id: pdText; x: 12; width: parent.width - 44; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: (pd.options.find(o => o[0] === pd.value) || [pd.value, pd.value])[1]; font.family: pd.th.font; font.pixelSize: 14; color: pd.th.text }
+        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 20; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: pd.th.textSecondary }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pdMenu.open() }
         property bool tabStop: true
+        activeFocusOnTab: root.outlookPage  // focus-stop: the page's kind, not a state
         Accessible.focusable: true
         Keys.onReturnPressed: e => { if (KeyPress.acts(e)) pdMenu.open() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e)) pdMenu.open() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e)) pdMenu.open() }
         Keys.onDownPressed: e => { e.accepted = !!(e.modifiers & Qt.AltModifier); if (e.accepted) pdMenu.open() }
-        FocusRing {}
+        FocusRing { th: pd.th }
         Accessible.role: Accessible.ComboBox
         Accessible.name: pd.accessible
         Accessible.description: pdText.text

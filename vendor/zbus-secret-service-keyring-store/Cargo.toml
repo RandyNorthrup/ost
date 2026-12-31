@@ -3,8 +3,10 @@
 # zbus-secret-service-keyring-store#39, from distronode-corporation/
 # zbus-secret-service-keyring-store at commit
 # 9c08ee2f6bd2a7730b34bc812d64df843965a4c8 (branch zbus-6), unchanged but
-# for this manifest (no examples, tests or dev-dependencies) and lib.rs's
-# test module. Remove it, and its [patch.crates-io] entry in the root
+# for this manifest (no examples, tests or dev-dependencies), lib.rs's test
+# module, and service.rs: it opens the Secret Service again after the message
+# bus or the keyring was restarted (TASK-1331; zruntime is what
+# secret-service's own blocking calls run on). Remove it, and its [patch.crates-io] entry in the root
 # Cargo.toml, once the store releases on zbus 6.
 [package]
 authors = ["Daniel Brotsky <dev@brotsky.com>"]
@@ -36,6 +38,7 @@ rt-tokio-crypto-openssl = ["crypto-openssl", "secret-service/rt-tokio"]
 keyring-core = "1"
 secret-service = "6"
 zbus = { version = "6", default-features = false }
+zruntime = { version = "0.2", features = ["helper"] }
 
 [lints.rust]
 unreachable_pub = "warn"

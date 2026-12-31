@@ -179,9 +179,17 @@ fn every_way_reads_the_list_through_the_one_reader() {
             .unwrap_or_else(|| panic!("no fn {name}"));
         let b = &src[at..];
         let b = &b[..b.find("\n    }\n").unwrap()];
+        // (An edit with the pictures its message keeps, TASK-1398; the
+        // check asks for either.)
+        let edit = name.starts_with("edit_");
         assert!(
-            b.contains("compose_pictures::read(&media_json.to_string())"),
+            edit || b.contains("compose_pictures::read(&media_json.to_string())"),
             "{name} reads its pictures itself"
+        );
+        assert_eq!(
+            b.contains("compose_pictures::read_for_edit(&media_json.to_string(), "),
+            edit || name == "send_refusal",
+            "{name}: only an edit takes a kept picture"
         );
     }
     // (Typed or turbofished, a whole list parsed at once.)

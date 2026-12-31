@@ -17,6 +17,11 @@
 #   changed while the fixtures ran;
 # - a camera: a PipeWire videotestsrc node with media.role=Camera, node.name
 #   ost-fixture-camera ($OST_FIXTURE_CAMERA_NODE);
+# - speakers and a microphone: SPA's null audio sinks and its test tone (nothing
+#   reaches a real device), node.names ost-fixture-speaker ($OST_FIXTURE_SPEAKER_NODE, the default
+#   speaker), ost-fixture-ringer ($OST_FIXTURE_RINGER_NODE, another speaker) and
+#   ost-fixture-mic ($OST_FIXTURE_MIC_NODE, the default microphone); what plays on a
+#   speaker can be recorded from its monitor (pw-record -P '{ stream.capture.sink=true }');
 # - the desktop portal's Camera interface on that bus (mock_portal.py): access
 #   granted, and a PipeWire remote to the server above; and its host app registry
 #   (org.freedesktop.host.portal.Registry), which takes OST's app ID once per
@@ -45,6 +50,7 @@ usage() { echo "usage: $0 start|stop <dir>" >&2; exit 2; }
 [ $# -eq 2 ] || usage
 cmd=$1 dir=$2
 CAMERA_NODE=ost-fixture-camera
+SPEAKER_NODE=ost-fixture-speaker RINGER_NODE=ost-fixture-ringer MIC_NODE=ost-fixture-mic
 
 # wait_for <seconds> <what> <command…>: retry the command until it succeeds.
 wait_for() {
@@ -121,10 +127,31 @@ CONF
     return 1
   fi
 
+  # Speakers: SPA's null audio sinks, what plays on them only heard on their monitors;
+  # a microphone: SPA's test tone. WirePlumber makes the configured ones the defaults.
+  audio_node() { # <node.name> <description> <media.class> <positions> <factory…>
+    pw-cli create-node adapter "{ $5 node.name=$1 node.description=\"$2\" media.class=$3 audio.position=[ $4 ] object.linger=true }" \
+      >>"$dir/audio.log" 2>&1
+    wait_for 10 "the fixture's $1" sh -c "pw-cli ls Node | grep -q 'node.name = \"$1\"'"
+  }
+  wait_for 10 "WirePlumber's default metadata" sh -c "pw-cli ls Metadata | grep -q 'metadata.name = \"default\"'"
+  audio_node "$SPEAKER_NODE" "OST fixture speaker" Audio/Sink "FL FR" factory.name=support.null-audio-sink
+  audio_node "$RINGER_NODE" "OST fixture ringer" Audio/Sink "FL FR" factory.name=support.null-audio-sink
+  # (a source WirePlumber takes for a default: SPA's test tone, a sine)
+  audio_node "$MIC_NODE" "OST fixture microphone" Audio/Source MONO \
+    "factory.name=audiotestsrc library.name=audiotestsrc/libspa-audiotestsrc"
+  pw-metadata -n default 0 default.configured.audio.sink "{\"name\":\"$SPEAKER_NODE\"}" Spa:String:JSON >>"$dir/audio.log" 2>&1
+  pw-metadata -n default 0 default.configured.audio.source "{\"name\":\"$MIC_NODE\"}" Spa:String:JSON >>"$dir/audio.log" 2>&1
+  wait_for 10 "the default speaker" sh -c "pw-metadata -n default 0 default.audio.sink | grep -q '\"$SPEAKER_NODE\"'"
+  wait_for 10 "the default microphone" sh -c "pw-metadata -n default 0 default.audio.source | grep -q '\"$MIC_NODE\"'"
+
   cat <<EOF
 export XDG_RUNTIME_DIR='$XDG_RUNTIME_DIR'
 export DBUS_SESSION_BUS_ADDRESS='$DBUS_SESSION_BUS_ADDRESS'
 export OST_FIXTURE_CAMERA_NODE='$CAMERA_NODE'
+export OST_FIXTURE_SPEAKER_NODE='$SPEAKER_NODE'
+export OST_FIXTURE_RINGER_NODE='$RINGER_NODE'
+export OST_FIXTURE_MIC_NODE='$MIC_NODE'
 EOF
 }
 

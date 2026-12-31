@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 // SPDX-License-Identifier: MIT
 
 import QtQuick
-import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' hover bar (message-actions-container, measured in the client): a
@@ -104,10 +103,10 @@ Item {
                     visible: quickHover.hovered; delay: 500
                     y: -height - 4; padding: 8
                     background: FluentSurface { depth: 16; radius: 4 }
-                    contentItem: Text { textFormat: Text.PlainText; text: quickBtn.refused ? bar.host.limitText : Backends.core.emoticonName(quickBtn.modelData); font.family: bar.th.font; font.pixelSize: bar.th.small; color: bar.th.text }
+                    contentItem: Text { textFormat: Text.PlainText; text: quickBtn.refused ? bar.host.limitText : EmojiNames.nameOf(quickBtn.modelData); font.family: bar.th.font; font.pixelSize: bar.th.small; color: bar.th.text }
                 }
                 Accessible.role: Accessible.Button
-                Accessible.name: Backends.core.emoticonName(quickBtn.modelData)
+                Accessible.name: EmojiNames.nameOf(quickBtn.modelData)
                 Accessible.checkable: true
                 Accessible.checked: !!quickBtn.mineAlready
             }

@@ -8,13 +8,14 @@
 //! with `--include-ignored`.
 
 use super::*;
-use crate::calling::global_shortcuts::{APP_ID, fixture_tests::Bus};
+use crate::calling::global_shortcuts::fixture_tests::Bus;
 
 /// The Flatpak reads its sign-in with the Secret portal's secret at every
 /// start, before anything else asks a portal. The screen share, the camera
-/// and the call keys, which ask on ashpd's one shared connection, still get
-/// their portal after it. In a child process: that connection is made once
-/// per process, and the session bus is the environment's.
+/// and the call keys, which ask on one shared connection
+/// (`calling::portal_bus`), still get their portal after it. In a child
+/// process: that connection is one per process, and the session bus is the
+/// environment's.
 #[tokio::test]
 #[cfg_attr(
     not(ost_coverage),
@@ -55,8 +56,8 @@ fn secret_then_other_portals_child() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let present = rt.block_on(async {
         let asked = async {
-            ashpd::register_host_app(ashpd::AppID::try_from(APP_ID).unwrap()).await?;
-            ashpd::desktop::camera::Camera::new()
+            let bus = crate::calling::portal_bus::connection().await?;
+            ashpd::desktop::camera::Camera::with_connection(bus)
                 .await?
                 .is_present()
                 .await

@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-25T13:50:00Z'
-updated_date: '2026-12-26T12:51:00Z'
+updated_date: '2026-12-28T06:30:00Z'
 labels:
   - security
   - accounts
@@ -54,4 +54,17 @@ Built so far (#1036): proven by tests: #1 (the_restart_is_once_per_process), #6 
 (The ticks and the note above were on main from c569bddfd and went with c2b196e25's edit; put back here, 2026-12-26.)
 
 Built so far (#1051): #4's roaming part: a roamed draft's request goes only with its own account's sign-in, asked after every wait, last before the request; a drafts list is read and taken in only while the window's account is signed in (backend_chat_roam_account_tests, four drills). With seal_drafts_for_sign_in for the files, the drafts of #4 are covered; #4 stays open until the unsent messages (the outbox) are read for the same rule. A draft that never roamed still goes only at its next change (its own task).
+
+Built for #2 (2026-12-27): every way out of OST, this restart included, ends at the event loop's return in main.rs, and one step there (desktop/src/call_teardown.rs) ends every call of the process: our devices first, then each leg's leave with its call's own account's token, at most 3 seconds. An invitation is never declined.
+Evidence: desktop/src/call_teardown_tests.rs. CI's whole test set on a branch of the fork: 6106 passed, 0 failed; six faults put in one at a time, each red only in the tests of its rule (the leave by the stored sign-in instead of the call's own, one held call left out, a way out without the step, the devices not first, no wait for a placement's cancel, a real decline). Rebased onto main bed765d0e, cloud run td1153a: the exit's, the restart's and the call slot's 53 tests passed, clippy clean.
+#2 stays open until a live check (a call quit, one still ringing, one shown with one held, SIGTERM, each seen from the other side) is read. The one booked for 2026-12-27, 18:20 UTC was cancelled; it gets a new slot.
+
+Codex on #1170 (2026-12-27), right: the pre-join's call (its preheat) was the one placement that didn't hold the exit's guard. An exit while it was still being placed sent its cancel and didn't wait for it. Now the guard is held from before the preheat is known to the call slot until its call is in the slot or its cancel is out; also by each task that leaves a preheated call (the pre-join closed and OST quit right after) and by Join now's task that takes it over, and each leave is counted before the slot is let go. Tests: call_teardown_tests.rs an_exit_waits_for_the_pre_joins_call_to_be_left (the exit's wait goes on until the leave's task is through) and the_pre_joins_call_holds_the_exits_guard (the source: where each guard is taken and let go).
+
+Codex on #1170 again (2026-12-27), right: a consult still being placed didn't hold the guard either. The same was true of every task that had taken a call out of the slot to leave it (Leave or End consult just before Quit, a call handed over, a meeting moved out of): the exit found the slot empty and went on, and the hang-up could be lost. A guard that each task has to remember was the wrong shape, so each call now counts itself: src/calling/open_calls.rs, a field in OutgoingCall, ActiveCall and KeptConversation, and a guard at the start of a placement, an answer, a conversation kept and Join with an ID. The count goes down when the call's object goes, which is once its leave is answered; the exit waits for zero, still 3 seconds at most. Also new: the exit withdraws a call being placed because ours was transferred, and waits for a decline clicked just before Quit.
+Tests: open_calls_tests.rs; in the engine a_call_counts_until_its_leave_is_answered and the placement's, the answer's, the kept conversation's and Join with an ID's own tests; in call_teardown_tests.rs an_exit_waits_for_a_call_a_task_is_leaving, the_moments_without_a_call_hold_the_exits_guard and an_exit_withdraws_a_consult_and_a_transfer_being_placed.
+
+Built so far (#1170): #2's code and tests. Every way out of OST, this restart included, ends every call of the process at the event loop's return, each with its own account's token, waits until no call counts itself any more, 3 seconds at most, and releases the devices first. After the review: the whole test set in a cloud container, 6585 ran and 0 failed, clippy clean, and the faults put in one at a time red exactly where written down before (cloud runs t1170b to t1170e; t1170d also caught that the rebase had put another block before the calls' end, corrected). Open: #2's live check (a call quit, one still ringing, one shown with one held, SIGTERM, each seen from the other side in Teams), planned for 2026-12-29. #3, #4, #5 and #7 as noted above.
+
+Rebased on main (2026-12-28), which has #1139 and closes the pre-join in a new way: that now takes its events for a left call's at once and starts the leave with its call, so the leave's task needs no guard of its own: the call counts itself until its leave is answered. an_exit_waits_for_the_pre_joins_call_to_be_left, which asked about that guard, is gone; an_exit_waits_for_a_preheated_call_whose_minute_is_over goes through the same leave, over the test server. The meeting OST answers (#1139) counts from its answer like every other.
 <!-- SECTION:NOTES:END -->

@@ -261,6 +261,8 @@ fn main() {
         "qml/AppIcon.qml",
         "qml/TabAboutDialog.qml",
         "qml/MeetingTabDialog.qml",
+        "qml/FocusRing.qml",
+        "qml/KeyStop.qml",
         "qml/TabConfigDialog.qml",
         "qml/TaskModuleDialog.qml",
         "qml/ShareToOutlookDialog.qml",
@@ -428,6 +430,8 @@ fn main() {
         "qml/SeeMoreLink.qml",
         "qml/UndoDeleteButton.qml",
         "qml/DeleteFailedNotice.qml",
+        "qml/MissedChannels.qml",
+        "qml/MissedChannelsButtons.qml",
         "qml/JumpButton.qml",
         "qml/ChannelCard.qml",
         "qml/ChatNotifyFlyout.qml",
@@ -519,7 +523,12 @@ fn main() {
         .collect();
     harness_modes.sort();
     harness_modes.push("qml/HarnessModes.qml".to_string());
-    let singletons = ["qml/IconCache.qml", "qml/Mri.qml", "qml/Presence.qml"];
+    let singletons = [
+        "qml/EmojiNames.qml",
+        "qml/IconCache.qml",
+        "qml/Mri.qml",
+        "qml/Presence.qml",
+    ];
     // A .qml or .js file is built in only when it is listed here. One in
     // qml/ that no list has stops the build (src/qml_list.rs, TASK-0938):
     // it would build fine and be missing at run time.
@@ -1187,8 +1196,14 @@ fn build_websso_plugin(cxx: Option<std::process::Command>) {
     ]);
     cmd.args(["-fvisibility-inlines-hidden", "-DQT_NO_DEBUG"]);
     // Qt's headers as system headers, the base folder and each module's.
+    // Not /usr/include itself, where Flatpak's KDE runtime has Qt's base
+    // folder: the compiler searches it anyway, and -isystem would move it
+    // ahead of libstdc++'s own, whose <cstdlib> then finds no <stdlib.h>
+    // after it.
     let mut include = |d: &std::path::Path| {
-        cmd.arg("-isystem").arg(d);
+        if d != std::path::Path::new("/usr/include") {
+            cmd.arg("-isystem").arg(d);
+        }
     };
     for dir in header_dirs.iter().filter(|d| d.join("QtCore").is_dir()) {
         include(dir.as_path());

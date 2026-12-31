@@ -85,7 +85,7 @@ Rectangle {
                 chatId: searchPreview.channel ? searchPreview.key : searchPreview.thread
                 threadRoot: searchPreview.rootId
                 threadChannel: searchPreview.channel ? searchPreview.thread : ""
-                isGroup: searchPreview.channel || searchPreview.thread.endsWith("@thread.v2")
+                isGroup: searchPreview.channel || Backends.chat.isGroupThread(searchPreview.thread)
                 teamId: searchPreview.place ? searchPreview.place.team.id : ""; teamName: searchPreview.place ? searchPreview.place.team.name : ""
                 myName: Backends.core.userName
                 messages: searchPreview.messages
@@ -108,7 +108,7 @@ Rectangle {
             name: searchPreview.channel ? (searchPreview.place ? searchPreview.place.team.name : "") : searchPreview.chatName
             square: searchPreview.channel; squareRadius: 4
             photoId: searchPreview.channel ? (searchPreview.place ? "team:" + searchPreview.place.team.id : "") : (String(searchPreview.thread).startsWith("48:") ? Backends.core.userMri : "")
-            group: !searchPreview.channel && searchPreview.thread.endsWith("@thread.v2")
+            group: !searchPreview.channel && Backends.chat.isGroupThread(searchPreview.thread)
         }
         Column {
             x: 64.7 - 0.67; anchors.verticalCenter: parent.verticalCenter

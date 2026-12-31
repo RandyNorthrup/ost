@@ -498,6 +498,37 @@ async fn back_from_a_room_muted_there_the_meeting_is_muted() {
     assert_audio_both_ways(&da, &db).await;
 }
 
+/// A recording that asks for our agreement in the main meeting while we talk
+/// in a breakout room: back from it, the window shows the room's open mic,
+/// and nothing of ours reaches the meeting unasked (TASK-1321). The app
+/// shuts the mic where the change is taken (`placed_consent`) and comes back
+/// with the window's mute, which only ever mutes (`shown_mute`).
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn back_from_a_room_the_meeting_whose_recording_asks_stays_shut() {
+    let _server = server();
+    let (mut c, da, db, _b) = joined_meeting(true).await;
+    assert_audio_both_ways(&da, &db).await;
+    c.set_held(true);
+    let consent = |asked: bool| {
+        json!({ "meetingDetails": { "recordingConsentDetails": {
+            "explicitRecordingConsentEnabled": true,
+            "consentActivelyRequired": asked,
+        } } })
+    };
+    assert!(c.apply_recording_consent(&consent(true)));
+    c.set_muted(true);
+    // The room's mic was open: no mute from the window.
+    c.shown_again(None, Some(true), true);
+    assert!(!c.is_held() && c.recording_consent_required());
+    assert!(c.is_muted(), "the way back opened the mic");
+    assert_mic_silent(&da, &db, "back from the room while the recording asks").await;
+    // Nothing asked any more, and unmuted by a click: heard again.
+    assert!(c.apply_recording_consent(&consent(false)));
+    c.set_muted(false);
+    assert_audio_both_ways(&da, &db).await;
+}
+
 /// Back from a breakout room (or a move that failed), the meeting takes the
 /// audio as the window shows it, the choice made last: without audio stays
 /// without, turned on in the room comes back with, and Don't use audio in
@@ -573,6 +604,60 @@ async fn a_held_meeting_brought_back_keeps_its_audio_as_it_was() {
             assert_no_audio_either_way(&da, &db, "the held meeting without audio").await;
         }
     }
+}
+
+/// A recording that asks for our agreement while we have the call on hold
+/// shuts its mic and turns its camera off there; the Resume brings neither
+/// back (TASK-1321). Agreed and unmuted, the mic is heard again.
+#[cfg(all(feature = "audio", feature = "video"))]
+#[tokio::test]
+async fn consent_asked_on_hold_leaves_the_mic_and_camera_shut_after_the_resume() {
+    use super::super::webrtc_audio::session_tests as media;
+    let server = server();
+    let resume = leg("resume");
+    server.on("POST", &leg("hold"), move |_| {
+        Reply::json(
+            200,
+            json!({ "holdResponse": { "links": { "resume": resume } } }),
+        )
+    });
+    let (da, db) = (media::give_devices(), media::give_devices());
+    let (la, lb) = (media::local(35, true).await, media::local(36, true).await);
+    let offer_sdp = la.offer_sdp_with_video();
+    let answer_sdp = lb.answer_sdp_with(&WebRtcOffer::parse(&offer_sdp).unwrap(), true);
+    let (a, _b) = media::call(la, lb, &offer_sdp, &answer_sdp).await;
+    let mut c = call();
+    c.media = Some(a);
+    // The camera is a still picture: no device is opened.
+    let still = super::super::camera::AVATAR_DEVICE.to_string();
+    c.set_camera(true, Some(still)).unwrap();
+    assert!(c.camera_on() && !c.is_muted());
+    assert!(media::hear_tone(&da.mic, &db.speaker).await > 1000.0);
+
+    c.hold(true).await.unwrap();
+    assert!(c.is_held() && c.camera_on() && !c.is_muted());
+    // The recording asks: the camera stops with it, and the app shuts the
+    // mic, as it does for the call shown.
+    let consent = |given: bool| {
+        json!({ "meetingDetails": { "recordingConsentDetails": {
+            "explicitRecordingConsentEnabled": true,
+            "consentActivelyRequired": !given,
+        } } })
+    };
+    assert!(c.apply_recording_consent(&consent(false)));
+    assert!(c.recording_consent_required());
+    c.set_muted(true);
+
+    c.hold(false).await.unwrap();
+    assert!(!c.is_held());
+    assert!(!c.camera_on(), "the resume turned the camera on again");
+    assert!(c.is_muted(), "the resume opened the mic");
+    assert_mic_silent(&da, &db, "resumed while the recording asks").await;
+
+    assert!(c.apply_recording_consent(&consent(true)));
+    c.set_muted(false);
+    assert!(media::hear_tone(&da.mic, &db.speaker).await > 1000.0);
+    assert!(!c.camera_on());
 }
 
 // --- Preheat, leave and hang up -------------------------------------------
@@ -660,6 +745,50 @@ async fn hanging_up_deletes_our_leg() {
     );
     assert!(server.requests_to(&leg("end")).is_empty());
     assert!(server.requests_to(&l("leave")).is_empty());
+}
+
+/// How many calls count as still to be ended while the server answers
+/// `method` requests to `prefix`, one entry a request (TASK-1153).
+fn open_while_answered(
+    server: &MockServer,
+    method: &str,
+    prefix: &str,
+) -> std::sync::Arc<std::sync::Mutex<Vec<usize>>> {
+    let seen: std::sync::Arc<std::sync::Mutex<Vec<usize>>> = Default::default();
+    let (open, into) = (crate::calling::open_calls::count(), seen.clone());
+    server.on(method, prefix, move |_| {
+        into.lock().unwrap().push(*open.borrow());
+        crate::test_support::Reply::json(200, json!({}))
+    });
+    seen
+}
+
+/// A call counts as one still to be ended until its leave is answered,
+/// whoever took it out to leave it: quitting waits for that (TASK-1153).
+#[tokio::test]
+async fn a_call_counts_until_its_leave_is_answered() {
+    let _here = crate::calling::open_calls::count_here();
+    let open = crate::calling::open_calls::count();
+    let server = server();
+    let hung_up = open_while_answered(&server, "DELETE", &leg("callLeg"));
+    let left = open_while_answered(&server, "POST", &l("leave"));
+    let kept_left = open_while_answered(&server, "POST", &l("leaveKept"));
+
+    let c = call();
+    assert_eq!(*open.borrow(), 1, "a placed call");
+    c.hang_up().await.unwrap();
+    assert_eq!(*hung_up.lock().unwrap(), [1]);
+    assert_eq!(*open.borrow(), 0, "hung up");
+
+    call().leave().await.unwrap();
+    assert_eq!(*left.lock().unwrap(), [1]);
+    assert_eq!(*open.borrow(), 0, "its conversation left");
+
+    let k = kept(Some(l("leaveKept")), CONV);
+    assert_eq!(*open.borrow(), 1, "a conversation kept without a call");
+    k.leave().await.unwrap();
+    assert_eq!(*kept_left.lock().unwrap(), [1]);
+    assert_eq!(*open.borrow(), 0, "left");
 }
 
 #[tokio::test]
@@ -2848,6 +2977,7 @@ async fn the_late_answer_watch_ends_after_its_time_or_its_events() {
 
 fn kept(leave_link: Option<String>, controller: &str) -> KeptConversation {
     KeptConversation {
+        _open: crate::calling::open_calls::OpenCall::begin(),
         join_url: "https://teams.microsoft.com/l/meetup-join/x".into(),
         link: MeetingLink::by_code_at("https://teams.microsoft.com/meet/", "123", "p"),
         controller: controller.into(),
@@ -3107,15 +3237,21 @@ async fn a_call_placed_before_the_push_channel_connects_goes_on_once_it_does() {
 }
 
 /// Leave while the call waits for the push channel withdraws it then, as
-/// a cancelled call (no error shown), with nothing sent.
+/// a cancelled call (no error shown), with nothing sent. Until then it
+/// counts as a call to be ended (TASK-1153).
 #[tokio::test]
 async fn leaving_a_call_waiting_for_the_push_channel_stops_it() {
+    let _here = crate::calling::open_calls::count_here();
+    let open = crate::calling::open_calls::count();
     let server = MockServer::start();
     with_conversation_service(&server);
     let (leave, cancel) = tokio::sync::oneshot::channel();
-    tokio::spawn(async move {
+    let placing = open.clone();
+    let while_placed = tokio::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let calls = *placing.borrow();
         let _ = leave.send(());
+        calls
     });
     // (None on this thread, whatever another test published meanwhile.)
     crate::trouter::test_endpoint::set(None);
@@ -3125,6 +3261,8 @@ async fn leaving_a_call_waiting_for_the_push_channel_stops_it() {
     assert!(started.elapsed() >= std::time::Duration::from_millis(100));
     assert!(started.elapsed() < crate::trouter::ENDPOINT_WAIT);
     assert!(server.requests_to("https://api.flightproxy").is_empty());
+    assert_eq!(while_placed.await.unwrap(), 1, "counted while it is placed");
+    assert_eq!(*open.borrow(), 0, "withdrawn");
 }
 
 /// A placed call from its request to its answer (one without media, so

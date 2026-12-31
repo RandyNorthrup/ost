@@ -25,6 +25,10 @@ struct Noted {
     kept: Arc<Mutex<u32>>,
     replies: Arc<Mutex<VecDeque<u16>>>,
     key: CallKey,
+    /// What there is to say, what this one says, and what was said when.
+    news: Arc<Mutex<u32>>,
+    says: u32,
+    said: Arc<Mutex<Vec<(u64, u32)>>>,
 }
 
 impl Noted {
@@ -38,6 +42,9 @@ impl Noted {
             kept: Default::default(),
             replies: Arc::new(Mutex::new(replies.iter().copied().collect())),
             key: CallKey::default(),
+            news: Default::default(),
+            says: 0,
+            said: Default::default(),
         }
     }
 
@@ -67,7 +74,9 @@ impl Kept for Noted {
     }
 
     async fn post(&self) -> Result<Value> {
-        lock(&self.sent).push((self.began.elapsed().as_secs(), self.url));
+        let now = self.began.elapsed().as_secs();
+        lock(&self.sent).push((now, self.url));
+        lock(&self.said).push((now, self.says));
         {
             let mut out = lock(&self.out);
             out.0 += 1;
@@ -88,7 +97,12 @@ impl Kept for Noted {
         !may_pass(status)
     }
 
-    fn kept_alive(&self) {
+    fn refreshed(self) -> Self {
+        let says = *lock(&self.news);
+        Self { says, ..self }
+    }
+
+    fn kept_alive(&self, _answer: &Value) {
         *lock(&self.kept) += 1;
     }
 }
@@ -189,6 +203,27 @@ async fn each_answer_starts_the_time_anew() {
     // (That one isn't the timer's.)
     secs(10).await;
     assert_eq!(*lock(&r.kept), 3);
+}
+
+/// What a keep-alive says is made up as it goes, not when the call got its
+/// link or the last one was answered.
+#[tokio::test(start_paused = true)]
+async fn a_keep_alive_says_what_there_is_to_say_as_it_goes() {
+    let r = Noted::new(&[503]);
+    let k = keeping(&r);
+    secs(50).await;
+    *lock(&r.news) = 1;
+    secs(60).await;
+    *lock(&r.news) = 2;
+    // Another request says its own.
+    k.keeper.send(&r).await.unwrap();
+    secs(40).await;
+    *lock(&r.news) = 0;
+    secs(100).await;
+    assert_eq!(*lock(&r.said), [(100, 1), (110, 0), (210, 0)]);
+    *lock(&r.news) = 3;
+    secs(61).await;
+    assert_eq!(lock(&r.said).last(), Some(&(310, 3)));
 }
 
 #[tokio::test(start_paused = true)]
@@ -564,6 +599,110 @@ async fn the_leg_takes_the_callbacks_at_a_new_address_once() {
     assert!(server.requests_to(&test_call::leg("callLeg3")).is_empty());
 }
 
+/// This thread's live push address, [`base`]'s; none again afterwards.
+struct Live;
+
+impl Live {
+    fn at(n: u32) -> Self {
+        let at = (format!("https://t/{n}/"), format!("ep-{n}"));
+        crate::trouter::test_endpoint::set(Some(at));
+        Self
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        crate::trouter::test_endpoint::set(None);
+    }
+}
+
+/// The bodies the leg at `url` was sent.
+fn sent_to(server: &MockServer, url: &str) -> Vec<Value> {
+    server.requests_to(url).iter().map(|r| r.json()).collect()
+}
+
+/// Both tries of a move failed: the next keep-alives name the callbacks at
+/// the new address until one is answered, and are empty again then.
+#[tokio::test]
+async fn a_leg_that_missed_a_new_address_is_told_with_its_keep_alive() {
+    let server = MockServer::start();
+    server.sign_in();
+    let url = test_call::leg("callLeg");
+    let replies = [503, 503, 503, 200, 200].map(|s| Reply::json(s, json!({})));
+    server.sequence("POST", &url, replies.into());
+    let leg = test_leg(&url, None);
+    let _live = Live::at(2);
+    let update = leg.update_for(&base(2)).expect("an update");
+    assert!(update.send().await.is_err() && update.send().await.is_err());
+    for _ in 0..3 {
+        beat(&leg.keeping.keeper).await;
+    }
+    let told = Given::placed(false).body(&base(2));
+    let empty = json!({ "callParticipantUpdate": {} });
+    let sent = sent_to(&server, &url);
+    assert_eq!(sent.len(), 5);
+    assert_eq!(sent[2..4], [told.clone(), told], "the leg isn't told");
+    assert_eq!(sent[4], empty, "it's told again");
+    assert!(!leg.behind(&base(2)));
+}
+
+/// The call moved to another leg before the old one took the new address:
+/// the new leg's keep-alive tells it, if nothing else did yet.
+#[tokio::test]
+async fn the_next_leg_is_told_what_the_last_one_missed() {
+    let server = MockServer::start();
+    server.sign_in();
+    let (old, new) = (test_call::leg("callLeg"), test_call::leg("callLeg2"));
+    server.json("POST", &old, 503, json!({}));
+    server.json("POST", &new, 200, json!({}));
+    let mut leg = test_leg(&old, None);
+    let _live = Live::at(2);
+    let update = leg.update_for(&base(2)).expect("an update");
+    assert!(update.send().await.is_err());
+    let http = crate::auth::token_hosts::http_client();
+    leg.at_link(&new, None, &http, &CallKey::for_tests("test-skype"));
+    beat(&leg.keeping.keeper).await;
+    let told = Given::placed(false).body(&base(2));
+    assert_eq!(sent_to(&server, &new), [told]);
+    assert!(!leg.behind(&base(2)), "asked once more for nothing");
+}
+
+/// The address the leg missed is OST's no more, or there's none: the
+/// keep-alive doesn't name it. Nor does anything go once the call ended.
+#[tokio::test]
+async fn a_missed_address_that_changed_again_is_never_named() {
+    let server = MockServer::start();
+    server.sign_in();
+    let url = test_call::leg("callLeg");
+    server.json("POST", &url, 503, json!({}));
+    let leg = test_leg(&url, None);
+    let live = Live::at(2);
+    let update = leg.update_for(&base(2)).expect("an update");
+    assert!(update.send().await.is_err());
+    let empty = json!({ "callParticipantUpdate": {} });
+    let last = || sent_to(&server, &url).pop().unwrap();
+    drop(live);
+    beat(&leg.keeping.keeper).await;
+    assert_eq!(last(), empty, "with no push channel");
+    // Another session, or this one's endpoint id changed.
+    for (surl, epid) in [("https://t/3/", "ep-3"), ("https://t/2/", "ep-3")] {
+        let at = (surl.to_string(), epid.to_string());
+        crate::trouter::test_endpoint::set(Some(at));
+        beat(&leg.keeping.keeper).await;
+        assert_eq!(last(), empty, "OST isn't there any more ({surl} {epid})");
+    }
+    assert!(leg.behind(&base(3)));
+    // Back there: it's still owed.
+    let _live = Live::at(2);
+    beat(&leg.keeping.keeper).await;
+    assert_eq!(last(), Given::placed(false).body(&base(2)));
+    let sent = server.requests_to(&url).len();
+    assert_eq!(sent, 5);
+    leg.end();
+    beat(&leg.keeping.keeper).await;
+    assert_eq!(server.requests_to(&url).len(), sent, "after the call's end");
+}
+
 #[tokio::test]
 async fn a_leg_that_comes_later_is_told_then() {
     let _server = MockServer::start();
@@ -645,27 +784,45 @@ async fn the_conversations_keep_alive_is_the_whole_request() {
     server.sequence(
         "POST",
         &link,
-        vec![Reply::json(503, json!({})), Reply::json(200, json!({}))],
+        vec![
+            Reply::json(503, json!({})),
+            Reply::json(200, json!({ "roster": { "sequence": 1326 } })),
+            Reply::json(200, json!({ "roster": { "sequence": 1326 } })),
+        ],
     );
+    // (The process's: other tests' calls may be told of there too.)
+    let mut made_good = made_good();
+    let mut told = || {
+        std::iter::from_fn(|| made_good.try_recv().ok())
+            .filter(|m| m.answer["roster"]["sequence"] == 1326)
+            .map(|m| m.tag)
+            .collect::<Vec<_>>()
+    };
     let mut c = test_call::call();
     let session = "https://pub-ent-usea-02-t.trouter.teams.microsoft.com/v4/f/def/";
     let moved = c.links_update_for(session, "ep-2").expect("an update");
     // The move failed; the keep-alive takes the callbacks there.
     assert!(moved.send().await.is_err());
     assert_eq!(c.relinks(), 0);
+    assert!(told().is_empty(), "a move that failed");
     let keeper = moved.keeper.upgrade().expect("the call's");
     beat(&keeper).await;
+    assert_eq!(told(), [c.call_tag()], "nobody hears that it was made good");
     let sent = server.requests_to(&link);
     assert_eq!(sent.len(), 2);
     assert_eq!(sent[1].json(), *moved.body());
     assert!(sent[1].json()["links"]["conversationEnd"].is_string());
     assert_eq!(c.relinks(), 1);
+    // The next one is no news.
+    beat(&keeper).await;
+    assert_eq!(server.requests_to(&link).len(), 3);
+    assert!(told().is_empty(), "made good twice");
     // Refused for good: the link is dropped, and nothing goes there again.
     server.json("POST", &link, 404, json!({}));
     beat(&keeper).await;
     beat(&keeper).await;
     assert!(c.links_update_here().unwrap().send().await.is_err());
-    assert_eq!(server.requests_to(&link).len(), 3);
+    assert_eq!(server.requests_to(&link).len(), 4);
     // Hanging up ends it (this call's leg answers).
     drop(keeper);
     server.json("DELETE", &test_call::leg("callLeg"), 200, json!({}));
@@ -674,5 +831,5 @@ async fn the_conversations_keep_alive_is_the_whole_request() {
     let leg = c.leg_update_for(session, "ep-2").unwrap();
     c.hang_up().await.unwrap();
     assert!(update.send().await.is_err() && leg.send().await.is_err());
-    assert_eq!(server.requests_to(&link).len(), 3);
+    assert_eq!(server.requests_to(&link).len(), 4);
 }

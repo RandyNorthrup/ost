@@ -162,8 +162,8 @@ Popup {
                         Avatar { x: 16; anchors.verticalCenter: parent.verticalCenter; size: 32; name: shareRow.modelData.name || shareRow.modelData.displayName || "" }
                         Column {
                             x: 64; anchors.verticalCenter: parent.verticalCenter
-                            Text { textFormat: Text.PlainText; text: shareRow.modelData.name || shareRow.modelData.displayName || ""; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
-                            Text { textFormat: Text.PlainText; text: shareRow.modelData.email || ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+                            Text { textFormat: Text.PlainText; text: shareRow.modelData.name || shareRow.modelData.displayName || ""; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(shareRow, root.th.text) }
+                            Text { textFormat: Text.PlainText; text: shareRow.modelData.email || ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(shareRow, root.th.textSecondary) }
                         }
                         HoverHandler { id: sh; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.pick(shareRow.modelData) }
@@ -189,7 +189,7 @@ Popup {
                     readonly property bool on: root.picked.length > 0 && !root.busy
                     x: 470.3; y: 206.3; width: 97; height: 31.3; radius: 4
                     color: on ? (gh.hovered ? root.th.brandHover : root.th.brand) : root.th.pick("#F0F0F0", "#333333", "#000000")
-                    Text { anchors.centerIn: parent; text: qsTr("Give access"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: parent.on ? "#FFFFFF" : root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
+                    Text { anchors.centerIn: parent; text: qsTr("Give access"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(give, give.on ? "#FFFFFF" : root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
                     HoverHandler { id: gh; enabled: parent.on; cursorShape: Qt.PointingHandCursor }
                     function share() {
                         root.busy = true; root.error = ""

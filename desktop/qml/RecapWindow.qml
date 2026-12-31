@@ -9,6 +9,7 @@ import com.ost.desktop
 import "focus_within.mjs" as FocusWithin
 import "key_press.mjs" as KeyPress
 import "roving.mjs" as Roving
+import "pill_fit.mjs" as PillFit
 
 // Teams' intelligent recap of a meeting, which its recap card opens in a
 // window of its own (measured on winpc 2026-11-20 from "Event group: OST
@@ -27,7 +28,8 @@ import "roving.mjs" as Roving
 // - at the right (495.7 wide): "Shared files" (a white card, radius 8:
 //   "Shared files" 14/20 600, its files as 226 x 32 chips) and a card
 //   with the pills Notes, AI summary, Custom summary (New), Transcript /
-//   Mentions and "+1" for the other, and the chosen one's page.
+//   Mentions and "+1" for the other (in English: as many as fit, the
+//   others under "+N"), and the chosen one's page.
 // The transcript chip opens it on Transcript, the thumbnail and View recap
 // on AI summary (Teams' defaultRightTab).
 // By keyboard (TASK-0857), in the order it reads: Meeting Recaps; the band,
@@ -501,11 +503,12 @@ Window {
                 visible: win.hasAttendance
                 // Teams' two-column file grid (226.2 in the 495.7 column,
                 // 609 across a transcript-only recap's full width).
+                id: attendanceItem
                 x: 15.7; y: 42.7; width: (files.width - 43.3) / 2; height: 32; radius: 4
                 color: attHover.hovered ? win.th.rowHover : win.th.surface
                 border.color: win.th.pick("#F0F0F0", "#333333", "#FFFFFF"); border.width: 0.67
-                FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: "people-list-20"; size: 20; color: win.th.brand }
-                Text { x: 44.6; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Attendance"); font.family: win.th.font; font.pixelSize: 12; color: win.th.text }
+                FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: "people-list-20"; size: 20; color: win.th.onFill(attendanceItem, win.th.brand) }
+                Text { x: 44.6; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Attendance"); font.family: win.th.font; font.pixelSize: 12; color: win.th.onFill(attendanceItem, win.th.text) }
                 HoverHandler { id: attHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: win.openAttendance() }
                 activeFocusOnTab: true
@@ -523,22 +526,24 @@ Window {
             x: files.x; y: files.y + files.height + 8; width: files.width; height: parent.height - y - 14
             radius: 8; color: win.th.surface; clip: true
             border.color: win.th.pick(Qt.rgba(0, 0, 0, 0.05), "#333333", "#FFFFFF"); border.width: 0.67
-            // Teams shows four pills and puts the fifth under "+1"
-            // (Transcript or Mentions, whichever isn't chosen).
+            // As many pills as fit, the rest under "+N" (pill_fit.mjs); in
+            // English that is "+1", with Transcript or Mentions in it.
             // (Custom summary asks Copilot: not offered while the
             // organization's policy turns Copilot off.)
             readonly property bool copilotAllowed: { try { return JSON.parse(Backends.settings.managedPolicyJson()).copilot !== false } catch (e) { return true } }
             readonly property var all: [
                 { k: "Notes", t: qsTr("Notes") }, { k: "AINotes", t: qsTr("AI summary") }, { k: "CustomSummary", t: qsTr("Custom summary"), isNew: true },
-                { k: "Transcript", t: qsTr("Transcript") }, { k: "Mentions", t: qsTr("Mentions") }].filter(p => p.k !== "CustomSummary" || copilotAllowed)
-            // Teams: Transcript fourth when opened on it (the transcript
-            // chip), otherwise Mentions; the other under "+1".
-            property string fourth: win.startTab === "transcript" ? "Transcript" : "Mentions"
-            Connections { target: win; function onRightPillChanged() { if (win.rightPill === "Transcript" || win.rightPill === "Mentions") right.fourth = win.rightPill } }
-            // (Full width, without the recording card, all five fit.)
-            // (Teams then puts Mentions before Transcript.)
-            readonly property var shown: win.recording ? all.filter(p => p.k !== (fourth === "Transcript" ? "Mentions" : "Transcript")) : [all[0], all[1], all[2], all[4], all[3]]
-            readonly property var hidden: all.filter(p => shown.indexOf(p) < 0)
+                { k: "Mentions", t: qsTr("Mentions") }, { k: "Transcript", t: qsTr("Transcript") }].filter(p => p.k !== "CustomSummary" || copilotAllowed)
+            /// The indexes in `all` of the pills that show.
+            readonly property var shown: {
+                const w = []
+                for (let i = 0; i < rightRep.count; i++) w.push(rightRep.itemAt(i)?.width ?? 0)
+                return PillFit.shown(w, all.findIndex(p => p.k === win.rightPill), width - 12 - 3, 8, moreText.implicitWidth + 4 + 12 + 21.4)
+            }
+            readonly property var hidden: all.filter((p, i) => shown.indexOf(i) < 0)
+            // ("+N" as wide as with the most it can count: its own width
+            // would change with what it decides.)
+            Text { id: moreText; visible: false; textFormat: Text.PlainText; text: qsTr("+%1").arg(right.all.length); font.family: win.th.font; font.pixelSize: 13 }
             Group {
                 id: rightPills
                 y: 12.7; width: parent.width; height: 31.3
@@ -548,12 +553,14 @@ Window {
                     Repeater {
                         id: rightRep
                         // (By number: with the array as its model every pill, the
-                        // keyboard's too, would be made anew when one of them
-                        // changes places with the hidden one.)
-                        model: right.shown.length
+                        // keyboard's too, would be made anew when the array is.)
+                        model: right.all.length
                         Pill {
                             required property int index
-                            readonly property var page: right.shown[index] || ({})
+                            readonly property var page: right.all[index] || ({})
+                            visible: right.shown.indexOf(index) >= 0
+                            // (Hidden with the keyboard on it: on to the chosen one, once that is marked.)
+                            onVisibleChanged: if (!visible && activeFocus) Qt.callLater(rightPills.toSelected)
                             group: rightPills
                             label: page.t || ""; isNew: !!page.isNew; chosen: win.rightPill === page.k
                             onClicked: win.rightPill = page.k
@@ -565,6 +572,7 @@ Window {
                     visible: right.hidden.length > 0
                     anchors { right: parent.right; rightMargin: 3 }
                     label: qsTr("+%1").arg(right.hidden.length); chevron: true
+                    Accessible.name: qsTr("show %n more items", "", right.hidden.length)
                     menu: overflow
                     onClicked: overflow.popup(this, 0, height + 4)
                 }
@@ -1282,6 +1290,7 @@ Window {
         property Item current: null
         property Item selected: null
         property int lastIndex: -1
+        function toSelected() { if (selected) selected.forceActiveFocus(Qt.OtherFocusReason) }
         activeFocusOnTab: true
         onActiveFocusChanged: if (activeFocus) Roving.entered(group)
         // keyboard-group: the arrows go through the items, Enter and Space press one
@@ -1358,14 +1367,15 @@ Window {
         Row {
             id: pillRow
             anchors.centerIn: parent; spacing: 4
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pill.label; font.family: win.th.font; font.pixelSize: 13; font.weight: pill.chosen ? Font.DemiBold : Font.Normal; color: pill.chosen ? win.th.pick("#4F52B2", "#A6A7DC", "#FFFF00") : win.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pill.label; font.family: win.th.font; font.pixelSize: 13; font.weight: pill.chosen ? Font.DemiBold : Font.Normal; color: win.th.onFill(pill, pill.chosen ? win.th.pick("#4F52B2", "#A6A7DC", "#FFFF00") : win.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
             Rectangle {
+                id: newBadge
                 visible: pill.isNew
                 anchors.verticalCenter: parent.verticalCenter
-                width: 32.6; height: 20; radius: 10; color: win.th.pick("#5B5FC7", "#7F85F5", "#FFFF00")
-                Text { anchors.centerIn: parent; text: qsTr("New"); font.family: win.th.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: "#FFFFFF" }
+                width: Math.max(32.6, newText.implicitWidth + 12.6); height: 20; radius: 10; color: win.th.onFill(pill, win.th.pick("#5B5FC7", "#7F85F5", "#FFFF00"))
+                Text { id: newText; anchors.centerIn: parent; text: qsTr("New"); font.family: win.th.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: win.th.onFill(newBadge, "#FFFFFF") }
             }
-            FluentIcon { visible: pill.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: win.th.textSecondary }
+            FluentIcon { visible: pill.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: win.th.onFill(pill, win.th.textSecondary) }
         }
         HoverHandler { id: ph; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pill.clicked() }
@@ -1411,7 +1421,7 @@ Window {
     function bandForTest() {
         const out = []
         for (const b of [audioButton]) if (b.visible) { const p = b.mapToItem(win.contentItem, 0, 0); out.push({ label: b.label, x: p.x, y: p.y, w: b.width, h: b.height }) }
-        return JSON.stringify({ band: out, recording: win.recording, pills: right.shown.map(p => p.k), hidden: right.hidden.map(p => p.k), clipchamp: !!(win.extras && win.extras.clipchamp), files: { x: files.x, w: files.width } })
+        return JSON.stringify({ band: out, recording: win.recording, pills: right.shown.map(i => right.all[i].k), hidden: right.hidden.map(p => p.k), clipchamp: !!(win.extras && win.extras.clipchamp), files: { x: files.x, w: files.width } })
     }
     function stateForTest() { return JSON.stringify({ loading: win.loading, pill: win.rightPill, attendance: win.hasAttendance, player: !!(win.data_ && win.data_.player), recording: win.recording, audio: !!(win.data_ && win.data_.audioRecap), transcript: win.data_ ? (win.data_.transcript || []).length : -1, thread: win.recap.thread_id || "", link: win.data_ ? win.data_.link : "" }) }
     function shareDialogForTest() { return shareDialog }

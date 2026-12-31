@@ -29,11 +29,13 @@ job names it so it doesn't rely on that). The script:
 - finds every `tst_*.qml` in the repository (`target/`, `vendor/`, `.git`
   and `node_modules` aside), so a test anywhere runs without being listed;
 - writes `desktop/qml/qmldir` (git ignores it), the one qmllint uses, so that
-  `Mri`, `Presence` and `IconCache` are singletons in the tests as they are in
-  the app;
+  `EmojiNames`, `IconCache`, `Mri` and `Presence` are singletons in the tests
+  as they are in the app;
 - runs each file on its own, offscreen (`QT_QPA_PLATFORM=offscreen`) with
   Qt Quick's software renderer (`QT_QUICK_BACKEND=software`: runners have
-  no display or GPU) and no QML disk cache, with a two-minute limit;
+  no display or GPU), with a two-minute limit;
+- keeps the run's QML disk cache and the tests' temporary folder (`TMPDIR`)
+  in one folder that it removes at the end;
 - fails when a test fails, when a file doesn't load, when a file runs no
   test function (no `test_` functions, or a `when:` that never comes true),
   when a test skips (in CI a skip is a test that never runs), and when no
@@ -52,6 +54,9 @@ the slowest one, so it adds nothing to CI's wall time.
   signal handlers), and drive it with `keyClick`, `mouseClick` and the
   other [TestCase](https://doc.qt.io/qt-6/qml-qttest-testcase.html)
   functions rather than calling its internals.
+- QML can't remove a file: a test that writes one writes it into
+  `StandardPaths.writableLocation(StandardPaths.TempLocation)`
+  (`import QtCore`), which is the folder above, never into `/tmp`.
 - What the component reads from the window around it (`theme`, `backend`)
   must be given in the test file. For the theme, make the app's own
   (`Ost.Theme { id: theme }`). For a Rust backend, `import com.ost.desktop`

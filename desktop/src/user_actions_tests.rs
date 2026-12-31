@@ -956,10 +956,15 @@ fn a_persons_actions_wait_out_a_hold() {
         for (at, _) in chat.match_indices(call) {
             seen += 1;
             let before = tail(&chat[..at], 4000);
-            let run = before
-                .rfind("crate::user_actions::run")
-                .or_else(|| before.rfind("self.message_action"))
-                .or_else(|| before.rfind("this.message_action"));
+            // (The nearest of the three: another action's may stand before it.)
+            let run = [
+                "crate::user_actions::run",
+                "self.message_action",
+                "this.message_action",
+            ]
+            .into_iter()
+            .filter_map(|r| before.rfind(r))
+            .max();
             let spawn = before.rfind("runtime().spawn(");
             assert!(
                 run.is_some_and(|r| spawn.is_none_or(|s| r > s)),

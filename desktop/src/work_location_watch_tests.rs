@@ -48,8 +48,8 @@ impl Watcher for Fake {
         self.connected = s.nm_up;
     }
 
-    async fn network(&mut self) -> Network {
-        self.seen.lock().unwrap().network.clone()
+    async fn network(&mut self) -> Option<Network> {
+        Some(self.seen.lock().unwrap().network.clone())
     }
 
     async fn changed(&mut self) -> Option<()> {

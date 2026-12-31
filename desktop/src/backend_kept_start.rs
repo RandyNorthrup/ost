@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
-//! What a start shows before anything is read: the chat list (TASK-0491)
-//! and the Activity feed with its badge (TASK-0909), as last shown, kept in
+//! What a start shows before anything is read: the chat list (TASK-0491),
+//! the Activity feed with its badge and the Quick views' counts (TASK-0909),
+//! as last shown, kept in
 //! one owner-only file (`chat-list.json` in the profile's config folder)
 //! that names its account. Another account's file isn't shown, and a
 //! sign-out removes it (`clear_stored_sign_in`).
@@ -14,6 +15,8 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 
 use serde_json::{Value, json};
+
+use super::api::quick_views::{QuickItem, ReadOf, StreamRow};
 
 /// A feed item's fields no view shows (the banner's own texts, the raw
 /// template and context): not kept. What is kept is what Activity and
@@ -124,6 +127,117 @@ pub(super) fn feed_of(body: &Value) -> Option<(String, u64)> {
     Some((serde_json::to_string(items).ok()?, seen))
 }
 
+/// The Quick views' counts as last shown, as the file keeps them: how many
+/// saved messages, with the row the chat list had for them; followed threads
+/// and the unread ones; unread mentions; reminders due. None: never read.
+/// Numbers alone, nothing of what they count.
+#[derive(Debug, Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub(super) struct Counts {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    saved: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    saved_row: Option<StreamRow>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    followed: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    followed_unread: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mentions_unread: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reminders_due: Option<u16>,
+}
+
+fn count(n: usize) -> u16 {
+    u16::try_from(n).unwrap_or(u16::MAX)
+}
+
+/// The kept counts; none in an earlier build's file.
+fn counts_of(body: &Value) -> Option<Counts> {
+    serde_json::from_value(body.get("quick")?.clone()).ok()
+}
+
+/// A followed thread or a mention, for counting: its channel, if it's in
+/// one, and whether it's unread.
+#[derive(Debug, Clone, PartialEq)]
+struct Place {
+    channel: Option<String>,
+    unread: bool,
+}
+
+fn places<'a>(items: impl IntoIterator<Item = &'a QuickItem>) -> Vec<Place> {
+    items
+        .into_iter()
+        .map(|i| Place {
+            channel: i.channel.then(|| i.thread_id.clone()),
+            unread: i.unread,
+        })
+        .collect()
+}
+
+/// The ones the list counts, and how many of them are unread: one in a
+/// channel only when `teams` (teamsJson) has the channel, or has no team
+/// (ChatList's countFollowed, MentionsView's known). None while the teams
+/// aren't read ("") and one is in a channel.
+fn counted(places: &[Place], teams: &str) -> Option<(u16, u16)> {
+    if teams.is_empty() && places.iter().any(|p| p.channel.is_some()) {
+        return None;
+    }
+    let teams: Vec<Value> = serde_json::from_str(teams).unwrap_or_default();
+    let known: HashSet<&str> = teams
+        .iter()
+        .flat_map(|t| t["channels"].as_array().into_iter().flatten())
+        .filter_map(|c| c["id"].as_str())
+        .collect();
+    let shown = places.iter().filter(|p| {
+        let channel = p.channel.as_deref();
+        teams.is_empty() || channel.is_none_or(|c| known.contains(c))
+    });
+    let (all, unread) = shown.fold((0, 0), |(n, u), p| (n + 1, u + usize::from(p.unread)));
+    Some((count(all), count(unread)))
+}
+
+/// The Quick views' counts of one account, and the reads they come from.
+#[derive(Default)]
+struct Quick {
+    /// The account's MRI, lower case.
+    me: String,
+    counts: Counts,
+    /// The read `counts.saved` comes from.
+    saved: Option<ReadOf>,
+    /// Read, and counted at each write (the teams come in after them).
+    followed: Option<Vec<Place>>,
+    mentions: Option<Vec<Place>>,
+}
+
+impl Quick {
+    /// The last run's, from the file.
+    fn kept(me: &str, counts: Counts) -> Self {
+        Self {
+            me: me.to_ascii_lowercase(),
+            saved: Some(ReadOf::kept(SAVED, counts.saved_row.clone())),
+            counts,
+            ..Self::default()
+        }
+    }
+
+    /// What to write, with the teams as they are now: a count that can't be
+    /// told yet stays the one before.
+    fn counts_now(&mut self, teams: &str) -> Counts {
+        if let Some((n, unread)) = self.followed.as_ref().and_then(|p| counted(p, teams)) {
+            self.counts.followed = Some(n);
+            self.counts.followed_unread = Some(unread);
+        }
+        if let Some((_, unread)) = self.mentions.as_ref().and_then(|p| counted(p, teams)) {
+            self.counts.mentions_unread = Some(unread);
+        }
+        self.counts.saved_row = self.saved.as_ref().and_then(|r| r.row().cloned());
+        self.counts.clone()
+    }
+}
+
+const SAVED: &str = "48:saved";
+
 /// Write `body` at `path`, owner-only.
 pub(super) fn write(path: &std::path::Path, body: &Value) {
     if let Err(e) = teams_cli::private_fs::write_private(path, body.to_string().as_bytes()) {
@@ -182,6 +296,9 @@ pub(super) struct Kept {
     /// after a read (none: not told). It is never kept nor read for
     /// another, see [`Kept::drop_feed_not_of`].
     feed_account: Option<String>,
+    /// The Quick views' counts, by their account alone: a renewed sign-in
+    /// (a new session) of the same account reads none of them again.
+    quick: Option<Quick>,
     /// When the last write was taken (seconds).
     at: Option<u64>,
     /// The session a write is waiting for.
@@ -197,6 +314,7 @@ impl Kept {
             chats: None,
             feed: None,
             feed_account: None,
+            quick: None,
             at: None,
             queued: None,
         }
@@ -361,6 +479,12 @@ impl Kept {
             self.feed = Some((session, f.clone()));
             self.feed_account = body["me"].as_str().map(str::to_ascii_lowercase);
         }
+        // (Nor over counts this run read for the account.)
+        if let Some(me) = body["me"].as_str()
+            && self.quick_of(me).is_none()
+        {
+            self.quick = counts_of(body).map(|c| Quick::kept(me, c));
+        }
         Some((chats, feed))
     }
 
@@ -401,8 +525,52 @@ impl Kept {
         Some((chats, feed))
     }
 
+    /// The counts of account `me`.
+    fn quick_of(&mut self, me: &str) -> Option<&mut Quick> {
+        self.quick
+            .as_mut()
+            .filter(|q| q.me.eq_ignore_ascii_case(me))
+    }
+
+    /// A count read for account `me` (`change`). One read in a sign-in that
+    /// has ended (`lands` false) changes only its own account's counts, and
+    /// never takes the place of the next account's.
+    fn keep_quick(
+        &mut self,
+        session: u64,
+        me: &str,
+        lands: bool,
+        now: u64,
+        change: impl FnOnce(&mut Quick),
+    ) -> Option<u64> {
+        if self.quick_of(me).is_none() {
+            if !lands {
+                return None;
+            }
+            self.quick = Some(Quick {
+                me: me.to_ascii_lowercase(),
+                ..Quick::default()
+            });
+        }
+        change(self.quick_of(me)?);
+        self.schedule(session, now)
+    }
+
+    /// The counts a load of `me`'s starts with: the file's, or this run's
+    /// own when it has read them.
+    fn counts_to_show(&mut self, me: &str) -> Option<Counts> {
+        self.quick_of(me).map(|q| q.counts_now(""))
+    }
+
+    /// The saved messages' count of `me` and the read it comes from.
+    fn saved_of(&mut self, me: &str) -> Option<(u16, ReadOf)> {
+        let q = self.quick_of(me)?;
+        Some((q.counts.saved?, q.saved.clone()?))
+    }
+
     /// A sign-out: nothing this run would keep is written after it.
     pub(super) fn forget(&mut self) {
+        self.quick = None;
         self.chats = None;
         self.feed = None;
         self.feed_account = None;
@@ -533,8 +701,117 @@ pub(super) fn remove_item(id: &str) {
 }
 
 /// The start: the kept list and feed to show (see [`Kept::start_from`]).
+/// The Quick views' counts, which go with them, are told to the views here.
 pub(super) fn start_from(body: &Value) -> Option<(String, Option<(String, u64)>)> {
-    kept().start_from(session(), body)
+    let (shown, counts) = {
+        let mut k = kept();
+        let shown = k.start_from(session(), body)?;
+        (shown, k.counts_to_show(body["me"].as_str()?))
+    };
+    if let Some(counts) = counts {
+        // (The session makes the same counts, told again to the same account
+        // signed in again, another answer: the views hear changes alone.)
+        let told = json!({ "op": KEPT_COUNTS, "channel": "", "ok": true, "data": counts,
+            "session": session() });
+        super::CHAT.with(|c| {
+            // identity_mask: numbers alone
+            c.set_channel_action_result(super::QString::from(told.to_string().as_str()));
+        });
+    }
+    Some(shown)
+}
+
+/// The answer (channelActionResult) that tells the Quick views' counts as
+/// kept. A name of its own: the Saved view takes "quick-saved" for its items.
+const KEPT_COUNTS: &str = "quick-kept";
+
+/// The argument of "quick-saved" that asks for the count alone: read only
+/// when the kept one doesn't stand.
+const UNLESS_UNCHANGED: &str = "unless-unchanged";
+
+/// The name a channel action's answer goes by: `op`, but for a kept count
+/// ([`saved_answer`]).
+pub(super) fn answer_name<'a>(op: &'a str, result: &anyhow::Result<Value>) -> &'a str {
+    match result {
+        Ok(Value::Object(_)) if op == "quick-saved" => KEPT_COUNTS,
+        _ => op,
+    }
+}
+
+/// "quick-saved": the saved messages, or, asked for the count alone
+/// ([`UNLESS_UNCHANGED`]) while the kept one stands, that, and nothing read.
+pub(super) async fn saved_answer(client: &super::TeamsClient, arg: &str) -> anyhow::Result<Value> {
+    saved_answer_in(&KEPT, client, arg).await
+}
+
+async fn saved_answer_in(
+    kept: &'static Mutex<Kept>,
+    client: &super::TeamsClient,
+    arg: &str,
+) -> anyhow::Result<Value> {
+    if arg == UNLESS_UNCHANGED {
+        let before = lock(kept).saved_of(&client.self_mri().unwrap_or_default());
+        if let Some((n, of)) = before
+            && of.stands(client)
+        {
+            tracing::info!("48:saved is as it was listed: not read");
+            return Ok(json!({ "saved": n }));
+        }
+    }
+    let (items, of) = super::api::quick_views::saved_read(client).await?;
+    keep_quick_in(kept, client, |q| {
+        q.counts.saved = Some(count(items.len()));
+        q.saved = Some(of);
+    });
+    Ok(serde_json::to_value(items)?)
+}
+
+/// "quick-followed": the followed threads, read each time.
+pub(super) async fn followed_answer(client: &super::TeamsClient) -> anyhow::Result<Value> {
+    let items = super::api::quick_views::followed(client).await?;
+    keep_quick_in(&KEPT, client, |q| q.followed = Some(places(&items)));
+    Ok(serde_json::to_value(items)?)
+}
+
+/// "quick-mentions": the mentions, read each time.
+pub(super) async fn mentions_answer(client: &super::TeamsClient) -> anyhow::Result<Value> {
+    let items = super::api::quick_views::mentions(client).await?;
+    let seen = places(items.iter().map(|m| &m.item));
+    keep_quick_in(&KEPT, client, |q| q.mentions = Some(seen));
+    Ok(serde_json::to_value(items)?)
+}
+
+/// What `client`'s sign-in read, kept for its account.
+fn keep_quick_in(
+    kept: &'static Mutex<Kept>,
+    client: &super::TeamsClient,
+    change: impl FnOnce(&mut Quick),
+) {
+    let (Some(me), Some(path)) = (client.self_mri(), teams_cli::config::kept_chat_list_path())
+    else {
+        return;
+    };
+    let session = client.session();
+    let wait = lock(kept).keep_quick(session, &me, lands(session), now_s(), change);
+    write_after(kept, Owner { session, me, path }, wait);
+}
+
+/// The reminders due, as shown.
+pub(super) fn keep_reminders_due(due: usize) {
+    let Some(o) = owner(session()) else { return };
+    let wait = kept().keep_quick(o.session, &o.me, true, now_s(), |q| {
+        q.counts.reminders_due = Some(count(due));
+    });
+    write_after(&KEPT, o, wait);
+}
+
+/// The teams as shown now (teamsJson), "" before they are read.
+async fn teams_shown() -> String {
+    let (tell, told) = tokio::sync::oneshot::channel();
+    super::CHAT.queue(move |c| {
+        let _ = tell.send(c.teams_json().to_string());
+    });
+    told.await.unwrap_or_default()
 }
 
 /// Whose views the window holds (the chat list, the open chat, the
@@ -609,10 +886,18 @@ fn write_after(kept: &'static Mutex<Kept>, o: Owner, wait: Option<u64>) {
         if wait > 0 {
             tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
         }
-        let Some((chats, feed)) = lock(kept).take_for(o.session, &o.me, now_s()) else {
-            return;
+        let teams = teams_shown().await;
+        let b = {
+            let mut k = lock(kept);
+            let Some((chats, feed)) = k.take_for(o.session, &o.me, now_s()) else {
+                return;
+            };
+            let mut b = body(&o.me, &chats, feed.as_ref());
+            if let Some(q) = k.quick_of(&o.me) {
+                b["quick"] = json!(q.counts_now(&teams));
+            }
+            b
         };
-        let b = body(&o.me, &chats, feed.as_ref());
         // (Written only if this session is still the signed-in one: a
         // sign-out removes the file, and nothing begun before it may write
         // it back.)
@@ -1480,8 +1765,8 @@ mod tests {
         }
         assert_eq!(
             src.matches("forget_another_accounts_state();").count(),
-            5,
-            "and the start's, before any view, the opening's, and a reload's restart (TASK-1153)"
+            6,
+            "and the start's, before any view, the opening's, a reload's restart (TASK-1153), and the restart for a sign-in stored elsewhere (TASK-1205)"
         );
         let start = fn_body(src, "pub fn start(");
         let forget = start
@@ -1757,3 +2042,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "backend_kept_counts_tests.rs"]
+mod counts_tests;

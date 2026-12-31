@@ -1361,6 +1361,8 @@ const NO_PEOPLE: &[&str] = &[
     "message_action_usage_json",
     "messages_error",
     "mic_device",
+    // Posts' and channels' ids (TASK-1335).
+    "missed_channels_json",
     "my_note_json",
     "my_presence_json",
     "my_status_ends",
@@ -1388,6 +1390,7 @@ const NO_PEOPLE: &[&str] = &[
     "recognition_json",
     "renew_page",
     "report_result",
+    "restart_status",
     "room_meeting_end",
     "room_name",
     "room_qr",
@@ -5422,8 +5425,8 @@ const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
     ),
     (
         "FindPane.qml",
-        &["pane.person"],
-        NotMeeting("a filter you chose"),
+        &["pane.person", "marked"],
+        NotMeeting("a filter you chose, and the person the arrows went to"),
     ),
     (
         "GroupPictureDialog.qml",

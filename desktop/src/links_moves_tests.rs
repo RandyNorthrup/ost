@@ -13,6 +13,15 @@ const SESSION: &str = "https://pub-ent-usea-02-t.trouter.teams.microsoft.com/v4/
 const EP: &str = "ep-2";
 const LEG: &str = "https://cc-uswe-01.cc.skype.com/cc/v1/leg";
 
+/// `test` on a runtime of its own, with the one call slot to itself.
+fn with_the_slot(test: impl std::future::Future<Output = ()>) {
+    let _serial = CALL_SLOT_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build();
+    runtime.unwrap().block_on(test);
+}
+
 /// The live address of this thread, none again afterwards.
 struct Live;
 
@@ -136,8 +145,12 @@ async fn told(server: &MockServer, n: usize, why: &str) {
 /// What `start_links_update` runs, over the real call slot: a call that
 /// lands there with its callbacks at an older address is told as the slot is
 /// let go, and again at each new address a session publishes.
-#[tokio::test]
-async fn a_new_push_address_reaches_the_calls_of_the_slot() {
+#[test]
+fn a_new_push_address_reaches_the_calls_of_the_slot() {
+    with_the_slot(new_push_addresses());
+}
+
+async fn new_push_addresses() {
     let server = MockServer::start();
     server.sign_in();
     server.json("POST", LEG, 200, json!({}));
@@ -152,4 +165,108 @@ async fn a_new_push_address_reaches_the_calls_of_the_slot() {
     following.abort();
     call_slot().lock().await.active = None;
     assert_eq!(ends_at(&server), [SESSION, newer]);
+}
+
+/// A conversation's answer whose roster has live captions running.
+fn with_captions() -> serde_json::Value {
+    let captions = json!({ "closedCaptions": { "state": "Active", "userId": "u" } });
+    json!({ "roster": { "participants": {
+        "28:bdd75849-e0a6-4cce-8fc1-d7c0d4da43e5": { "endpoints": { "e": {
+            "endpointMetadata": { "processingModes": captions }
+        } } }
+    } } })
+}
+
+/// Who was asked to catch up: the call's id, and whether captions run when
+/// its recorder's state changed.
+type CaughtUp = std::sync::Arc<std::sync::Mutex<Vec<(String, Option<bool>)>>>;
+
+fn catching_up(
+    all: &CaughtUp,
+) -> impl Fn(String, Option<teams_cli::calling::roster::Processing>) -> std::future::Ready<()> + use<>
+{
+    let all = all.clone();
+    move |id, processing| {
+        all.lock()
+            .unwrap()
+            .push((id, processing.map(|p| p.captions)));
+        std::future::ready(())
+    }
+}
+
+/// The conversations with these callback tags made a missed move good, in
+/// turn: who catches up.
+async fn made_good_by(tags: &[&str]) -> Vec<(String, Option<bool>)> {
+    let (tx, rx) = tokio::sync::broadcast::channel(8);
+    for tag in tags {
+        let made_good = teams_cli::calling::call_links::MadeGood {
+            tag: tag.to_string(),
+            answer: with_captions(),
+        };
+        tx.send(made_good).unwrap();
+    }
+    drop(tx);
+    let all = CaughtUp::default();
+    follow_made_good(rx, catching_up(&all)).await;
+    let all = all.lock().unwrap();
+    all.clone()
+}
+
+/// The call shown catches up as its conversation takes a new push address,
+/// once: with the move, or with the keep-alive that made a missed one good
+/// (TASK-1326). A meeting held under a breakout room only keeps its
+/// recorder's state: its list is read as the room is left.
+#[test]
+fn the_call_shown_catches_up_once_its_conversation_moved() {
+    with_the_slot(moves_of_the_shown_and_a_held_call());
+}
+
+async fn moves_of_the_shown_and_a_held_call() {
+    let server = MockServer::start();
+    server.sign_in();
+    server.json("POST", test_call::LEG, 200, json!({}));
+    let link = test_call::l("notificationLinks");
+    server.json("POST", &link, 200, with_captions());
+    let _live = Live::at(SESSION, EP);
+    let call = test_call::call();
+    let (id, tag) = (call.call_id().to_string(), call.call_tag().to_string());
+    let changed = || (id.clone(), Some(true));
+
+    call_slot().lock().await.outgoing = Some(test_call::call());
+    let all = CaughtUp::default();
+    move_call_links(SESSION.into(), EP.into(), catching_up(&all)).await;
+    let moved = all.lock().unwrap().clone();
+
+    call_slot().lock().await.outgoing = Some(test_call::call());
+    let made_good = made_good_by(&["no such call", &tag, &tag]).await;
+
+    {
+        let mut slot = call_slot().lock().await;
+        slot.outgoing = None;
+        slot.held_main = Some((call, QString::default(), QString::default()));
+    }
+    let of_held = made_good_by(&[&tag]).await;
+    let held = call_slot().lock().await.held_main.take();
+
+    // (Looked at once the slot is empty again.)
+    assert_eq!(moved, [changed()], "after the move");
+    assert_eq!(server.requests_to(&link).len(), 1);
+    // The state that hasn't changed isn't shown again; the list is read.
+    assert_eq!(made_good, [changed(), (id.clone(), None)]);
+    assert!(of_held.is_empty(), "a held meeting: {of_held:?}");
+    assert!(held.unwrap().0.processing().captions, "its state is lost");
+}
+
+/// The app listens for both from its start.
+#[test]
+fn the_app_follows_moves_and_those_made_good() {
+    let source = include_str!("backend.rs");
+    let start = source.split_once("fn start_links_update(").unwrap().1;
+    let start = start.split_once("\n}\n").unwrap().0;
+    for follows in [
+        "spawn(follow_made_good(made_good, catch_up.clone()))",
+        "spawn(follow_links(catch_up))",
+    ] {
+        assert!(start.contains(follows), "{follows}");
+    }
 }

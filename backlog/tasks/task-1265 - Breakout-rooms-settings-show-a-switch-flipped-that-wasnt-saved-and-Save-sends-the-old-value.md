@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-27T03:43:00Z'
-updated_date: '2026-12-27T16:53:00Z'
+updated_date: '2026-12-28T08:53:00Z'
 labels:
   - bug
   - calling
@@ -41,4 +41,6 @@ Scan (2026-12-27, small-fixes agent and mine, by grep only, not yet checked by u
 - OdslBlock.qml binds ReasoningBlock's open, which a press ends. That stays: only the harness's see-more mode sets the value, before anything is pressed, for its picture.
 - tools/lint/qml_checked_assign.py finds the 24 on main's files and none now; its baseline is empty.
 - To look at: #1 in a real meeting.
+
+Built so far (#1243): #2, #3 and #4, as described above, and the fix for #1. CI's build and tests and the Coverage run passed at 423e42fc70. Open: #1 looked at in a real meeting's breakout rooms.
 <!-- SECTION:NOTES:END -->

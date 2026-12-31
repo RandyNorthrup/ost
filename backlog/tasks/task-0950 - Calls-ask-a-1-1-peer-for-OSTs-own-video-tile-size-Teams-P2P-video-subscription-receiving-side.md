@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-22T00:36:00Z'
-updated_date: '2026-12-27T18:27:00Z'
+updated_date: '2026-12-28T06:35:00Z'
 labels:
   - calls
   - video
@@ -42,4 +42,6 @@ Closing pass 2026-12-25 (origin/main 7aa3952a1, read only): not built. Nothing o
 State check 2026-12-26 (main babc5d5f7): To Do is the true status, and nothing is ticked because nothing is proven. The description's 'Built so far' is groundwork from TASK-0949 (the p2p-video-sub messages and checks) and the receive side's size requests, not work on these criteria. Missing: #1 (nothing on main sends p2p-video-sub yet), #2 the re-offer fallback, #3 their tests, #4 the live check once built.
 
 Place changed 2026-12-27: testpc1 is no longer a test machine. #4's reference call goes between Teams desktop on winpc (test1) and testpc2 (test2), with OST on linuxlt as before.
+
+2026-12-28: a first part, OST's own subscription for its tile of the peer's video, is kept in the local branch parked/task-0950-own-tile-size (65786cf9b3, on main of 2026-12-26, not rebased; the wiring to the window's tile is missing).
 <!-- SECTION:NOTES:END -->

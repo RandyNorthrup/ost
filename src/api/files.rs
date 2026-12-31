@@ -748,7 +748,7 @@ pub async fn send_with_files(
     let content = if text.trim().is_empty() {
         String::new()
     } else {
-        format!("<p>{}</p>", super::chat::html_escape(text))
+        super::outbox::plain_html(text)
     };
     send_html_with_files(client, chat_id, &content, files).await
 }
@@ -764,7 +764,7 @@ pub async fn send_with_files_marked(
     let content = if text.trim().is_empty() {
         String::new()
     } else {
-        format!("<p>{}</p>", super::chat::html_escape(text))
+        super::outbox::plain_html(text)
     };
     send_html_with_files_as(client, chat_id, &content, files, importance, "").await
 }

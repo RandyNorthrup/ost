@@ -473,6 +473,9 @@ fn harden() -> Result<(), String> {
 /// (the kernel kills it past 340), 1.5 GiB of data (the VM itself stops
 /// at 992 MiB), and no descriptors but stdin, stdout and stderr.
 fn confine() {
+    // (Process lists would say "exe": see command.)
+    // SAFETY: prctl reads one live C string.
+    unsafe { libc::prctl(libc::PR_SET_NAME, c"ost-ka-sandbox".as_ptr()) };
     let limit = |res, soft: u64, hard: u64| {
         let r = libc::rlimit {
             rlim_cur: soft,
@@ -579,10 +582,12 @@ pub struct Bounds {
     pub call_timeout: Duration,
 }
 
-/// The production sandbox process.
+/// The production sandbox process: the running file itself. (Once an update
+/// has put another in its place, current_exe names one that's gone, and the
+/// new one isn't this OST's; TASK-1323, as pdf_pages.rs's command.)
 pub fn command() -> std::io::Result<tokio::process::Command> {
-    let mut c = command_for(std::env::current_exe()?);
-    c.arg(CHILD_FLAG);
+    let mut c = command_for("/proc/self/exe".into());
+    c.arg0("ost-desktop").arg(CHILD_FLAG);
     Ok(c)
 }
 

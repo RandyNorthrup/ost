@@ -27,17 +27,20 @@ if [ -z "${QMLTESTRUNNER:-}" ] && [ ! -x "$runner" ] && command -v qtpaths6 > /d
 fi
 [ -x "$runner" ] || { echo "::error::qmltestrunner not found at $runner (Ubuntu: qt6-declarative-dev-tools and qml6-module-qttest)"; exit 1; }
 
-list=$(mktemp)
-out=$(mktemp)
+# All this run writes, the tests' temporary files too (TMPDIR below), is in
+# one folder and goes with it. A run that is killed leaves it, by a name that
+# says whose it is.
+work=$(mktemp -d "${TMPDIR:-/tmp}/ost-tmp-qmltests.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+list=$work/list out=$work/out qcache=$work/qmlcache
+mkdir "$work/tmp" "$qcache"
 # The Rust backends' QML stand-ins (TASK-0818): a com.ost.desktop module made
 # from desktop/src's bridges, so a test can make a ChatBackend or a Backend.
 # Remade on every run, in target/ (git ignores it).
-qcache=$(mktemp -d)
-trap 'rm -f "$list" "$out"; rm -rf "$qcache"' EXIT
 rm -rf target/qml-test-mocks
 python3 tools/lint/backend_qmltypes.py --mocks target/qml-test-mocks
 mocks=$PWD/target/qml-test-mocks
-# The app's singletons (Mri, Presence, IconCache) are ones in the tests too:
+# The app's singletons (EmojiNames, IconCache, Mri, Presence) are ones in the tests too:
 # desktop/qml gets the qmldir the lint uses (git ignores it; TASK-1275).
 python3 tools/lint/qmllint.py --write-qmldir
 if [ $# -gt 0 ]; then
@@ -53,7 +56,7 @@ if [ "$total" = 0 ]; then
 fi
 
 # (TASK-1136: no QML_DISABLE_DISK_CACHE; tests run what ships.)
-export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QML_DISK_CACHE_PATH="$qcache"
+export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QML_DISK_CACHE_PATH="$qcache" TMPDIR="$work/tmp"
 # No QML test starts Qt WebEngine (Chromium): off CI its helper process's
 # path points nowhere, so a test that makes a WebEngineView aborts at once
 # (exit 134) on a developer's machine instead of starting a browser there.

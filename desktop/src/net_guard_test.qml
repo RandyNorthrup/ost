@@ -4,8 +4,8 @@
 import QtQuick
 
 // --net-guard-test (src/net_guard_test.rs fills in %PORT%, %IN%, %OUT%,
-// %LINK%, %ROUNDS%, %TEXTS%): rich text that names a local server, a host
-// off the allowlist and files inside and outside OST's cache. Exits 0 when
+// %LINK%, %ROUNDS%, %TEXTS%): rich text that names a local server, another
+// host and files inside and outside OST's cache. Exits 0 when
 // only the cache's picture showed at its size and every stress round ran.
 //
 // The stress (TASK-0651): %TEXTS% rich Texts, each given %ROUNDS% times a
@@ -37,10 +37,19 @@ Window {
         TextEdit { textFormat: TextEdit.RichText; text: '<img src="%OUT%"><img src="http://127.0.0.1:%PORT%/edit.png">' }
         Text { id: markdown; textFormat: Text.MarkdownText; text: '![a](%OUT%)' }
     }
+    // Each is one request the network guard must refuse (REQUESTS in
+    // src/net_guard_test.rs): Teams' own hosts too, and Qt's schemes that
+    // connect without being called http or https.
+    Image { source: "https://127.0.0.1:%PORT%/image.png" }
+    Image { source: "preconnect-http://127.0.0.1:%PORT%" }
     Component.onCompleted: {
-        const x = new XMLHttpRequest()
-        x.open("GET", "https://127.0.0.1:%PORT%/xhr")
-        x.send()
+        for (const url of ["https://127.0.0.1:%PORT%/xhr", "http://127.0.0.1:%PORT%/xhr",
+                           "preconnect-https://127.0.0.1:%PORT%", "preconnect-http://127.0.0.1:%PORT%",
+                           "https://res-1.cdn.office.net/assets/fluentui-react-icons/2.0.226/Add/Add.json"]) {
+            const x = new XMLHttpRequest()
+            x.open("GET", url)
+            x.send()
+        }
     }
     Timer {
         id: stress

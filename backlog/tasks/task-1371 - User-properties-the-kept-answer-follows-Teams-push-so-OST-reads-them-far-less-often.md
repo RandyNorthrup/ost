@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-28T01:58:00Z'
-updated_date: '2026-12-28T06:02:00Z'
+updated_date: '2026-12-28T08:14:00Z'
 labels:
   - performance
   - network
@@ -73,4 +73,6 @@ Evidence, 2026-12-28 (cloud runs on this code):
 - #1: a_setting_changed_here_leaves_another_devices_as_they_are, two_settings_changed_at_once_are_both_saved and a_setting_isnt_written_when_the_fresh_read_fails go through the JSON settings, the personal settings and the call accessibility settings; red with a change that starts from the kept answer. The flow settings-elsewhere shows it in the app, red with the same drill.
 - #6: twelve_settings_changed_in_a_row_cost_one_read (one read, all twelve saved); red when changes share no read and when a saved value stays out of the kept answer. The flow has two changes in a row and is red when they share no read.
 - The whole engine and app tests (5,142 and 1,614) and all 21 flows passed; settings-elsewhere 6 of 6 again after its last step was made to wait for the save.
+
+Built so far (#1246): #1 and #6, as described above. A change to saved settings starts from a fresh read, one change at a time, and changes in a row share that read. Checked at 9922f52f04: every check of the pull request passed, Coverage 91.15 % of the app code's lines. Open: #2 to #5, OST following Teams' pushes; a live look on 2026-12-29 shows first which properties Teams pushes.
 <!-- SECTION:NOTES:END -->

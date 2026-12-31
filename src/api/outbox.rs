@@ -216,13 +216,13 @@ fn is_channel_post(o: &Outgoing) -> bool {
 /// Teams' announcement banner card (`announcement-card-` and 32 hex): a
 /// colour scheme, or a picture (Teams sends the crop as both images, with
 /// appName "AnnouncementBanner").
-fn banner_card(theme: &str, image: Option<&BannerImage>) -> String {
+fn banner_card(theme: &str, image: Option<&BannerImage>) -> serde_json::Value {
     let mut b = [0u8; 16];
     if getrandom::fill(&mut b).is_err() {
         b = (crate::clock::now_ns() as u128).to_le_bytes();
     }
     let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    let card = match image.filter(|i| !i.id.is_empty()) {
+    match image.filter(|i| !i.id.is_empty()) {
         Some(i) => {
             let img = serde_json::json!({ "src": i.src, "imageWidth": i.width, "imageHeight": i.height, "imageAltText": "", "id": i.id });
             serde_json::json!({
@@ -239,8 +239,7 @@ fn banner_card(theme: &str, image: Option<&BannerImage>) -> String {
             "contentType": super::messages::ANNOUNCEMENT_BANNER,
             "content": { "colorTheme": theme },
         }),
-    };
-    serde_json::json!([card]).to_string()
+    }
 }
 
 /// offlineActionsManagerDefaultCrossSessionRetries.
@@ -587,7 +586,13 @@ pub fn post_body(o: &Outgoing) -> serde_json::Value {
             p["replyPermission"] = o.reply_permission.clone().into();
         }
         if let Some(theme) = &o.banner_theme {
-            p["cards"] = banner_card(theme, o.banner_image.as_ref()).into();
+            // (After a Loop component's or an app's, which stay: TASK-1330.)
+            let mut cards: Vec<serde_json::Value> = p["cards"]
+                .as_str()
+                .and_then(|c| serde_json::from_str(c).ok())
+                .unwrap_or_default();
+            cards.push(banner_card(theme, o.banner_image.as_ref()));
+            p["cards"] = serde_json::Value::Array(cards).to_string().into();
         }
         // (After the pasted pictures' and the files' previews': the message
         // lists every picture it uses, TASK-1330.)

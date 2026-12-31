@@ -406,3 +406,33 @@ fn a_picture_list_the_backend_cant_read_refuses_its_message() {
     .unwrap();
     assert_eq!(lost_pictures(html, &media), 0);
 }
+
+/// A picture without a size goes without one, never as 0 x 0 or 1 x 1:
+/// Teams shows it at its own (TASK-1398).
+#[test]
+fn a_picture_without_a_size_goes_without_one() {
+    let picture = |kind: &str, width: u32, height: u32| {
+        compose_media_html(&ComposeMedia {
+            kind: kind.into(),
+            url: "https://media.giphy.com/x.gif".into(),
+            id: "0-wus-d1-abc".into(),
+            width,
+            height,
+            ..Default::default()
+        })
+    };
+    for kind in ["pasted", "gif", "image"] {
+        for (w, h) in [(0, 40), (40, 0), (0, 0)] {
+            let html = picture(kind, w, h);
+            assert!(
+                !html.contains("width=") && !html.contains("height="),
+                "{kind}: {html}"
+            );
+        }
+    }
+    // A real one still goes, fitted as before; a pasted one as it is.
+    let gif = picture("gif", 480, 270);
+    assert!(gif.contains(r#"width="444" height="250""#), "{gif}");
+    let pasted = picture("pasted", 640, 480);
+    assert!(pasted.contains(r#"width="640" height="480""#), "{pasted}");
+}

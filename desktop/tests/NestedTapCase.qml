@@ -7,6 +7,7 @@ import QtTest
 // What the nested-tap tests share (tst_nested_taps_*.qml, TASK-1235): finding
 // an item, and the presses that aren't a plain click.
 TestCase {
+    id: tap
     when: windowShown
 
     /// The first item in `scope` (itself, then its children) `pred` takes.
@@ -43,6 +44,21 @@ TestCase {
         const t = touchEvent(item)
         t.press(0, item, x, y).commit()
         t.release(0, item, x, y).commit()
+    }
+    property int framesDrawn: 0
+    Connections { target: tap.Window.window; function onFrameSwapped() { tap.framesDrawn++ } }
+    /// A finger's drag down (or up) by `dy`, 10 px a frame: Qt Quick hands on
+    /// only the last of the moves that come within one frame. On a busy
+    /// machine that can be all of them, and then nothing scrolls.
+    function fingerDrag(item, x, y, dy) {
+        const t = touchEvent(item), steps = Math.abs(dy) / 10
+        t.press(0, item, x, y).commit()
+        for (let i = 1; i <= steps; ++i) {
+            const before = framesDrawn
+            t.move(0, item, x, y + dy * i / steps).commit()
+            tryVerify(() => framesDrawn > before, 5000, "the move's frame")
+        }
+        t.release(0, item, x, y + dy).commit()
     }
     /// A press held until every handler that took it calls it a long one, then
     /// let go. (Their own signal, not `timeHeld`: on a busy machine the time

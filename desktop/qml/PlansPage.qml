@@ -36,6 +36,9 @@ Item {
     readonly property int participants: (license.teamsFree || license).maxMeetingParticipants || 100
     /// Narrower than the two cards: the free card goes under the plan's.
     readonly property bool narrow: width < 722
+    /// What the plan's benefits need beyond their six single lines and the
+    /// air under them (a translation that wraps): both cards grow by it.
+    readonly property real extra: Math.max(0, benefits.y + benefits.height + 22 - 408)
     height: cards.y + cards.height + 20
 
     Image {
@@ -54,7 +57,7 @@ Item {
         // The free card first, so the plan card's shadow falls over it.
         Rectangle {
             id: freeCard
-            x: root.narrow ? 0 : 361; y: root.narrow ? planCard.height + 12 : 18; width: 359; height: 520
+            x: root.narrow ? 0 : 361; y: root.narrow ? planCard.height + 12 : 18; width: 359; height: 520 + root.extra
             color: root.th.pick("#F0F0F0", "#292929", "#000000")
             radius: 12
             // (only the right corners rounded)
@@ -74,21 +77,22 @@ Item {
                     Row {
                         id: featureRow
                         required property string modelData
-                        spacing: 5; height: 20
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "checkmark-20"; size: 20; color: root.th.brand }
-                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: featureRow.modelData; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
+                        spacing: 5
+                        FluentIcon { name: "checkmark-20"; size: 20; color: root.th.brand }
+                        Text { width: Math.min(implicitWidth, 250); wrapMode: Text.Wrap; textFormat: Text.PlainText; text: featureRow.modelData; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                     }
                 }
             }
         }
         FluentSurface {
             id: planCard
-            width: 359; height: 554
+            width: 359; height: 554 + root.extra
             depth: 8; radius: 12; color: root.th.surface
             Image { x: (parent.width - 48) / 2; y: 30; width: 48; height: 48; sourceSize: Qt.size(96, 96); source: { Backends.core.emoticonsVersion; return Backends.core.picture(root.cdn + "plans/MicrosoftSVG.svg") }
                 asynchronous: true }
             Text { y: 94; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Microsoft 365 plan"); font.family: root.th.font; font.pixelSize: 16; font.bold: true; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: root.th.text }
             Column {
+                id: benefits
                 x: 29; y: 150
                 spacing: 16
                 Repeater {
@@ -101,16 +105,16 @@ Item {
                     Row {
                         id: benefitRow
                         required property var modelData
-                        spacing: 5; height: 20
+                        spacing: 5
                         Image { width: 20; height: 20; sourceSize: Qt.size(40, 40); source: { Backends.core.emoticonsVersion; return Backends.core.picture(root.cdn + benefitRow.modelData.icon) }
                             asynchronous: true }
-                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: benefitRow.modelData.text; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
+                        Text { width: Math.min(implicitWidth, 280); wrapMode: Text.Wrap; textFormat: Text.PlainText; text: benefitRow.modelData.text; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                     }
                 }
             }
             Rectangle {
                 id: upgradeBtn
-                x: 42; y: 408; width: 265; height: 32; radius: 4
+                x: 42; y: 408 + root.extra; width: 265; height: 32; radius: 4
                 color: uh.pressed ? root.th.brandPressed : uhh.hovered ? root.th.brandHover : root.th.brandFill
                 Text { anchors.centerIn: parent; text: qsTr("Upgrade"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(upgradeBtn, "#FFFFFF") }
                 HoverHandler { id: uhh; cursorShape: Qt.PointingHandCursor }
@@ -119,10 +123,10 @@ Item {
                 Accessible.name: qsTr("Upgrade")
                 Accessible.onPressAction: root.upgrade()
             }
-            Text { y: 456; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Already have a subscription?"); font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
+            Text { y: 456 + root.extra; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Already have a subscription?"); font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
             Rectangle {
                 id: verifyBtn
-                x: 14; y: 492; width: 331; height: 32; radius: 4
+                x: 14; y: 492 + root.extra; width: 331; height: 32; radius: 4
                 color: vh.hovered ? root.th.rowHover : "transparent"
                 Text { anchors.centerIn: parent; text: qsTr("Verify subscription"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(verifyBtn, root.th.brandForeground1) }
                 HoverHandler { id: vh; cursorShape: Qt.PointingHandCursor }

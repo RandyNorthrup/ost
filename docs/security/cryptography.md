@@ -69,8 +69,8 @@ used. See "Windows and macOS" below.
 
 | What | Library | Version in the packages (2026-12-03) |
 |---|---|---|
-| HTTPS (reqwest 0.13) and WebSockets (tokio-tungstenite 0.30) | native-tls 0.2.18 → the **system OpenSSL**, never bundled (build-appimage.sh excludes libssl and libcrypto) | Ubuntu 26.04: 3.5.5. Ubuntu 26.10: 3.5 or later. Debian testing: 3.6.5. Fedora 45: 4.0.3 (crypto-policies). openSUSE Tumbleweed: 3.5.3 from 0.6.3 (0.2.1 to 0.6.2 linked LibreSSL 4.4 instead: "openSUSE before 0.6.3" below). Arch: 4.1.0. Flatpak (freedesktop 25.08 base): 3.5.7 |
-| Call media DTLS, the E2EE security code | `openssl` crate 0.10.82 → the same system OpenSSL | as above |
+| HTTPS (reqwest 0.13) and WebSockets (tokio-tungstenite 0.30) | native-tls 0.2.18 → the **system OpenSSL**. The AppImage and the tarball carry Ubuntu 26.04's OpenSSL 3 for systems without one, and use it only there (`desktop/packaging/appimage-openssl3.sh`) | Ubuntu 26.04: 3.5.5. Ubuntu 26.10: 3.5 or later. Debian testing: 3.6.5. Fedora 45: 4.0.3 (crypto-policies). openSUSE Tumbleweed: 3.5.3 from 0.6.3 (0.2.1 to 0.6.2 linked LibreSSL 4.4 instead: "openSUSE before 0.6.3" below). Arch: 4.1.0. Flatpak (freedesktop 25.08 base): 3.5.7 |
+| Call media DTLS, the E2EE security code | `openssl` crate 0.10.83 → the same OpenSSL | as above |
 | SRTP, STUN and TURN integrity, Flatpak token sealing, hashes | RustCrypto: `aes` 0.9, `ctr` 0.10, `hmac` 0.13, `sha1` 0.11, `sha2` 0.11, `md-5` 0.11 | Cargo.lock |
 | Random numbers | `getrandom` 0.4 (Linux `getrandom(2)`); OpenSSL's DRBG for DTLS keys | |
 | Embedded web pages (sign-in, apps, Loop, Whiteboard) | QtWebEngine (Chromium with BoringSSL) | Ubuntu 26.04: QtWebEngine 6.10.2, Chromium 134 |

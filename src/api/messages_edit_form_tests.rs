@@ -37,12 +37,21 @@ fn the_edit_box_keeps_links_stickers_emoji_and_contact_icons() {
         )),
         "{html}"
     );
-    // A picture whose id isn't one: a stand-in (the edit is refused while
-    // it's there); a marker with no picture: dropped.
+    // A picture whose id isn't one stays as it came (TASK-1398): a stand-in
+    // in the box, nothing loaded, its tag sent back unchanged. A marker
+    // with no picture has no tag: its edit can't be saved (lost_pictures).
     assert!(
         !html.contains("imgo") && !html.contains("ost-pic:"),
         "{html}"
     );
+    assert!(
+        html.contains(&format!(r#"<img src="{KEPT_PIC_SRC}2""#))
+            && html.contains(&format!(r#"<img src="{KEPT_PIC_SRC}9""#)),
+        "{html}"
+    );
+    let (sent, _) = teams_html_with_media(&html, &media);
+    assert!(sent.contains(&format!("<{}>", pics[2])), "{sent}");
+    assert_eq!(lost_pictures(&html, &media), 1);
     // The custom emoji and the contact's icon stay as they are.
     assert!(html.contains(&format!(
         r#"<img src="{CUSTOM_EMOJI_SRC}doc-1" alt="party">"#
@@ -54,8 +63,111 @@ fn the_edit_box_keeps_links_stickers_emoji_and_contact_icons() {
         .collect();
     assert_eq!(
         kinds,
-        [("sticker", "", "Cat"), ("custom", "party;doc-1", "party")]
+        [
+            ("sticker", "", "Cat"),
+            ("kept", "", ""),
+            ("kept", "", ""),
+            ("custom", "party;doc-1", "party")
+        ]
     );
+}
+
+/// Your own message's pictures the edit box can't take as its own: an AMS
+/// picture without an id or with other characters in it, and a picture in
+/// a form OST shows only as its alt text (as Graph posts one,
+/// `../hostedContents/1/$value`). Saved untouched or with a word more,
+/// each goes back exactly as it came; the message shows as before; the
+/// box loads nothing for it; and only an edit of that message takes it.
+#[test]
+fn an_edit_never_takes_a_picture_out_unsaid() {
+    let m = |c: &str| serde_json::json!({"id": "1797900000040", "messagetype": "RichText/Html", "content": c, "from": "https://x/contacts/8:orgid:me", "imdisplayname": "Me"});
+    let rows = [
+        r#"<img src="https://us-api.asm.skype.com/v1/objects/0-wus-d1-abc/views/imgo" width="320" height="180" itemtype="http://schema.skype.com/AMSImage" alt="image">"#,
+        r#"<img src="https://us-api.asm.skype.com/v1/objects/0-wus-d1-abc/views/imgo" width="320" height="180" itemtype="http://schema.skype.com/AMSImage" alt="image" itemid="id&amp;1">"#,
+        r#"<img src="../hostedContents/1/$value" alt="chart" style="width:300px">"#,
+        r#"<img src="https://example.invalid/p.png" alt="from another app">"#,
+    ];
+    // (Its stand-in's size: the picture's, fitted into 240 x 180; one
+    // without a size a frame of 120 x 90, never a dot.)
+    let sizes = [
+        r#"width="240" height="135""#,
+        r#"width="240" height="135""#,
+        r#"width="120" height="90""#,
+        r#"width="120" height="90""#,
+    ];
+    for (tag, size) in rows.into_iter().zip(sizes) {
+        let content = format!("<p>before {tag} after</p>");
+        let v = view_of(&m(&content), "8:orgid:me", "Me").expect("shows");
+        // Shown as before: no stand-in, no marker.
+        assert!(
+            !v.html.contains("ost-") && !v.html.contains("<!--"),
+            "{tag}: {}",
+            v.html
+        );
+        // The box loads nothing for it: its only picture is the stand-in.
+        assert!(v.edit_html.contains(KEPT_PIC_SRC), "{tag}: {}", v.edit_html);
+        assert!(v.edit_html.contains(size), "{tag}: {}", v.edit_html);
+        for src in v.edit_html.split("src=\"").skip(1) {
+            assert!(src.starts_with("ost-"), "{tag}: {}", v.edit_html);
+        }
+        assert_eq!(v.edit_media.len(), 1, "{tag}");
+        assert_eq!(
+            (v.edit_media[0].kind.as_str(), v.edit_media[0].id.as_str()),
+            ("kept", "1797900000040")
+        );
+        // Untouched, and with a word more: the tag goes back as it came.
+        for edited in [
+            v.edit_html.clone(),
+            v.edit_html.replace("after", "after more"),
+        ] {
+            assert_eq!(lost_pictures(&edited, &v.edit_media), 0, "{tag}");
+            let (sent, _) = teams_html_with_media(&edited, &v.edit_media);
+            assert!(sent.contains(&v.edit_media[0].url), "{tag}: {sent}");
+            assert!(v.edit_media[0].url.contains("src="), "{tag}");
+            assert!(!sent.contains(KEPT_PIC_SRC), "{tag}: {sent}");
+        }
+    }
+}
+
+/// A kept picture's tag goes back only when it is one `<img>` as the
+/// sanitiser's tokenizer reads it: anything else isn't sent (its edit is
+/// refused instead of carrying other HTML).
+#[test]
+fn a_kept_picture_is_one_img_and_nothing_else() {
+    let kept = |url: &str| ComposeMedia {
+        src: format!("{KEPT_PIC_SRC}0"),
+        kind: "kept".into(),
+        url: url.into(),
+        ..Default::default()
+    };
+    let html = format!(r#"<p><img src="{KEPT_PIC_SRC}0"></p>"#);
+    // (A tag with a parse error a browser still reads as one picture: a
+    // reference without its ";", a repeated attribute.)
+    for ok in [
+        r#"<img src="https://a/p.png" alt="a > b">"#,
+        r#"<img src="../hostedContents/1/$value" />"#,
+        r#"<img src="https://a/p.png" alt="AT&amp T">"#,
+        r#"<img src="https://a/p.png?a=1&copy=3" alt="x">"#,
+        r#"<img src="https://a/p.png" alt="x" alt="y">"#,
+    ] {
+        assert_eq!(lost_pictures(&html, &[kept(ok)]), 0, "{ok}");
+        assert_eq!(compose_media_html(&kept(ok)), ok, "{ok}");
+    }
+    for bad in [
+        "",
+        r#"<img src="x" onerror="alert(1)">"#,
+        r#"<img src="x" onerror="a" onerror="b">"#,
+        r#"<img src="x" alt="y" ONERROR="a">"#,
+        r#"<img src="javascript:alert(1)">"#,
+        r#"<img src="a"><img src="b">"#,
+        r#"<img src="a">text"#,
+        r#"<script>x</script>"#,
+        r#"<img src="a"><!-- c -->"#,
+        r#"<a href="x">"#,
+    ] {
+        assert_eq!(lost_pictures(&html, &[kept(bad)]), 1, "{bad}");
+        assert_eq!(compose_media_html(&kept(bad)), "", "{bad}");
+    }
 }
 
 #[test]
@@ -140,7 +252,7 @@ fn with_clip(content: &str) -> serde_json::Value {
 
 /// A recorded clip is never a picture the edit box can't take: the box has
 /// no stand-in for it, alone, with text, or next to a picture that does get
-/// one (TASK-1362).
+/// one (TASK-1362). That picture goes back as it came, and the clip stays.
 #[test]
 fn a_clip_is_never_a_kept_picture() {
     let other = r#"<img src="../hostedContents/1/$value" alt="chart">"#;
@@ -152,7 +264,8 @@ fn a_clip_is_never_a_kept_picture() {
         ),
         (format!("<p>&nbsp;</p>{CLIP}<p>a {other} b</p>"), 1),
     ] {
-        let v = view_of(&with_clip(&content), "8:orgid:me", "OST Test 1").expect("shows");
+        let m = with_clip(&content);
+        let v = view_of(&m, "8:orgid:me", "OST Test 1").expect("shows");
         let why = format!("{content}: {} | {:?}", v.edit_html, v.edit_media);
         assert_eq!(v.videos.len(), 1, "{why}");
         assert_eq!(
@@ -161,11 +274,18 @@ fn a_clip_is_never_a_kept_picture() {
             "{why}"
         );
         assert_eq!(
-            lost_pictures(&v.edit_html, &v.edit_media),
+            v.edit_media.iter().filter(|e| e.kind == "kept").count(),
             stand_ins,
             "{why}"
         );
         assert!(!v.edit_html.contains("video"), "{why}");
+        assert_eq!(lost_pictures(&v.edit_html, &v.edit_media), 0, "{why}");
+        let (html, _) = teams_html_with_media(&v.edit_html, &v.edit_media);
+        let mut b = edit_body(&m, &html, None, 1);
+        apply_edit_extras(&mut b, &m, &EditExtras::default());
+        let saved = b["content"].as_str().unwrap();
+        assert_eq!(saved.matches(CLIP).count(), 1, "{why}: {saved}");
+        assert_eq!(saved.matches(other).count(), stand_ins, "{why}: {saved}");
     }
 }
 
@@ -191,4 +311,223 @@ fn an_edited_text_keeps_the_clip_above_it() {
     );
     assert!(!saved.contains("<img"), "{saved}");
     assert_eq!(b["amsreferences"], serde_json::json!(["0-wus-d10-abc"]));
+}
+
+/// A `>` inside a picture's quoted alt doesn't cut its tag: the picture
+/// the box can't take is kept once, whole, and its edit sends the tag as it
+/// came, alt included (before the quote-aware reader it was cut at that
+/// `>` and its edit refused).
+#[test]
+fn a_greater_than_in_an_alt_keeps_the_picture_whole_for_its_edit() {
+    let tag = r#"<img src="https://example.invalid/p.png" alt="a > b">"#;
+    let m = serde_json::json!({"id": "1797900000041", "messagetype": "RichText/Html", "content": format!("<p>see {tag} end</p>"), "from": "https://x/contacts/8:orgid:me", "imdisplayname": "Me"});
+    let v = view_of(&m, "8:orgid:me", "Me").expect("shows");
+    let why = format!("{} | {:?}", v.edit_html, v.edit_media);
+    assert_eq!(v.edit_html.matches(KEPT_PIC_SRC).count(), 1, "{why}");
+    assert_eq!(v.edit_media.len(), 1, "{why}");
+    assert_eq!(v.edit_media[0].kind, "kept", "{why}");
+    assert_eq!(lost_pictures(&v.edit_html, &v.edit_media), 0, "{why}");
+    let (sent, _) = teams_html_with_media(&v.edit_html, &v.edit_media);
+    assert!(sent.contains(tag), "{why}: {sent}");
+    assert_eq!(sent.matches("<img").count(), 1, "{why}: {sent}");
+}
+
+/// A picture whose tag is still cut short (a quote never closed: the
+/// reader ends it at its first `>`, so the kept tag isn't one whole `<img>`):
+/// the edit is refused rather than sending it altered; with its stand-in
+/// removed, the edit goes.
+#[test]
+fn a_cut_picture_refuses_its_edit_until_its_stand_in_goes() {
+    let m = serde_json::json!({"id": "1797900000041", "messagetype": "RichText/Html", "content": r#"<p>see <img src="https://example.invalid/p.png" alt="a > b> end</p>"#, "from": "https://x/contacts/8:orgid:me", "imdisplayname": "Me"});
+    let v = view_of(&m, "8:orgid:me", "Me").expect("shows");
+    assert!(v.edit_html.contains(KEPT_PIC_SRC), "{}", v.edit_html);
+    assert_eq!(v.edit_media[0].kind, "kept");
+    assert_eq!(
+        lost_pictures(&v.edit_html, &v.edit_media),
+        1,
+        "{:?}",
+        v.edit_media
+    );
+    let at = v.edit_html.find("<img").unwrap();
+    let end = at + v.edit_html[at..].find('>').unwrap() + 1;
+    let without = format!("{}{}", &v.edit_html[..at], &v.edit_html[end..]);
+    assert_eq!(lost_pictures(&without, &v.edit_media), 0, "{without}");
+}
+
+/// Every picture an edit form keeps, wherever it stands and however the
+/// message came: in the middle of its paragraph, at its end or alone, from a
+/// chat's page (bare) or as a scheduled draft (with its properties,
+/// composetime and clientmessageid, through scheduled_from). Each is kept,
+/// once, and sent back as it came.
+#[test]
+fn a_kept_picture_stays_wherever_it_stands() {
+    let tags = [
+        r#"<img src="../hostedContents/1/$value" alt="chart">"#,
+        r#"<img src="https://example.invalid/p.png" alt="from another app" width="64" height="48">"#,
+        r#"<img src="https://us-api.asm.skype.com/v1/objects/0-wus-d1-abc/views/imgo" width="320" height="180" itemtype="http://schema.skype.com/AMSImage" alt="image">"#,
+        r#"<img src="https://us-api.asm.skype.com/v1/objects/0-wus-d1-abc/views/imgo" width="320" height="180" itemtype="http://schema.skype.com/AMSImage" alt="image" itemid="id&amp;1">"#,
+    ];
+    let bare = |c: &str| serde_json::json!({"id": "1794321304556", "messagetype": "RichText/Html", "content": c, "from": "https://x/contacts/8:orgid:me", "imdisplayname": "OST Test 1"});
+    // (scheduled.rs' captured drafts stream, "OST TEST 91", with this
+    // content.)
+    let draft = |c: &str| {
+        serde_json::json!({"sequenceId": 2, "conversationid": "48:drafts", "draftType": "ScheduledDraft",
+         "innerThreadId": "19:c@thread.v2", "draftDetails": {"sendAt": "1794326400000", "shouldCloneAmsReferences": true},
+         "id": "1794321304556", "clientmessageid": "1327593053201991005", "messagetype": "RichText/Html",
+         "content": c, "from": "https://x/contacts/8:orgid:me", "imdisplayname": "OST Test 1",
+         "composetime": "2026-11-10T14:50:52.3010000Z", "originalarrivaltime": "2026-11-10T14:50:52.3010000Z",
+         "properties": {"mentions": "[]", "cards": "[]", "draftId": "1327593053201991005"}})
+    };
+    for tag in tags {
+        for content in [
+            format!("<p>before {tag} after</p>"),
+            format!("<p>OST TEST 90 scheduled {tag}</p>"),
+            format!("<p>{tag}</p>"),
+        ] {
+            let views = [
+                (
+                    "bare",
+                    view_of(&bare(&content), "8:orgid:me", "OST Test 1")
+                        .unwrap_or_else(|| panic!("not shown: {content}")),
+                ),
+                (
+                    "scheduled",
+                    crate::api::scheduled::scheduled_from(
+                        &serde_json::json!({"drafts": [draft(&content)]}),
+                        "8:orgid:me",
+                        "OST Test 1",
+                    )
+                    .remove(0)
+                    .message,
+                ),
+            ];
+            for (way, v) in views {
+                let why = format!("{way} {content}: {} | {:?}", v.edit_html, v.edit_media);
+                assert_eq!(v.edit_html.matches(KEPT_PIC_SRC).count(), 1, "{why}");
+                assert_eq!(v.edit_media.len(), 1, "{why}");
+                assert_eq!(v.edit_media[0].kind, "kept", "{why}");
+                assert_eq!(v.edit_media[0].id, "1794321304556", "{why}");
+                assert_eq!(lost_pictures(&v.edit_html, &v.edit_media), 0, "{why}");
+                let (sent, _) = teams_html_with_media(&v.edit_html, &v.edit_media);
+                assert_eq!(sent.matches("<img").count(), 1, "{why}: {sent}");
+                // The tag itself, byte for byte.
+                assert!(sent.contains(tag), "{why}: {sent}");
+                assert!(!sent.contains(KEPT_PIC_SRC), "{why}: {sent}");
+            }
+        }
+    }
+}
+
+/// An edit that keeps a picture as it came and was cut off (OST closed on
+/// its way) is known as saved at the next start: its print, made before it
+/// went, is the saved message's (TASK-1179). The kept picture is stamped
+/// with its message in both.
+#[test]
+fn an_edit_that_kept_a_picture_reads_as_saved_after_a_restart() {
+    const ME: &str = "8:orgid:me";
+    let read = |content: &str| {
+        let m = serde_json::json!({
+            "id": "1797900000050", "messagetype": "RichText/Html",
+            "from": format!("https://x/contacts/{ME}"), "content": content, "properties": {},
+        });
+        view_of(&m, ME, "").unwrap()
+    };
+    let before = read(r#"<p>old <img src="../hostedContents/1/$value" alt="chart"></p>"#);
+    assert_eq!(before.edit_media.len(), 1, "{}", before.edit_html);
+    assert_eq!(before.edit_media[0].kind, "kept");
+    let boxed = before.edit_html.replace("old", "new");
+    let (sent, people) = teams_html_with_media(&boxed, &before.edit_media);
+    let made = |sent: &str| {
+        let none = EditExtras::default();
+        edited_print(&before, sent, None, Some(&people), &none, ME).unwrap()
+    };
+    assert_eq!(made(&sent), shown_print(&read(&sent)));
+    // Without the picture it's another message.
+    assert_ne!(made("<p>new </p>"), shown_print(&read(&sent)));
+}
+
+/// Reading a message's tags stays linear whatever is written: `<a=">"`
+/// over and over with no unquoted `>` after it (every `>` inside a closed
+/// quote, so no tag has a real end) is read about once per reader, not
+/// once per tag (coordinator on #978: 24 KB was 48 million steps a
+/// reader). Counted in bytes read, not time.
+#[test]
+fn reading_tags_is_linear_on_unclosed_quotes() {
+    let body = r#"<a=">""#.repeat(4000);
+    let content = format!("<p>x{body}");
+    let m = serde_json::json!({"id": "1794321304556", "messagetype": "RichText/Html", "content": content, "from": "https://x/contacts/8:orgid:me", "imdisplayname": "OST Test 1"});
+    super::super::TAG_END_STEPS.with(|n| n.set(0));
+    let _ = view_of(&m, "8:orgid:me", "OST Test 1");
+    let steps = super::super::TAG_END_STEPS.with(std::cell::Cell::get);
+    assert!(
+        steps < 40 * content.len() as u64,
+        "{steps} bytes read for {} bytes",
+        content.len()
+    );
+}
+
+/// A comment is never read as a quoted value: `<!-- a="x -->` ends at its
+/// own `>`, and the text after it shows.
+#[test]
+fn a_comment_with_a_quote_hides_nothing_after_it() {
+    let content = r#"<p>a <!-- b="x --> visible text " more</p>"#;
+    let m = serde_json::json!({"id": "1794321304556", "messagetype": "RichText/Html", "content": content, "from": "https://x/contacts/8:orgid:me", "imdisplayname": "OST Test 1"});
+    let v = view_of(&m, "8:orgid:me", "OST Test 1").expect("shows");
+    assert!(v.text.contains("visible text"), "{}", v.text);
+    assert!(v.text.contains("more"), "{}", v.text);
+    assert!(!v.text.contains("--"), "{}", v.text);
+}
+
+/// A `>` or a quote inside a picture's quoted attribute doesn't end its
+/// tag: a picture the box can't take is kept whole and sent back byte for
+/// byte, and a Teams picture with such an alt is still shown as a picture
+/// (Codex on #978).
+#[test]
+fn a_greater_than_in_a_quoted_value_keeps_the_tag_whole() {
+    assert_eq!(
+        super::super::TagEnds::default().end(r#"<img alt="a > b" src="x">"#),
+        Some(24)
+    );
+    assert_eq!(
+        super::super::TagEnds::default().end(r#"<img alt='say "hi" > ok' src="x">"#),
+        Some(32)
+    );
+    assert_eq!(super::super::TagEnds::default().end("<p don't>x"), Some(8));
+    assert_eq!(
+        super::super::TagEnds::default().end(r#"<img alt="never closed>x"#),
+        Some(22)
+    );
+    for tag in [
+        r#"<img src="../hostedContents/1/$value" alt="a > b" width="64" height="48">"#,
+        r#"<img src="https://example.invalid/p.png" alt='say "hi" > ok' width="64" height="48">"#,
+    ] {
+        let content = format!("<p>before {tag} after</p>");
+        let m = serde_json::json!({"id": "1794321304556", "messagetype": "RichText/Html", "content": content, "from": "https://x/contacts/8:orgid:me", "imdisplayname": "OST Test 1"});
+        let v = view_of(&m, "8:orgid:me", "OST Test 1").expect("shows");
+        let why = format!(
+            "{content}: {} | {:?} | {}",
+            v.edit_html, v.edit_media, v.html
+        );
+        assert!(
+            v.text.contains("before") && v.text.contains("after"),
+            "{why}"
+        );
+        assert!(!v.text.contains("width="), "{why}");
+        assert_eq!(v.edit_media.len(), 1, "{why}");
+        assert_eq!(v.edit_media[0].kind, "kept", "{why}");
+        assert_eq!(lost_pictures(&v.edit_html, &v.edit_media), 0, "{why}");
+        let (sent, _) = teams_html_with_media(&v.edit_html, &v.edit_media);
+        assert!(sent.contains(tag), "{why}: {sent}");
+        assert_eq!(sent.matches("<img").count(), 1, "{why}: {sent}");
+    }
+    // A Teams picture whose alt has a `>` before its id: shown and edited
+    // as the Teams picture it is.
+    let ams = r#"<img src="https://us-api.asm.skype.com/v1/objects/0-wus-d1-abc/views/imgo" alt="a > b" width="320" height="180" itemtype="http://schema.skype.com/AMSImage" itemid="0-wus-d1-abc">"#;
+    let m = serde_json::json!({"id": "1794321304556", "messagetype": "RichText/Html", "content": format!("<p>x {ams} y</p>"), "from": "https://x/contacts/8:orgid:me", "imdisplayname": "OST Test 1"});
+    let v = view_of(&m, "8:orgid:me", "OST Test 1").expect("shows");
+    assert_eq!(v.images.len(), 1, "{}", v.html);
+    assert_eq!(v.images[0].id, "0-wus-d1-abc");
+    assert!(!v.text.contains("itemid"), "{}", v.text);
+    assert_eq!(v.edit_media.len(), 1, "{:?}", v.edit_media);
+    assert_eq!(v.edit_media[0].kind, "image");
 }

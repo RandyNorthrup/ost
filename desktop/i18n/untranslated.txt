@@ -517,6 +517,7 @@
 "Split Clip"		VideoClipRecorder.qml:1306	
 "Sprint"		CalendarView.qml:269	
 "Start a call with %1"		CallWindow.qml:5548	
+"The message wasn't sent, because its files couldn't be shared with the chat"		backend_chat.rs:3692	
 "These changes may not have been saved:"		user_actions.rs:999	
 "These changes weren't saved:"		user_actions.rs:992	
 "Steel"		OutlookNewCategory.qml:42	
