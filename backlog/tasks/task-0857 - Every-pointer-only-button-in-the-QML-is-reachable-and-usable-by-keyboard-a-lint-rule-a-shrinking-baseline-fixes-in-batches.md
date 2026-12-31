@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-17T02:42:00Z'
-updated_date: '2026-12-28T02:21:00Z'
+updated_date: '2026-12-31T01:18:00Z'
 labels:
   - qml
   - lint
@@ -107,4 +107,13 @@ Built so far (#1226): round g (2026-12-27): six files of people, teams and files
 - Not read in Teams yet: the order of the stops here, what Enter does on a roster row, whether a person's card opens by keyboard. The reading is asked for; #7 stays open for it.
 - Still mouse only: a person's card opens on hover only, so the keyboard gets into it only from its message box; Dropdown.qml (Accept's team) has no list by keyboard, the arrows choose in place.
 - Runs on Ubuntu 26.04: 27 December 2026 (with main aa9513c17, round a and the mark that stays with its person), 1293 desktop, 4771 engine and 156 ost-vfx tests, all 205 QML files, clippy both ways, qmllint and the keyboard check clean, and two faults put into the name-copy scanner red as predicted; 28 December, rebased on main 1c6bd9828, 1606 desktop tests and clippy both ways clean, the 12 QML test files concerned green on Qt 6.11.2 and 6.10.2.
+
+Built so far (#1285): round k (2026-12-28): four files, 41 findings, all out of the baseline: BreakoutTab, ChannelMeetingsPane, FindPane, OutlookFormPane. Test files: tst_breakout_tab_keys, tst_channel_meetings_keys, tst_find_pane_keys, tst_outlook_form_pane_keys.
+- A channel's Meetings pane: the filters are one Tab stop, and so are the meetings; Up and Down go from meeting to meeting, Left and Right along a meeting's Edit, Chat and More.
+- In the Organizer filter and Find's From filter, Enter takes the person marked, also when the search's answers have changed the list since.
+- The event form's Graphics pane and Accessibility checker, opened by keyboard, have the keyboard; Esc and Close give it back to the button.
+- The Email reminder dialog has round k's keyboard in place of the first version: the reminders are one Tab stop, the calendar's arrows go on into the next month, and after Remove the keyboard is on the next reminder's Edit, never on another Remove (tst_outlook_email_reminder_keys).
+- Fixed with it: in a big chat Find's From list ran off the window; a menu destroyed while it was open logged errors.
+- 53 test files pass on Qt 6.10 and 6.11.
+- Not read in Teams yet: the order of the stops here. Not tried by hand in the running app. #7 stays open for it.
 <!-- SECTION:NOTES:END -->
