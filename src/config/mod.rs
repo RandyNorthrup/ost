@@ -596,11 +596,17 @@ static CACHE: ConfigCache = ConfigCache::new();
 #[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) mod test_config {
     use super::Config;
+    use crate::auth::oauth::Session;
     use std::cell::RefCell;
     use std::sync::{Arc, Mutex, MutexGuard};
 
-    /// One test's configuration, which its thread and tasks share.
-    type Slot = Arc<Mutex<Arc<Config>>>;
+    /// One test's sign-in, which its thread and tasks share: its
+    /// configuration, and its session.
+    #[derive(Clone)]
+    struct Slot {
+        config: Arc<Mutex<Arc<Config>>>,
+        session: &'static Session,
+    }
 
     thread_local! {
         static CONFIG: RefCell<Option<Slot>> = const { RefCell::new(None) };
@@ -623,7 +629,13 @@ pub(crate) mod test_config {
     }
 
     fn lock(slot: &Slot) -> MutexGuard<'_, Arc<Config>> {
-        slot.lock().unwrap_or_else(|e| e.into_inner())
+        slot.config.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The session of the test's sign-in; none when no test signed this
+    /// thread in.
+    pub(crate) fn session() -> Option<&'static Session> {
+        slot().map(|s| s.session)
     }
 
     pub(crate) fn get() -> Option<Arc<Config>> {
@@ -647,7 +659,10 @@ pub(crate) mod test_config {
         match (config.map(Arc::new), slot()) {
             (Some(config), Some(slot)) => *lock(&slot) = config,
             (config, _) => CONFIG.with(|c| {
-                *c.borrow_mut() = config.map(|config| Arc::new(Mutex::new(config)));
+                *c.borrow_mut() = config.map(|config| Slot {
+                    config: Arc::new(Mutex::new(config)),
+                    session: Session::of_a_test(),
+                });
             }),
         }
     }

@@ -6,9 +6,10 @@
 //! configuration stands in for the profile ([`MockServer::sign_in`]), so
 //! what a refresh or sign-in saves is read back from it.
 //!
-//! These tests share the process's refresh lock and sign-in session, so
-//! they run one at a time ([`ONE_AT_A_TIME`]). Sign-out paths (which also
-//! clear the desktop's kept files and keyring entry) are not run here.
+//! These tests share the process's refresh lock, so they run one at a time
+//! ([`ONE_AT_A_TIME`]); the sign-in session is each test's own. Sign-out
+//! paths (which also clear the desktop's kept files and keyring entry) are
+//! not run here.
 
 use super::*;
 use crate::test_support::{MockServer, Reply, signed_in_config};
@@ -855,6 +856,33 @@ async fn licence_details_are_kept_over_the_current_sign_in_only() {
     );
     let saved = server.saved_config().unwrap();
     assert_eq!(saved.get_license_details().unwrap()["isFreemium"], true);
+}
+
+/// A test that signs out, or signs somebody in, ends its own sign-in alone:
+/// the ones of the tests beside it go on (TASK-1431).
+#[tokio::test]
+async fn a_sign_in_that_ends_in_one_test_goes_on_in_another() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let sign_in = crate::auth::sign_in();
+    let ends: [fn() -> Result<()>; 2] = [
+        || SESSION.renew(|| Config::default().save()),
+        || save_sign_in(&SESSION, &Config::default()),
+    ];
+    for end in ends {
+        std::thread::spawn(move || {
+            let server = MockServer::start();
+            let client = server.sign_in();
+            let sign_in = crate::auth::sign_in();
+            end().unwrap();
+            assert_ne!(crate::auth::session(), client.session(), "its own ended");
+            assert_ne!(crate::auth::sign_in(), sign_in, "its own ended");
+        })
+        .join()
+        .unwrap();
+        assert_eq!(crate::auth::session(), client.session(), "the other's");
+        assert_eq!(crate::auth::sign_in(), sign_in, "the other's");
+    }
 }
 
 /// TASK-1069: a sign-in goes on over the silent renewal of the same
