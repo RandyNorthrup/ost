@@ -129,3 +129,24 @@ test("a value's entry in the lists, and the default only for none", () => {
     // One the lists don't have isn't said as the default.
     assert.equal(O.lobbyLabel("SomeNewValue"), "SomeNewValue");
 });
+
+// TASK-1094: what is applied in the whole dialog goes along to another
+// place's meeting, people too.
+test("an option's value is whom a people picker names, else its value", () => {
+    const ann = { mri: "8:orgid:ann", upn: "ann@example.test", objectId: "ann", tenantId: "t" };
+    for (const type of ["PeopleSelection", "PresenterSelection"]) {
+        assert.deepEqual(O.optionValue({ type, selectedPeople: [{ ...ann, displayName: "Ann" }] }), [ann]);
+        assert.deepEqual(O.optionValue({ type }), [], "nobody");
+    }
+    assert.equal(O.optionValue({ type: "List", currentValue: "Everyone" }), "Everyone");
+    assert.equal(O.optionValue({ type: "Boolean", currentValue: false }), false);
+});
+
+test("two values are the same: people whatever their order", () => {
+    const a = { mri: "8:orgid:A" }, b = { mri: "8:orgid:b", upn: "b@example.test" };
+    assert.ok(O.sameValue([a, b], [{ mri: "8:orgid:b" }, { mri: "8:orgid:a" }]));
+    assert.ok(!O.sameValue([a, b], [a]));
+    assert.ok(O.sameValue([], []));
+    assert.ok(O.sameValue("Off", "Off") && O.sameValue(false, false));
+    assert.ok(!O.sameValue(false, true) && !O.sameValue([a], undefined) && !O.sameValue(undefined, "Off"));
+});

@@ -56,6 +56,20 @@ export function recordLabel(value) {
     return labelOf(RECORD, value);
 }
 
+/// A meeting option's value: whom a people picker names, as its Apply sends
+/// them, else its `currentValue`.
+export function optionValue(o) {
+    if (o.type !== "PeopleSelection" && o.type !== "PresenterSelection") return o.currentValue;
+    return (o.selectedPeople || []).map((p) => ({ mri: p.mri, upn: p.upn, objectId: p.objectId, tenantId: p.tenantId }));
+}
+
+/// Whether two values of an option are the same: people by who they are, in
+/// any order.
+export function sameValue(a, b) {
+    const who = (people) => people.map((p) => String(p.mri).toLowerCase()).sort().join();
+    return Array.isArray(a) && Array.isArray(b) ? who(a) === who(b) : a === b;
+}
+
 /// The options' names as the pane shows them, `tr` the translator
 /// (qsTr's strings, passed in).
 export function optionLabel(name, tr) {

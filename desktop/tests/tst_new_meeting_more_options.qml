@@ -99,15 +99,24 @@ Item {
             return Object.assign({ joinUrl: madeLink, translations: {}, options: [
                 { name: "AutoAdmittedUsers", type: "List", currentValue: lobby },
                 { name: "AutoRecordAndTranscribeMode", type: "List", currentValue: record },
-                { name: "AllowMeetingChat", type: "List", currentValue: "Enabled" }] }, more || {})
+                { name: "AllowMeetingChat", type: "List", currentValue: "Enabled" }].concat((more || {}).alsoOptions || []) }, more || {})
+        }
+        readonly property var ann: ({ mri: "8:orgid:ann", upn: "ann@example.test", objectId: "ann", tenantId: "t" })
+        // An answer's `more` with people options too: no co-organizers, who has
+        // control of the production tools, and these producers.
+        function people(producers, who, more) {
+            return Object.assign({ alsoOptions: [
+                { name: "CoOrganizers", type: "PeopleSelection", category: "ROLES", selectedPeople: [] },
+                { name: "ProducerOption", type: "List", category: "PRODUCTION_TOOLS", currentValue: who || "OrganizersAndPresentersOnly" },
+                { name: "SpecifiedProducers", type: "PeopleSelection", category: "PRODUCTION_TOOLS", selectedPeople: producers }] }, more || {})
         }
         function done(op, r, error) { view.actionDone(op, JSON.stringify(r), error || "") }
         // More options pressed, the meeting made and read.
-        function opened(lobby, record) {
+        function opened(lobby, record, more) {
             const form = newForm()
             mouseClick(part("moreOptionsLink"))
             done("makeMeeting", { meeting: made, draft: sent("makeMeeting")[0].draft })
-            done("eventOptions", values(lobby, record))
+            done("eventOptions", values(lobby, record, more))
             tryCompare(part("meetingOptionsDialog"), "visible", true)
             return form
         }
@@ -289,6 +298,80 @@ Item {
             const s = scheduled(form)
             compare(s.form.schedulingEvent, null, "not the meeting made here")
             compare(s.options, { AllowMeetingChat: "Disabled" })
+        }
+
+        // Whom the dialog's people pickers name goes along as well: without
+        // them "Specific people" would name nobody there (Codex on #1281).
+        function test_another_place_takes_the_people_applied_data() { return test_another_place_takes_what_was_applied_data() }
+        function test_another_place_takes_the_people_applied(d) {
+            const form = opened("EveryoneInCompany", "Off", people([]))
+            const dialog = part("meetingOptionsDialog")
+            dialog.change("ProducerOption", "SpecifiedPeople")
+            dialog.change("SpecifiedProducers", [ann])
+            dialog.tryApply()
+            done("setEventOptions", values("EveryoneInCompany", "Off", people([Object.assign({ displayName: "Ann" }, ann)], "SpecifiedPeople",
+                { applied: ["ProducerOption", "SpecifiedProducers"], unconfirmed: [] })))
+            closeDialog()
+            compare(scheduled(form).options, {}, "that meeting has them")
+            done("schedule", { createRefused: true }, "400")
+            d.set(form)
+            compare(scheduled(form).options, { ProducerOption: "SpecifiedPeople", SpecifiedProducers: [ann] })
+        }
+
+        // What Apply sends stays to be set until the meeting has it: a Save
+        // before the answer, or after one that didn't take it, sends it
+        // (Codex on #1281).
+        function test_an_apply_not_confirmed_goes_with_the_save_data() {
+            const both = { applied: ["AutoAdmittedUsers", "AllowMeetingChat"], unconfirmed: [] }
+            return [{ tag: "no answer yet", options: { AutoAdmittedUsers: "OrganizerOnly", AllowMeetingChat: "Disabled" }, lobby: "Only organizers and co-organizers" },
+                    { tag: "failed", error: "500", options: { AutoAdmittedUsers: "OrganizerOnly", AllowMeetingChat: "Disabled" }, lobby: "Only organizers and co-organizers" },
+                    { tag: "one not taken", answer: Object.assign({}, both, { unconfirmed: ["AllowMeetingChat"] }), options: { AllowMeetingChat: "Disabled" }, lobby: "Only organizers and co-organizers" }]
+        }
+        function test_an_apply_not_confirmed_goes_with_the_save(d) {
+            const form = opened("EveryoneInCompany", "Off"), dialog = part("meetingOptionsDialog")
+            dialog.change("AutoAdmittedUsers", "OrganizerOnly")
+            dialog.change("AllowMeetingChat", "Disabled")
+            dialog.tryApply()
+            if (d.error) done("setEventOptions", { joinUrl: madeLink }, d.error)
+            if (d.answer) done("setEventOptions", values("OrganizerOnly", "Off", d.answer))
+            closeDialog()
+            compare(part("lobbyBypassDropdown").value, d.lobby)
+            const s = scheduled(form)
+            compare(s.form.schedulingEvent, made)
+            compare(s.options, d.options)
+        }
+        // People the meeting took are set, in whatever order it names them.
+        function test_people_the_meeting_has_are_not_sent_again() {
+            const form = opened("EveryoneInCompany", "Off", people([])), dialog = part("meetingOptionsDialog")
+            const bo = { mri: "8:orgid:bo", upn: "bo@example.test", objectId: "bo", tenantId: "t" }
+            dialog.change("SpecifiedProducers", [ann, bo])
+            dialog.tryApply()
+            compare(scheduled(form).options, { SpecifiedProducers: [ann, bo] }, "not set yet")
+            done("setEventOptions", values("EveryoneInCompany", "Off", people([bo, ann], "SpecifiedPeople", { applied: ["SpecifiedProducers"], unconfirmed: [] })))
+            done("schedule", { createRefused: true }, "400")
+            closeDialog()
+            compare(scheduled(form).options, {}, "set already")
+        }
+
+        // Nobody is invited yet, so the people pickers offer whom the form
+        // names (Codex on #1281): both calls say who that is.
+        function test_the_pickers_offer_the_forms_attendees() {
+            const form = newForm(), dialog = part("meetingOptionsDialog")
+            form.required = [{ address: "ann@example.test", name: "Ann" }]
+            form.optional = [{ address: "bo@example.test", name: "Bo" }]
+            const both = ["ann@example.test", "bo@example.test"]
+            mouseClick(part("moreOptionsLink"))
+            done("makeMeeting", { meeting: made, draft: sent("makeMeeting")[0].draft })
+            compare(sent("eventOptions"), [{ joinUrl: madeLink, attendees: both }])
+            const invitees = [ann, { mri: "8:orgid:far", upn: "far@other.test", objectId: "far", isFederated: true }]
+            const r = () => people([], "SpecifiedPeople", { invitees: invitees, tenantId: "t", people: { "8:orgid:ann": "Ann", "8:orgid:far": "Far" } })
+            done("eventOptions", values("EveryoneInCompany", "Off", r()))
+            tryCompare(dialog, "visible", true)
+            compare(dialog.candidates("SpecifiedProducers").map(p => p.mri), ["8:orgid:ann", "8:orgid:far"])
+            compare(dialog.candidates("CoOrganizers").map(p => p.mri), ["8:orgid:ann"], "nobody from another organization")
+            dialog.change("SpecifiedProducers", [ann])
+            dialog.tryApply()
+            compare(sent("setEventOptions"), [{ joinUrl: madeLink, attendees: both, changes: { SpecifiedProducers: [ann] } }])
         }
 
         // There the organization's default is offered again, and picking it

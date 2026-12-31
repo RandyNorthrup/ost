@@ -43,7 +43,8 @@ Popup {
 
     /// The meeting's options as the API lists them ({name: option}).
     property var options: ({})
-    /// For the people pickers: {invitees: [{mri, upn, objectId, tenantId}],
+    /// For the people pickers: {invitees: [{mri, upn, objectId, tenantId,
+    /// isFederated}] (a new meeting's: the people its form names),
     /// people: {mri: name}, organizer: {mri, objectId, upn, tenantId},
     /// tenantId}.
     property var people: ({})
@@ -118,7 +119,7 @@ Popup {
         if (n === "CoOrganizers") {
             value(n).forEach(add)
             if (org) list = list.filter(p => !samePerson(p, org))
-            list = list.filter(p => !p.tenantId || !people.tenantId || p.tenantId === people.tenantId)
+            list = list.filter(p => !p.isFederated && (!p.tenantId || !people.tenantId || p.tenantId === people.tenantId))
         }
         if (n === "SpecifiedProducers" && org && org.upn) add(org)
         const cat = options[n] ? options[n].category : ""
