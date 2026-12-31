@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-31T01:27:00Z'
-updated_date: '2026-12-31T01:27:00Z'
+updated_date: '2026-12-31T01:29:00Z'
 labels:
   - security
   - dependencies
@@ -26,6 +26,7 @@ RUSTSEC-2026-0740 (GHSA-v9rf-3vmw-55xv, published 2026-12-29, medium 5.5, local 
 - [x] #1 Cargo.lock and fuzz/Cargo.lock hold zbus 6.10.0 or later and nothing but what it needs changes with it; the desktop's manifest doesn't allow an older one; the third-party notices follow
 - [x] #2 Dependency audit (cargo deny and cargo audit) passes
 - [ ] #3 What zbus 6.10 changes is read against OST's uses of it (notifications, portals, keyring, tray, screen lock, network, headset calls), and the tests that talk to a D-Bus pass, those that restart a real dbus-daemon included
+- [x] #4 ws in the Loop host's lock file is a version without GHSA-rx28-c24h-x234 and GHSA-w7p6-25gg-jppr (published 2026-12-30, the npm part of the same audit); the bundle OST ships is the same byte for byte
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -47,4 +48,6 @@ Read, zbus 6.10.0 (release notes and source) against what OST uses:
 - zruntime 0.3.0 comes in for zbus alone; the Secret Service store and secret-service stay on 0.2.5, without its sockets now, so zocket is used by zbus and zruntime 0.3.0 only.
 - Not taken: 6.11.0, in which an object server left out calls that come without a destination, and 6.11.1 (2026-12-30), which mends that. Dependabot offers later versions as usual.
 The lock files: cargo also moved zbus_macros and zbus_utils to 6.11.1's, zruntime to 0.3.1 with a second zocket, and errno, rustix, tempfile, winapi-util, dirs-sys, termina and walkdir to other windows-sys and getrandom versions already in the lock; all put back.
+
+ws (npm, published 2026-12-30 21:10 and 21:17 UTC, high): the audit's npm part names it in desktop/vendor/fluid-loader/package-lock.json. The lock's override goes from 8.23.0 to 8.23.4 (fixed since 8.23.2). It is only in the lock: engine.io-client uses it under Node, the bundle for the web engine uses the browser's own WebSocket. Built twice from the lock file, with 8.23.0 and with 8.23.4: both are fluid-loader.js as committed (SHA-256 97fc266e...7478).
 <!-- SECTION:NOTES:END -->
