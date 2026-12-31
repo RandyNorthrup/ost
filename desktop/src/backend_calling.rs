@@ -2258,9 +2258,54 @@ pub(crate) fn lift_prejoin_mask(thread: &str, post: &str, request: u64) {
     }
 }
 
+/// The meeting being joined or answered hasn't said yet whether it hides
+/// attendee names ([`await_capability`]).
+static CAPABILITY_AWAITED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Set as a meeting's join or answer begins, before anything of its people
+/// is read; over once its capability is shown (`show_capability`) or the
+/// call ends. Until then the views that list its people are empty: a
+/// meeting that hides attendee names would show them otherwise, until the
+/// service has answered (Codex on #1131).
+pub(crate) fn await_capability(awaited: bool) {
+    if CAPABILITY_AWAITED.swap(awaited, Ordering::SeqCst) != awaited {
+        republish_call_views();
+    }
+}
+
+/// The call ends, or the next begins, before its meeting said whether it
+/// hides attendee names: nobody of it is kept to be shown later, and its
+/// chat's members, should they still be read, aren't taken.
+pub(super) fn forget_awaited() {
+    if !CAPABILITY_AWAITED.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    member_names::CALL.take();
+    for (people, none) in [
+        (&RAW_ROSTER, "[]"),
+        (&RAW_CHAT_MEMBERS, "[]"),
+        (&RAW_EXTRAS, "{}"),
+        (&RAW_CONTENT, "{}"),
+    ] {
+        *raw(people) = none.to_string();
+    }
+}
+
+/// `json` (a view of the call's people) as it may be shown now: `none`
+/// while its meeting's capability is awaited.
+pub(super) fn once_said<'a>(json: &'a str, none: &'a str) -> &'a str {
+    if CAPABILITY_AWAITED.load(Ordering::SeqCst) {
+        none
+    } else {
+        json
+    }
+}
+
 /// The call's roster, captions and transcript (what changes with every
 /// update) published through the masking.
 fn publish_call_people(roster: &str) {
+    let roster = once_said(roster, "[]");
     let roster_shown = QString::from(identity_mask::scrub_roster(roster).as_str());
     if CALL
         .with(|o| o.call_roster_json().clone())
@@ -2455,7 +2500,7 @@ pub(crate) fn call_content_json() -> QString {
 /// masking, ids kept to act on the share by).
 pub(crate) fn set_call_content_json(v: QString) {
     *raw(&RAW_CONTENT) = v.to_string();
-    let shown = identity_mask::scrub_call_json(&v.to_string(), true);
+    let shown = identity_mask::scrub_call_json(once_said(&v.to_string(), "{}"), true);
     CALL.with(|o| o.set_call_content_json(QString::from(shown.as_str()))); // identity_mask: masked above
 }
 pub(crate) fn call_test_report() -> QString {
@@ -3078,20 +3123,22 @@ pub(crate) fn set_header_call_video(v: bool) {
 /// The meeting chat's members for the People pane (TASK-0642: without the
 /// people the meeting hides).
 pub(crate) fn set_call_chat_members_json(v: QString) {
-    *raw(&RAW_CHAT_MEMBERS) = v.to_string();
-    let shown = identity_mask::people_json(Some(&identity_mask::current()), &v.to_string());
+    let v = v.to_string();
+    let shown = identity_mask::people_json(Some(&identity_mask::current()), once_said(&v, "[]"));
+    *raw(&RAW_CHAT_MEMBERS) = v;
     CALL.with(|o| o.set_call_chat_members_json(QString::from(shown.as_str()))); // identity_mask: masked above
 }
 /// The People pane's invitees and suggestions (TASK-0642: as the chat's
 /// members).
 pub(crate) fn set_call_roster_extras_json(v: QString) {
-    *raw(&RAW_EXTRAS) = v.to_string();
-    let shown = identity_mask::people_json(Some(&identity_mask::current()), &v.to_string());
+    let v = v.to_string();
+    let shown = identity_mask::people_json(Some(&identity_mask::current()), once_said(&v, "{}"));
+    *raw(&RAW_EXTRAS) = v;
     CALL.with(|o| o.set_call_roster_extras_json(QString::from(shown.as_str()))); // identity_mask: masked above
 }
-pub(crate) fn call_roster_extras_json() -> QString {
-    CALL.with(|o| o.call_roster_extras_json().clone())
-        .unwrap_or_default()
+/// Those as they were read, whatever of them is shown.
+pub(crate) fn call_roster_extras_raw() -> String {
+    raw(&RAW_EXTRAS).clone()
 }
 pub(crate) fn call_lobby_thread() -> QString {
     CALL.with(|o| o.call_lobby_thread().clone())
@@ -4691,6 +4738,7 @@ impl qobject::CallBackend {
             calling::set_call_thread_id(QString::from(thread.as_str()));
             calling::set_call_group(false);
             calling::set_call_meeting(true);
+            calling::await_capability(true);
             self.as_mut().load_call_chat_members();
         }
         calling::set_call_state(QString::from("connecting"));
@@ -4747,9 +4795,9 @@ impl qobject::CallBackend {
             }
             // Its answer is out: another device taking it first now ends
             // our window on "Call was answered by …".
-            slot.answering = Some(call.call_id().unwrap_or_default());
-            slot.answer_lost = false;
+            slot.answer_out(&call, &mute);
             drop(slot);
+            let invitation = call.clone();
             // The meeting's roster from the attach (a room invited into a
             // meeting: what is presented there already).
             let initial_roster = call.initial_roster_event();
@@ -4778,7 +4826,7 @@ impl qobject::CallBackend {
                 }
                 result => result,
             };
-            match result {
+            let answered = match result {
                 Ok(mut active) => {
                     let has_audio = active.audio_on();
                     let can_video = active.can_send_video();
@@ -4792,53 +4840,96 @@ impl qobject::CallBackend {
                     // consent change is either before it, kept and taken
                     // here, or after it, on the stored call; the window
                     // hears them in that order).
-                    let (camera, described, told) = {
+                    let stored = {
                         let mut slot = call_slot().lock().await;
-                        slot.answering = None;
-                        // Consent changes that came while it was answered,
-                        // before there was a call to take them.
-                        adopt_early_consent(&mut slot, &mut active);
-                        // Our agreement needed (the attach's consent, or
-                        // one since): the call answered muted stays so and
-                        // the camera stays off until we agree.
-                        let consent_needed = active.recording_consent_required();
-                        // Accept with video: the camera starts on.
-                        let camera = with_video
-                            && can_video
-                            && video_allowed_now().is_ok()
-                            && !consent_needed
-                            && match active.set_camera(true, camera_device()) {
-                                Ok(()) => true,
-                                Err(e) => {
-                                    tracing::info!("camera: {}", short_error(&e));
-                                    false
-                                }
-                            };
-                        // The window shows the call's mute as it is now (a
-                        // click while it connected counts); the others are
-                        // told it too (TASK-1143). (Answered with its own
-                        // mute, shut: it stays so whatever a click meanwhile
-                        // said, until we agree.)
-                        let (shown, told) = if consent_needed {
-                            mute.store(true, Ordering::SeqCst);
-                            (true, mute_answered(&active, true))
+                        // What its meeting asks, or says of its names, is
+                        // either seen here or comes to the stored call
+                        // (Codex on #1131). Asked after the answer was out,
+                        // the call is left, and the question opens as for
+                        // one not answered.
+                        if let Some(asked) = active.asks_first(&invitation) {
+                            slot.left_calls.push(answered_id.clone());
+                            slot.left_tags.extend(answered_tag.clone());
+                            Err((active, asked.into()))
                         } else {
-                            settle_answered(&mute, &active)
-                        };
-                        show_started_mute(&qt, shown);
-                        window_shows_audio(active.audio_on());
-                        // Its recording consent as the call has it now,
-                        // queued before any later event's: the notice never
-                        // says we agree by attending while it asks.
-                        let consent = active.recording_consent();
-                        let _ =
-                            qt.queue(move |mut this| this.as_mut().show_recording_consent(consent));
-                        let described = active
-                            .media_descriptions_request()
-                            .map(|(link, body)| (link, body, active.key().clone()));
-                        slot.active = Some(active);
-                        (camera, described, told)
+                            slot.answer_done();
+                            // Consent changes that came while it was answered,
+                            // before there was a call to take them.
+                            adopt_early_consent(&mut slot, &mut active);
+                            // What its meeting said of itself meanwhile, shown
+                            // before its people are (its roster below, its
+                            // chat's members): one that hides attendee names
+                            // never shows them (Codex on #1131).
+                            active.adopt_news();
+                            let capability = active.capability();
+                            let _ = qt.queue(move |mut this| match capability {
+                                Some(cap) => this.as_mut().show_capability(cap, false),
+                                None => calling::await_capability(false),
+                            });
+                            // Our agreement needed (the attach's consent, or
+                            // one since): the call answered muted stays so and
+                            // the camera stays off until we agree.
+                            let consent_needed = active.recording_consent_required();
+                            // Accept with video: the camera starts on.
+                            let camera = with_video
+                                && can_video
+                                && video_allowed_now().is_ok()
+                                && !consent_needed
+                                && match active.set_camera(true, camera_device()) {
+                                    Ok(()) => true,
+                                    Err(e) => {
+                                        tracing::info!("camera: {}", short_error(&e));
+                                        false
+                                    }
+                                };
+                            // The window shows the call's mute as it is now (a
+                            // click while it connected counts); the others are
+                            // told it too (TASK-1143). (Answered with its own
+                            // mute, shut: it stays so whatever a click meanwhile
+                            // said, until we agree.)
+                            let (shown, told) = if consent_needed {
+                                mute.store(true, Ordering::SeqCst);
+                                (true, mute_answered(&active, true))
+                            } else {
+                                settle_answered(&mute, &active)
+                            };
+                            show_started_mute(&qt, shown);
+                            window_shows_audio(active.audio_on());
+                            // Its recording consent as the call has it now,
+                            // queued before any later event's: the notice never
+                            // says we agree by attending while it asks.
+                            let consent = active.recording_consent();
+                            let _ = qt.queue(move |mut this| {
+                                this.as_mut().show_recording_consent(consent)
+                            });
+                            let described = active
+                                .media_descriptions_request()
+                                .map(|(link, body)| (link, body, active.key().clone()));
+                            slot.active = Some(active);
+                            Ok((camera, described, told))
+                        }
                     };
+                    match stored {
+                        Ok(stored) => {
+                            let can = (has_audio, can_video, can_dtmf, can_share);
+                            Ok((can, (e2ee, e2ee_numbers), queue, stored))
+                        }
+                        // (Its hang-up is a request: the lock is let go.)
+                        Err((active, asked)) => {
+                            tracing::info!("the meeting asked while it was answered; leaving it");
+                            if let Err(e) = active.leave().await {
+                                tracing::warn!("hang up failed: {}", short_error(&e));
+                            }
+                            Err(asked)
+                        }
+                    }
+                }
+                Err(e) => Err(e),
+            };
+            match answered {
+                Ok((can, (e2ee, e2ee_numbers), queue, stored)) => {
+                    let (has_audio, can_video, can_dtmf, can_share) = can;
+                    let (camera, described, told) = stored;
                     runtime().spawn(async move {
                         if let Err(e) = told.await {
                             tracing::warn!("mute state: {}", short_error(&e));
@@ -7084,6 +7175,7 @@ call.mute_flag().as_ref(),
         self.as_mut().rust_mut().roster_hand = false;
         calling::set_call_invite_url(QString::default());
         calling::set_call_thread_id(QString::from(link.thread_id.as_str()));
+        calling::await_capability(true);
         self.as_mut().load_call_chat_members();
         calling::set_call_options_url(QString::from(
             link.options_url().unwrap_or_default().as_str(),
@@ -7278,6 +7370,8 @@ call.mute_flag().as_ref(),
         if calling::call_identities_masked() != cap.mask_identities {
             calling::set_call_identities_masked(cap.mask_identities);
         }
+        // Its people may be shown now, as it lets them.
+        calling::await_capability(false);
         // The meeting's own capability says it doesn't hide names: what was
         // kept for its chat goes (a meeting that stopped hiding them), and
         // every view is published again without it (Codex).
@@ -11098,12 +11192,11 @@ call.mute_flag().as_ref(),
         calling::set_call_chat_members_json(QString::from("[]"));
         // Another meeting's People pane extras go; this meeting's stay (an
         // invite reloads the chat's members, not the invitees).
-        let extras_thread = serde_json::from_str::<serde_json::Value>(
-            &calling::call_roster_extras_json().to_string(),
-        )
-        .ok()
-        .and_then(|v| v["thread"].as_str().map(str::to_string))
-        .unwrap_or_default();
+        let extras_thread =
+            serde_json::from_str::<serde_json::Value>(&calling::call_roster_extras_raw())
+                .ok()
+                .and_then(|v| v["thread"].as_str().map(str::to_string))
+                .unwrap_or_default();
         if extras_thread != thread {
             calling::set_call_roster_extras_json(QString::from("{}"));
         }
@@ -14444,6 +14537,8 @@ pub(crate) fn held_main_compliance() -> std::sync::MutexGuard<'static, String> {
 pub(crate) fn reset_meeting_policy_state() {
     calling::set_call_reactions_off(false);
     calling::set_call_presenter_limited(false);
+    // (Before the masking: a change of it shows the views again.)
+    calling::forget_awaited();
     calling::set_call_identities_masked(false);
     calling::set_call_compliance_json(QString::default());
 }

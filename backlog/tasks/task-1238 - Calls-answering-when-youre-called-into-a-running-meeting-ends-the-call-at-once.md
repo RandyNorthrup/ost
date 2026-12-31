@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-27T01:23:00Z'
-updated_date: '2026-12-28T12:33:00Z'
+updated_date: '2026-12-31T03:04:00Z'
 labels:
   - bug
   - calling
@@ -61,5 +61,9 @@ What the meeting toolbar and its menus offer on an answered meeting:
 
 A meeting that asks before it lets anyone in (enforceConsentToJoin, enableCaptcha): Teams reads both flags on any call, but its question is part of the pre-join only (calling-app: its dialogs open in the PreJoin, TransferPreJoin and CompanionSelection screens, and the answer goes out with that join). Its callee has no question in the call. So OST doesn't answer such an invitation: when the attach's answer, or an update while it rings, names a check, the invitation is declined, no media starts, and the meeting's Join page opens and asks. Closed there, nothing is joined.
 
-Left for AC #5: the lobby list and the meeting capability of an answered call.
+That question can come at any time after the attach, so it is looked for while the invitation rings, again before the answer goes out and before its media opens, and once more under the lock the call is stored under. Asked while the answer is out, the mic is shut, the call isn't taken on and the Join page asks.
+
+The meeting's capability on an answered call (lock, attendee restrictions, sharing rules, reactions, presenter limits, hidden attendee names): from the attach's answer, then the updates kept while it rang and was answered, then its own, also while it is held. Copilot, Facilitator and renaming stay off, as they go over a join's links. Nobody of a meeting being joined or answered is listed (roster, chat members, suggestions, shared content) before it has said whether it hides attendee names.
+
+Left for AC #5: the lobby list of an answered call.
 <!-- SECTION:NOTES:END -->

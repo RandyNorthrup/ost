@@ -896,6 +896,19 @@ pub(super) fn held_unmute_link(
     placed || answered
 }
 
+/// A held meeting's capability (its lock, whether it hides attendee names)
+/// from its conversationUpdate, read as the call shown's is (joined, or one
+/// that called us in): whether it changed (TASK-1238).
+fn held_capability(
+    outgoing: Option<&mut OutgoingCall>,
+    active: Option<&mut ActiveCall>,
+    v: &serde_json::Value,
+) -> bool {
+    let joined = outgoing.is_some_and(|c| c.apply_capability(v));
+    let answered = active.is_some_and(|c| c.apply_capability(v));
+    joined || answered
+}
+
 /// A held call's mute by the meeting from its rosterUpdate, read as the
 /// call shown's is: the placed call's endpoint, or with none the answered
 /// call's (its own callback tag, TASK-1149). Noted on the call and in its
@@ -1157,9 +1170,7 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
         kept = true;
     }
     // Its lock and attendee restrictions (a conversation update).
-    if let Some(c) = held.outgoing.as_mut()
-        && c.apply_capability(&v)
-    {
+    if held_capability(held.outgoing.as_mut(), held.active.as_mut(), &v) {
         tracing::info!("call waiting: the held meeting's capability changed");
         kept = true;
     }
@@ -1357,7 +1368,11 @@ fn bring_back(
     let _ = qt.queue(|mut this| this.as_mut().forget_invites());
     let mut ui = held.ui;
     ui.recording_consent = shown_consent(slot);
-    ui.capability = slot.outgoing.as_ref().map(|c| c.capability());
+    ui.capability = match (slot.outgoing.as_ref(), slot.active.as_ref()) {
+        (Some(c), _) => Some(c.capability()),
+        (None, Some(c)) => c.capability(),
+        (None, None) => None,
+    };
     // Its Mic button as the call has it now (its link kept while held).
     ui.cannot_unmute_self = shown_cannot_unmute_self(slot);
     // A meeting's window comes back as a joined one's is made: from the
@@ -1917,6 +1932,8 @@ impl calling::qobject::CallBackend {
         calling::set_call_reactions_off(false);
         calling::set_call_presenter_limited(false);
         calling::set_call_identities_masked(false);
+        // (Until then nobody of a meeting's is listed.)
+        calling::await_capability(ui.meeting && ui.capability.is_some());
         // Its clock, from when it connected (the window stays "connected").
         if ui.connected_at_ms > 0.0 {
             calling::set_call_connected_at_ms(ui.connected_at_ms);
@@ -2203,6 +2220,46 @@ mod tests {
         assert_eq!(shown_consent(&slot), Default::default());
     }
 
+    // A held meeting that called us in keeps what its updates say of its
+    // names (Codex on #1131), as a joined one does; Resume reads it from the
+    // call, and lists nobody before it's shown.
+    #[test]
+    fn a_held_answered_meeting_keeps_its_hidden_names() {
+        let hides = |capability: serde_json::Value| {
+            serde_json::json!({
+                "callAgentPath": "conversation/conversationUpdate/",
+                "body": { "meetingDetails": { "meetingCapability": capability } },
+            })
+        };
+        let hidden = hides(serde_json::json!({ "maskIdentitiesForRole": "Attendee" }));
+        let mut call = invited(false).into_meeting_for_tests("19:meeting_Zm9v@thread.v2");
+        assert_eq!(call.capability(), None);
+        assert!(held_capability(None, Some(&mut call), &hidden));
+        assert!(call.capability().unwrap().mask_identities);
+        assert!(!held_capability(None, Some(&mut call), &hidden), "again");
+        // A 1:1 call, or none held: nothing.
+        assert!(!held_capability(None, Some(&mut invited(false)), &hidden));
+        assert!(!held_capability(None, None, &hidden));
+
+        let source = include_str!("call_waiting.rs");
+        let body = |start: &str, end: &str| {
+            let f = &source[source.find(start).expect(start)..];
+            &f[..f.find(end).unwrap()]
+        };
+        let event = body("pub(super) async fn held_event(", "\n}\n");
+        let kept = "if held_capability(held.outgoing.as_mut(), held.active.as_mut(), &v) {";
+        assert!(event.contains(kept));
+        let back = body("\nfn bring_back(", "\n}\n");
+        let read = back.find("ui.capability = match (").unwrap();
+        assert!(back.find("slot.active = held.active;").unwrap() < read);
+        assert!(back[read..].contains("(None, Some(c)) => c.capability(),"));
+        let restore = body("fn restore_held_call(", "\n    }\n");
+        let awaited = restore
+            .find("calling::await_capability(ui.meeting && ui.capability.is_some());")
+            .unwrap();
+        assert!(awaited < restore.find("set_call_roster_json(").unwrap());
+    }
+
     // TASK-1200: a held answered meeting takes its own consent update (the
     // shown call's stays as it was); held, it's muted, and Resume reads the
     // consent from the call and asks.
@@ -2407,7 +2464,7 @@ mod tests {
         // call's state then (an event after it queues after it).
         let calling = include_str!("backend_calling.rs");
         let answer = &calling[calling.find("    pub(super) fn answer_rung(").unwrap()..];
-        let block = &answer[answer.find("let (camera, described, told) = {").unwrap()..];
+        let block = &answer[answer.find("let stored = {").unwrap()..];
         let block = &block[..block.find("\n                    };\n").unwrap()];
         let at = |s: &str| {
             block
@@ -2415,6 +2472,23 @@ mod tests {
                 .unwrap_or_else(|| panic!("not in the store block: {s}"))
         };
         let lock = at("let mut slot = call_slot().lock().await;");
+        // First what the meeting asks: a call it asks about isn't taken on,
+        // and is left once the lock is let go.
+        let asked = at("if let Some(asked) = active.asks_first(&invitation) {");
+        let refused = at("Err((active, asked.into()))");
+        assert!(lock < asked && asked < refused && refused < at("slot.answer_done();"));
+        assert!(!block.contains("active.leave()"));
+        let after = &answer[answer.find("match stored {").unwrap()..];
+        let left = after.find("active.leave().await").unwrap();
+        assert!(after.find("Err((active, asked)) => {").unwrap() < left);
+        assert!(left < after.find("Err(asked)\n").unwrap());
+        // What the meeting says of its names goes to the window before the
+        // call is stored: before its people, and any later change.
+        let names = at("active.adopt_news();");
+        let told = at("this.as_mut().show_capability(cap, false)");
+        assert!(refused < names && names < told && told < at("slot.active = Some(active);"));
+        let stored_at = answer.find("slot.active = Some(active);").unwrap();
+        assert!(stored_at < answer.find("if let Some(ev) = initial_roster {").unwrap());
         let adopt = at("adopt_early_consent(&mut slot, &mut active);");
         let needed = at("let consent_needed = active.recording_consent_required();");
         let camera = at("&& !consent_needed");
@@ -2429,8 +2503,7 @@ mod tests {
             "the window is told after the lock"
         );
         assert!(
-            !answer[..answer.find("let (camera, described, told) = {").unwrap()]
-                .contains("set_camera(true"),
+            !answer[..answer.find("let stored = {").unwrap()].contains("set_camera(true"),
             "the camera starts before the consent is decided"
         );
         // And an event's change is queued while the slot is still held.

@@ -2020,6 +2020,14 @@ struct MoveUndo {
     compliance_json: QString,
 }
 
+/// An invitation being answered: whose updates are its (its callback tag),
+/// where they are noted, and the mute its media starts with.
+struct AnsweringInvite {
+    tag: Option<String>,
+    news: teams_cli::calling::invitation_news::InvitationNews,
+    mute: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
 /// The call this app is ringing for or in. Lives on the engine side so the
 /// media keeps running independently of the Qt thread.
 #[derive(Default)]
@@ -2032,6 +2040,9 @@ struct CallSlot {
     /// by <name>" (raced on testpc2 2026-12-12: Teams desktop's accept
     /// lost to OST's, and OST's answer got a 412 when Teams' won).
     answering: Option<String>,
+    /// That call's invitation while its answer is out: its meeting's
+    /// updates go there, with no call to take them yet.
+    answering_invite: Option<AnsweringInvite>,
     /// That loss's end came: the answer's failure (its 412) is the loss's,
     /// not an error to show.
     answer_lost: bool,
@@ -2292,6 +2303,29 @@ impl CallSlot {
             self.early_consent.push((tag, kept));
         }
         counts
+    }
+
+    /// Our answer to `call`, whose media starts with `mute`, goes out:
+    /// another device taking it first now ends our window on "Call was
+    /// answered by …", and what its meeting says is still noted.
+    fn answer_out(
+        &mut self,
+        call: &IncomingCall,
+        mute: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) {
+        self.answering = Some(call.call_id().unwrap_or_default());
+        self.answering_invite = Some(AnsweringInvite {
+            tag: call.callback_tag(),
+            news: call.news().clone(),
+            mute: mute.clone(),
+        });
+        self.answer_lost = false;
+    }
+
+    /// The answer is no longer out: its call is stored, or there is none.
+    fn answer_done(&mut self) {
+        self.answering = None;
+        self.answering_invite = None;
     }
 
     /// Whether `id` is the call ringing or answered now (an invitation can
@@ -6176,12 +6210,11 @@ impl Drop for CallSlotGuard<'_> {
         publish_call_ids(CallIds::of(&self.0));
         // The call shown's post in its chat: what the meeting's masking is
         // kept under (TASK-0901).
-        identity_mask::note_call_post(
-            self.0
-                .outgoing
-                .as_ref()
-                .map(|c| (c.thread(), c.message_id())),
-        );
+        identity_mask::note_call_post(match (&self.0.outgoing, &self.0.active) {
+            (Some(c), _) => Some((c.thread(), c.message_id())),
+            (None, Some(c)) => c.meeting_post(),
+            (None, None) => None,
+        });
         // A call that landed (joined, admitted, back from a breakout room)
         // with callbacks at an older address than the live session's: the
         // conversation is told (TASK-0914).
@@ -6393,31 +6426,46 @@ fn names_join_checks(json: &str) -> bool {
     json.contains("enforceConsentToJoin") || json.contains("enableCaptcha")
 }
 
-/// What a meeting asks of us (`me`) before it lets us in, said while its
-/// invitation rings (it's attached then): noted on the ringing call, or the
-/// one waiting beside a call, whose callback tag the event carries. It
-/// counts as the attach's answer does. Whether it asks anything.
+/// What a meeting says of itself while its invitation rings (it's attached
+/// then) or our answer is out, before there's a call to take it: what it
+/// asks of us (`me`) before it lets us in, and its capability (whether it
+/// hides attendee names). Noted on the invitation whose callback tag the
+/// event carries (the ringing one, the one waiting beside a call, or the
+/// one being answered), where it counts as the attach's answer does. Asked
+/// while our answer is out, the mic is shut: the answer stops, or the call
+/// is left as it would be stored. Whether it asks anything.
 fn ringing_meeting_asks(
-    slot: &mut CallSlot,
+    slot: &CallSlot,
     tag: Option<&str>,
     json: &str,
     me: impl FnOnce() -> String,
 ) -> bool {
-    if !names_join_checks(json) {
+    if !names_join_checks(json) && !json.contains("meetingCapability") {
         return false;
     }
     let (Some(tag), Ok(v)) = (tag, serde_json::from_str::<serde_json::Value>(json)) else {
         return false;
     };
-    let rings = [slot.ringing.as_mut(), slot.waiting.as_mut()];
-    rings
+    let own = |t: Option<String>| t.is_some_and(|t| t.eq_ignore_ascii_case(tag));
+    let rings = [slot.ringing.as_ref(), slot.waiting.as_ref()]
         .into_iter()
         .flatten()
-        .find(|c| {
-            c.callback_tag()
-                .is_some_and(|t| t.eq_ignore_ascii_case(tag))
-        })
-        .is_some_and(|c| c.note_join_checks(&v, &me()))
+        .find(|c| own(c.callback_tag()));
+    if let Some(call) = rings {
+        return call.news().note(&v, &me());
+    }
+    let Some(out) = slot
+        .answering_invite
+        .as_ref()
+        .filter(|a| own(a.tag.clone()))
+    else {
+        return false;
+    };
+    let asks = out.news.note(&v, &me());
+    if asks {
+        out.mute.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    asks
 }
 
 /// Whether a call event may say something of recording consent.
@@ -15484,7 +15532,7 @@ async fn answer_lost(refused_as_taken: bool) -> bool {
                 return true;
             }
             if std::time::Instant::now() >= until {
-                slot.answering = None;
+                slot.answer_done();
                 return false;
             }
         }
@@ -15599,11 +15647,12 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         tracing::debug!(tag = ?call_tag, "event for a call tag this run never gave out");
         return;
     }
-    // What a ringing call's meeting asks before anyone joins. Before all the
+    // What the meeting of a call that rings or is being answered asks
+    // before anyone joins, or says of its names. Before all the
     // handlers below, which each end at their own call's or their own kind
     // of news, and whether it comes late or not: once asked, it's asked.
     if ringing_meeting_asks(
-        &mut *call_slot().lock().await,
+        &*call_slot().lock().await,
         call_tag.as_deref(),
         json,
         user_mri_any_thread,
@@ -17152,7 +17201,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             && slot.ends_answering(end.ended_id.as_deref())
             && let Some(name) = elsewhere()
         {
-            slot.answering = None;
+            slot.answer_done();
             slot.answer_lost = true;
             drop(slot);
             tracing::info!("our answer lost to another device's");
@@ -24848,6 +24897,10 @@ mod call_slot_tests {
     /// and only on it (#1131).
     #[test]
     fn an_update_that_asks_reaches_the_call_that_rings() {
+        // (The placing call's cancel is process-wide, and has_call() reads it.)
+        let _serial = CANCEL_PLACING_TESTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         const ME: &str = "8:orgid:me";
         let invite = |id: &str| {
             let v = serde_json::json!({
@@ -24857,7 +24910,7 @@ mod call_slot_tests {
             });
             IncomingCall::parse(&v.to_string()).expect("an invitation")
         };
-        let mut slot = CallSlot {
+        let slot = CallSlot {
             ringing: Some(invite("call-1")),
             waiting: Some(invite("call-2")),
             ..Default::default()
@@ -24916,14 +24969,49 @@ mod call_slot_tests {
             // Nothing in it names the recording's consent.
             assert!(!names_consent(&json), "{what}");
             let tag = event_call_tag(&json);
-            let asks = ringing_meeting_asks(&mut slot, tag.as_deref(), &json, || ME.to_string());
+            let asks = ringing_meeting_asks(&slot, tag.as_deref(), &json, || ME.to_string());
             assert_eq!(asks, noted, "{what}");
         }
-        // None rings any more.
-        let mut none = CallSlot::default();
-        let json = update(Some(&rings), captcha);
-        let asks = ringing_meeting_asks(&mut none, Some(&rings), &json, || ME.to_string());
-        assert!(!asks, "no call rings");
+        // Accepted: it rings no more, and there's no call yet to take what
+        // its meeting says. The answer that is out hears it (Codex on
+        // #1131), and the mic it would open with is shut.
+        let shut = |m: &std::sync::Arc<std::sync::atomic::AtomicBool>| {
+            m.load(std::sync::atomic::Ordering::SeqCst)
+        };
+        let says = |slot: &CallSlot, json: &str| {
+            let tag = event_call_tag(json);
+            ringing_meeting_asks(slot, tag.as_deref(), json, || ME.to_string())
+        };
+        let call = invite("call-3");
+        let own = tag(Some(&call));
+        let mute = std::sync::Arc::default();
+        let mut slot = CallSlot::default();
+        let asked = update(Some(&own), captcha);
+        assert!(!says(&slot, &asked), "no call rings, none is answered");
+        slot.answer_out(&call, &mute);
+        assert!(slot.has_call() && slot.ends_answering(call.call_id().as_deref()));
+        // Its capability is kept for the call, and asks nothing.
+        let hides = serde_json::json!({ "sequenceNumber": 4, "meetingDetails": {
+            "meetingCapability": { "maskIdentitiesForRole": "Attendee" } } });
+        assert!(!says(
+            &slot,
+            &event("conversationUpdate", Some(&own), hides)
+        ));
+        let consent = serde_json::json!({ "enforceConsentToJoin": true });
+        assert!(!says(&slot, &update(Some(&rings), consent)), "another's");
+        assert!(!call.news().checks().any() && !shut(&mute));
+        assert!(says(&slot, &asked));
+        assert!(call.news().checks().captcha, "the answer doesn't hear it");
+        assert!(shut(&mute), "the mic could open");
+        // Stored, or not answered: the call itself hears of it from then on.
+        slot.answer_done();
+        assert!(!slot.has_call() && !says(&slot, &asked));
+        let src = include_str!("backend_calling.rs");
+        let answer = &src[src.find("pub(super) fn answer_rung(").unwrap()..];
+        let out = answer.find("slot.answer_out(&call, &mute);").unwrap();
+        let taken = answer.find("let Some(call) = slot.ringing.take()").unwrap();
+        assert!(taken < out && !answer[taken..out].contains(".await"));
+        assert!(out < answer.find("auth.answer_unless_left(call, ").unwrap());
 
         // Every event passes it, before the first handler that ends at its own.
         let src = include_str!("backend.rs");

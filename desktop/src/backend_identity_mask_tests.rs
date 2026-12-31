@@ -1091,6 +1091,78 @@ fn a_meeting_view_reset_drops_the_policy_state_first() {
     assert_eq!(body.matches("reset_meeting_policy_state();").count(), 1);
 }
 
+/// Nobody of a meeting being joined or answered is listed before it has said
+/// whether it hides attendee names (Codex on #1131): the views are empty
+/// from before its chat's members are read, and show who may be shown once
+/// its masking is in force; a call's end, or the next one's start, lets go.
+#[test]
+fn a_meetings_people_wait_for_its_capability() {
+    let src = include_str!("backend_calling.rs");
+    let body = |start: &str, end: &str| {
+        let f = &src[src.find(start).expect(start)..];
+        &f[..f.find(end).unwrap()]
+    };
+    let awaited = "calling::await_capability(true);";
+    for f in ["fn reset_meeting_view(", "fn answer_rung("] {
+        let f = body(f, "\n    }\n");
+        let reset = f.find("reset_meeting_policy_state();").unwrap();
+        let at = f.find(awaited).unwrap();
+        assert!(reset < at && at < f.find("load_call_chat_members();").unwrap());
+        assert_eq!(f.matches(awaited).count(), 1);
+    }
+    assert_eq!(src.matches(awaited).count(), 2);
+    let shown = body("fn show_capability(", "\n    }\n");
+    let masked = shown.find("set_call_identities_masked(").unwrap();
+    assert!(masked < shown.find("calling::await_capability(false);").unwrap());
+    let reset = body("fn reset_meeting_policy_state(", "\n}\n");
+    let forgets = reset.find("calling::forget_awaited();").unwrap();
+    assert!(forgets < reset.find("set_call_identities_masked(false)").unwrap());
+    // A joined one always says it (default: nobody is hidden), before it
+    // shows as connected.
+    let joined = body("fn show_joined(", "\n    }\n");
+    let said = joined
+        .find("\n        self.as_mut().show_capability(v.capability, false);\n")
+        .unwrap();
+    assert!(said < joined.find("calling::set_call_state(").unwrap());
+    assert!(!joined[..said].contains("return"));
+    // An answered meeting that names no capability hides nobody.
+    let answer = body("fn answer_rung(", "\n    }\n");
+    assert!(answer.contains("None => calling::await_capability(false),"));
+    // Every list of the call's people goes through it.
+    for f in [
+        "fn publish_call_people(",
+        "fn set_call_chat_members_json(",
+        "fn set_call_roster_extras_json(",
+        "fn set_call_content_json(",
+    ] {
+        assert!(body(f, "\n}\n").contains("once_said("), "{f}");
+    }
+
+    use crate::backend::{calling, member_names};
+    use cxx_qt_lib::QString;
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    let people = r#"[{"name":"Ada"}]"#;
+    assert_eq!(calling::once_said(people, "[]"), people);
+    calling::await_capability(true);
+    assert_eq!(calling::once_said(people, "[]"), "[]");
+    calling::await_capability(false);
+    assert_eq!(calling::once_said(people, "[]"), people);
+
+    // Over before it said so: what was read of it goes, and a read still
+    // out is no longer wanted. With nothing awaited, it all stays.
+    let invited = r#"{"thread":"19:meeting_a@thread.v2"}"#;
+    for (awaits, kept) in [(false, invited), (true, "{}")] {
+        calling::await_capability(awaits);
+        calling::set_call_roster_extras_json(QString::from(invited));
+        let turn = member_names::CALL.take();
+        calling::forget_awaited();
+        assert_eq!(calling::call_roster_extras_raw(), kept);
+        assert_eq!(member_names::CALL.take() - turn, 1 + u64::from(awaits));
+        assert_eq!(calling::once_said(people, "[]"), people);
+    }
+    calling::set_call_roster_extras_json(QString::from("{}"));
+}
+
 /// Yourself alone is a roster: a hidden-name meeting joined while nobody
 /// else is there keeps its chat masked after the call (Codex).
 #[test]
