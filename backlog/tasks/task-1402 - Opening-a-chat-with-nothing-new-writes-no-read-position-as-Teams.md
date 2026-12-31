@@ -5,7 +5,7 @@ status: To Do
 assignee:
   - '@compose-agent'
 created_date: '2026-12-28T11:22:00Z'
-updated_date: '2026-12-31T01:37:00Z'
+updated_date: '2026-12-31T02:13:00Z'
 labels:
   - performance
   - chat
@@ -38,4 +38,6 @@ Leave the write out when the chat's row already says that you have read up to it
 What Teams does (26334, the shared worker, read 2026-12-28 and 2026-12-31): setConsumptionHorizon writes unless the conversation's own horizon is known, is at or past the newest message and isn't one whose write failed (kept as a "lie" on the conversation, so the next open writes again). Chats, group chats and meeting chats take that one way (L1). A channel has a second horizon for its list of threads (rclch) under the same rule. "Mark as unread" is a property of its own (consumptionHorizonBookmark), written apart from the horizon.
 
 In OST (src/api/read_marks.rs): a chat's state comes from its row in the chat list, this run's own writes and the pushes that name its properties. An open writes nothing when the row says it is read to its end, no bookmark stands, no push was lost since the list was read and nothing has changed since; anything not known is written as before. OST clears a "Mark as unread" by a horizon written after it, so it writes with one standing where Teams clears the bookmark. A chat read further on another device is written as far as it was read there, never less. Meeting chats go the same way as in Teams. Opening a channel writes no position in OST, before and after this: only its threads' own read state is written (set_thread_read), which this leaves alone.
+
+The read positions the "Last read" line starts from go with the sign-in too (messages.rs, `forget_read_positions`): an account that signs in after another one has its own, from its own chat list. Test: `the_last_read_line_starts_fresh_after_a_sign_out` (two accounts, one chat in common).
 <!-- SECTION:NOTES:END -->
