@@ -10507,7 +10507,7 @@ mod tests {
                 "subject": "Plan", "isAllDay": false, "showAs": "busy",
                 "start": { "dateTime": "2026-12-18T10:00:00.0000000", "timeZone": "UTC" },
                 "end": { "dateTime": "2026-12-18T10:30:00.0000000", "timeZone": "UTC" },
-                "location": { "displayName": had }
+                "location": { "displayName": had }, "attendees": []
             });
             let form = super::MeetingForm {
                 subject: "Plan".into(),
