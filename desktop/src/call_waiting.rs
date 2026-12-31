@@ -57,6 +57,19 @@ impl Held {
     }
 }
 
+impl Held {
+    /// Its mic is shut, and it comes back so (the screen locked).
+    pub(super) fn mute(&mut self) {
+        self.ui.muted = true;
+        if let Some(call) = &self.active {
+            call.set_muted(true);
+        }
+        if let Some(call) = &self.outgoing {
+            call.set_muted(true);
+        }
+    }
+}
+
 /// How many calls can be on hold at once (Teams desktop: up to three held
 /// calls, docs/parity/calls.md §8).
 pub(super) const MAX_HELD: usize = 3;
@@ -1344,6 +1357,8 @@ impl calling::qobject::CallBackend {
         let transferring = calling::call_transfer() == "transferring";
         calling::set_call_waiting_json(QString::default());
         let qt = self.qt_thread();
+        // (The first call's hold is awaited before this one is answered.)
+        let asked = LOCKS.asked();
         runtime().spawn(async move {
             // A 1:1 first call's hold (the service's) goes out before the
             // switch, in that call's queue without the slot (TASK-0490);
@@ -1513,7 +1528,7 @@ impl calling::qobject::CallBackend {
                 calling::set_call_thread_id(QString::from(thread.as_str()));
                 this.as_mut().rust_mut().roster.clear();
                 calling::set_call_roster_json(QString::from("[]"));
-                this.as_mut().answer_rung(with_video);
+                this.as_mut().answer_rung(with_video, asked);
             });
         });
     }
@@ -1821,6 +1836,27 @@ mod tests {
             "explicitRecordingConsentEnabled": true,
             "consentActivelyRequired": true,
         } } })
+    }
+
+    // The screen's lock shuts the mics of the calls on hold, and they come
+    // back shut; the shown call's is a mute of its own.
+    #[test]
+    fn a_lock_mutes_the_calls_on_hold() {
+        let call = || ActiveCall::invited_for_tests(json!({ "links": {} }), None);
+        let mut slot = CallSlot {
+            active: Some(call()),
+            waiting_held: Some(Held::for_tests(Some(call()), None)),
+            held_more: vec![Held::for_tests(Some(call()), None)],
+            ..Default::default()
+        };
+        assert!(held_calls(&slot).all(|h| !h.ui.muted));
+        assert!(end_media_at_lock(&mut slot).is_none());
+        assert_eq!(held_calls(&slot).count(), 2);
+        for held in held_calls(&slot) {
+            assert!(held.ui.muted, "it comes back unmuted");
+            assert!(held.active.as_ref().unwrap().mic_muted_for_tests());
+        }
+        assert!(!slot.active.as_ref().unwrap().mic_muted_for_tests());
     }
 
     // TASK-1321: a placed video call's camera starts only after the consent
@@ -2686,11 +2722,11 @@ mod tests {
     // shown (Codex on #1139).
     #[test]
     fn a_camera_click_asks_only_the_call_it_was_for() {
-        use super::super::{CameraClick, camera_click};
+        use super::super::{CameraClick, camera_click, camera_switch::Start};
         let _server = teams_cli::test_support::MockServer::start();
         let mut slot = CallSlot::default();
         assert_eq!(
-            camera_click(&mut slot, true, None, false),
+            camera_click(&mut slot, true, None, Start::default()),
             CameraClick::NoCall
         );
         let mut placed = teams_cli::calling::outgoing::test_call::call();
@@ -2699,17 +2735,17 @@ mod tests {
         assert!(placed.recording_consent_required());
         slot.outgoing = Some(placed);
         assert_eq!(
-            camera_click(&mut slot, true, Some(&id), false),
+            camera_click(&mut slot, true, Some(&id), Start::default()),
             CameraClick::Ask
         );
         assert_eq!(
-            camera_click(&mut slot, true, Some("another-call"), false),
+            camera_click(&mut slot, true, Some("another-call"), Start::default()),
             CameraClick::CallChanged,
             "another call's consent asked for this click"
         );
         // Turning it off is never held back.
         assert_eq!(
-            camera_click(&mut slot, false, Some(&id), false),
+            camera_click(&mut slot, false, Some(&id), Start::default()),
             CameraClick::Turn
         );
         // An answered call whose consent isn't asked: turned.
@@ -2718,7 +2754,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            camera_click(&mut slot, true, None, false),
+            camera_click(&mut slot, true, None, Start::default()),
             CameraClick::Turn
         );
         // The questions put once the lock is let go: only while the call
@@ -2823,7 +2859,7 @@ mod tests {
         let camera = &calling[calling.find("    pub fn toggle_camera(").unwrap()..];
         let camera = &camera[..camera.find("\n    }\n").unwrap()];
         let check = camera
-            .find("match camera_click(slot, on, expected.as_deref(), with_avatar) {")
+            .find("match camera_click(slot, on, expected.as_deref(), start) {")
             .expect("toggle_camera doesn't check the call's consent under the lock");
         assert!(
             camera

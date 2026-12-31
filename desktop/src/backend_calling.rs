@@ -1263,6 +1263,10 @@ pub mod qobject {
         /// audio and video?".
         #[qsignal]
         fn recording_consent_asked(self: Pin<&mut CallBackend>, action: QString);
+        /// The screen locked with "Turn off my camera and mic when my
+        /// screen locks" on: what a join still has to turn on stays off.
+        #[qsignal]
+        fn media_off_by_lock(self: Pin<&mut CallBackend>);
         /// Sending our answer failed (Teams' ConsentToRecordingError /
         /// DenyConsentToRecordingError alerts); `reason` "no-link": the
         /// call can't take it at all (TASK-1200), else "".
@@ -2543,6 +2547,8 @@ pub struct CallRust {
     /// The mute click that was the newest as that question was put: after
     /// Yes the mic opens only if none came since.
     pub(super) consent_mute_turn: u64,
+    /// When that question was put, by the screen's locks.
+    pub(super) consent_lock: Asked,
     /// How wide each person's tile is drawn ({mri: px}), for the size of
     /// video to ask for.
     pub(super) video_widths: std::collections::HashMap<String, f64>,
@@ -3611,12 +3617,14 @@ impl qobject::CallBackend {
         if calling::call_state().to_string() != "ringing" {
             return;
         }
-        self.answer_rung(with_video);
+        self.answer_rung(with_video, LOCKS.asked());
     }
 
     /// Answer the call in the slot's `ringing` (rung here, or a waiting
-    /// call accepted over a call).
-    pub(super) fn answer_rung(mut self: Pin<&mut Self>, with_video: bool) {
+    /// call accepted over a call). `asked`: when it was accepted; the
+    /// screen locked since, and it starts muted and without your camera.
+    pub(super) fn answer_rung(mut self: Pin<&mut Self>, with_video: bool, asked: Asked) {
+        let locked = !LOCKS.may_start(asked);
         // A new call (a transfer's replacement too, in the same window)
         // starts peer to peer: its camera is the "remote" frame.
         calling::set_call_remote_frame(QString::default());
@@ -3671,6 +3679,9 @@ impl qobject::CallBackend {
                 QString::from(name.as_str()),
                 Some(teams_cli::calling::signaling::GroupCallKind::Join),
             );
+            if locked {
+                self.mute_mic();
+            }
             return;
         }
         calling::set_call_state(QString::from("connecting"));
@@ -3688,7 +3699,7 @@ impl qobject::CallBackend {
         // here (a call that ended muted left it so: TASK-1131).
         // (A transfer's replacement: muted from the start if the call it
         // replaces was, so the window never shows it unmuted.)
-        let start_muted = REPLACEMENT_START_MUTED.load(Ordering::SeqCst);
+        let start_muted = REPLACEMENT_START_MUTED.load(Ordering::SeqCst) || locked;
         let mute = begin_mute(start_muted);
         calling::set_call_muted(start_muted);
         runtime().spawn(async move {
@@ -3717,7 +3728,8 @@ impl qobject::CallBackend {
             let muted = slot
                 .replacement_muted
                 .take()
-                .is_some_and(|k| k == call_waiting::waiting_key(&call));
+                .is_some_and(|k| k == call_waiting::waiting_key(&call))
+                || locked;
             if muted {
                 mute.store(true, Ordering::SeqCst);
                 show_started_mute(&qt, true);
@@ -3781,6 +3793,7 @@ impl qobject::CallBackend {
                         let camera = with_video
                             && can_video
                             && !consent_needed
+                            && LOCKS.may_start(asked)
                             && match active.set_camera(true, camera_device()) {
                                 Ok(()) => true,
                                 Err(e) => {
@@ -4325,6 +4338,7 @@ impl qobject::CallBackend {
         callee: String,
     ) {
         let video = matches!(placement, Placement::Person { video: true, .. });
+        let asked = LOCKS.asked();
         calling::set_call_continues(matches!(placement, Placement::Unpark(_)));
         calling::set_call_voicemail(matches!(placement, Placement::Voicemail));
         calling::set_call_attendant_test(matches!(placement, Placement::Attendant));
@@ -4406,6 +4420,7 @@ impl qobject::CallBackend {
                     let camera = video
                         && can_video
                         && !call.recording_consent_required()
+                        && LOCKS.may_start(asked)
                         && match call.set_camera(true, camera_device()) {
                             Ok(()) => true,
                             Err(e) => {
@@ -4597,6 +4612,7 @@ impl qobject::CallBackend {
         } else {
             0
         };
+        let asked = LOCKS.asked();
         calling::set_call_test(test);
         calling::set_call_test_report(QString::default());
         calling::set_call_share_meeting(QString::default());
@@ -4750,8 +4766,12 @@ impl qobject::CallBackend {
                         calling::set_call_state(QString::from("connected"));
                         // Teams' test call starts with the camera on
                         // (its intent's outgoingVideo), when there is one;
-                        // so does a group video call.
-                        if can_video && ((test && test_camera().is_some()) || (video && !test)) {
+                        // so does a group video call. (Not once the screen
+                        // locked since.)
+                        if can_video
+                            && ((test && test_camera().is_some()) || (video && !test))
+                            && LOCKS.may_start(asked)
+                        {
                             this.as_mut().toggle_camera();
                         }
                     });
@@ -6327,6 +6347,7 @@ impl qobject::CallBackend {
         let question = WindowCall::shown(self.rust());
         self.as_mut().rust_mut().consent_question = Some(question);
         self.as_mut().rust_mut().consent_mute_turn = MUTE_TURNS.load(Ordering::SeqCst);
+        self.as_mut().rust_mut().consent_lock = LOCKS.asked();
         self.recording_consent_asked(QString::from(action));
     }
 
@@ -6395,6 +6416,11 @@ impl qobject::CallBackend {
                 if action == "mic" && !mute_turn_stands(asked_at, MUTE_TURNS.load(Ordering::SeqCst))
                 {
                     tracing::info!("recording consent: agreed; muted since the mic was asked for");
+                    return;
+                }
+                // So with a camera or a share, once the screen locked.
+                if !LOCKS.may_start(this.rust().consent_lock) {
+                    tracing::info!("recording consent: agreed; the screen locked since it asked");
                     return;
                 }
                 match action.as_str() {
@@ -7721,6 +7747,8 @@ impl qobject::CallBackend {
         join: u64,
     ) {
         let url = join_url.to_string();
+        // (The screen may have locked while it waited for the preheat.)
+        let mic_on = mic_on && !JOIN_MUTED.load(Ordering::SeqCst);
         let (mut call, breakout) = match pick {
             PrejoinPick::Placing => {
                 self.wait_for_preheat(join_url, title, mic_on, with_audio, join);
@@ -7960,7 +7988,10 @@ impl qobject::CallBackend {
         let turn = CAMERA_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
         let latest = move || CAMERA_TURNS.load(Ordering::SeqCst) == turn;
         LAST_CAMERA_TURN.asked(on, generation);
-        let with_avatar = ost_vfx::avatar::active();
+        let start = camera_switch::Start {
+            avatar: ost_vfx::avatar::active(),
+            asked: LOCKS.asked(),
+        };
         calling::set_call_camera_pending(on);
         runtime().spawn(async move {
             /// What follows once the call slot is let go.
@@ -7983,13 +8014,19 @@ impl qobject::CallBackend {
                         }
                     });
                 };
+                // The screen locked since: nothing starts behind it.
+                if on && !LOCKS.may_start(start.asked) {
+                    tracing::info!("camera: the screen locked since; not turned on");
+                    gone(&qt);
+                    return;
+                }
                 // The call it's for first, then that call's own consent,
                 // under the lock (TASK-1200): a turn on that came before
                 // the window heard the meeting ask (one queue hop), or that
                 // waited for the lock while it began asking, starts nothing
                 // and asks, only while that call is still shown (Codex on
                 // #1139).
-                match camera_click(slot, on, expected.as_deref(), with_avatar) {
+                match camera_click(slot, on, expected.as_deref(), start) {
                     CameraClick::NoCall => {
                         gone(&qt);
                         return;
@@ -8074,13 +8111,14 @@ impl qobject::CallBackend {
                     let auth = answered_call_auth().await;
                     media_op(|slot, queue| {
                         let mut call = shown_media(slot, queue)
-                            .filter(|c| is_expected(c, expected.as_deref()))?;
+                            .filter(|c| is_expected(c, expected.as_deref()))
+                            .filter(|_| !on || LOCKS.may_start(start.asked))?;
                         let op = call.offer_media_op(&auth, Reoffer::Camera(on));
                         // What you turned on is what the answer starts. One
                         // that couldn't be made (another still waits for its
                         // answer) leaves that one's alone.
                         if on && !op.is_failed() {
-                            slot.camera_starts.offered(queue, with_avatar);
+                            slot.camera_starts.offered(queue, start);
                         }
                         Some(op)
                     })
@@ -8194,6 +8232,25 @@ impl qobject::CallBackend {
     /// never "turn it over if it shows on": an unmute may be on its way.
     pub fn mute_mic(self: Pin<&mut Self>) {
         self.mute_to(true);
+    }
+
+    /// The screen locked with "Turn off my camera and mic when my screen
+    /// locks" on: whatever is asked for or still starting ends with what's
+    /// on, in a call that is only starting or waits in the lobby too. The
+    /// mute goes out whatever the window shows. A press after this counts
+    /// as always.
+    pub(super) fn lock_media_off(mut self: Pin<&mut Self>) {
+        LOCKS.lock();
+        self.as_mut().media_off_by_lock();
+        if lock_media::has_our_media(&self.call_state().to_string()) {
+            tracing::info!("screen locked in a call: camera, mic and sharing off");
+            // Turns of their own: an earlier one shows nothing any more.
+            CAMERA_TURNS.fetch_add(1, Ordering::SeqCst);
+            LAST_CAMERA_TURN.asked(false, call_generation());
+            SHARE_TURNS.fetch_add(1, Ordering::SeqCst);
+            self.mute_mic();
+        }
+        runtime().spawn(media_off_at_lock());
     }
 
     /// A mute click's work (the window's, or the lobby's switch): the
@@ -8468,12 +8525,13 @@ impl qobject::CallBackend {
         // (a token refresh is awaited first; another call may be shown by
         // then).
         let expected = shown_call_id(self.rust());
+        let asked = LOCKS.asked();
         let generation = call_generation();
         let turn = SHARE_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
         let shown =
             move || call_generation() == generation && SHARE_TURNS.load(Ordering::SeqCst) == turn;
         runtime().spawn(async move {
-            match offer_camera_content(camera, expected).await {
+            match offer_camera_content(camera, expected, asked).await {
                 Ok(true) => {
                     let _ = qt.queue(move |mut this| {
                         if shown() {
@@ -8551,9 +8609,10 @@ impl qobject::CallBackend {
         // The call it's offered to: not one shown by the time the picker
         // closes.
         let expected = shown_call_id(self.rust());
+        let asked = LOCKS.asked();
         runtime().spawn(async move {
             let result = if on {
-                offer_screen(kind, expected).await
+                offer_screen(kind, expected, asked).await
             } else {
                 stop_screen().await.map(|()| false)
             };
@@ -12400,11 +12459,12 @@ pub(crate) async fn reoffer_reply(
     // was answered after the meeting began asking doesn't start.
     let blocked = consent_blocks(slot);
     let mut ask = None;
-    // Whether what this answers was turned on with your avatar.
-    let with_avatar = MediaCall::of(slot)
+    // How the video this answers, if any, was turned on.
+    let start = MediaCall::of(slot)
         .filter(|c| c.reoffer_pending())
         .map(|c| c.queue().clone())
-        .is_some_and(|queue| slot.camera_starts.answered(&queue));
+        .and_then(|queue| slot.camera_starts.answered(&queue))
+        .unwrap_or_default();
     let Some(mut call) = MediaCall::of(slot).filter(|c| c.reoffer_pending()) else {
         slot.share_pending = pending;
         return false;
@@ -12447,6 +12507,10 @@ pub(crate) async fn reoffer_reply(
             tracing::info!("camera: the call is on hold; it turns on at Resume");
             Ok((Some(false), None))
         }
+        Ok(ReofferStep::StartCamera) if !LOCKS.may_start(start.asked) => {
+            tracing::info!("camera: the screen locked since it was turned on; it stays off");
+            Ok((Some(false), None))
+        }
         Ok(ReofferStep::StartCamera) if blocked => {
             tracing::info!("camera held back: recording consent asked");
             ask = Some("camera");
@@ -12454,7 +12518,7 @@ pub(crate) async fn reoffer_reply(
         }
         Ok(ReofferStep::StartCamera) => {
             camera_start = true;
-            let device = camera_switch::started_with(with_avatar, camera_device());
+            let device = camera_switch::started_with(start.avatar, camera_device());
             either!(&mut call, c => c.set_camera(true, device)).map(|()| (Some(true), None))
         }
         Ok(ReofferStep::Show(camera, sharing)) => Ok((camera, sharing)),
@@ -12469,13 +12533,15 @@ pub(crate) async fn reoffer_reply(
         }
         Err(e) => Err(e),
     };
-    // The call took our camera and nothing of it runs (the consent, another
-    // app has it): that call, by its queue, is told below (TASK-1220).
+    // The call took our camera and nothing of it runs (the consent, the
+    // screen's lock, another app has it): that call, by its queue, is told
+    // below (TASK-1220).
     let queue = call.queue().clone();
+    let answered_queue = queue.clone();
     let camera_gone =
         (camera_open && !held && !matches!(result, Ok((Some(true), _)))).then(|| queue.clone());
     if camera_open && held {
-        camera_waits_for_resume(slot, &queue, true, with_avatar);
+        camera_waits_for_resume(slot, &queue, true, start);
     }
     if let Some(action) = ask {
         let _ = qt.queue(move |mut this| {
@@ -12484,11 +12550,9 @@ pub(crate) async fn reoffer_reply(
             }
         });
     }
-    // A meeting is told what our camera and sharing lines now do, as Teams
-    // does, so its roster shows them and others can ask for them.
-    drop(guard);
     // The window shows it at once, for this call only (the call shown may
-    // change while the acknowledgement is out).
+    // change while the acknowledgement is out), and queued while the slot
+    // is held: what ends it from here on (the screen's lock) shows after.
     match result {
         Ok((camera, sharing)) => {
             tracing::info!(?camera, ?sharing, "media changed");
@@ -12525,6 +12589,7 @@ pub(crate) async fn reoffer_reply(
             });
         }
     }
+    drop(guard);
     if let Some(link) = ack {
         let auth = answered_call_auth().await;
         let ack = MediaCall::of(&mut *call_slot().lock().await)
@@ -12554,6 +12619,8 @@ pub(crate) async fn reoffer_reply(
         tracing::info!("camera: the call took it and nothing runs; the call is told");
         runtime().spawn(close_camera_line(queue));
     }
+    // What the screen's lock ended and that call hasn't heard: it can now.
+    runtime().spawn(tell_idle_line(answered_queue));
     true
 }
 

@@ -6,6 +6,7 @@
 //! what needs a running camera is read from the source.
 
 use super::*;
+use camera_switch::Start;
 
 /// The first function in `src` that begins with `start`, up to its end.
 fn body<'a>(src: &'a str, start: &str, end: &str) -> &'a str {
@@ -40,7 +41,7 @@ fn a_camera_waits_for_the_resume_of_its_own_call() {
         ..Default::default()
     };
     assert!(camera_to_resume(&mut slot).is_none(), "nothing waits");
-    camera_waits_for_resume(&mut slot, &queue, true, false);
+    camera_waits_for_resume(&mut slot, &queue, true, Start::default());
 
     let other = ActiveCall::invited_for_tests(json!({ "links": {} }), None);
     let first = slot.active.replace(other);
@@ -50,11 +51,11 @@ fn a_camera_waits_for_the_resume_of_its_own_call() {
     );
     slot.active = first;
     let (camera, _) = camera_to_resume(&mut slot).expect("its own Resume");
-    assert!(camera.on && camera.queue.same(&queue));
+    assert!(camera.queue.same(&queue));
     assert!(camera_to_resume(&mut slot).is_none(), "twice");
 
-    camera_waits_for_resume(&mut slot, &queue, true, false);
-    camera_waits_for_resume(&mut slot, &queue, false, false);
+    camera_waits_for_resume(&mut slot, &queue, true, Start::default());
+    camera_waits_for_resume(&mut slot, &queue, false, Start::default());
     assert!(camera_to_resume(&mut slot).is_none(), "off at the hold");
 }
 
@@ -68,20 +69,15 @@ fn a_locked_screen_leaves_the_camera_off_at_resume() {
         active: Some(call),
         ..Default::default()
     };
-    camera_stays_off_at_resume(&mut slot);
-    assert!(camera_to_resume(&mut slot).is_none());
-    camera_waits_for_resume(&mut slot, &queue, true, false);
-    camera_stays_off_at_resume(&mut slot);
-    let (camera, _) = camera_to_resume(&mut slot).expect("its call is told");
-    assert!(!camera.on);
-    in_order(
-        of("\npub fn machine_lock_changed("),
-        &[
-            "if *this.call_camera_on() {",
-            "this.as_mut().toggle_camera();",
-            "camera_stays_off_at_resume(&mut *call_slot().lock().await);",
-        ],
-    );
+    // Held when the screen had locked once less or more than by now.
+    let before = Locks::new();
+    before.lock();
+    for (asked, back) in [(LOCKS.asked(), true), (before.asked(), false)] {
+        let avatar = false;
+        camera_waits_for_resume(&mut slot, &queue, true, Start { avatar, asked });
+        let (camera, _) = camera_to_resume(&mut slot).expect("its call is told");
+        assert_eq!(LOCKS.may_start(camera.start.asked), back);
+    }
 }
 
 /// Turned on in a call we hold, it starts nothing and waits for Resume,
@@ -107,8 +103,8 @@ fn a_camera_click_in_a_held_call_waits_for_resume() {
         active: Some(call),
         ..Default::default()
     };
-    camera_waits_for_resume(&mut slot, &queue, true, false);
-    assert_eq!(camera_click(&mut slot, false, None, false), Turn);
+    camera_waits_for_resume(&mut slot, &queue, true, Start::default());
+    assert_eq!(camera_click(&mut slot, false, None, Start::default()), Turn);
     assert!(slot.camera_resumes.is_none(), "turned off since");
     in_order(
         of("\nfn camera_click("),
@@ -116,7 +112,7 @@ fn a_camera_click_in_a_held_call_waits_for_resume() {
             "call.is_held()",
             "CameraClick::of(on, held, consent_blocks(slot))",
             "if !on || click == CameraClick::Held {",
-            "camera_waits_for_resume(slot, &queue, on, avatar);",
+            "camera_waits_for_resume(slot, &queue, on, start);",
         ],
     );
     in_order(
@@ -126,7 +122,7 @@ fn a_camera_click_in_a_held_call_waits_for_resume() {
             "\n    }\n",
         ),
         &[
-            "match camera_click(slot, on, expected.as_deref(), with_avatar) {",
+            "match camera_click(slot, on, expected.as_deref(), start) {",
             "CameraClick::Held => {",
             "gone(&qt);",
             "return;",
@@ -155,10 +151,12 @@ fn a_hold_press_closes_the_camera_and_notes_it() {
             "if call.is_held() {",
             "return None;",
             "call.set_held(true);",
-            "let (camera, avatar) = (call.camera_on(), call.camera_is_avatar());",
+            "let camera = call.camera_on();",
+            "avatar: call.camera_is_avatar(),",
+            "asked: LOCKS.asked(),",
             "if camera {",
             "stop_camera_for_hold(&mut call);",
-            "camera_waits_for_resume(&mut guard, &press.queue, camera, avatar);",
+            "camera_waits_for_resume(&mut guard, &press.queue, camera, start);",
         ],
     );
     assert_eq!(press.matches(".await").count(), 1, "only the slot's lock");
@@ -219,10 +217,12 @@ fn it_comes_back_as_a_press_would_turn_it_on() {
             "camera_to_resume(&mut slot)",
             "return;",
             "let blocked = consent_blocks(&slot);",
+            "let on = LOCKS.may_start(start.asked);",
             "if on && let Some(qt) = call_qt() {",
             "shown_call_id(this.rust()) != id || calling::call_camera_on()",
             "return;",
-            "if comes_back_as_it_was(avatar, camera_device().as_deref()) {",
+            "if LOCKS.may_start(start.asked)",
+            "&& comes_back_as_it_was(start.avatar, camera_device().as_deref())",
             "this.toggle_camera();",
             "} else {",
             "close_camera_line(queue)",
@@ -256,7 +256,7 @@ fn an_answer_in_a_held_call_starts_no_camera() {
             "Ok(ReofferStep::StartCamera) => {",
             "camera_open && !held && !matches!(result, Ok((Some(true), _)))",
             "if camera_open && held {",
-            "camera_waits_for_resume(slot, &queue, true, with_avatar);",
+            "camera_waits_for_resume(slot, &queue, true, start);",
             "drop(guard);",
             "c.acknowledge_answer_request(&auth, &link)",
             "if let Some(queue) = camera_gone {",
@@ -291,9 +291,13 @@ fn an_avatar_comes_back_only_as_your_avatar() {
         ..Default::default()
     };
     for avatar in [true, false] {
-        camera_waits_for_resume(&mut slot, &queue, true, avatar);
+        let start = Start {
+            avatar,
+            ..Default::default()
+        };
+        camera_waits_for_resume(&mut slot, &queue, true, start);
         let (camera, _) = camera_to_resume(&mut slot).expect("it waits");
-        assert_eq!((camera.on, camera.avatar), (true, avatar));
+        assert_eq!(camera.start.avatar, avatar);
     }
 }
 
@@ -314,7 +318,7 @@ fn an_answer_on_hold_hands_your_avatar_on_to_resume() {
             "slot.camera_starts.answered(&queue)",
             "take_reoffer_answer(",
             "Ok(ReofferStep::StartCamera) if held => {",
-            "camera_waits_for_resume(slot, &queue, true, with_avatar);",
+            "camera_waits_for_resume(slot, &queue, true, start);",
             "drop(guard);",
         ],
     );

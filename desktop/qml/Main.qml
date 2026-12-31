@@ -1784,8 +1784,20 @@ Window {
     // The call window's state from this window.
     Binding { target: window.callWindow; property: "inBreakoutRoom"; value: !!window.breakoutMain; when: !!window.callWindow }
     Binding { target: window.callWindow; property: "prejoinConnecting"; value: window.prejoinConnecting; when: !!window.callWindow }
+    /// The screen locked ("Turn off my camera and mic when my screen
+    /// locks"): what a join on its way, or one that waits in the lobby,
+    /// still has to turn on stays off, and its screen's switches show it.
+    function mediaOffByLock() {
+        window.cameraOnJoin = false
+        const p = window.preJoin
+        if (!p || !(p.lobby || p.connecting)) return
+        window.muteOnJoin = true
+        p.cameraOn = false
+        p.micOn = false
+    }
     Connections {
         target: callBackend
+        function onMediaOffByLock() { window.mediaOffByLock() }
         function onCallStateChanged() {
             // The pre-join showed Connecting until now (TASK-0605): it goes
             // first, so its camera preview is closed before the call's

@@ -13,6 +13,8 @@ use std::sync::{Mutex, PoisonError};
 use teams_cli::calling::call_request::OpQueue;
 use teams_cli::calling::camera::AVATAR_DEVICE;
 
+use super::lock_media::Asked;
+
 /// What a switch needs to know and do of a call's own camera.
 pub(super) trait OwnCamera {
     /// It's sending.
@@ -61,24 +63,32 @@ impl LastTurn {
 }
 
 /// The videos turned on in 1:1 calls whose answer to our re-offer is still
-/// out: which call (its operations' queue), and whether your avatar was
-/// your video as you turned it on. The camera starts only with the answer,
-/// and by then the window may have your camera as the camera again.
+/// out: which call (its operations' queue), and how it was turned on. The
+/// camera starts only with the answer, and by then the window may have your
+/// camera as the camera again, or the screen may have locked.
 #[derive(Default)]
-pub(super) struct WaitingStarts(Vec<(OpQueue, bool)>);
+pub(super) struct WaitingStarts(Vec<(OpQueue, Start)>);
+
+/// How a video was turned on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Start {
+    /// Your avatar was your video then, not your camera.
+    pub(super) avatar: bool,
+    /// When, by the screen's locks.
+    pub(super) asked: Asked,
+}
 
 impl WaitingStarts {
-    /// Offered to the call of `queue`, turned on with your avatar (`avatar`)
-    /// or with your camera.
-    pub(super) fn offered(&mut self, queue: &OpQueue, avatar: bool) {
+    /// Offered to the call of `queue`.
+    pub(super) fn offered(&mut self, queue: &OpQueue, start: Start) {
         self.0.retain(|(q, _)| !q.same(queue));
-        self.0.push((queue.clone(), avatar));
+        self.0.push((queue.clone(), start));
     }
 
-    /// That call has answered: whether it was turned on with your avatar.
-    pub(super) fn answered(&mut self, queue: &OpQueue) -> bool {
-        let at = self.0.iter().position(|(q, _)| q.same(queue));
-        at.is_some_and(|i| self.0.remove(i).1)
+    /// That call has answered: how it was turned on, if one waited.
+    pub(super) fn answered(&mut self, queue: &OpQueue) -> Option<Start> {
+        let at = self.0.iter().position(|(q, _)| q.same(queue))?;
+        Some(self.0.remove(at).1)
     }
 
     /// Whether one still waits for that call's answer.
@@ -115,6 +125,14 @@ mod tests {
 
     const AVATAR: &str = "ost-avatar";
     const REAL: &str = "/dev/video-yours";
+
+    /// Turned on, with your avatar (`avatar`) or your camera.
+    fn on(avatar: bool) -> Start {
+        Start {
+            avatar,
+            ..Default::default()
+        }
+    }
 
     /// A call whose camera notes every device it opened.
     struct Call {
@@ -231,15 +249,18 @@ mod tests {
     fn the_answer_starts_the_video_you_turned_on() {
         let (call, other) = (OpQueue::default(), OpQueue::default());
         let mut starts = WaitingStarts::default();
-        starts.offered(&call, true);
+        starts.offered(&call, on(true));
         assert_eq!(
-            started_with(starts.answered(&call), real()).as_deref(),
+            started_with(starts.answered(&call) == Some(on(true)), real()).as_deref(),
             Some(AVATAR_DEVICE),
             "your camera started"
         );
         // Answered once: the next one is its own.
-        starts.offered(&call, false);
-        assert_eq!(started_with(starts.answered(&call), real()), real());
+        starts.offered(&call, on(false));
+        assert_eq!(
+            started_with(starts.answered(&call) == Some(on(true)), real()),
+            real()
+        );
         let avatar = Some(AVATAR_DEVICE.to_string());
         assert_eq!(
             started_with(false, avatar.clone()),
@@ -247,10 +268,10 @@ mod tests {
             "your avatar, chosen meanwhile, didn't start"
         );
         // Another call's answer takes nothing of this one's.
-        starts.offered(&call, true);
-        starts.offered(&other, false);
-        assert!(!starts.answered(&other));
-        assert!(starts.answered(&call));
+        starts.offered(&call, on(true));
+        starts.offered(&other, on(false));
+        assert_eq!(starts.answered(&other), Some(on(false)));
+        assert_eq!(starts.answered(&call), Some(on(true)));
     }
 
     // Nothing waits any more once the re-offer came to nothing (it couldn't
@@ -261,12 +282,15 @@ mod tests {
         let (gone, waits) = (OpQueue::default(), OpQueue::default());
         let mut starts = WaitingStarts::default();
         assert!(!starts.any());
-        starts.offered(&gone, true);
-        starts.offered(&waits, true);
+        starts.offered(&gone, on(true));
+        starts.offered(&waits, on(true));
         starts.keep(|q| q.same(&waits));
         assert!(starts.any());
-        assert!(!starts.answered(&gone), "kept for a call that's gone");
-        assert!(starts.answered(&waits), "forgotten though it waits");
+        assert_eq!(starts.answered(&gone), None, "kept for a call that's gone");
+        assert!(
+            starts.answered(&waits).is_some(),
+            "forgotten though it waits"
+        );
         assert!(!starts.any());
     }
 
@@ -293,7 +317,8 @@ mod tests {
             body(calling, "    pub fn toggle_camera(", "\n    }\n"),
             &[
                 "LAST_CAMERA_TURN.asked(on, generation);",
-                "let with_avatar = ost_vfx::avatar::active();",
+                "let start = camera_switch::Start {",
+                "avatar: ost_vfx::avatar::active(),",
                 "runtime().spawn(async move {",
                 "let device = if ost_vfx::avatar::active() {",
                 "c.set_camera(on, device)",
@@ -301,7 +326,7 @@ mod tests {
                 // that waits when this one couldn't be made.
                 "Reoffer::Camera(on)",
                 "if on && !op.is_failed() {",
-                "slot.camera_starts.offered(queue, with_avatar);",
+                "slot.camera_starts.offered(queue, start);",
             ],
         );
         in_order(
@@ -311,7 +336,7 @@ mod tests {
                 "take_reoffer_answer(",
                 "Ok(ReofferStep::StartCamera) if blocked =>",
                 "Ok(ReofferStep::StartCamera) => {",
-                "camera_switch::started_with(with_avatar, camera_device())",
+                "camera_switch::started_with(start.avatar, camera_device())",
                 "c.set_camera(true, device)",
             ],
         );

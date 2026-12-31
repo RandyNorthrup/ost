@@ -427,8 +427,8 @@ mod tests {
         for (place, text, mutes) in [
             (
                 "the screen's lock",
-                part(backend, "\npub fn machine_lock_changed(", "\n}\n"),
-                "        }\n        this.as_mut().mute_mic();",
+                part(calling, "    pub(super) fn lock_media_off(", "\n    }\n"),
+                "SHARE_TURNS.fetch_add(1, Ordering::SeqCst);\n            self.mute_mic();",
             ),
             (
                 "the phone that joined",

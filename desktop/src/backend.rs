@@ -1392,6 +1392,7 @@ mod settings;
 #[path = "backend_settings_logic.rs"]
 mod settings_logic;
 use files::FILES;
+use lock_media::{Asked, Locks};
 use settings::SETTINGS_BACKEND;
 #[path = "backend_domain.rs"]
 pub(crate) mod domain;
@@ -1661,6 +1662,9 @@ mod content_share;
 /// A call's callbacks registered again at a new push address (TASK-0914).
 #[path = "links_update.rs"]
 mod links_update;
+/// The screen's lock turns our camera, mic and sharing off.
+#[path = "lock_media_logic.rs"]
+mod lock_media;
 #[path = "other_device.rs"]
 mod other_device;
 #[path = "presenting.rs"]
@@ -1768,6 +1772,8 @@ struct CallSlot {
     camera_starts: camera_switch::WaitingStarts,
     /// The camera that waits for our Resume of its call (TASK-1220).
     camera_resumes: Option<CameraAtResume>,
+    /// What the screen's lock ended in a 1:1 call that hasn't heard it yet.
+    idle_lines: lock_media::IdleLines,
     /// The meeting the pre-join window shows, joined hidden (Teams'
     /// preheat) until Join now or Cancel.
     preheat: Option<Preheat>,
@@ -2624,6 +2630,7 @@ async fn describe_media(d: Describe) -> anyhow::Result<()> {
 async fn offer_screen(
     kind: teams_cli::calling::screencast::Source,
     expected: Option<String>,
+    asked: Asked,
 ) -> anyhow::Result<bool> {
     // Only open the desktop's picker when the call can take a screen.
     {
@@ -2635,7 +2642,7 @@ async fn offer_screen(
         }
     }
     let (capture, frames) = teams_cli::calling::screencast::ScreenCapture::start_kind(kind).await?;
-    offer_capture(capture, frames, expected.as_deref()).await
+    offer_capture(capture, frames, expected.as_deref(), asked).await
 }
 
 /// Teams' Content from camera: share this camera as the screen is.
@@ -2643,6 +2650,7 @@ async fn offer_screen(
 async fn offer_camera_content(
     camera: teams_cli::calling::content_camera::ContentCamera,
     expected: Option<String>,
+    asked: Asked,
 ) -> anyhow::Result<bool> {
     {
         let mut slot = call_slot().lock().await;
@@ -2651,7 +2659,7 @@ async fn offer_camera_content(
     }
     let (capture, frames) =
         teams_cli::calling::screencast::ScreenCapture::from_content_camera(&camera);
-    offer_capture(capture, frames, expected.as_deref()).await
+    offer_capture(capture, frames, expected.as_deref(), asked).await
 }
 
 /// The content camera of Content from camera's setup dialog.
@@ -2684,11 +2692,13 @@ fn share_source_name(kind: teams_cli::calling::screencast::Source) -> &'static s
     }
 }
 
-/// Offer what's captured to the call (see [`offer_screen`]).
+/// Offer what's captured to the call (see [`offer_screen`]). `asked`: when
+/// you asked for it; the screen locked since, and nothing is shared.
 async fn offer_capture(
     capture: teams_cli::calling::screencast::ScreenCapture,
     frames: std::sync::mpsc::Receiver<teams_cli::calling::camera::YuvFrame>,
     expected: Option<&str>,
+    asked: Asked,
 ) -> anyhow::Result<bool> {
     let auth = answered_call_auth().await;
     let mut share = Some((capture, frames));
@@ -2717,6 +2727,7 @@ async fn offer_capture(
         // Held by us meanwhile: our hold ends a share that is starting too,
         // and Resume doesn't bring it back (TASK-1220).
         anyhow::ensure!(!call.is_held(), "The call is on hold");
+        anyhow::ensure!(LOCKS.may_start(asked), "The screen locked");
         if call.describes_media() {
             let (capture, frames) = share.take().context("Nothing to share")?;
             call.start_share(capture, frames)?;
@@ -2746,8 +2757,8 @@ async fn offer_capture(
     // The call whose capture waits for its answer.
     let mut waiting = None;
     let offered = media_op(|slot, queue| {
-        let mut call =
-            shown_media(slot, queue).filter(|c| is_expected(c, expected) && !c.is_held())?;
+        let mut call = shown_media(slot, queue)
+            .filter(|c| is_expected(c, expected) && !c.is_held() && LOCKS.may_start(asked))?;
         let op = call.offer_media_op(&auth, Reoffer::Share(true));
         // What the answer starts waits from now: the answer may come
         // before the request's own reply. A re-offer that couldn't be made
@@ -2885,6 +2896,10 @@ async fn stop_screen() -> anyhow::Result<()> {
     .await
     .context("The call has ended")?
 }
+
+/// The screen's locks that turned our media off: a camera or a share asked
+/// for before one doesn't start after it.
+static LOCKS: Locks = Locks::new();
 
 /// Share turns (Share, Stop sharing, a share that stopped by itself): they
 /// overlap now (no lock is held while one is out), so only the latest one
@@ -5325,12 +5340,12 @@ impl CameraClick {
 /// A camera click for the call `expected` (turning it on when `on`), as
 /// the slot now stands: that call is checked first, then its hold and its
 /// consent. A camera that waits for Resume goes by the latest click, as your
-/// avatar if it was that then (`avatar`).
+/// avatar if it was that then (`start`).
 fn camera_click(
     slot: &mut CallSlot,
     on: bool,
     expected: Option<&str>,
-    avatar: bool,
+    start: camera_switch::Start,
 ) -> CameraClick {
     let (queue, held) = match MediaCall::of(slot) {
         None => return CameraClick::NoCall,
@@ -5339,7 +5354,7 @@ fn camera_click(
     };
     let click = CameraClick::of(on, held, consent_blocks(slot));
     if !on || click == CameraClick::Held {
-        camera_waits_for_resume(slot, &queue, on, avatar);
+        camera_waits_for_resume(slot, &queue, on, start);
     }
     click
 }
@@ -6175,11 +6190,15 @@ async fn hold_media_at_press(expected: Option<&str>) -> Option<PressHold> {
     };
     // (As the call runs it, not as it's chosen: your avatar may have been
     // turned off just before.)
-    let (camera, avatar) = (call.camera_on(), call.camera_is_avatar());
+    let camera = call.camera_on();
+    let start = camera_switch::Start {
+        avatar: call.camera_is_avatar(),
+        asked: LOCKS.asked(),
+    };
     if camera {
         stop_camera_for_hold(&mut call);
     }
-    camera_waits_for_resume(&mut guard, &press.queue, camera, avatar);
+    camera_waits_for_resume(&mut guard, &press.queue, camera, start);
     Some(press)
 }
 
@@ -6217,11 +6236,9 @@ fn stop_camera_for_hold(call: &mut MediaCall<'_>) {
 /// it was on as we put that call on hold, or was asked for since.
 struct CameraAtResume {
     queue: OpQueue,
-    /// It comes back. Else (the screen was locked meanwhile) that call is
-    /// told that it's off.
-    on: bool,
-    /// It was your avatar, and comes back only as that.
-    avatar: bool,
+    /// Your avatar comes back only as that. With the screen locked
+    /// meanwhile nothing does, and that call is told that it's off.
+    start: camera_switch::Start,
 }
 
 /// `device` is your avatar, not a camera.
@@ -6237,21 +6254,18 @@ fn comes_back_as_it_was(avatar: bool, device: Option<&str>) -> bool {
 }
 
 /// Whether the camera of the call whose operations go through `queue` comes
-/// back at our Resume (`on`): as it was at the hold, or as asked for since,
-/// your avatar only as that (`avatar`). Nothing else waits then.
-fn camera_waits_for_resume(slot: &mut CallSlot, queue: &OpQueue, on: bool, avatar: bool) {
+/// back at our Resume (`on`): as it was at the hold, or as asked for since
+/// (`start`). Nothing else waits then.
+fn camera_waits_for_resume(
+    slot: &mut CallSlot,
+    queue: &OpQueue,
+    on: bool,
+    start: camera_switch::Start,
+) {
     slot.camera_resumes = on.then(|| CameraAtResume {
         queue: queue.clone(),
-        on,
-        avatar,
+        start,
     });
-}
-
-/// The camera that waits for our Resume doesn't come back by itself.
-fn camera_stays_off_at_resume(slot: &mut CallSlot) {
-    if let Some(camera) = slot.camera_resumes.as_mut() {
-        camera.on = false;
-    }
 }
 
 /// The camera that waits for our Resume, once its call goes again and is
@@ -6271,7 +6285,7 @@ fn camera_to_resume(slot: &mut CallSlot) -> Option<(CameraAtResume, Option<Strin
 /// turned off, it stays off and the call is told: its camera line is still
 /// as it was before the hold.
 async fn camera_after_hold() {
-    let (CameraAtResume { queue, on, avatar }, id, blocked) = {
+    let (CameraAtResume { queue, start }, id, blocked) = {
         let mut slot = call_slot().lock().await;
         let Some((camera, id)) = camera_to_resume(&mut slot) else {
             return;
@@ -6279,6 +6293,8 @@ async fn camera_after_hold() {
         let blocked = consent_blocks(&slot);
         (camera, id, blocked)
     };
+    // (Not with the screen locked since.)
+    let on = LOCKS.may_start(start.asked);
     tracing::info!(on, blocked, "resume: our camera was on before the hold");
     if on && let Some(qt) = call_qt() {
         let queue = queue.clone();
@@ -6287,11 +6303,16 @@ async fn camera_after_hold() {
             if shown_call_id(this.rust()) != id || calling::call_camera_on() {
                 return;
             }
-            // Asked here: your avatar is turned on and off on this thread.
-            if comes_back_as_it_was(avatar, camera_device().as_deref()) {
+            // Asked here: your avatar is turned on and off on this thread,
+            // and it hears of the screen's lock first.
+            if LOCKS.may_start(start.asked)
+                && comes_back_as_it_was(start.avatar, camera_device().as_deref())
+            {
                 this.toggle_camera();
             } else {
-                tracing::info!("resume: your avatar is off since; the camera stays off");
+                tracing::info!(
+                    "resume: your avatar is off or the screen locked since; the camera stays off"
+                );
                 runtime().spawn(close_camera_line(queue));
             }
         });
@@ -10631,28 +10652,118 @@ static LOCK_MEDIA_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 static HFP_INCOMING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The screen locked or unlocked. With the setting on, locking during a
-/// call turns off your camera, mic and screen sharing, as Teams does.
+/// call turns off your camera, mic and screen sharing, as Teams does, also
+/// what was asked for before and is still starting.
 pub fn machine_lock_changed(locked: bool) {
     if !locked || !LOCK_MEDIA_OFF.load(std::sync::atomic::Ordering::SeqCst) {
         return;
     }
-    CALL.queue(|mut this| {
-        if this.call_state().to_string() != "connected" {
-            return;
+    CALL.queue(|this| this.lock_media_off());
+}
+
+/// The screen locked: every camera and share of ours in the slot ends, and
+/// the calls on hold come back muted (the shown one's mute is
+/// [`calling::qobject::CallBackend::lock_media_off`]'s, a turn of its own).
+/// What the call shown is to be told, None when nothing of ours ran there.
+fn end_media_at_lock(slot: &mut CallSlot) -> Option<(OpQueue, Option<Describe>)> {
+    for held in call_waiting::held_calls_mut(slot) {
+        held.mute();
+    }
+    // (A meeting being left for another: its camera went off as it was.)
+    if let Some(call) = slot.moved_from.as_mut()
+        && call.is_sharing()
+    {
+        call.stop_share();
+    }
+    // One still starting is told as its answer comes
+    // ([`calling::reoffer_reply`]).
+    let share = end_share_now(slot, None).is_some_and(|(_, running)| running);
+    let mut call = MediaCall::of(slot)?;
+    let camera = call.camera_on();
+    if camera && let Err(e) = call.set_camera(false) {
+        tracing::info!("screen locked: camera: {}", short_error(&e));
+    }
+    tracing::info!(camera, share, "screen locked: our camera and share are off");
+    if !camera && !share {
+        return None;
+    }
+    let queue = call.queue().clone();
+    if call.describes_media() {
+        let describe = describe_call(&call);
+        return Some((queue, Some(describe)));
+    }
+    if !call.can_reoffer() {
+        return None;
+    }
+    slot.idle_lines
+        .add(&queue, lock_media::Lines { camera, share });
+    Some((queue, None))
+}
+
+/// The rest of the screen's lock, once the call slot is ours: what a task
+/// started there just before ends too, and what it noted to start later is
+/// over ([`Locks::lock`]).
+async fn media_off_at_lock() {
+    let told = {
+        let mut guard = call_slot().lock().await;
+        LOCKS.lock();
+        let told = end_media_at_lock(&mut guard);
+        // Queued while the slot is held: after whatever was queued there.
+        let generation = call_generation();
+        if let Some(qt) = call_qt() {
+            let _ = qt.queue(move |mut this| {
+                if call_generation() == generation {
+                    calling::set_call_camera_pending(false);
+                    this.as_mut().show_call_camera(false);
+                    calling::set_call_sharing(false);
+                }
+            });
         }
-        tracing::info!("screen locked in a call: camera, mic and sharing off");
-        if *this.call_sharing() {
-            this.as_mut().toggle_share();
+        told
+    };
+    match told {
+        Some((_, Some(describe))) => {
+            if let Err(e) = describe_media(describe).await {
+                tracing::warn!("screen locked: not told: {}", short_error(&e));
+            }
         }
-        if *this.call_camera_on() {
-            this.as_mut().toggle_camera();
+        Some((queue, None)) => tell_idle_line(queue).await,
+        None => {}
+    }
+}
+
+/// Tells the 1:1 call whose operations go through `queue` of a line that
+/// carries nothing since the screen's lock. One re-offer at a time: the
+/// call's answer ([`calling::reoffer_reply`]) brings the next, and a line
+/// that waits for an answer already out goes with that one.
+async fn tell_idle_line(queue: OpQueue) {
+    if !call_slot().lock().await.idle_lines.has(&queue) {
+        return;
+    }
+    let auth = answered_call_auth().await;
+    loop {
+        let told = media_op_for(queue.clone(), |slot, queue| {
+            let mut lines = std::mem::take(&mut slot.idle_lines);
+            let op = media_by_queue(slot, queue)
+                .filter(|c| !c.reoffer_pending())
+                .and_then(|mut c| {
+                    let now = lock_media::Lines {
+                        camera: c.camera_on(),
+                        share: c.is_sharing(),
+                    };
+                    let next = lines.next(queue, now)?;
+                    Some(c.offer_media_op(&auth, next))
+                });
+            slot.idle_lines = lines;
+            op
+        })
+        .await;
+        match told {
+            // Not taken: no answer comes to bring the next.
+            Some(Err(e)) => tracing::warn!("screen locked: not told: {}", short_error(&e)),
+            _ => return,
         }
-        // Nor does one that waits for our Resume come back (TASK-1220).
-        runtime().spawn(async {
-            camera_stays_off_at_resume(&mut *call_slot().lock().await);
-        });
-        this.as_mut().mute_mic();
-    });
+    }
 }
 
 /// Where feedback reports are put together: this profile's own
@@ -19067,6 +19178,11 @@ mod small_helpers_tests;
 #[cfg_attr(ost_coverage, coverage(off))]
 #[path = "camera_at_hold_tests.rs"]
 mod camera_at_hold_tests;
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+#[path = "lock_media_tests.rs"]
+mod lock_media_tests;
 
 #[cfg(test)]
 #[path = "backend_interpreter_net_tests.rs"]

@@ -202,13 +202,14 @@ fn a_video_turned_on_waits_no_longer_than_its_re_offer() {
         active: Some(call),
         ..Default::default()
     };
-    slot.camera_starts.offered(&queue, true);
+    slot.camera_starts.offered(&queue, Default::default());
     assert!(slot.camera_starts.any());
     end_camera_starts_that_wait_no_more(&mut slot);
     assert!(!slot.camera_starts.any(), "its call waits for no answer");
-    assert!(!slot.camera_starts.answered(&queue));
+    assert!(slot.camera_starts.answered(&queue).is_none());
 
-    slot.camera_starts.offered(&OpQueue::default(), true);
+    slot.camera_starts
+        .offered(&OpQueue::default(), Default::default());
     end_camera_starts_that_wait_no_more(&mut slot);
     assert!(!slot.camera_starts.any(), "its call is gone");
 }
