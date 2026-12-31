@@ -43,7 +43,9 @@ So: one weekday goes with the Start date, whoever chose it; several stay. The en
 
 The description's guess (only the untouched default moves) is wrong, and so is what it says of TASK-1015's weekly case: there the Start date was moved to the Friday first and Wednesday picked after it (log of 2026-12-25, 11:57:25 and 11:57:37 UTC), so no Start moved after the pick.
 
-Not measured: exactly two weekdays; a series that was there before, edited to a Start on another weekday (a read-only look is planned); a channel meeting's form; the rule in Teams' own code (the page named no script addresses). OST does there what it did before.
+Read on 2026-12-29 (slot s1184, the form only, nothing saved): with exactly two weekdays chosen, moving the Start to a Friday changes neither, in a new series (Monday and Tuesday) and in an existing one (Monday and Wednesday); only "effective" follows. OST keeps both too.
+
+Not measured: a series that was there before with one weekday, edited to a Start on another weekday (the same slot didn't reach it); a channel meeting's form; the rule in Teams' own code (the page named no script addresses). OST does there what it did before.
 
 Built on 2026-12-28 (the PR follows). A new weekly series with one weekday now takes the Start date's weekday, whoever chose the day; several weekdays stay. The rule is daysAfterMove in series_start.mjs, used by MeetingForm.qml when Start moves. A series that was there before and a channel meeting's repeat are left as they were: neither was measured. Monthly "On day N" followed Start already and has a test of its own now.
 Tests: tst_calendar_series_weekday.qml has one test for each measured case, with the rule as it is sent, and one for each thing that stays; series_start.test.mjs has the rule by itself. The 31 test files the change touches pass on Qt 6.10 and 6.11. Seven deliberate breaks, each with its prediction written first, failed exactly the tests named for them: the rule off, several days following, only the untouched day following, an existing series following, a channel meeting following, the moved series keeping its old day of the month, the only weekday clicked off.
