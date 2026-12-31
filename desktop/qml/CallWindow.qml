@@ -6684,6 +6684,7 @@ Window {
         id: compactView
         call: win
         screen: win.screen
+        monitor: win.screen
         // "Hide Call Monitor when minimizing" (Accessibility) keeps it
         // away, except while you share (as Teams says).
         visible: (win.meeting || win.smallView || win.sharing) && win.state === "connected" && win.minimizedNow && !putAway

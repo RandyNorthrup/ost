@@ -55,10 +55,15 @@ Window {
     readonly property real cornerBottom: 35
     property real rightGap: cornerRight
     property real bottomGap: cornerBottom
-    // (`screen` read once: each read makes an object.)
-    readonly property var scr: screen
-    /// The work area of the monitor it's on.
-    readonly property var workArea: WorkArea.monitorWorkArea(windowTool, scr)
+    /// The monitor it opens on, the call window's. Its place is worked out
+    /// for this one, not for its own `screen`: Qt changes that on the way,
+    /// between the new x and the new y, and it stayed on the old monitor.
+    property var monitor: null
+    /// How often it was shown. Under X11 with several monitors Qt needn't
+    /// hear of a panel's change, so the work area is asked for again then.
+    property int shown: 0
+    /// That monitor's work area.
+    readonly property var workArea: shown >= 0 ? WorkArea.monitorWorkArea(windowTool, monitor) : null
     /// Its gaps there: a smaller monitor may have less room.
     readonly property real atRight: WorkArea.gapInside(rightGap, workArea.width - width)
     readonly property real atBottom: WorkArea.gapInside(bottomGap, workArea.height - height)
@@ -76,13 +81,15 @@ Window {
     WindowTool { id: windowTool }
     Component.onCompleted: layered = windowTool.layerPrepare("ost-call-monitor", 2)
     function windowToolForTest() { return windowTool }
-    onVisibleChanged: if (visible) place()
+    onVisibleChanged: if (visible) { shown++; place() }
     // (Once its gaps there are known.)
     onWorkAreaChanged: Qt.callLater(place)
+    // (The monitor it was dragged to can go.)
+    onScreenChanged: Qt.callLater(place)
     function place() {
         // Anchored bottom (2) and right (8).
         if (layered) windowTool.layerPlace(2 | 8, 0, 0, Math.round(atRight), Math.round(atBottom))
-        else if (dragged && !WorkArea.isOn(scr, x + width / 2, y + height / 2)) dragged = false
+        else if (dragged && !WorkArea.isOn(screen, x + width / 2, y + height / 2)) dragged = false
     }
     /// Each call's small window opens in the corner, and starting a share
     /// puts it back there (docs/spec/call-and-meeting-window.md §11). The

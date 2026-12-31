@@ -35,9 +35,9 @@ Item {
     }
 
     // A monitor whose place and size change while it's in use.
-    QtObject { id: monitor; property string name: "DP-9"; property int virtualX: 0; property int virtualY: 0; property int width: 1920; property int height: 1080 }
+    QtObject { id: monitor; property string name: "DP-9"; property int virtualX: 0; property int virtualY: 0; property int width: 1920; property int height: 1080; property int desktopAvailableWidth: 1920; property int desktopAvailableHeight: 1040 }
     // The work area's height each time it's asked for.
-    QtObject { id: panelTool; property var heights: [1040, 860, 840]; function workArea(name) { return Qt.rect(0, 0, 1280, heights.shift()) } }
+    QtObject { id: panelTool; property var heights: [1040, 860, 840, 800, 780]; function workArea(name) { return Qt.rect(0, 0, 1280, heights.shift()) } }
 
     TestCase {
         name: "CallMonitorWorkArea"
@@ -65,6 +65,7 @@ Item {
             made.sharing = false
             callBackend.callContentJson = "{}"
             made.screen = screen
+            cw.screen = Qt.binding(() => made.screen)
             return made
         }
         function place(w) { return [w.screen.name, w.x, w.y] }
@@ -85,6 +86,36 @@ Item {
             compare(place(cw), ["DP-2", 1600 + 1392, 32 + 721], "between the panels")
             w.screen = dp1
             compare(place(cw), ["DP-1", 1072, 571], "above the panel")
+        }
+
+        // Shown on one monitor before, it still follows the call window to the
+        // other: Qt 6.10 left it where it was, with a binding loop.
+        function test_shown_before_it_still_follows() {
+            failOnWarning(/Binding loop/)
+            const w = callWindow(dp2), cw = w.compactViewForTest()
+            cw.show()
+            compare(place(cw), ["DP-2", 1600 + 1392, 797])
+            cw.hide()
+            w.screen = dp1
+            compare(place(cw), ["DP-1", 1072, 617], "hidden")
+            cw.show()
+            compare(place(cw), ["DP-1", 1072, 617], "shown there")
+            w.screen = dp2
+            compare(place(cw), ["DP-2", 1600 + 1392, 797], "while it shows")
+            cw.hide()
+        }
+        // A panel changed and Qt didn't hear of it.
+        function test_shown_again_it_goes_by_the_panels_there_are() {
+            const w = callWindow(dp1), cw = w.compactViewForTest()
+            let panel = 46
+            cw.windowToolForTest().mockReturns = { workArea: () => Qt.rect(0, 0, 1600, 900 - panel) }
+            cw.show()
+            compare(place(cw), ["DP-1", 1072, 571])
+            panel = 100
+            cw.hide()
+            cw.show()
+            compare(place(cw), ["DP-1", 1072, 517], "above the larger panel")
+            cw.hide()
         }
 
         function margins(cw) { return cw.windowToolForTest().mockCalls.filter(c => c[0] === "layerPlace").pop() }
@@ -124,6 +155,19 @@ Item {
             compare(place(cw), ["DP-1", 1300, 500], "shown again")
             // Its monitor is unplugged: Qt gives it the one that is left.
             w.screen = dp2
+            tryCompare(cw, "x", 1600 + 1392, 1000)
+            compare(place(cw), ["DP-2", 1600 + 1392, 797], "back in the corner")
+        }
+        // Dragged to the other monitor, and that one is unplugged; the call
+        // window stays where it is.
+        function test_dragged_and_its_monitor_goes() {
+            const w = callWindow(dp2), cw = w.compactViewForTest()
+            cw.dragged = true
+            cw.screen = dp1
+            cw.x = 300; cw.y = 200
+            wait(20)
+            compare(place(cw), ["DP-1", 300, 200])
+            cw.screen = dp2
             tryCompare(cw, "x", 1600 + 1392, 1000)
             compare(place(cw), ["DP-2", 1600 + 1392, 797], "back in the corner")
         }
@@ -243,7 +287,8 @@ Item {
         }
 
         // A binding that asks for a monitor's work area asks again when the
-        // monitor's place or size changes, though the answer is the tool's.
+        // monitor's place or size or a panel changes, though the answer is the
+        // tool's.
         readonly property var followed: WorkArea.monitorWorkArea(panelTool, monitor)
         function test_a_binding_follows_the_monitor() {
             compare(followed.height, 1040)
@@ -251,6 +296,10 @@ Item {
             compare(followed.height, 860, "its size")
             monitor.virtualX = 1600
             compare(followed.height, 840, "its place")
+            monitor.desktopAvailableHeight = 980
+            compare(followed.height, 800, "a panel at its bottom")
+            monitor.desktopAvailableWidth = 1880
+            compare(followed.height, 780, "one at its side")
         }
     }
 }
