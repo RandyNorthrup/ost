@@ -7,3 +7,6 @@
 - Keyboard: Manage your apps works by keyboard. Up and Down move along the
   apps and where they are, Enter or Space opens an app, and Right reaches
   its menu (TASK-0857).
+- Keyboard: a video's Add to playlist works by keyboard. Up and Down move
+  along the places and the lists, Enter or Space opens a place or picks a
+  list, and Tab goes on to Done and New playlist (TASK-0857).
