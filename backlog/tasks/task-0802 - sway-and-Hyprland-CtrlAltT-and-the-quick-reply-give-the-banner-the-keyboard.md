@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-14T03:39:00Z'
-updated_date: '2026-12-28T11:55:00Z'
+updated_date: '2026-12-31T10:26:00Z'
 labels:
   - desktop
   - notifications
@@ -62,4 +62,12 @@ State check 2026-12-26 (shell, against origin/main babc5d5f7): #945 is on main (
   - Found on the way, fixed: main's watcher for a press in OST's windows read the banner's window after it was freed if the window went during Ctrl+Alt+T's hold and a press came before the event loop turned (AddressSanitizer, the code on its own; the app keeps that window, so it's unlikely there).
   - Run: the banner's native code on its own under AddressSanitizer on offscreen windows, with a stand-in for the layer shell: the exclusive grab ends after 500 ms without the keyboard, and at once when let go, hidden, destroyed or pressed elsewhere. tst_banner_keys.qml and window_tool.rs hold the rules.
   - Still to run live, none ticked: #1 sway, #2 Hyprland's click, #3 KWin, each in its sandbox with this build.
+
+- 2026-12-31 (UTC), the banner's keyboard checked live in compositor sandboxes: a cloud machine, Ubuntu 26.04's packages, OST's harness build of main 934e0e42d4, injected pointer and keys, letters counted in the window that got them. Once with OST's own window as the one before, once with another program's (wev). Per compositor:
+  - sway 1.11: a click in Send a quick reply takes the keyboard: OK. Pointing at the card doesn't take it; over the reply field it does (sway's rule here, as in the spec): OK. Ctrl+Alt+T takes it and Escape gives it back: OK. The window before gets it back when the pointer leaves the banner, by a click there and 5 s after Ctrl+Alt+T without a key: OK. With wev before: the click, pointing and giving back OK; Ctrl+Alt+T NOT RUN (the shortcut belongs to OST's own window).
+  - KWin 6.6.7, nested: a click in the reply takes the keyboard (4 to 7 ms after the press): OK. Pointing at the card or at the reply doesn't: OK. Ctrl+Alt+T and Escape: OK. The window before gets it back by a click there and 5 s after Ctrl+Alt+T without a key; a reply keeps the keyboard when the pointer leaves: OK. With wev before: the same without Ctrl+Alt+T (NOT RUN, as above).
+  - Hyprland: NOT RUN with this version. It waits for a PC with Hyprland's sandbox.
+  - A real KDE session: NOT RUN.
+  - Control, the same main with only the keyboard change taken out: KWin gave the banner the keyboard as soon as the pointer was over the card, and didn't give it back 5 s after Ctrl+Alt+T. Both are what the change is for. On sway the old build passes the same steps, so sway's run shows that nothing got worse there, not that something was cured.
+  - Nothing ticked: #1 and #2 need Hyprland, #3 names the real KDE session too.
 <!-- SECTION:NOTES:END -->
