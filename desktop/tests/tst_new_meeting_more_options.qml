@@ -318,6 +318,31 @@ Item {
             compare(scheduled(form).options, {})
         }
 
+        // The default picked while that option's pick is still being set: the
+        // late answer makes it no choice again. One applied in the dialog
+        // after that is one (coordinator's question on #1281).
+        function test_the_default_counts_over_a_pick_on_the_way_data() {
+            return [{ tag: "nothing after it", after: "" }, { tag: "an apply after it", after: "OrganizerOnly" }]
+        }
+        function test_the_default_counts_over_a_pick_on_the_way(d) {
+            const form = newForm(), dialog = part("meetingOptionsDialog"), lobby = part("lobbyBypassDropdown")
+            lobby.chosen("Everyone")
+            mouseClick(part("moreOptionsLink"))
+            done("makeMeeting", { meeting: made, draft: sent("makeMeeting")[0].draft })
+            form.targetCalendar = "CAL2"
+            lobby.chosen("Organization default")
+            done("setEventOptions", values("Everyone", "Off", { applied: ["AutoAdmittedUsers"], unconfirmed: [] }))
+            tryCompare(dialog, "visible", true)
+            compare(lobby.value, "Organization default")
+            if (d.after) {
+                dialog.change("AutoAdmittedUsers", d.after)
+                dialog.tryApply()
+                done("setEventOptions", values(d.after, "Off", { applied: ["AutoAdmittedUsers"], unconfirmed: [] }))
+            }
+            closeDialog()
+            compare(scheduled(form).options, d.after ? { AutoAdmittedUsers: d.after } : {})
+        }
+
         // A Save with no clear answer may have made an event. More options
         // after it makes a meeting of its own, and the next Save is a new
         // create that books it, so what was set on it is that event's

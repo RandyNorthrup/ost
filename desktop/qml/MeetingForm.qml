@@ -352,7 +352,9 @@ Item {
         for (const n in byName) values[n] = byName[n].currentValue
         for (const n of applied) {
             if (refused.indexOf(n) >= 0) continue
-            choices[n] = values[n]
+            // (Asked for as a pick and set back to the default since: no
+            // choice any more.)
+            if (picks[n] !== undefined || picksAsked[n] === undefined) choices[n] = values[n]
             if (picks[n] === values[n]) delete picks[n]
         }
         madeValues = values; madeChoices = choices; optionPicks = picks
@@ -361,7 +363,7 @@ Item {
     function applyOptions(changes) {
         const picks = Object.assign({}, optionPicks)
         for (const n in changes) delete picks[n]
-        optionPicks = picks
+        optionPicks = picks; picksAsked = ({})
         calendarCall("setEventOptions", { joinUrl: optionsLink, changes: changes })
     }
     property bool dirty: false
