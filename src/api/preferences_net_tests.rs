@@ -436,13 +436,10 @@ async fn calls_settings_are_saved_as_teams_saves_them() {
     let me = format!("8:orgid:{ME_OID}");
     let base = format!("{MT}/beta/usersettings/{me}/");
     server.json("POST", &base, 200, json!({}));
-    set_voice_setting(
-        &client,
-        "redirection",
-        &call_redirection_body(false, true, 20),
-    )
-    .await
-    .unwrap();
+    let forwarding = crate::api::call_forwarding::forward_all_off(&json!({}), true);
+    set_voice_setting(&client, "redirection", &forwarding)
+        .await
+        .unwrap();
     set_voice_setting(
         &client,
         "voicemail",
@@ -462,7 +459,14 @@ async fn calls_settings_are_saved_as_teams_saves_them() {
             format!("/api/mt/amer/beta/usersettings/{me}/ringtonesettings"),
         ]
     );
-    assert_eq!(sent[0].json(), call_redirection_body(false, true, 20));
+    // (Captured 2026-11-10: no target type where there's no target.)
+    let captured = json!({
+        "callForwardingSettings": { "isEnabled": false, "forwardingType": "Simultaneous", "target": null, "delaySeconds": 0 },
+        "callGroupDetails": { "callOrder": "simultaneous", "delaySeconds": 0, "targets": [] },
+        "unansweredCallSettings": { "isEnabled": true, "targetType": "Voicemail", "target": null, "delaySeconds": 20, "safeForward": false },
+        "favoriteTargets": { "targets": [] },
+    });
+    assert_eq!(sent[0].json(), captured);
     let vm = sent[1].json();
     assert_eq!(vm["vmCallAnswerRule"], "PromptOnly");
     assert!(vm["vmEnabled"].is_null());

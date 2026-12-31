@@ -497,30 +497,10 @@ pub fn voicemail_target_mri(target: &serde_json::Value) -> Option<String> {
     })
 }
 
-/// Teams' call redirection body (captured 2026-11-10) from the page's
-/// choices: forward everything to voicemail, or ring and then redirect
-/// unanswered calls to voicemail (or not) after `delay` seconds.
-pub fn call_redirection_body(
-    forward_all: bool,
-    unanswered_to_voicemail: bool,
-    delay: u32,
-) -> serde_json::Value {
-    let forwarding = if forward_all {
-        serde_json::json!({ "isEnabled": true, "forwardingType": "Immediate", "targetType": "Voicemail", "target": null, "delaySeconds": 0 })
-    } else {
-        serde_json::json!({ "isEnabled": false, "forwardingType": "Simultaneous", "target": null, "delaySeconds": 0 })
-    };
-    serde_json::json!({
-        "callForwardingSettings": forwarding,
-        "callGroupDetails": { "callOrder": "simultaneous", "delaySeconds": 0, "targets": [] },
-        "unansweredCallSettings": { "isEnabled": !forward_all && unanswered_to_voicemail, "targetType": "Voicemail", "target": null, "delaySeconds": delay, "safeForward": false },
-        "favoriteTargets": { "targets": [] },
-    })
-}
-
-/// Save a Settings ▸ Calls change: "redirection" (a call_redirection_body),
-/// "voicemail" (Teams' voicemail settings with only the changed keys set,
-/// the rest null) or "ringtone" (ringtone_body).
+/// Save one of Settings ▸ Calls' settings, each a whole: "redirection" (as
+/// api::call_forwarding makes them), "voicemail" (the voicemail settings as
+/// read, with the change: what isn't given goes as null) or "ringtone"
+/// (ringtone_body).
 pub async fn set_voice_setting(
     client: &TeamsClient,
     which: &str,
@@ -530,7 +510,18 @@ pub async fn set_voice_setting(
     let token = super::directory::middle_tier_token().await?;
     let me = client.self_mri().context("No user id")?;
     let (path, body) = match which {
-        "redirection" => ("callredirectionsettings", body.clone()),
+        "redirection" => {
+            let mut all = body.clone();
+            for part in ["callForwardingSettings", "unansweredCallSettings"] {
+                // Teams names no target where there's none.
+                if let Some(part) = all.get_mut(part).and_then(|p| p.as_object_mut())
+                    && part.get("targetType").is_some_and(|t| t == "DoNothing")
+                {
+                    part.remove("targetType");
+                }
+            }
+            ("callredirectionsettings", all)
+        }
         "voicemail" => {
             let mut all = serde_json::json!({
                 "vmEnabled": null, "vmUseOof": null, "vmUseAutoRepliesForOof": null, "vmUseCalForOof": null,
@@ -1248,22 +1239,6 @@ mod tests {
         assert!(e2ee_calls_allowed(&p("DisabledUserOverride")));
         // No policy read: Teams' default (Disabled).
         assert!(!e2ee_calls_allowed(&serde_json::json!({})));
-    }
-
-    #[test]
-    fn call_redirection_bodies_are_teams() {
-        // As Teams sent them on winpc (2026-11-10).
-        assert_eq!(
-            call_redirection_body(true, true, 20),
-            serde_json::from_str::<serde_json::Value>(r#"{"callForwardingSettings":{"delaySeconds":0,"forwardingType":"Immediate","isEnabled":true,"target":null,"targetType":"Voicemail"},"callGroupDetails":{"callOrder":"simultaneous","delaySeconds":0,"targets":[]},"favoriteTargets":{"targets":[]},"unansweredCallSettings":{"delaySeconds":20,"isEnabled":false,"safeForward":false,"target":null,"targetType":"Voicemail"}}"#).unwrap()
-        );
-        let off = call_redirection_body(false, true, 5);
-        assert_eq!(
-            off["callForwardingSettings"]["forwardingType"],
-            "Simultaneous"
-        );
-        assert_eq!(off["unansweredCallSettings"]["isEnabled"], true);
-        assert_eq!(off["unansweredCallSettings"]["delaySeconds"], 5);
     }
 
     #[test]

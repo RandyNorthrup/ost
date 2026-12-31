@@ -6,10 +6,8 @@
 
 use serde_json::{Value, json};
 
-use super::{
-    call_group_change, delegation_change, forwarding_change, personal_setting_shown,
-    ringtone_choice,
-};
+use super::personal_setting_shown;
+use super::settings_calling::{Whole, changed, voicemail_allowed};
 use teams_cli::api;
 
 /// What a change to one of this device's settings (set_setting) touches
@@ -73,50 +71,12 @@ pub(crate) fn settings_shown(before: &str, kind: &str, name: &str, value: &Value
         serde_json::from_str(before).unwrap_or_else(|_| json!({ "props": {}, "mt": {} }));
     if kind == "personal" {
         personal_setting_shown(&mut all["personal"], name, value);
-    } else if kind == "mt" && name == "ringtone" {
-        // Kept with the rest of the calling settings, as Teams reads it.
-        let (kind, rname) = ringtone_choice(value);
-        let body = api::preferences::ringtone_body_for(
-            &all["mt"]["voice"]["ringtoneSettings"],
-            &kind,
-            &rname,
-        );
-        all["mt"]["voice"]["ringtoneSettings"] = body;
-    } else if kind == "mt" && name == "forwarding" {
-        // Teams 26304's call handling for Teams Phone users: the whole
-        // callRedirectionSettings, changed as Teams changes it.
-        let cur = all["mt"]["voice"]["callRedirectionSettings"].clone();
-        let vm = all["mt"]["callingPolicy"]["allowVoicemail"].as_str() != Some("AlwaysDisabled");
-        let next = forwarding_change(&cur, value, vm);
-        all["mt"]["voice"]["callRedirectionSettings"] = next;
-    } else if kind == "mt" && name == "callGroup" {
-        let cur = all["mt"]["voice"]["callRedirectionSettings"].clone();
-        if let Some(next) = call_group_change(&cur, value) {
-            all["mt"]["voice"]["callRedirectionSettings"] = next;
+    } else if let Some(whole) = Whole::of(kind, name) {
+        // (Kept with the rest of the calling settings, as Teams does.)
+        let now = whole.shown(&all).cloned().unwrap_or_default();
+        if let Some(next) = changed(name, &now, value, voicemail_allowed(&all)) {
+            whole.put(&mut all, next);
         }
-    } else if kind == "mt" && name == "delegate" {
-        all["mt"]["delegation"] = delegation_change(&all["mt"]["delegation"], value);
-    } else if kind == "mt" && name == "attendant" {
-        let base = all["mt"]["attendant"].clone();
-        all["mt"]["attendant"] =
-            api::preferences::merged(if base.is_object() { base } else { json!({}) }, value);
-    } else if kind == "mt" && name == "bookings" {
-        // Follow-ups: {op: "load"} reads the booking page; any other value
-        // is the page's changed fields, shown at once.
-        if value["op"].as_str() != Some("load") {
-            let base = all["mt"]["bookings"].clone();
-            let mut next = if base.is_object() { base } else { json!({}) };
-            for (k, v) in value.as_object().cloned().unwrap_or_default() {
-                next[&k] = v;
-            }
-            all["mt"]["bookings"] = next;
-        }
-    } else if kind == "mt" && name == "voicemail" {
-        // Teams' voicemail mutation sends the whole settings with the
-        // change (settings-app $a / bA / rg), and shows them at once.
-        let base = all["mt"]["vm"].clone();
-        all["mt"]["vm"] =
-            api::preferences::merged(if base.is_object() { base } else { json!({}) }, value);
     } else if kind == "mt" {
         all["mt"][name] = value.clone();
     } else if value.is_object() {
@@ -141,6 +101,17 @@ impl SettingChange {
     fn over(&self, all: &Value) -> Value {
         settings_shown(&all.to_string(), &self.kind, &self.name, &self.value)
     }
+
+    /// `all` with `now` as what this change is part of: a calling setting
+    /// (with the rest it's saved with), or a user property.
+    fn whole_over(&self, all: &Value, now: &Value) -> Value {
+        let mut all = all.clone();
+        match Whole::of(&self.kind, &self.name) {
+            Some(whole) => whole.put(&mut all, now.clone()),
+            None => all["props"][&self.name] = now.clone(),
+        }
+        all
+    }
 }
 
 /// Something the service has since a load was asked for.
@@ -148,9 +119,8 @@ impl SettingChange {
 enum Since {
     /// What a change changed.
     Change(SettingChange),
-    /// A whole value, as a change's answer gave it: the section ("props" or
-    /// "mt"), the name and the value.
-    Whole(&'static str, String, Value),
+    /// What the change is part of, whole, as its answer gave it.
+    Whole(SettingChange, Value),
 }
 
 impl Since {
@@ -158,11 +128,7 @@ impl Since {
     fn over(&self, all: &Value) -> Value {
         match self {
             Since::Change(change) => change.over(all),
-            Since::Whole(section, name, value) => {
-                let mut all = all.clone();
-                all[*section][name] = value.clone();
-                all
-            }
+            Since::Whole(change, now) => change.whole_over(all, now),
         }
     }
 }
@@ -239,17 +205,16 @@ impl ShownSettings {
         self.begun
     }
 
-    /// Change `n` was saved. `whole`: the user property (or the booking
-    /// page) as the service has it now, when its answer says.
+    /// Change `n` was saved. `whole`: the user property or the calling
+    /// settings it's part of as the service has them now, when that's known.
     pub(crate) fn saved(&mut self, n: u64, whole: Option<Value>) {
         let Some((_, change, saved)) = self.changes.iter_mut().find(|(m, _, _)| *m == n) else {
             return;
         };
         *saved = true;
-        let section = if change.kind == "mt" { "mt" } else { "props" };
-        let name = change.name.clone();
+        let change = change.clone();
         if let Some(whole) = whole {
-            self.has(Since::Whole(section, name, whole));
+            self.has(Since::Whole(change, whole));
         }
         self.settle();
     }
@@ -263,7 +228,12 @@ impl ShownSettings {
     /// Manage delegates as the service has it now: read for a change to one,
     /// or after one that wasn't saved.
     pub(crate) fn delegation(&mut self, now: Value) {
-        self.has(Since::Whole("mt", "delegation".to_string(), now));
+        let read = SettingChange {
+            kind: "mt".into(),
+            name: "delegate".into(),
+            value: Value::Null,
+        };
+        self.has(Since::Whole(read, now));
     }
 
     /// The settings are asked for: this load's number.
@@ -435,6 +405,34 @@ mod tests {
                 "loaded": true,
             })
         );
+    }
+
+    /// A calling setting saved shows all the service has of it, what another
+    /// device changed too (TASK-1383), under a change still on its way.
+    #[test]
+    fn a_saved_calling_setting_shows_the_whole() {
+        let mut s = ShownSettings::default();
+        let load = s.load();
+        let read = json!({ "a": 1, "b": 1, "c": 1 });
+        assert!(s.loaded(
+            load,
+            json!({ "props": {}, "mt": { "vm": read }, "loaded": true })
+        ));
+        let first = s.change("mt", "voicemail", &json!({ "a": 2 }));
+        let second = s.change("mt", "voicemail", &json!({ "b": 2 }));
+        let load = s.load();
+        s.saved(first, Some(json!({ "a": 2, "b": 1, "c": 5 })));
+        assert_eq!(shown(&s)["mt"]["vm"], json!({ "a": 2, "b": 2, "c": 5 }));
+        assert!(s.loaded(
+            load,
+            json!({ "props": {}, "mt": { "vm": read }, "loaded": true })
+        ));
+        assert_eq!(shown(&s)["mt"]["vm"], json!({ "a": 2, "b": 2, "c": 5 }));
+        s.failed(second);
+        assert_eq!(shown(&s)["mt"]["vm"], json!({ "a": 2, "b": 1, "c": 5 }));
+        // The booking page only read, not there yet: still not there.
+        s.change("mt", "bookings", &json!({ "op": "load" }));
+        assert_eq!(shown(&s)["mt"].get("bookings"), None);
     }
 
     /// A change that isn't saved takes only itself back: not one made after

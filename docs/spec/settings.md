@@ -121,6 +121,16 @@ Middle tier (`{mt}`):
     callGroupDetails {simultaneous, 0, []} and favoriteTargets {[]}.
   - "When you can't answer a call" offers "Do not redirect calls" and "Redirect to
     voicemail".
+  - A part with no target goes without its targetType. Accounts without Teams Phone have fewer
+    choices, saved by the same rules (api::call_forwarding).
+- **When another device changed something since** (read in Teams' web files 2026-12-31, not seen
+  live): Teams reads these settings when the page opens. A change is put into what the page has
+  and saved whole, with no read before it. An empty callRedirectionSettings counts as a failed
+  read, null as none saved yet.
+  - OST (TASK-1383, desktop/src/backend_settings_calling.rs) reads the forwarding settings, the
+    ringtones, voicemail, the attendant or its booking page again right before each change. When
+    the read fails, or answers without them, nothing is written. Settings ▸ Calls offers each of
+    them only once it was read.
 - **Voicemail** (settings-app `$a`/`bA`/`rg`, 527114 getVoicemailSettings; read 2026-11-19):
   - Read: the voice admin settings' `electedSettings` (`POST {mt}/beta/users/useraggregatesettings
     {"voiceAdminSettings": true}` → voiceAdminSettings.value.electedSettings).

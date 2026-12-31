@@ -512,7 +512,7 @@ pub(crate) struct Turn {
 }
 
 impl Turn {
-    fn take(chat: &str, message: &str) -> Self {
+    pub(crate) fn take(chat: &str, message: &str) -> Self {
         let target = (chat.to_string(), message.to_string());
         let mut l = lines();
         let line = l.entry(target.clone()).or_default();
@@ -528,7 +528,7 @@ impl Turn {
             .is_none_or(|l| l.serving == self.ticket)
     }
 
-    async fn come(&self) {
+    pub(crate) async fn come(&self) {
         loop {
             let mut turned = std::pin::pin!(turned().notified());
             turned.as_mut().enable();

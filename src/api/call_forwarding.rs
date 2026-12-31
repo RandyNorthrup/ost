@@ -413,12 +413,16 @@ mod tests {
 
     #[test]
     fn forward_all_to_voicemail_matches_the_capture() {
-        let o = forward_all(&json!({}), "Voicemail", true, None);
+        // As Teams sent it (2026-11-10).
         assert_eq!(
-            o["callForwardingSettings"],
-            json!({ "isEnabled": true, "forwardingType": "Immediate", "targetType": "Voicemail", "target": null, "delaySeconds": 0 })
+            forward_all(&json!({}), "Voicemail", true, None),
+            json!({
+                "callForwardingSettings": { "isEnabled": true, "forwardingType": "Immediate", "targetType": "Voicemail", "target": null, "delaySeconds": 0 },
+                "callGroupDetails": { "callOrder": "simultaneous", "delaySeconds": 0, "targets": [] },
+                "favoriteTargets": { "targets": [] },
+                "unansweredCallSettings": { "isEnabled": false, "targetType": "Voicemail", "target": null, "delaySeconds": 20, "safeForward": false },
+            })
         );
-        assert_eq!(o["unansweredCallSettings"]["isEnabled"], false);
     }
 
     #[test]
