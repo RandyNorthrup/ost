@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@finisher-agent'
 created_date: '2026-12-24T07:06:00Z'
-updated_date: '2026-12-28T12:06:00Z'
+updated_date: '2026-12-31T02:01:00Z'
 labels:
   - desktop
   - chat
@@ -123,4 +123,13 @@ Decided with the coordinator (2026-12-24, plan on 0.6.5's send paths): #1's line
 - In a chat where files can't go (somebody outside the org), a held message came back without its files, cloud files and clip, nothing said so, and Send sent the text alone and let the held message go. Closed: it comes back whole, Send refuses with the chat's sentence until what can't go is taken out (as a new chat's message does), and its clip goes up only where files can go: later, once, if the chat's row had only not loaded yet.
 - Tests: seven new rows in tst_held_messages.qml, all red on the code before. Faults put in: files or cloud files left out again, the clip sent up without asking the chat, not sent up once files can go, or not sent up on coming back to the chat: exactly the rows predicted went red. One check stays without a red test: that the clip belongs to the chat shown now, asked before it goes up. Qt lets go of the held message first today, so nothing reaches it.
 - The test file counts plain text as sent now. It goes by a signal of its own, which the tests didn't listen to, so "nothing was sent" said nothing about it. All rows still hold.
+
+2026-12-31, after Codex's review of the head above, and going over what a restart does with every state a new chat's first message can be in (in the form, in the queue, in its box waiting for its clip, there while you're in another chat, beside a box that's in use, going up, back in its box, behind a draft), each with its text, pictures, files, cloud files, link settings, "Reshare older file instead", clip, schedule, delivery option and quote:
+- One that waited in its box for its clip came back split: its text as the chat's draft, and the whole message held behind that, so its text could be sent twice, the first time without its clip. It's one message now: the file says the chat's draft is its own, and is written together with that draft, also when OST quits. With another device's draft there by then it waits behind that, whole. The files and cloud files attached beside its clip are held with it; they were in neither place.
+- "Reshare older file instead" (Teams free) was forgotten, and this device's file would have gone. It's kept with the message, also while the file goes up and for a file that isn't there at one start and is at the next.
+- A cloud file still being read when OST closed kept Send refusing for good, and so did one whose link settings were being changed. The first is read again. The second has the link it had before, and the box says "Couldn't update the link settings. Please try again.": no link is made that you didn't ask for just then. The same when the message waited behind another meanwhile.
+- A pasted link's card came back as a picked file and stayed for the next message when its own went with a clip. The quote is shown as the chat's meeting allows now, as in every other box.
+- What was in order already: in the form and in the queue (kept whole), beside a box in use, going up, the clip in all its states, a schedule that has passed (Send refuses), and schedule, delivery option and quote in the box.
+- Tests: tst_held_messages_come_back.qml, 16 rows, all red on the code before. Thirteen faults put in one at a time, each red at the rows predicted: the draft not called its own (in the box, or while you're in another chat), the quit's save written without it, the box's files left out (the same two), the older file's choice not put back, dropped for a file that isn't there, or dropped as it goes up, a cloud file not read again, link settings left as being changed, the pasted link forgotten, the quote as it was kept, and what was read while you were in another chat not written. One row (the older file, its chat left) read the file too early at first and missed two of them; it waits now, and those runs were repeated.
+- With 17 neighbouring QML files 347 tests passed on Qt 6.11.2; all 895 Node tests passed. No Rust line changed.
 <!-- SECTION:NOTES:END -->
