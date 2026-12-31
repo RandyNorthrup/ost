@@ -148,6 +148,38 @@ fn a_lock_or_a_restriction_is_told_once() {
     assert_eq!(cap.attendee_restrictions, 0);
 }
 
+/// A meeting that called us in is told the same way (Codex on #1131): its
+/// own updates by its callback tag, none for a 1:1 call.
+#[test]
+fn an_answered_meetings_capability_is_told_as_a_joined_ones() {
+    let mut slot = answered();
+    let hide = |tag: &str| {
+        let mut v = capability(json!({ "maskIdentitiesForRole": "Attendee" }));
+        v["callTag"] = tag.into();
+        v
+    };
+    let own = "a1b2c3d4e5f6";
+    assert_eq!(capability_changed(&mut slot, &hide(own)), None, "1:1");
+    slot.active = slot
+        .active
+        .take()
+        .map(|c| c.into_meeting_for_tests("19:meeting_Zm9v@thread.v2"));
+    assert_eq!(capability_changed(&mut slot, &hide("0f3a9b2c4d5e")), None);
+    let cap = capability_changed(&mut slot, &hide(own)).expect("names are hidden now");
+    assert!(cap.mask_identities);
+    assert_eq!(
+        capability_changed(&mut slot, &hide(own)),
+        None,
+        "told again"
+    );
+    // A joined call in the slot takes its own, never the answered one's.
+    let _server = MockServer::start();
+    slot.outgoing = placed().outgoing;
+    let lock = capability(json!({ "lockMeeting": true }));
+    assert!(capability_changed(&mut slot, &lock).unwrap().locked);
+    assert!(!slot.active.unwrap().capability().unwrap().locked);
+}
+
 /// A meeting that hides attendees' names goes on hiding them while an
 /// update says nothing of it, and shows them only when one says so.
 #[test]

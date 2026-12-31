@@ -41,9 +41,9 @@ pub struct IncomingCall {
     /// The sign-in it came to (TASK-1172): its requests go with this
     /// account's token, or its own, never another account's.
     key: super::call_account::CallKey,
-    /// What its meeting has asked for since the attach
-    /// ([`Self::note_join_checks`]).
-    checks: super::join_checks::JoinChecks,
+    /// What its meeting has said of itself since the attach, shared with
+    /// every clone and with its answer.
+    news: super::invitation_news::InvitationNews,
 }
 
 /// A meeting's thread: a meeting's own chat (`19:meeting_…@thread.v2`) or
@@ -95,7 +95,7 @@ impl IncomingCall {
                 group_thread,
                 context,
                 key: super::call_account::CallKey::of_store(),
-                checks: Default::default(),
+                news: Default::default(),
             });
         }
         let notification = super::parse_call_notification(json)?;
@@ -113,17 +113,36 @@ impl IncomingCall {
             group_thread: group_thread_of(&v),
             context: super::call_toast::ToastContext::from_push(&v),
             key: super::call_account::CallKey::of_store(),
-            checks: Default::default(),
+            news: Default::default(),
         })
     }
 
-    /// An update of the meeting's (`update`) while it rings: what it asks
-    /// of us (`me`) before it lets us in counts as the attach's answer
-    /// does. Whether it asks anything.
-    pub fn note_join_checks(&mut self, update: &serde_json::Value, me: &str) -> bool {
-        let asked = super::join_checks::join_checks(update, me);
-        self.checks.merge(&asked);
-        asked.any()
+    /// What its meeting has said of itself since the attach: updates that
+    /// come while it rings or is being answered are noted here.
+    pub fn news(&self) -> &super::invitation_news::InvitationNews {
+        &self.news
+    }
+
+    /// The meeting it calls us into ([`Self::meeting_thread`]) with its post
+    /// there: a channel's meetings share its thread, a meeting's own chat
+    /// needs none ("0").
+    pub fn meeting_post(&self) -> Option<(String, String)> {
+        let thread = self.meeting_thread()?;
+        let post = self
+            .forked
+            .as_ref()
+            .and_then(|v| str_at(v, "/groupChat/messageId"))
+            .filter(|_| thread.ends_with("@thread.tacv2"))
+            .filter(|m| !m.is_empty() && m.bytes().all(|b| b.is_ascii_digit()));
+        Some((thread, post.unwrap_or_else(|| "0".into())))
+    }
+
+    /// What its meeting, attached as `n`, asks by now before it lets us in,
+    /// with the Join page that asks it: none when it asks nothing.
+    fn asks_first(&self, n: &CallNotification) -> Option<super::join_checks::AskedFirst> {
+        let mut checks = n.join_checks.clone();
+        checks.merge(&self.news.checks());
+        checks.any().then(|| self.asked_first(n, checks))
     }
 
     /// The Join page of the meeting it calls us into, which asks `checks`:
@@ -145,14 +164,7 @@ impl IncomingCall {
             .chain(&details)
             .find_map(super::meeting_info::from_join_response)
             .unwrap_or_default();
-        // The post a channel's meeting belongs to (a meeting's own chat
-        // needs none).
-        let post = self
-            .forked
-            .as_ref()
-            .and_then(|v| str_at(v, "/groupChat/messageId"))
-            .filter(|m| !m.is_empty() && m.bytes().all(|b| b.is_ascii_digit()));
-        let link = self.meeting_thread().map(|thread| {
+        let link = self.meeting_post().map(|(thread, post)| {
             let (organizer, tenant) = (&info.organizer_id, &info.tenant_id);
             let mut link = MeetingLink::for_chat(&thread, &info.full_join_url, organizer, tenant)
                 .unwrap_or_else(|| MeetingLink {
@@ -162,10 +174,8 @@ impl IncomingCall {
                     tenant_id: None,
                     meeting_data: None,
                 });
-            if let Some(post) = post
-                && link.message_id == "0"
-                && link.thread_id.ends_with("@thread.tacv2")
-            {
+            // (The post a channel's meeting belongs to.)
+            if link.message_id == "0" {
                 link.message_id = post;
             }
             link.join_url()
@@ -1616,6 +1626,21 @@ pub(super) fn consent_at_attach(
     s
 }
 
+/// The capability of the meeting that calls us in, as the attach answered it
+/// (whether it hides attendee names, for one): None when it named none, or
+/// for a call that is no meeting's.
+fn capability_at_attach(n: &CallNotification) -> Option<super::meeting_options::MeetingCapability> {
+    n.meeting.as_ref()?;
+    let details = n
+        .meeting_details
+        .as_ref()
+        .map(|d| serde_json::json!({ "meetingDetails": d }));
+    n.conversation
+        .iter()
+        .chain(&details)
+        .find_map(super::meeting_options::meeting_capability)
+}
+
 /// The first value under `key` anywhere in `v` (depth first).
 fn find_key<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
     match v {
@@ -1696,6 +1721,9 @@ pub struct ActiveCall {
     unmute_link: Option<String>,
     /// Which conversation update is the newest it has had (TASK-1286).
     updates: super::update_order::UpdateOrder,
+    /// The capability of the meeting that called us in
+    /// ([`Self::capability`]).
+    capability: Option<super::meeting_options::MeetingCapability>,
     /// The sign-in it was answered under (TASK-1172).
     key: super::call_account::CallKey,
 }
@@ -1760,6 +1788,7 @@ impl ActiveCall {
         // And its recording consent: answered while a recording runs, we're
         // asked from the start (TASK-1200).
         self.recording_consent = consent_at_attach(&self.notification, self.me_id());
+        self.capability = capability_at_attach(&self.notification);
         self
     }
 
@@ -1862,6 +1891,56 @@ impl ActiveCall {
         self.updates.is_late(event)
     }
 
+    /// The meeting that called us in: its thread and its post there.
+    pub fn meeting_post(&self) -> Option<(&str, &str)> {
+        let (thread, post) = self.notification.meeting.as_ref()?;
+        Some((thread.as_str(), post.as_str()))
+    }
+
+    /// What the meeting asks by now before it lets us in, though the answer
+    /// to `invitation` went out: the call isn't to be taken on then. Asked
+    /// under the lock the call is stored under.
+    pub fn asks_first(&self, invitation: &IncomingCall) -> Option<super::join_checks::AskedFirst> {
+        invitation.asks_first(&self.notification)
+    }
+
+    /// Take what the meeting's updates said of its capability while its
+    /// invitation rang and was answered, under the lock the call is stored
+    /// under: from then on they come to the call.
+    pub fn adopt_news(&mut self) {
+        if self.notification.meeting.is_none() {
+            return;
+        }
+        if let Some(answer) = &self.notification.conversation {
+            self.updates = super::update_order::UpdateOrder::from_answer(answer);
+        }
+        let news = self.notification.news.clone();
+        self.capability = news.capability_after(self.capability, &mut self.updates);
+    }
+
+    /// The meeting's lock, attendee restrictions and policies as last
+    /// reported (without what goes over a join's own links): None for a call
+    /// that is no meeting's, and while the meeting has named none.
+    pub fn capability(&self) -> Option<super::meeting_options::MeetingCapability> {
+        self.capability.map(|c| c.without_join_links())
+    }
+
+    /// The capability in a conversationUpdate of this call, as a joined
+    /// meeting takes it (`OutgoingCall::apply_capability`). Whether it
+    /// changed.
+    pub fn apply_capability(&mut self, event: &serde_json::Value) -> bool {
+        if self.notification.meeting.is_none()
+            || !tag_owns(self.call_tag(), event["callTag"].as_str())
+        {
+            return false;
+        }
+        let before = self.capability.unwrap_or_default();
+        let after = super::meeting_options::meeting_capability_after(event, &before);
+        let changed = after.is_some() && after != self.capability;
+        self.capability = after.or(self.capability);
+        changed
+    }
+
     /// The unmute link from a conversationUpdate of this call (one of
     /// another call, by its callback tag ([`tag_owns`]), changes nothing),
     /// the same way
@@ -1946,6 +2025,7 @@ impl ActiveCall {
             server_muted: Default::default(),
             unmute_link: None,
             updates: Default::default(),
+            capability: None,
             key: super::call_account::CallKey::for_tests("test-skype"),
         };
         call.notification.conversation = Some(serde_json::json!({ "links": links }));
@@ -2073,6 +2153,7 @@ impl ActiveCall {
             server_muted: Default::default(),
             unmute_link: None,
             updates: Default::default(),
+            capability: None,
             key: super::call_account::CallKey::for_tests("test-skype"),
         }
         .with_conversation()
@@ -2085,6 +2166,16 @@ impl ActiveCall {
         if let Some(me) = self.me.as_mut() {
             me.call_tag = tag.map(str::to_string);
         }
+        self
+    }
+
+    /// The same call as one into the meeting of chat `thread`, whose
+    /// capability is the attach's (for tests).
+    #[cfg(any(test, feature = "test-support"))]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub fn into_meeting_for_tests(mut self, thread: &str) -> Self {
+        self.notification.meeting = Some((thread.into(), "0".into()));
+        self.capability = capability_at_attach(&self.notification);
         self
     }
 
@@ -3515,21 +3606,29 @@ async fn declined_if_asked_first(
     call: &IncomingCall,
     n: &CallNotification,
 ) -> Result<()> {
-    let mut checks = call.checks.clone();
-    checks.merge(&n.join_checks);
-    if !checks.any() {
+    let Some(asked) = call.asks_first(n) else {
         return Ok(());
-    }
+    };
     tracing::info!(
-        consent = checks.consent,
-        captcha = checks.captcha,
+        consent = asked.checks.consent,
+        captcha = asked.checks.captcha,
         "the meeting asks before anyone joins: not answered"
     );
     if let Err(e) = decline(http, skype_token, call).await {
         // (Not answered all the same: it rings out.)
         tracing::warn!("the invitation wasn't declined: {e:#}");
     }
-    Err(call.asked_first(n, checks).into())
+    Err(asked.into())
+}
+
+/// Nothing asked by now: looked at again before our answer goes out (its
+/// relays take a while) and before its media opens, as the meeting's
+/// question can come any time after the attach's answer (Codex on #1131).
+fn nothing_asked_since(n: &CallNotification) -> Result<()> {
+    if n.news.checks().any() {
+        return Err(super::invitation_news::AskedMeanwhile.into());
+    }
+    Ok(())
 }
 
 /// Answer a call: send the SDP answer, start audio (and video when asked
@@ -3582,11 +3681,13 @@ pub async fn answer_unless_left(
         None => local_participant_for(None, call.callback_tag(), endpoint)?,
     });
     let attached = call.notification.clone().or(call.attached.take());
-    let notification = match (attached, &call.forked, &me) {
+    let mut notification = match (attached, &call.forked, &me) {
         (Some(n), _, _) => n,
         (None, Some(v), Some(me)) => attach(http, skype_token, v, me).await?,
         _ => anyhow::bail!("Not a call invitation"),
     };
+    notification.news = call.news.clone();
+    notification.meeting = call.meeting_post();
     // A meeting that asks before it lets anyone in: not answered.
     declined_if_asked_first(http, skype_token, &call, &notification).await?;
     // A meeting that needs our agreement to its recording now (one already
@@ -3596,25 +3697,34 @@ pub async fn answer_unless_left(
     // Its media then has a mute of its own, shut: a click while it
     // connects (the window doesn't know of the consent yet) can't open it.
     let me_id = me.as_ref().map(|m| m.id.clone()).unwrap_or_default();
-    if consent_at_attach(&notification, &me_id).required() {
+    // (For its Join page, should it ask while our answer is on its way.)
+    let attached = notification.clone();
+    let answered = if consent_at_attach(&notification, &me_id).required() {
         tracing::info!("recording consent needed at the answer: mic muted, no camera");
         let shut = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-        return webrtc_audio::with_call_mute(
+        webrtc_audio::with_call_mute(
             shut,
             answer_notification(http, skype_token, &key, notification, me, false, false),
         )
-        .await;
+        .await
+    } else {
+        answer_notification(
+            http,
+            skype_token,
+            &key,
+            notification,
+            me,
+            with_video,
+            microphone_on,
+        )
+        .await
+    };
+    if let Err(e) = &answered
+        && e.is::<super::invitation_news::AskedMeanwhile>()
+    {
+        declined_if_asked_first(http, skype_token, &call, &attached).await?;
     }
-    answer_notification(
-        http,
-        skype_token,
-        &key,
-        notification,
-        me,
-        with_video,
-        microphone_on,
-    )
-    .await
+    answered
 }
 
 /// Answer the invitation `notification` (attached, when it was forked) as
@@ -3741,6 +3851,7 @@ async fn answer_notification(
                     }
                 }
                 .context("Media answer failed")?;
+                nothing_asked_since(&notification)?;
 
                 match (local_audio_crypto, remote_audio_crypto) {
                     (Some(local), Some(remote)) => {
@@ -3853,6 +3964,7 @@ async fn answer_notification(
         server_muted: Default::default(),
         unmute_link: None,
         updates: Default::default(),
+        capability: None,
         key: key.clone(),
     }
     .with_conversation()
@@ -3919,11 +4031,13 @@ async fn answer_webrtc(
     local.take_offered_twcc(&offer);
     let sdp = local.answer_sdp_with(&offer, video);
     debug_dump("sdp-answer", &sdp);
+    nothing_asked_since(&notification)?;
     match &me {
         Some(me) => send_media_answer_v2(http, skype_token, &notification, me, &sdp, false).await,
         None => signaling::send_media_answer(http, skype_token, &notification, &sdp).await,
     }
     .context("Media answer failed")?;
+    nothing_asked_since(&notification)?;
     // ICE and DTLS run while we accept: the caller starts its checks once
     // the call is accepted.
     // Aborted (its ICE and DTLS with it) if the accept below fails.
@@ -3990,6 +4104,7 @@ async fn answer_webrtc(
         server_muted: Default::default(),
         unmute_link: None,
         updates: Default::default(),
+        capability: None,
         key: key.clone(),
     }
     .with_conversation()
@@ -4068,6 +4183,7 @@ async fn answer_meeting_offer(
     );
     let sdp = map.to_wire(&ours);
     debug_dump("sdp-answer", &sdp);
+    nothing_asked_since(&notification)?;
     match &me {
         Some(me) => {
             send_meeting_media_answer(http, skype_token, &notification, me, &sdp, local.camera_on)
@@ -4076,6 +4192,7 @@ async fn answer_meeting_offer(
         None => signaling::send_media_answer(http, skype_token, &notification, &sdp).await,
     }
     .context("Media answer failed")?;
+    nothing_asked_since(&notification)?;
     let camera_on = local.camera_on;
     // Answered muted: muted from the first frame.
     local.start_muted = !microphone_on;
@@ -4137,6 +4254,7 @@ async fn answer_meeting_offer(
         server_muted: Default::default(),
         unmute_link: None,
         updates: Default::default(),
+        capability: None,
         key: key.clone(),
     }
     .with_conversation()

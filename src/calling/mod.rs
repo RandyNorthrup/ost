@@ -60,6 +60,7 @@ pub mod hfp;
 pub mod hid_telephony;
 pub mod ice;
 pub mod incoming;
+pub mod invitation_news;
 pub mod join_checks;
 pub mod live_event;
 pub mod live_roster;
@@ -274,6 +275,14 @@ pub struct CallNotification {
     /// says it.
     #[serde(skip)]
     pub join_checks: join_checks::JoinChecks,
+    /// What the meeting's updates have said since that answer, shared with
+    /// the invitation they are noted on.
+    #[serde(skip)]
+    pub news: invitation_news::InvitationNews,
+    /// The meeting it calls us into: its thread, and its post there
+    /// ([`incoming::IncomingCall::meeting_post`]).
+    #[serde(skip)]
+    pub meeting: Option<(String, String)>,
     /// That join as it was sent: our participant and the callbacks it
     /// registered, for UpdateConversationLinks (TASK-1041).
     #[serde(skip)]

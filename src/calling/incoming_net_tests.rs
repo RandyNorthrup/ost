@@ -100,6 +100,7 @@ fn active(n: CallNotification, me: Option<LocalParticipant>) -> ActiveCall {
         server_muted: Default::default(),
         unmute_link: None,
         updates: Default::default(),
+        capability: None,
         key: crate::calling::call_account::CallKey::for_tests("test-skype"),
     }
     .with_conversation()
@@ -555,7 +556,7 @@ async fn an_invitation_with_nothing_to_answer_is_refused() {
         notification: None,
         forked: None,
         attached: None,
-        checks: Default::default(),
+        news: Default::default(),
         group_thread: None,
         context: Default::default(),
         key: Default::default(),
@@ -833,8 +834,8 @@ async fn a_meeting_that_asks_before_joining_isnt_answered_but_joined() {
     let mut call = IncomingCall::parse(&into_meeting().to_string()).unwrap();
     auth().probe_video(&mut call).await;
     let update = json!({ "callAgentPath": "conversation/conversationUpdate/", "body": consent });
-    assert!(!call.note_join_checks(&json!({ "body": {} }), "8:orgid:me"));
-    assert!(call.note_join_checks(&update, "8:orgid:me"));
+    assert!(!call.news().note(&json!({ "body": {} }), "8:orgid:me"));
+    assert!(call.news().note(&update, "8:orgid:me"));
     let e = auth().answer(call, false, true).await.err().unwrap();
     assert_eq!(AskedFirst::of(&e).unwrap().reason(), "consentRequired");
     assert_eq!((sent("answer-m"), sent("accept-m")), (0, 0));
@@ -862,6 +863,190 @@ async fn a_meeting_that_asks_before_joining_isnt_answered_but_joined() {
         assert_eq!(sent("accept-m"), n + 1);
         assert_eq!(sent("reject"), declined);
     }
+}
+
+/// The meeting's question can come while our answer is already on its way
+/// (Codex on #1131): asked as its relays are fetched, no answer goes out;
+/// asked as the answer goes out, no media opens and nothing is accepted.
+/// Either way the invitation is declined and its Join page asks. Asked
+/// later still, the answered call says so where it would be stored.
+#[tokio::test]
+async fn a_question_that_comes_while_the_answer_is_out_stops_it() {
+    use super::super::{join_checks::AskedFirst, relays, turn};
+    use crate::test_support::Reply;
+    struct OwnRelays;
+    impl Drop for OwnRelays {
+        fn drop(&mut self) {
+            relays::test_route::set(None);
+        }
+    }
+    let server = MockServer::start();
+    server.sign_in();
+    let _ep = Endpoint::set();
+    let web = webrtc_audio::LocalAudio::prepare(&Default::default())
+        .await
+        .unwrap()
+        .offer_sdp();
+    // (A relay whose token is asked for: the time an answer takes.)
+    let _relays = OwnRelays;
+    relays::test_route::set(Some(relays::Relays {
+        servers: vec![turn::TurnServer {
+            host: "127.0.0.1".into(),
+            port: 9,
+            transport: turn::TurnTransport::Tcp,
+        }],
+        token_url: relays::TOKEN_URL.into(),
+    }));
+    server.json("DELETE", &cc("reject"), 200, json!({}));
+    let asks = json!({
+        "callAgentPath": "conversation/conversationUpdate/",
+        "body": { "sequenceNumber": 2, "selfParticipant": { "enforceConsentToJoin": true } },
+    });
+    let meeting = super::super::webrtc_audio::tests::processor_move_offer()
+        .replace("52.113.222.85", "127.0.0.1")
+        .replace(" 3478 ", " 9 ")
+        .replace(" 3480 ", " 9 ");
+    let offers = [("web", web), ("meeting", meeting), ("keys", sdes_offer())];
+    let mut declined = 0;
+    for (kind, offer) in &offers {
+        // (An offer without DTLS fetches no relays, and only that one is
+        // answered in full without a caller.)
+        let steps = match *kind {
+            "keys" => ["answer", "accept"],
+            _ => ["relays", "answer"],
+        };
+        for step in steps {
+            let what = format!("{kind}, asked at {step}");
+            let (answer, accept) = (format!("{kind}-{step}-a"), format!("{kind}-{step}-b"));
+            let mut attached = attached_into_meeting(json!({}));
+            attached["callInvitation"] = json!({
+                "links": { "acceptance": cc(&accept), "mediaAnswer": cc(&answer) },
+                "mediaContent": legacy(Some(offer))["callInvitation"]["mediaContent"],
+            });
+            server.json("POST", &cc("attach"), 200, attached);
+            let call = IncomingCall::parse(&into_meeting().to_string()).unwrap();
+            let at = |path: &str, method: &str, step_here: bool, status: u16| {
+                let (news, asks) = (call.news().clone(), asks.clone());
+                server.on(method, path, move |_| {
+                    if step_here {
+                        assert!(news.note(&asks, "8:orgid:me"));
+                    }
+                    Reply::json(status, json!({}))
+                });
+            };
+            at(relays::TOKEN_URL, "GET", step == "relays", 500);
+            at(&cc(&answer), "POST", step == "answer", 200);
+            at(&cc(&accept), "POST", step == "accept", 200);
+            let sent = |path: &str| server.requests_to(&cc(path)).len();
+            let answered = auth().answer(call.clone(), true, true).await;
+            if step == "accept" {
+                let active = answered.unwrap_or_else(|e| panic!("{what}: {e:#}"));
+                let asked = active.asks_first(&call).expect(&what);
+                assert_eq!(asked.reason(), "consentRequired", "{what}");
+                assert!(!asked.join_url.is_empty(), "{what}");
+                assert_eq!((sent(&answer), sent(&accept)), (1, 1), "{what}");
+                assert_eq!(sent("reject"), declined, "{what}: left, not declined");
+                continue;
+            }
+            declined += 1;
+            let e = answered.err().unwrap_or_else(|| panic!("{what}: answered"));
+            let asked = AskedFirst::of(&e).unwrap_or_else(|| panic!("{what}: {e:#}"));
+            assert_eq!(asked.reason(), "consentRequired", "{what}");
+            assert_eq!(asked.title, "Weekly", "{what}");
+            let answers = usize::from(step == "answer");
+            assert_eq!((sent(&answer), sent(&accept)), (answers, 0), "{what}");
+            assert_eq!(sent("reject"), declined, "{what}");
+        }
+    }
+    assert_eq!(declined, 5);
+    // One that asks nothing is taken on.
+    server.json("POST", &cc("attach"), 200, attached_into_meeting(json!({})));
+    server.json("POST", &cc("answer-m"), 200, json!({}));
+    server.json("POST", &cc("accept-m"), 200, json!({}));
+    let call = IncomingCall::parse(&into_meeting().to_string()).unwrap();
+    let active = auth().answer(call.clone(), false, true).await.unwrap();
+    assert!(active.asks_first(&call).is_none());
+}
+
+/// The capability of a meeting that calls us in (Codex on #1131: a meeting
+/// that hides attendee names showed them): the attach's, then the updates
+/// kept while it rang and was answered, then those the call gets itself;
+/// never another call's, nor a 1:1 call's.
+#[tokio::test]
+async fn an_answered_meeting_has_its_capability() {
+    let server = MockServer::start();
+    server.sign_in();
+    let _ep = Endpoint::set();
+    server.json("POST", &cc("answer-m"), 200, json!({}));
+    server.json("POST", &cc("accept-m"), 200, json!({}));
+    let details = |capability: serde_json::Value| json!({ "meetingCapability": capability });
+    let update = |tag: Option<&str>, n: u64, capability: serde_json::Value| {
+        json!({
+            "callTag": tag,
+            "callAgentPath": "conversation/conversationUpdate/",
+            "body": { "sequenceNumber": n, "meetingDetails": details(capability) },
+        })
+    };
+    let hides = json!({ "maskIdentitiesForRole": "Attendee", "copilotMode": "Enabled" });
+    let answered = async |said: serde_json::Value, kept: Option<serde_json::Value>| {
+        server.json("POST", &cc("attach"), 200, attached_into_meeting(said));
+        let call = IncomingCall::parse(&into_meeting().to_string()).unwrap();
+        if let Some(kept) = kept {
+            assert!(!call.news().note(&kept, "8:orgid:me"));
+        }
+        let mut active = auth().answer(call, false, true).await.unwrap();
+        active.adopt_news();
+        active
+    };
+    let own = |c: &ActiveCall| c.call_tag().map(str::to_string);
+
+    // The attach's answer says so; what goes over a join's links isn't
+    // offered.
+    let said = json!({ "sequenceNumber": 5, "meetingDetails": details(hides.clone()) });
+    let mut active = answered(said.clone(), None).await;
+    let cap = active.capability().expect("the attach's capability");
+    assert!(cap.mask_identities && !cap.copilot && !cap.copilot_only);
+    assert_eq!(
+        active.meeting_post(),
+        Some(("19:meeting_Zm9vYmFy@thread.v2", "0"))
+    );
+    // Its own updates change it, one that names no masking keeps it.
+    let tag = own(&active);
+    assert!(tag.is_some());
+    let lock = json!({ "lockMeeting": true });
+    let mut told = |tag: Option<&str>, capability: &serde_json::Value| {
+        active
+            .apply_capability(&update(tag, 6, capability.clone()))
+            .then(|| active.capability().unwrap())
+    };
+    assert_eq!(told(Some("a1b2c3d4e5f6"), &lock), None, "another call's");
+    let cap = told(tag.as_deref(), &lock).expect("the meeting was locked");
+    assert!(cap.locked && cap.mask_identities);
+    assert_eq!(told(tag.as_deref(), &lock), None, "told again");
+    let shows = json!({ "lockMeeting": true, "maskIdentitiesForRole": null });
+    assert!(!told(tag.as_deref(), &shows).unwrap().mask_identities);
+
+    // Said by an update before the call was stored; one older than the
+    // attach's answer changes nothing.
+    let active = answered(json!({}), Some(update(None, 6, hides.clone()))).await;
+    assert!(active.capability().unwrap().mask_identities);
+    let active = answered(said, Some(update(None, 4, shows))).await;
+    assert!(active.capability().unwrap().mask_identities, "an older one");
+    // Never named: none.
+    let active = answered(json!({}), None).await;
+    assert_eq!(active.capability(), None);
+
+    // A 1:1 call has none, whatever its attach carries.
+    let mut attached = attached_into_meeting(json!({ "meetingDetails": details(hides.clone()) }));
+    attached["callInvitation"]["links"] =
+        json!({ "acceptance": cc("accept-m"), "mediaAnswer": cc("answer-m") });
+    server.json("POST", &cc("attach"), 200, attached);
+    let call = IncomingCall::parse(&forked().to_string()).unwrap();
+    let mut active = auth().answer(call, false, true).await.unwrap();
+    active.adopt_news();
+    let tag = own(&active);
+    assert!(!active.apply_capability(&update(tag.as_deref(), 6, hides)));
+    assert_eq!((active.capability(), active.meeting_post()), (None, None));
 }
 
 /// The Join page's link when the attach's answer names no organizer: the
@@ -1925,7 +2110,7 @@ fn invitations_tell_group_calls_meetings_and_tenants() {
         notification: None,
         forked: None,
         attached: None,
-        checks: Default::default(),
+        news: Default::default(),
         group_thread: None,
         context: Default::default(),
         key: Default::default(),

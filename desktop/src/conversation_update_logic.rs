@@ -72,9 +72,12 @@ pub(super) fn capability_changed(
     slot: &mut CallSlot,
     v: &serde_json::Value,
 ) -> Option<MeetingCapability> {
-    slot.outgoing
-        .as_mut()
-        .and_then(|call| call.apply_capability(v).then(|| call.capability()))
+    match (slot.outgoing.as_mut(), slot.active.as_mut()) {
+        (Some(call), _) => call.apply_capability(v).then(|| call.capability()),
+        // (A meeting that called us in: TASK-1238.)
+        (None, Some(call)) => call.apply_capability(v).then(|| call.capability())?,
+        (None, None) => None,
+    }
 }
 
 /// The meeting turned attendees' mics on or off: it gives or takes away
