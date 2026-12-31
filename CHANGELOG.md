@@ -27,7 +27,8 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   instead, or ring only you.
 - **Editing a message keeps its headings, code blocks, inline code and
   horizontal lines.** Before, OST sent them back as plain paragraphs, even
-  when you had changed something else.
+  when you had changed something else. The space between two formatted words,
+  or two emoticons, stays too: it was lost, and the words ran together.
 - **A list inside a list keeps its place** in what you send, in an edited
   message and in a draft. Before, OST made separate lists of them.
 
