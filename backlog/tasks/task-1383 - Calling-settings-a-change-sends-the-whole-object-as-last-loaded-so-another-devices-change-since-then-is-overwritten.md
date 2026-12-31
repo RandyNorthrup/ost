@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-28T04:12:00Z'
-updated_date: '2026-12-31T16:31:00Z'
+updated_date: '2026-12-31T19:48:00Z'
 labels:
   - settings
   - calls
@@ -35,10 +35,10 @@ set_voice_setting's own comment says that voicemail takes only the changed field
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A change to forwarding, the call group, the ringtones, a delegate's permissions, the attendant or its booking page starts from the settings as the service has them at that moment, or sends only the changed fields where the service takes them; a test per kind has another device change a field in between, and it stays
-- [ ] #2 When that read fails nothing is written, and the error is shown as for a failed save
-- [ ] #3 Two changes made right after each other are both saved
-- [ ] #4 A change made before the settings are loaded never writes defaults over saved ones
+- [x] #1 A change to forwarding, the call group, the ringtones, a delegate's permissions, the attendant or its booking page starts from the settings as the service has them at that moment, or sends only the changed fields where the service takes them; a test per kind has another device change a field in between, and it stays
+- [x] #2 When that read fails nothing is written, and the error is shown as for a failed save
+- [x] #3 Two changes made right after each other are both saved
+- [x] #4 A change made before the settings are loaded never writes defaults over saved ones
 - [ ] #5 What Teams does is noted: whether it reads again before it saves, or builds on its store
 <!-- AC:END -->
 
@@ -54,5 +54,22 @@ set_voice_setting's own comment says that voicemail takes only the changed field
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-- A delegate's permissions (#1 to #3 for this one kind): 0.6.14 reads them from Teams right before the change, writes nothing when they can't be read, and sends one change after the other (3dc12827c2, with its tests). Main gets it with that release's merge. The other kinds are open.
+An answer that leaves out the call group's part is still saved with an empty list in its place (api::call_forwarding::normalized), as Teams' Calls app fills it in. Nobody has seen such an answer. Refusing it could lock these settings for accounts that never had a call group, so it stays.
+
+Built so far: criteria #1 to #4 (2026-12-31). Started from a draft made with Google Antigravity, read and rewritten with Claude.
+- desktop/src/backend_settings_calling.rs: forwarding with the call group, the ringtones, voicemail, the attendant and its booking page are read again right before a change, which goes into what the service has then. Changes of one of them go one after the other, in the order of the clicks. A read that doesn't have what was saved here a moment ago yet is made again, and not believed when it still doesn't. A change ends with the sign-in it was made in.
+- A read that fails, or that answers without the settings, writes nothing; the choice goes back and the error shows as for every setting that couldn't be saved.
+- Settings > Calls and the Calls app's forwarding list offer a setting only once it was read, with "Loading…" or "Something went wrong. Try again later." until then.
+- A delegate's permission is changed in what the service has then too (api::call_delegation::change_permission since 0.6.14: read right before, nothing written without a read, one change after the other). Settings keeps what it shows of it in the same place as the other five.
+- The voicemail settings don't show where the calling policy has voicemail off, as in Teams.
+
+Evidence (cloud runs with CI's Rust 1.93.1 and Qt 6.10.2; every drill's red tests were written down before the run):
+- #1: a_change_keeps_what_another_device_changed makes eight changes (forwarding, call group, ringtone, voicemail, two of the attendant's, two of its booking page), each after another device changed the rest; all of that stays, with one write each. Red when a change starts from what Settings showed.
+- #2: without_a_read_nothing_is_written, seven kinds of failed or incomplete answers for each of the eight changes. Red when a failed read goes on with what Settings showed, and when an answer without the settings counts as none saved yet.
+- #3: changes_go_one_after_the_other saves three changes that run in the opposite order of their clicks. Red without the turns. a_read_behind_our_own_save_undoes_nothing: red when a read behind is believed.
+- #4: a_change_before_the_load_writes_no_defaults, and the pages' test desktop/tests/tst_settings_calls_not_read.qml: 18 of its first 25 cases red with the pages as they were (on this laptop, Qt 6.11.2).
+- A delegate's permissions (src/api/call_delegation_net_tests.rs, from 0.6.14): a_permission_taken_away_elsewhere_stays_away for #1, permissions_that_cant_be_read_arent_written and a_delegate_removed_elsewhere_isnt_written for #2, two_permissions_changed_at_once_are_both_saved for #3.
+- Joined with 0.6.14's merge the app's 2155 tests, the engine's 57 of these settings and clippy are green; after the one change since then (reads behind two saves) the app's 62 tests of these settings and the engine's 57 again. All 5342 engine tests and all 367 QML files were green on the first commits, the 922 Node tests and the nine QML files that reach the change later too.
+
+Open: #5. What Teams does is in docs/spec/settings.md, read in its web files: it reads when its page opens and saves the whole from there, with no read before a change. It hasn't been watched live yet.
 <!-- SECTION:NOTES:END -->
