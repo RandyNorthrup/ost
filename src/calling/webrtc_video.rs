@@ -3034,20 +3034,53 @@ impl Overuse {
     }
 }
 
-/// WebRTC's quality scaler, for the camera: at a low bitrate a smaller
-/// picture is sharper than a 720p one starved of bits, so the size follows
-/// the bitrate. Steps are rare (each one is a new encoder and a keyframe):
-/// down after the rate stays too low for BITRATE_DOWN, up only after it
-/// stays clearly above the larger size's need, with room for that size's
-/// first keyframe, for all of BITRATE_UP (longer than an estimate's
-/// sawtooth on a tight link, so its peaks don't count).
+/// One camera picture's contribution (its fills' bits with it) to [`BitrateScaler`]'s QP and rate window.
+#[derive(Clone, Copy)]
+struct FrameSample {
+    qp: u8,
+    sent_bits: u64,
+    target_bits: u64,
+}
+
+/// WebRTC's quality scaler, for the camera: at a low bitrate, or while the
+/// encoder's QP stays at its stop and the sent rate stays well over target,
+/// a smaller picture stays near its target rate instead of flooding the link.
+/// Steps are rare (each one is a new encoder and a keyframe):
+/// - bitrate: down after the rate stays too low for BITRATE_DOWN, up only
+///   after it stays clearly above the larger size's need, with room for
+///   that size's first keyframe, for all of BITRATE_UP (longer than an
+///   estimate's sawtooth on a tight link, so its peaks don't count).
+/// - QP + rate: down while the one-GOP moving average sits at the QP 51
+///   stop (`>= QP_STOP`) and sent bits stay over `QP_OVER_PCT`% of target
+///   (2 s for the first downscale, 5 s afterwards, following libwebrtc's
+///   `quality_scaler.cc` `kMeasureMs` / `kSamplePeriodScaleFactor`); back
+///   up only once sent bits fit (`<= QP_FIT_PCT`%) and QP has headroom
+///   (`<= QP_UP`, libwebrtc's `kHighH264QpThreshold`) for 5 s, preventing
+///   flapping on a downscaled busy picture that barely fits at QP ~49.
 pub struct BitrateScaler {
-    /// Index into BITRATE_FS.
-    level: usize,
+    /// Index into BITRATE_FS held by the bitrate estimate.
+    bitrate_level: usize,
+    /// Index into BITRATE_FS held by QP-stop + rate overshoot.
+    qp_level: usize,
     /// Since when the rate has been under this size's minimum.
     below: Option<std::time::Instant>,
     /// Since when the rate has been over the next larger size's threshold.
     above: Option<std::time::Instant>,
+    /// Recent encoded frames' QP and bit counts (1 GOP = 2 s window).
+    qp_samples: std::collections::VecDeque<FrameSample>,
+    /// Running sum of `qp_samples`'s QPs.
+    qp_sum: u32,
+    /// Running sum of `qp_samples`'s encoded bits.
+    qp_sent_bits: u64,
+    /// Running sum of `qp_samples`'s per-frame target bits.
+    qp_target_bits: u64,
+    /// Since when the window has been at the QP stop and well over target.
+    qp_high_since: Option<std::time::Instant>,
+    /// Since when the window has fit its rate with QP headroom to step up.
+    qp_low_since: Option<std::time::Instant>,
+    /// True until the first QP-driven downscale (libwebrtc `fast_rampup_`):
+    /// uses QP_DOWN_INITIAL (2 s) before switching to QP_HOLD (5 s).
+    qp_fast_rampup: bool,
 }
 
 /// The steps (16x16 macroblocks a frame): as it is (any), 960x540,
@@ -3072,6 +3105,24 @@ const BITRATE_DOWN: std::time::Duration = std::time::Duration::from_secs(2);
 /// edge (measured on a 1 Mbit/s link, 2026-12-17: 540p at 857 kbit/s from
 /// a 10 s peak, then a 5 s freeze).
 const BITRATE_UP: std::time::Duration = std::time::Duration::from_secs(30);
+/// OpenH264's live-call QP range is 12..=51. An average QP of at least
+/// QP_STOP means P-frames are riding the 51 ceiling (allowing for periodic
+/// IDR keyframes at ~35); stepping back up requires average QP <= QP_UP
+/// (libwebrtc's `kHighH264QpThreshold`, h264_encoder_impl.cc:82 at
+/// 84c3a5b78abb) so a downscaled busy picture sitting at QP ~49 doesn't
+/// flap back up.
+const QP_STOP: u32 = 48;
+const QP_UP: u32 = 37;
+/// Sent vs target bitrate thresholds (percent): step down only when sent
+/// bits exceed 135% of target; step back up only when sent bits stay at or
+/// under 120% of target.
+const QP_OVER_PCT: u64 = 135;
+const QP_FIT_PCT: u64 = 120;
+/// libwebrtc quality_scaler.cc: kMeasureMs = 2000 for the initial fast-rampup
+/// downscale, scaled by kSamplePeriodScaleFactor = 2.5 to 5000 ms afterwards
+/// (both for further downscales and for stepping back up).
+const QP_DOWN_INITIAL: std::time::Duration = std::time::Duration::from_secs(2);
+const QP_HOLD: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl Default for BitrateScaler {
     fn default() -> Self {
@@ -3082,34 +3133,64 @@ impl Default for BitrateScaler {
 impl BitrateScaler {
     pub fn new() -> Self {
         Self {
-            level: 0,
+            bitrate_level: 0,
+            qp_level: 0,
             below: None,
             above: None,
+            qp_samples: std::collections::VecDeque::with_capacity(60),
+            qp_sum: 0,
+            qp_sent_bits: 0,
+            qp_target_bits: 0,
+            qp_high_since: None,
+            qp_low_since: None,
+            qp_fast_rampup: true,
         }
     }
 
     /// A scaler starting at the step `kbps` at `fps` suits (the largest
     /// whose minimum it reaches; as it is without a rate yet).
     pub fn starting_at(kbps: Option<u32>, fps: u32) -> Self {
-        let level = kbps.map_or(0, |k| {
+        let bitrate_level = kbps.map_or(0, |k| {
             (0..BITRATE_FS.len())
                 .find(|&l| k as f64 >= Self::min_kbps(l, fps))
                 .unwrap_or(BITRATE_FS.len() - 1)
         });
         Self {
-            level,
+            bitrate_level,
             ..Self::new()
         }
     }
 
     /// The largest frame size now (0: any).
     pub fn max_fs(&self) -> u32 {
-        BITRATE_FS[self.level]
+        BITRATE_FS[self.level()]
     }
 
-    /// The step now (0: as it is).
+    /// The effective step now (0: as it is): the smaller of the bitrate and
+    /// QP steps.
     pub fn level(&self) -> usize {
-        self.level
+        self.bitrate_level.max(self.qp_level)
+    }
+
+    /// The step held by the bitrate estimate alone.
+    pub fn bitrate_level(&self) -> usize {
+        self.bitrate_level
+    }
+
+    /// The step held by QP-stop + rate overshoot alone.
+    pub fn qp_level(&self) -> usize {
+        self.qp_level
+    }
+
+    /// Discard accumulated QP/rate samples and hold timers (after a size,
+    /// encoder, or hold change so frames from before don't trigger a step).
+    pub fn clear_qp(&mut self) {
+        self.qp_samples.clear();
+        self.qp_sum = 0;
+        self.qp_sent_bits = 0;
+        self.qp_target_bits = 0;
+        self.qp_high_since = None;
+        self.qp_low_since = None;
     }
 
     /// What a step needs, in kbit/s at `fps` (bits a pixel stay the same).
@@ -3137,6 +3218,45 @@ impl BitrateScaler {
         self.note_up_at(kbps, fps, up_fps, std::time::Instant::now())
     }
 
+    /// An encoded frame of `size` (`width`, `height`) had slice QP `qp`
+    /// (`0..=51`) and encoded size `frame_bytes` against `target_kbps` at
+    /// `fps`: the new effective step, if it changes.
+    pub fn note_frame(
+        &mut self,
+        qp: u8,
+        frame_bytes: usize,
+        target_kbps: u32,
+        fps: u32,
+        size: (u32, u32),
+    ) -> Option<usize> {
+        self.note_frame_at(
+            qp,
+            frame_bytes,
+            target_kbps,
+            fps,
+            size,
+            std::time::Instant::now(),
+        )
+    }
+
+    /// The camera's last picture sent again to fill a slow camera's gap
+    /// (TASK-1007): `frame_bytes` of the same encoder's budget of
+    /// `target_kbps` at `fps`. Both count with the picture it repeats:
+    /// the encoder spreads its rate over the fills too, so a camera giving
+    /// 15 pictures a second of a 30 fps call would otherwise read as twice
+    /// its target, and never step back up.
+    pub fn note_fill(&mut self, frame_bytes: usize, target_kbps: u32, fps: u32) {
+        let Some(last) = self.qp_samples.back_mut() else {
+            return;
+        };
+        let sent = (frame_bytes as u64).saturating_mul(8);
+        let target = u64::from(target_kbps) * 1000 / u64::from(fps.clamp(1, 60));
+        last.sent_bits += sent;
+        last.target_bits += target;
+        self.qp_sent_bits += sent;
+        self.qp_target_bits += target;
+    }
+
     fn note_at(&mut self, kbps: u32, fps: u32, now: std::time::Instant) -> Option<usize> {
         self.note_up_at(kbps, fps, fps, now)
     }
@@ -3149,21 +3269,113 @@ impl BitrateScaler {
         now: std::time::Instant,
     ) -> Option<usize> {
         let kbps = kbps as f64;
-        let low = kbps < Self::min_kbps(self.level, fps);
-        let high = self.level > 0 && kbps >= Self::up_kbps(self.level - 1, up_fps);
+        let low = kbps < Self::min_kbps(self.bitrate_level, fps);
+        let high = self.bitrate_level > 0 && kbps >= Self::up_kbps(self.bitrate_level - 1, up_fps);
         self.below = low.then(|| self.below.unwrap_or(now));
         self.above = high.then(|| self.above.unwrap_or(now));
-        let next = if self.below.is_some_and(|t| now - t >= BITRATE_DOWN) {
-            self.level + 1
-        } else if self.above.is_some_and(|t| now - t >= BITRATE_UP) {
-            self.level - 1
+        let next = if self
+            .below
+            .is_some_and(|t| now.saturating_duration_since(t) >= BITRATE_DOWN)
+        {
+            self.bitrate_level + 1
+        } else if self
+            .above
+            .is_some_and(|t| now.saturating_duration_since(t) >= BITRATE_UP)
+        {
+            self.bitrate_level - 1
         } else {
             return None;
         };
-        self.level = next;
+        let before = self.level();
+        self.bitrate_level = next;
         self.below = None;
         self.above = None;
-        Some(next)
+        let after = self.level();
+        if after != before {
+            self.clear_qp();
+            Some(after)
+        } else {
+            None
+        }
+    }
+
+    fn note_frame_at(
+        &mut self,
+        qp: u8,
+        frame_bytes: usize,
+        target_kbps: u32,
+        fps: u32,
+        (w, h): (u32, u32),
+        now: std::time::Instant,
+    ) -> Option<usize> {
+        let fps = fps.clamp(1, 60);
+        // One keyframe period (2 s = 60 frames at 30 fps, matching libwebrtc's
+        // kMinFramesNeededToScale = 60) so every full window spans one GOP.
+        let window = (fps as usize * 2).clamp(10, 120);
+        let sample = FrameSample {
+            qp,
+            sent_bits: (frame_bytes as u64).saturating_mul(8),
+            target_bits: u64::from(target_kbps) * 1000 / u64::from(fps),
+        };
+        while self.qp_samples.len() >= window {
+            if let Some(old) = self.qp_samples.pop_front() {
+                self.qp_sum -= u32::from(old.qp);
+                self.qp_sent_bits -= old.sent_bits;
+                self.qp_target_bits -= old.target_bits;
+            }
+        }
+        self.qp_samples.push_back(sample);
+        self.qp_sum += u32::from(sample.qp);
+        self.qp_sent_bits += sample.sent_bits;
+        self.qp_target_bits += sample.target_bits;
+
+        let n = self.qp_samples.len() as u32;
+        let before = self.level();
+        let sent_fs = w.div_ceil(16) * h.div_ceil(16);
+        let next_down = (before + 1..BITRATE_FS.len()).find(|&l| BITRATE_FS[l] < sent_fs);
+
+        let over_rate = self.qp_target_bits > 0
+            && self.qp_sent_bits.saturating_mul(100)
+                > self.qp_target_bits.saturating_mul(QP_OVER_PCT);
+        let fit_rate = self.qp_target_bits > 0
+            && self.qp_sent_bits.saturating_mul(100)
+                <= self.qp_target_bits.saturating_mul(QP_FIT_PCT);
+
+        let high = next_down.is_some() && self.qp_sum >= QP_STOP * n && over_rate;
+        let low = self.qp_level > 0 && self.qp_sum <= QP_UP * n && fit_rate;
+
+        self.qp_high_since = high.then(|| self.qp_high_since.unwrap_or(now));
+        self.qp_low_since = low.then(|| self.qp_low_since.unwrap_or(now));
+
+        if self.qp_samples.len() < window {
+            return None;
+        }
+
+        let down_wait = if self.qp_fast_rampup {
+            QP_DOWN_INITIAL
+        } else {
+            QP_HOLD
+        };
+
+        if let (Some(next), Some(since)) = (next_down, self.qp_high_since)
+            && now.saturating_duration_since(since) >= down_wait
+        {
+            self.qp_level = next;
+            self.qp_fast_rampup = false;
+            self.clear_qp();
+            return Some(self.level());
+        }
+
+        if let Some(since) = self.qp_low_since
+            && now.saturating_duration_since(since) >= QP_HOLD
+        {
+            self.qp_level -= 1;
+            self.clear_qp();
+            let after = self.level();
+            return (after != before).then_some(after);
+        }
+
+        None
     }
 }
 
@@ -3649,6 +3861,7 @@ fn send_loop(
         }
         if std::mem::take(&mut was_held) {
             keyframe.store(true, Ordering::Relaxed);
+            scaler.clear_qp();
             tracing::info!(ssrc, "call resumed: a keyframe first");
         }
         if f.data.len() < (f.width * f.height * 3 / 2) as usize {
@@ -3708,6 +3921,7 @@ fn send_loop(
             };
             // Not in the CPU measure (overuse): logged on its own.
             stats.fill_encode += encoding.elapsed();
+            scaler.note_fill(nals.iter().map(Vec::len).sum(), kbps, fps);
             // Turned off while it was encoded: it stays here.
             if stop.load(Ordering::Relaxed) {
                 return;
@@ -3866,6 +4080,7 @@ fn send_loop(
                         "video encoder"
                     );
                     encoder = Some((made_for, e));
+                    scaler.clear_qp();
                     // A new encoder starts with a keyframe anyway.
                 }
                 Err(e) => {
@@ -3903,15 +4118,18 @@ fn send_loop(
         if cfg.effects {
             let interval = cadence.interval(fps);
             let spent = (effects_done - started) + (done - encoding);
-            // The next larger step's rate: what the peer's level takes at
-            // its size (never more than now).
-            let up_fps = scaler.level().checked_sub(1).map_or(send_fps, |up| {
-                let fs = held_fs(efficient, BITRATE_FS[up], overuse.max_fs(), capture_fs);
-                control
-                    .as_ref()
-                    .and_then(|c| c.get_at(fs))
-                    .map_or(send_fps, |l| send_fps.min(l.max_fps.clamp(1, 30)))
-            });
+            // The next larger bitrate step's rate: what the peer's level
+            // takes at its size (never more than now).
+            let up_fps = scaler
+                .bitrate_level()
+                .checked_sub(1)
+                .map_or(send_fps, |up| {
+                    let fs = held_fs(efficient, BITRATE_FS[up], overuse.max_fs(), capture_fs);
+                    control
+                        .as_ref()
+                        .and_then(|c| c.get_at(fs))
+                        .map_or(send_fps, |l| send_fps.min(l.max_fps.clamp(1, 30)))
+                });
             if let Some(level) = scaler_kbps.and_then(|k| scaler.note_up(k, send_fps, up_fps)) {
                 tracing::info!(
                     level,
@@ -3919,6 +4137,21 @@ fn send_loop(
                     max_fs = BITRATE_FS[level],
                     "camera: bitrate, sent at another size"
                 );
+            }
+            if let Some(qp) = enc.last_qp() {
+                let frame_bytes: usize = nals.iter().map(Vec::len).sum();
+                if let Some(level) =
+                    scaler.note_frame(qp, frame_bytes, kbps, send_fps, (f.width, f.height))
+                {
+                    tracing::info!(
+                        level,
+                        qp,
+                        kbps,
+                        frame_bytes,
+                        max_fs = BITRATE_FS[level],
+                        "camera: QP, sent at another size"
+                    );
+                }
             }
             // The next larger CPU step's frame time: at the rate the peer's
             // level takes at its size (never shorter than now).
@@ -3959,7 +4192,8 @@ fn send_loop(
                 model_ms = ms(stats.model, stats.masks),
                 busy = format!("{:.2}", overuse.busy),
                 level = overuse.level,
-                bitrate_level = scaler.level(),
+                bitrate_level = scaler.bitrate_level(),
+                qp_level = scaler.qp_level(),
                 "camera send"
             );
             stats = SendStats::default();
@@ -4728,6 +4962,10 @@ mod depacketizer_tests;
 #[cfg(test)]
 #[path = "webrtc_video_more_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+#[path = "webrtc_video_qp_tests.rs"]
+mod qp_tests;
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
