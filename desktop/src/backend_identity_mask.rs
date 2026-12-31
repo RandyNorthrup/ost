@@ -723,8 +723,7 @@ impl Mask {
             let mut letters = HashMap::new();
             let text = Text {
                 names: &names,
-                words: words(&names, &self.named, &mut letters),
-                later: false.into(),
+                words: words(&names, &mut letters),
                 permitted: &self.named,
                 attendee: &self.attendee,
                 // (Once for every string: TASK-0903, timed.)
@@ -953,8 +952,6 @@ struct Text<'a> {
     names: &'a [String],
     /// The names as the plain pass looks for them ([`words`]).
     words: Vec<Word<'a>>,
-    /// Some name was seen but left ([`Word::held`]): the full pass goes on.
-    later: std::cell::Cell<bool>,
     permitted: &'a [String],
     attendee: &'a str,
     /// Whether some name (hidden or permitted) is written in another
@@ -970,31 +967,26 @@ struct Text<'a> {
 /// [`plain_letters`] reads them.
 struct Word<'a> {
     name: &'a str,
+    /// Which of the names it is.
+    nth: usize,
     letters: Vec<char>,
-    /// A longer name holds it ("Nick" in "Nick Moss"). That one may be
-    /// written in a way only the full pass reads ("<b>Nick</b> Moss"), so
-    /// this one is left to it too: it takes the longer one first
-    /// (TASK-1411).
-    held: bool,
 }
+
+/// A hidden name found in a text: which of the names it is, and the bytes it
+/// stands on.
+type Seen = (usize, (usize, usize));
 
 /// Each of `names` as it is written, and as HTML writes it where that is
 /// another way.
-fn words<'a>(
-    names: &'a [String],
-    permitted: &[String],
-    seen: &mut HashMap<char, char>,
-) -> Vec<Word<'a>> {
+fn words<'a>(names: &'a [String], seen: &mut HashMap<char, char>) -> Vec<Word<'a>> {
     let mut words = Vec::with_capacity(names.len());
-    let held_ones = held_names(names, permitted);
-    for name in names {
+    for (nth, name) in names.iter().enumerate() {
         let escaped = html_escape(name);
-        let held = !held_ones.is_empty() && held_ones.contains(&read(name));
         let mut add = |written: &str| {
             words.push(Word {
                 name,
+                nth,
                 letters: letters_of(written, seen),
-                held,
             });
         };
         add(name);
@@ -1003,37 +995,6 @@ fn words<'a>(
         }
     }
     words
-}
-
-/// `name` as the full pass reads it ([`looks`]).
-fn read(name: &str) -> Vec<char> {
-    looks(name).chars().collect()
-}
-
-/// Those of `names` that a longer one, hidden or permitted, holds as a word
-/// of its own, as the full pass reads them ([`read`]): "Fíona" is in "Fiona
-/// Groß" and "Groß" in "Fiona Gross", which the plain pass, letter by letter,
-/// doesn't find in each other's spelling (Codex).
-fn held_names(names: &[String], permitted: &[String]) -> HashSet<Vec<char>> {
-    let all: HashSet<Vec<char>> = names.iter().map(|n| read(n)).collect();
-    let lengths: std::collections::BTreeSet<usize> = all.iter().map(Vec::len).collect();
-    let mut held = HashSet::new();
-    for name in names.iter().chain(permitted) {
-        let long = read(name);
-        let edge = |k: usize| {
-            let part = |c: Option<&char>| c.is_some_and(|c| c.is_alphanumeric() && !unspaced(*c));
-            !(k > 0 && part(long.get(k - 1)) && part(long.get(k)))
-        };
-        for from in (0..long.len()).filter(|k| edge(*k)) {
-            for len in lengths.iter().take_while(|len| from + **len <= long.len()) {
-                let short = &long[from..from + len];
-                if short.len() < long.len() && edge(from + len) && all.contains(short) {
-                    held.insert(short.to_vec());
-                }
-            }
-        }
-    }
-    held
 }
 
 impl Text<'_> {
@@ -1063,16 +1024,6 @@ impl Text<'_> {
         // text matched is the text shown (Codex security review; TASK-0904).
         let uncoloured = if html { without_colors(s) } else { None };
         let s = uncoloured.as_deref().unwrap_or(s);
-        // A mention of a hidden person, whatever its name's length or the
-        // text around it (no word edges in CJK): the mention's own text
-        // (Codex).
-        self.later.set(false);
-        let mut out = if html {
-            map_html_text(&self.mentions(s), |t| self.plain_pass(t))
-        } else {
-            self.plain_pass(s)
-        };
-        let later = self.later.get();
         // A name split by markup or written with entities ("Ann&nbsp;Lee",
         // a mention per word: <span>Ann</span>&nbsp;<span>Lee</span>) is
         // found in the text as shown, across tags (Codex).
@@ -1123,9 +1074,11 @@ impl Text<'_> {
             || s.contains("  ")
             || !decomposed(s)
             || (spaced && spaced_letters(s));
-        if html || drawn_differently || later {
-            out = across_html(&out, self.names, self.permitted, self.attendee, html);
-        }
+        let mut out = if html || drawn_differently {
+            self.full_pass(s, html)
+        } else {
+            self.plain_pass(s)
+        };
         // Text with a "<" and a ">" is read as HTML above, where a name
         // between them is a tag's and stays; but the same text may be drawn
         // as plain text (a caption, a chat list's row: "x <Ann Lee> hi").
@@ -1153,97 +1106,131 @@ impl Text<'_> {
     /// `piece` (some of a tag's inside, no address in it) without the
     /// hidden names, read as plain text.
     fn scrub_tag_piece(&self, piece: &str) -> String {
-        self.later.set(false);
-        let t = self.plain_pass(piece);
         // (Read as shown only when it could be drawn otherwise than it is
         // written: most tags are plain ASCII words.)
-        let plain = t.is_ascii()
-            && !t.contains('&')
-            && !t.contains("  ")
-            && !t.bytes().any(|b| b.is_ascii_control());
-        if plain && !self.odd_names && !self.later.get() {
-            t
+        let plain = piece.is_ascii()
+            && !piece.contains('&')
+            && !piece.contains("  ")
+            && !piece.bytes().any(|b| b.is_ascii_control());
+        if plain && !self.odd_names {
+            self.plain_pass(piece)
         } else {
-            across_html(&t, self.names, self.permitted, self.attendee, false)
+            self.full_pass(piece, false)
         }
     }
 
-    /// `html` with each mention (`<span class="mention">` or
-    /// `"mention-me"`, as the sanitizer writes them) whose text is one of
-    /// the hidden names (looks_alike, may_be) given the attendee label, unless
-    /// it is a permitted name just as it is written: a hidden "Zoë" stays hidden
-    /// beside a "Zoe" shown (TASK-0928). A name that a longer one holds
-    /// ([`Word::held`]) is left to the full pass: the mention may be the
-    /// longer one's first word.
-    fn mentions(&self, html: &str) -> String {
-        let mut out = String::with_capacity(html.len());
-        let mut rest = html;
-        while let Some(at) = rest.find("<span class=\"mention") {
-            let Some(open_end) = rest[at..].find('>').map(|e| at + e + 1) else {
-                break;
-            };
-            let Some(close) = rest[open_end..].find("</span>").map(|c| open_end + c) else {
-                break;
-            };
-            let inner = &rest[open_end..close];
-            let shown = decoded(inner);
-            out.push_str(&rest[..open_end]);
-            let hidden = (!inner.contains('<') && !self.permitted.contains(&fold(shown.trim())))
-                .then(|| {
-                    self.words
-                        .iter()
-                        .find(|w| looks_alike(w.name, shown.trim()) && may_be(w.name, shown.trim()))
-                })
-                .flatten();
-            match hidden {
-                Some(word) if word.held => {
-                    self.later.set(true);
-                    out.push_str(inner);
-                }
-                Some(_) => out.push_str(&html_escape(self.attendee)),
-                None => out.push_str(inner),
+    /// `text` (HTML with `tags`) without the hidden names, read as it is
+    /// shown ([`across_html`]) and, piece by piece between its tags, as it is
+    /// written. Both are looked for in the text as it came, and the longest
+    /// name goes first however it is spelled: "Nick" isn't taken out of
+    /// "<b>Nick</b> Moss" before that is found (TASK-1411, Codex).
+    fn full_pass(&self, text: &str, tags: bool) -> String {
+        let seen = if tags {
+            let mut seen = self.mentions(text);
+            for (at, piece) in html_texts(text) {
+                let hits = self.hits(piece).into_iter();
+                seen.extend(hits.map(|(nth, (a, z))| (nth, (at + a, at + z))));
             }
-            rest = &rest[close..];
+            seen
+        } else {
+            self.hits(text)
+        };
+        across_html(text, self.names, self.permitted, self.attendee, tags, &seen)
+    }
+
+    /// The mentions in `html` (`<span class="mention">` or `"mention-me"`, as
+    /// the sanitizer writes them) of a hidden person, whatever the name's
+    /// length or the text around it (no word edges in CJK; Codex): each whose
+    /// whole text is one of the hidden names (looks_alike, may_be), unless it
+    /// is a permitted name just as it is written: a hidden "Zoë" stays hidden
+    /// beside a "Zoe" shown (TASK-0928).
+    fn mentions(&self, html: &str) -> Vec<Seen> {
+        let mut seen = Vec::new();
+        let mut from = 0;
+        while let Some(at) = html[from..].find("<span class=\"mention") {
+            let at = from + at;
+            let Some(open_end) = html[at..].find('>').map(|e| at + e + 1) else {
+                break;
+            };
+            let Some(close) = html[open_end..].find("</span>").map(|c| open_end + c) else {
+                break;
+            };
+            let inner = &html[open_end..close];
+            let shown = decoded(inner);
+            let shown = shown.trim();
+            if !inner.contains('<')
+                && let Some(nth) = self
+                    .names
+                    .iter()
+                    .position(|n| looks_alike(n, shown) && may_be(n, shown))
+                && !self.permitted.contains(&fold(shown))
+            {
+                seen.push((nth, (open_end, close)));
+            }
+            from = close;
         }
-        out.push_str(rest);
-        out
+        seen
     }
 
     /// `text` as it is written without the hidden names, read without case or
     /// accents ([`plain_letters`]), except inside a permitted name as it is
     /// written ([`written_as`]).
     fn plain_pass(&self, text: &str) -> String {
-        let mut seen = self.letters.borrow_mut();
+        let mut read = self.letters.borrow_mut();
         let mut out = text.to_string();
-        let mut letters = plain_letters(&out, &mut seen);
+        let mut letters = plain_letters(&out, &mut read);
         for word in &self.words {
-            let mut hits = letter_hits(&out, &letters, &word.letters, &[]);
-            if hits.is_empty() {
-                continue;
-            }
-            let keep: Vec<(usize, usize)> = self
-                .permitted
-                .iter()
-                .map(|p| (p, letters_of(p, &mut seen)))
-                .filter(|(_, read)| read.len() > word.letters.len())
-                .flat_map(|(p, read)| {
-                    let mut hits = letter_hits(&out, &letters, &read, &[]);
-                    hits.retain(|(a, z)| written_as(p, &out[*a..*z]));
-                    hits
-                })
-                .collect();
-            if !keep.is_empty() {
-                hits = letter_hits(&out, &letters, &word.letters, &keep);
-            }
-            hits.retain(|(a, z)| may_be(word.name, &out[*a..*z]));
-            if word.held && !hits.is_empty() {
-                self.later.set(true);
-            } else if !hits.is_empty() {
+            let hits = self.word_hits(word, &out, &letters, &mut read);
+            if !hits.is_empty() {
                 out = replaced(&out, &hits, self.attendee);
-                letters = plain_letters(&out, &mut seen);
+                letters = plain_letters(&out, &mut read);
             }
         }
         out
+    }
+
+    /// Where the plain pass finds each hidden name in `text`, a name inside a
+    /// longer one too.
+    fn hits(&self, text: &str) -> Vec<Seen> {
+        let mut read = self.letters.borrow_mut();
+        let letters = plain_letters(text, &mut read);
+        let mut seen = Vec::new();
+        for word in &self.words {
+            let hits = self.word_hits(word, text, &letters, &mut read);
+            seen.extend(hits.into_iter().map(|hit| (word.nth, hit)));
+        }
+        seen
+    }
+
+    /// The byte spans of `text` (`letters` as the plain pass reads it) where
+    /// `word` stands, none inside a longer permitted name as it is written.
+    fn word_hits(
+        &self,
+        word: &Word<'_>,
+        text: &str,
+        letters: &[Letter],
+        read: &mut HashMap<char, char>,
+    ) -> Vec<(usize, usize)> {
+        let mut hits = letter_hits(text, letters, &word.letters, &[]);
+        if hits.is_empty() {
+            return hits;
+        }
+        let keep: Vec<(usize, usize)> = self
+            .permitted
+            .iter()
+            .map(|p| (p, letters_of(p, read)))
+            .filter(|(_, long)| long.len() > word.letters.len())
+            .flat_map(|(p, long)| {
+                let mut hits = letter_hits(text, letters, &long, &[]);
+                hits.retain(|(a, z)| written_as(p, &text[*a..*z]));
+                hits
+            })
+            .collect();
+        if !keep.is_empty() {
+            hits = letter_hits(text, letters, &word.letters, &keep);
+        }
+        hits.retain(|(a, z)| may_be(word.name, &text[*a..*z]));
+        hits
     }
 }
 
@@ -1922,13 +1909,14 @@ fn unspaced(c: char) -> bool {
 /// takes `with`, the rest of the name's text goes, and the tags stay.
 /// A name inside a longer permitted one stays where that is written as it is
 /// ([`written_as`]). Without `tags` (a body with no markup), a "<" is text
-/// like any other.
+/// like any other. `seen`: where the text as it is written holds one too.
 fn across_html(
     html: &str,
     names: &[String],
     permitted: &[String],
     with: &str,
     tags: bool,
+    seen: &[Seen],
 ) -> String {
     // The shown text: each character with the source bytes it comes from.
     let mut shown: Vec<(char, usize, usize)> = Vec::new();
@@ -2098,9 +2086,9 @@ fn across_html(
     // in the text as shown, then in it closed up (where a name's words may
     // have run together: "A n n L e e" is "AnnLee"), there only a match
     // that takes in a separator closed up (Codex).
-    // (A tag between two letters is an edge too, as in the plain pass, which
-    // reads the text between tags piece by piece: the names it leaves to
-    // this one, Word::held, are found here wherever it finds them.)
+    // (A tag is an edge too beside a name with a space, as "Nick" alone is
+    // `seen` in "x<b>Nick</b> Moss". One word split by tags has the edges the
+    // text shows: it may be part of an address or of another word; Codex.)
     let tag_after = |a: (usize, usize), b: (usize, usize)| {
         tags && html[shown[a.1 - 1].2..shown[b.0].1].contains('<')
     };
@@ -2158,11 +2146,10 @@ fn across_html(
                                 // (In an address a name keeps the
                                 // address's edges.)
                                 let spaced = spaced && !in_address(text[..at].iter().copied());
-                                (at > 0 && tag_after(owner[at - 1], owner[at])
-                                    || edges.edge(at.checked_sub(1), -1, lone, spaced))
-                                    && (last + 1 < text.len()
-                                        && tag_after(owner[last], owner[last + 1])
-                                        || edges.edge(Some(last + 1), 1, lone, spaced))
+                                (edges.edge(at.checked_sub(1), -1, lone, spaced)
+                                    || spaced && tag_after(owner[at - 1], owner[at]))
+                                    && (edges.edge(Some(last + 1), 1, lone, spaced)
+                                        || spaced && tag_after(owner[last], owner[last + 1]))
                             }
                             && kept.is_none_or(|k| k[last] - k[at] > last - at)
                         {
@@ -2174,44 +2161,55 @@ fn across_html(
         }
         out
     };
-    let mut cuts: Vec<(usize, usize)> = Vec::new();
-    for name in names {
-        let found = find(name);
-        // (The permitted names are looked for only where a hidden one is:
-        // most texts hold none.)
+    let written = |a: usize, z: usize| shown[a..z].iter().map(|s| s.0).collect::<String>();
+    // The permitted names, how long each is and where it stands (looked for
+    // only where a hidden one is: most texts hold none).
+    let mut permitted_at: Option<Vec<(usize, usize, usize)>> = None;
+    // Where each cut begins and ends, none in another.
+    let mut cuts: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
+    for (nth, name) in names.iter().enumerate() {
+        let mut found = find(name);
+        found.retain(|(a, z)| may_be(name, &written(*a, *z)));
+        found.extend(seen.iter().filter(|(n, _)| *n == nth).map(|(_, (a, z))| {
+            (
+                shown.partition_point(|(_, _, s1)| s1 <= a),
+                shown.partition_point(|(_, s0, _)| s0 < z),
+            )
+        }));
         if found.is_empty() {
             continue;
         }
         let len = read_len(name);
-        let written = |a: usize, z: usize| shown[a..z].iter().map(|s| s.0).collect::<String>();
-        let keep: Vec<(usize, usize)> = permitted
-            .iter()
-            .filter(|p| read_len(p) > len)
-            .flat_map(|p| {
-                let mut hits = find(p);
-                hits.retain(|(a, z)| written_as(p, &written(*a, *z)));
-                hits
-            })
-            .collect();
-        for (a, z) in found {
-            if !may_be(name, &written(a, z))
-                || keep.iter().any(|(ka, kz)| a >= *ka && z <= *kz)
-                || cuts.iter().any(|(ca, cz)| a < *cz && z > *ca)
-            {
-                continue;
+        let keep = permitted_at.get_or_insert_with(|| {
+            let mut keep = Vec::new();
+            for p in permitted {
+                let hits = find(p).into_iter();
+                let hits = hits.filter(|(a, z)| written_as(p, &written(*a, *z)));
+                keep.extend(hits.map(|(a, z)| (read_len(p), a, z)));
             }
-            cuts.push((a, z));
+            keep
+        });
+        for (a, z) in found {
+            let kept = keep
+                .iter()
+                .any(|(long, ka, kz)| *long > len && a >= *ka && z <= *kz);
+            let cut = cuts.range(..z).next_back().is_some_and(|(_, cz)| *cz > a);
+            if a < z && !kept && !cut {
+                cuts.insert(a, z);
+            }
         }
     }
     if cuts.is_empty() {
         return html.to_string();
     }
-    // Source edits, from the end: the name's first run of text takes
-    // `with`, its other runs (between tags) go. What the shown text left
-    // out between two of its characters with no tag there (a second
-    // space, a character drawn as nothing) goes with the name: "Ann  Lee"
-    // leaves no space behind its label.
-    let mut edits: Vec<(usize, usize, String)> = Vec::new();
+    // In the source the name's first run of text takes `with`, its other runs
+    // (between tags) go. What the shown text left out between two of its
+    // characters with no tag there (a second space, a character drawn as
+    // nothing) goes with the name: "Ann  Lee" leaves no space behind its
+    // label.
+    let with = html_escape(with);
+    let mut out = String::with_capacity(html.len());
+    let mut copied = 0;
     for (a, z) in cuts {
         let mut runs: Vec<(usize, usize)> = Vec::new();
         for (_, s0, s1) in &shown[a..z] {
@@ -2222,22 +2220,14 @@ fn across_html(
             }
         }
         for (k, (s0, s1)) in runs.into_iter().enumerate() {
-            edits.push((
-                s0,
-                s1,
-                if k == 0 {
-                    html_escape(with)
-                } else {
-                    String::new()
-                },
-            ));
+            out.push_str(&html[copied..s0]);
+            if k == 0 {
+                out.push_str(&with);
+            }
+            copied = s1;
         }
     }
-    edits.sort_by_key(|e| std::cmp::Reverse(e.0));
-    let mut out = html.to_string();
-    for (s0, s1, rep) in edits {
-        out.replace_range(s0..s1, &rep);
-    }
+    out.push_str(&html[copied..]);
     out
 }
 
@@ -2303,8 +2293,8 @@ fn address_values(tag: &str) -> Vec<(usize, usize)> {
 }
 
 /// `html` with `f` applied to what lies between each "<" and its ">" (or
-/// the end, when no ">" comes), the rest as it is: map_html_text's other
-/// half.
+/// the end, when no ">" comes), the rest as it is: what html_texts leaves
+/// out.
 fn map_tag_text(html: &str, f: impl Fn(&str) -> String) -> String {
     let mut out = String::with_capacity(html.len());
     let mut rest = html;
@@ -2319,26 +2309,20 @@ fn map_tag_text(html: &str, f: impl Fn(&str) -> String) -> String {
     out
 }
 
-/// `html` with `f` applied to its text only (not to its tags and their
-/// attributes, where links are).
-fn map_html_text(html: &str, f: impl Fn(&str) -> String) -> String {
-    let mut out = String::with_capacity(html.len());
-    let mut rest = html;
-    while let Some(lt) = rest.find('<') {
-        out.push_str(&f(&rest[..lt]));
-        match rest[lt..].find('>') {
-            Some(gt) => {
-                out.push_str(&rest[lt..lt + gt + 1]);
-                rest = &rest[lt + gt + 1..];
-            }
-            None => {
-                out.push_str(&rest[lt..]);
-                rest = "";
-            }
-        }
+/// The pieces of `html` that are text (not its tags and their attributes,
+/// where links are), each with where it begins.
+fn html_texts(html: &str) -> Vec<(usize, &str)> {
+    let mut texts = Vec::new();
+    let mut from = 0;
+    while let Some(lt) = html[from..].find('<').map(|lt| from + lt) {
+        texts.push((from, &html[from..lt]));
+        let Some(gt) = html[lt..].find('>') else {
+            return texts;
+        };
+        from = lt + gt + 1;
     }
-    out.push_str(&f(rest));
-    out
+    texts.push((from, &html[from..]));
+    texts
 }
 
 /// HTML text (`s`, no tags) as it reads: its character references
