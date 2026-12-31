@@ -3078,6 +3078,29 @@ async fn a_call_placed_before_the_push_channel_connects_goes_on_once_it_does() {
     crate::trouter::test_endpoint::set(None);
 }
 
+/// The mute a call starts its media with is found by the call's own callback
+/// tag from before its request goes out: what its events say meanwhile (a
+/// recording that asks) can shut its mic. Tried again, it has the new tag.
+#[tokio::test]
+async fn a_starting_calls_mute_is_known_by_its_callback_tag() {
+    use super::super::webrtc_audio::{starting_tag, with_call_mute};
+    let server = MockServer::start();
+    with_conversation_service(&server);
+    crate::trouter::test_endpoint::set(Some((SURL.into(), EP.into())));
+    let mute = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let place = |tag| place_call_tagged("19:a_b@unq.gbl.spaces", "8:orgid:b", tag, never());
+    // (The conversation service turns both down: nothing answers it here.)
+    assert_eq!(starting_tag(&mute), None);
+    for tag in ["aaaaaaaaaaaa", "bbbbbbbbbbbb"] {
+        assert!(with_call_mute(mute.clone(), place(tag)).await.is_err());
+        assert_eq!(starting_tag(&mute).as_deref(), Some(tag));
+    }
+    // One started without a mute of its own is nobody's.
+    assert!(place("cccccccccccc").await.is_err());
+    assert_eq!(starting_tag(&mute).as_deref(), Some("bbbbbbbbbbbb"));
+    crate::trouter::test_endpoint::set(None);
+}
+
 /// Leave while the call waits for the push channel withdraws it then, as
 /// a cancelled call (no error shown), with nothing sent.
 #[tokio::test]

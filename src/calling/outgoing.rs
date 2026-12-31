@@ -6233,6 +6233,8 @@ async fn start_tagged(
         Target::Meeting(_, JoinHow { kept: Some(k), .. }) => k.tag.clone(),
         _ => call_tag.unwrap_or_else(new_call_tag),
     };
+    // A recording that asks from here on shuts the mic this starts with.
+    super::webrtc_audio::note_own_starting_tag(&call_tag);
     let surl = format!("{}/x{call_tag}/", surl.trim_end_matches('/'));
 
     let mut local = LocalAudio::prepare().await?;

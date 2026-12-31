@@ -3755,6 +3755,11 @@ impl qobject::CallBackend {
             let asks = call.asks().clone();
             slot.answering_asks = Some((call.callback_tag(), asks.clone(), mute.clone()));
             slot.answer_lost = false;
+            // Its recording may have begun while it rang.
+            if let Some(tag) = call.callback_tag() {
+                teams_cli::calling::webrtc_audio::note_starting_tag(&tag, &mute);
+                slot.shut_started_mic();
+            }
             drop(slot);
             // The meeting's roster from the attach (a room invited into a
             // meeting: what is presented there already).
@@ -7864,6 +7869,7 @@ impl qobject::CallBackend {
             Some(flag) => begin_mute_of(flag, muted),
             None => begin_mute(muted),
         };
+        teams_cli::calling::webrtc_audio::note_starting_tag(call.call_tag(), &mute);
         calling::set_call_muted(muted);
         calling::set_call_state(QString::from("connecting"));
         tracing::info!(mic_on, with_audio, "join meeting (preheated)");
@@ -8354,6 +8360,14 @@ impl qobject::CallBackend {
             if !muted && consult_blocks(&slot) {
                 tracing::info!("unmute held back: the consult's recording asks for consent");
                 show_consult_muted(&qt, &slot);
+                return;
+            }
+            // And with that of a call still being started: its window asks
+            // once the call is here to take our Yes.
+            if !muted && slot.shut_started_mic() {
+                tracing::info!("unmute held back: the starting call's recording asks for consent");
+                window_shows_muted(true);
+                let _ = qt.queue(|_| calling::set_call_muted_shown(true));
                 return;
             }
             if let Some(call) = slot.active.as_ref() {

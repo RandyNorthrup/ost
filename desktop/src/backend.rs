@@ -1874,6 +1874,56 @@ impl CallSlot {
             }
         }
         self.early_consent.push((tag, json.to_string()));
+        self.shut_started_mic();
+    }
+
+    /// The recording consent changes kept for the call with `tag`, in the
+    /// order they came. When an older one of its was let go, our agreement
+    /// is asked first: only what came later can say it isn't needed.
+    fn early_consent_of(&self, tag: &str) -> Vec<serde_json::Value> {
+        let own = |of: &str| of.eq_ignore_ascii_case(tag);
+        let ask = self.early_consent_lost.iter().any(|of| own(of)).then(|| {
+            serde_json::json!({ "meetingDetails": { "recordingConsentDetails": {
+                "explicitRecordingConsentEnabled": true,
+                "consentActivelyRequired": true,
+            } } })
+        });
+        let kept = self.early_consent.iter().filter(|(of, _)| own(of));
+        ask.into_iter()
+            .chain(kept.filter_map(|(_, json)| serde_json::from_str(json).ok()))
+            .collect()
+    }
+
+    /// The mic a call being set up starts its media with (`mute`), as the
+    /// recording consent kept for its `tag` has it: shut once that asks for
+    /// our agreement, so nothing is heard between the media's start and the
+    /// call stored, which takes the consent over and asks. Never opened
+    /// here. Whether it asks.
+    fn shut_starting_mic(&self, tag: Option<&str>, mute: &std::sync::atomic::AtomicBool) -> bool {
+        let kept = tag.map(|t| self.early_consent_of(t)).unwrap_or_default();
+        if kept.is_empty() {
+            return false;
+        }
+        // (From the config: this runs on the runtime, without the Qt core.
+        // Not known, an agreement isn't seen and the mic stays shut.)
+        let me = config_self_mri().unwrap_or_default();
+        let mut standing = teams_cli::calling::recording_consent::Standing::default();
+        for v in kept {
+            standing.apply(&v, &me);
+        }
+        if standing.required() {
+            mute.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        standing.required()
+    }
+
+    /// [`Self::shut_starting_mic`] for the call being started now, whichever
+    /// way (placed, answered, joined, moved, transferred, a consult), if any.
+    fn shut_started_mic(&self) -> bool {
+        starting_mute().is_some_and(|mute| {
+            let tag = teams_cli::calling::webrtc_audio::starting_tag(&mute);
+            self.shut_starting_mic(tag.as_deref(), &mute)
+        })
     }
 
     /// Whether `id` is the call ringing or answered now (an invitation can
@@ -3998,6 +4048,79 @@ mod join_audio_tests {
         assert!(starting_mute().is_none());
     }
 
+    // A recording that asks for our agreement before the call being started
+    // is here to take it shuts the mic its media starts with, there and
+    // then, and no click opens it: else what was said until the call is
+    // stored went out unasked.
+    #[test]
+    fn a_recording_that_asks_while_a_call_starts_shuts_its_mic() {
+        use std::sync::atomic::Ordering::SeqCst;
+        use teams_cli::calling::webrtc_audio::note_starting_tag;
+        let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+        const OWN: &str = "a1b2c3d4e5f6";
+        let update = |asked: bool| {
+            serde_json::json!({ "meetingDetails": { "recordingConsentDetails": {
+                "explicitRecordingConsentEnabled": true, "consentActivelyRequired": asked,
+            } } })
+            .to_string()
+        };
+        let (asks, not_asked) = (update(true), update(false));
+
+        // The start is out: only its own question, by its tag.
+        let mut slot = CallSlot::default();
+        let mute = begin_mute(false);
+        slot.keep_early_consent(OWN.into(), &asks);
+        assert!(!mute.load(SeqCst), "a start without a tag yet is no call's");
+        early_consent_for(&mut slot, Some(OWN));
+        note_starting_tag(OWN, &mute);
+        slot.keep_early_consent("ffffffffffff".into(), &asks);
+        slot.keep_early_consent(OWN.into(), &not_asked);
+        assert!(!mute.load(SeqCst) && !slot.shut_started_mic());
+        slot.keep_early_consent(OWN.to_uppercase(), &asks);
+        assert!(mute.load(SeqCst), "the mic sends before we agreed");
+        // An unmute until the call is stored: held back, and shut again.
+        mute.store(false, SeqCst);
+        assert!(slot.shut_started_mic() && mute.load(SeqCst));
+        // Taken over by the call: its own consent counts from then on.
+        mute.store(false, SeqCst);
+        assert_eq!(early_consent_for(&mut slot, Some(OWN)).len(), 2);
+        assert!(!slot.shut_started_mic() && !mute.load(SeqCst));
+        assert_eq!(slot.early_consent.len(), 1, "another call's is gone");
+        // An older change let go: it asks, as the stored call will.
+        slot.early_consent_lost.push(OWN.into());
+        assert!(slot.shut_started_mic() && mute.load(SeqCst));
+        // Its start is over: nothing of it is shut any more.
+        end_start(&mute);
+        assert!(!slot.shut_started_mic());
+
+        // Asked while the invitation rang: shut before the answer goes out;
+        // the preheated join's mute is known by its call's tag too; and a
+        // click asks under the slot's lock, before it sets any mute.
+        let src = include_str!("backend_calling.rs");
+        let compact = |s: &str| s.split_whitespace().collect::<String>();
+        let answer = &src[src.find("    pub(super) fn answer_rung(").unwrap()..];
+        let known = answer.find("note_starting_tag(&tag, &mute);").unwrap();
+        let shut = answer.find("slot.shut_started_mic();").unwrap();
+        let taken = answer.find("slot.ringing.take()").unwrap();
+        assert!(taken < known && known < shut);
+        assert!(shut < answer.find("with_call_mute(").unwrap());
+        assert!(!answer[known..shut].contains("drop(slot)"));
+        assert!(compact(src).contains(
+            "None=>begin_mute(muted),};teams_cli::calling::webrtc_audio::note_starting_tag(call.call_tag(),&mute);"
+        ));
+        let click = &src[src.find("    fn mute_to(").unwrap()..];
+        let click = &click[..click.find("\n    }\n").unwrap()];
+        let held = click
+            .find("if !muted && slot.shut_started_mic() {")
+            .expect("an unmute opens the mic of a start that asks");
+        assert!(click.find("call_slot().lock().await").unwrap() < held);
+        assert!(held < click.find("call.set_muted(muted)").unwrap());
+        assert!(held < click.find("m.store(muted, ").unwrap());
+        let back = &click[held..];
+        let back = &back[..back.find("\n            }\n").unwrap()];
+        assert!(back.contains("set_call_muted_shown(true)") && back.ends_with("return;"));
+    }
+
     // TASK-1131: a started call's store: its own flag is the one handed in
     // (nothing to set), or a foreign one is set from it, muted or unmuted;
     // a click before the store counts; after it the start is over (a
@@ -5308,33 +5431,21 @@ fn tell_stored_consent(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
 
 /// The recording consent changes kept for the call with `tag`
 /// ([`CallSlot::keep_early_consent`]), its own only, in the order they
-/// came; the others stay for theirs (TASK-1200). When an older one of its
-/// was let go, our agreement is asked first: only what came later can say
-/// it isn't needed.
+/// came; the others stay for theirs (TASK-1200).
 fn early_consent_for(slot: &mut CallSlot, tag: Option<&str>) -> Vec<serde_json::Value> {
     let Some(tag) = tag else {
         return Vec::new();
     };
-    let (own, others): (Vec<_>, Vec<_>) = std::mem::take(&mut slot.early_consent)
-        .into_iter()
-        .partition(|(of, _)| of.eq_ignore_ascii_case(tag));
-    slot.early_consent = others;
+    let own = slot.early_consent_of(tag);
+    slot.early_consent
+        .retain(|(of, _)| !of.eq_ignore_ascii_case(tag));
     let lost = slot.early_consent_lost.len();
     slot.early_consent_lost
         .retain(|of| !of.eq_ignore_ascii_case(tag));
-    let ask = (slot.early_consent_lost.len() < lost).then(|| {
+    if slot.early_consent_lost.len() < lost {
         tracing::warn!("recording consent: an older change was let go; our agreement is asked");
-        serde_json::json!({ "meetingDetails": { "recordingConsentDetails": {
-            "explicitRecordingConsentEnabled": true,
-            "consentActivelyRequired": true,
-        } } })
-    });
-    ask.into_iter()
-        .chain(
-            own.iter()
-                .filter_map(|(_, json)| serde_json::from_str(json).ok()),
-        )
-        .collect()
+    }
+    own
 }
 
 /// Our agreement to the recording of the call `queue` is for is needed and

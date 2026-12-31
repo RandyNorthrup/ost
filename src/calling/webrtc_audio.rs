@@ -1294,6 +1294,37 @@ pub async fn with_call_mute<F: std::future::Future>(mute: Arc<AtomicBool>, f: F)
     CALL_MUTE.scope(mute, f).await
 }
 
+/// The calls being started, each by its callback tag with the mute its media
+/// starts with: what a call's events say before the call is here can shut
+/// its mic. (Weak: a start that is gone is nobody's.)
+static STARTING_TAGS: std::sync::Mutex<Vec<(String, std::sync::Weak<AtomicBool>)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// The call that starts with `mute` has the callback tag `tag` (a start
+/// tried again has a new one).
+pub fn note_starting_tag(tag: &str, mute: &Arc<AtomicBool>) {
+    let mut starting = STARTING_TAGS.lock().unwrap_or_else(|e| e.into_inner());
+    starting.retain(|(_, m)| m.upgrade().is_some_and(|m| !Arc::ptr_eq(&m, mute)));
+    starting.push((tag.to_string(), Arc::downgrade(mute)));
+}
+
+/// [`note_starting_tag`] for the call started in this task
+/// ([`with_call_mute`]), before its request goes out.
+pub fn note_own_starting_tag(tag: &str) {
+    if let Ok(mute) = CALL_MUTE.try_with(Arc::clone) {
+        note_starting_tag(tag, &mute);
+    }
+}
+
+/// The callback tag of the call that starts with `mute`, once it has one.
+pub fn starting_tag(mute: &Arc<AtomicBool>) -> Option<String> {
+    let starting = STARTING_TAGS.lock().unwrap_or_else(|e| e.into_inner());
+    starting
+        .iter()
+        .find(|(_, m)| m.upgrade().is_some_and(|m| Arc::ptr_eq(&m, mute)))
+        .map(|(tag, _)| tag.clone())
+}
+
 impl LocalAudio {
     /// Bind the media socket and gather its candidates, as Teams does:
     /// host, server-reflexive (Teams' relay as the STUN server) and relay
