@@ -1,11 +1,11 @@
 ---
 id: TASK-1187
 title: 'Incoming call card: Teams'' More options in the card''s header'
-status: In Progress
+status: Done
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-26T03:09:00Z'
-updated_date: '2026-12-26T15:14:00Z'
+updated_date: '2026-12-31T01:55:00Z'
 labels:
   - calls
 dependencies: []
@@ -20,7 +20,7 @@ Teams desktop 26334's incoming 1:1 call toast (its own toasts window) has four b
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 The items of Teams 26334's More options on an incoming 1:1 call toast are read live (opened, nothing pressed) and noted
-- [ ] #2 OST's call card has the same More options button and items, each doing what Teams' does
+- [x] #2 OST's call card has the same More options button and items, each doing what Teams' does
 - [x] #3 A QML test and a red drill by name
 <!-- AC:END -->
 
@@ -42,4 +42,12 @@ Built so far (#1066): the call card's More options (large, compact, with a forwa
 Ticked #3 2026-12-26 with this evidence: desktop/tests/tst_call_card_more.qml, 10 cases (six call cards, a message's and a missed call's card) pass in #1066's run (GitHub qml-tests: call_card_more, banner_keys, settings_view_rows, 3 of 3 files); red drill by name on the old banners: 8 of 10 fail (test_a_calls_more_options_goes_to_call_settings: Actual [Go to Notification settings], Expected [Go to Call settings]; the signal named no page).
 
 #2 stays open: OST's button and item match Teams', but what Teams' item does is inferred from its name (the reading pressed nothing). Ticked when one press in Teams, on a call that rings anyway, shows Settings at Calls and the toast still ringing, and OST matches it.
+
+Ticked #2 2026-12-31 with this evidence: the press was read in Teams (slot w1229, leg P, 2026-12-29 03:38 UTC, Teams 26334 on winpc, Test 5 calling Test 1). "Go to Call settings" pressed once on the ringing card: Teams' main window shows Settings at Calls (title "Chat | Settings | Microsoft Teams", its tab and heading "Calls"), and the card still rang 3 s later, Accept on it. OST does the same since #1066 (Main opens Settings at Calls, the card stays and rings on; tst_call_card_more.qml, tst_settings_view_rows.qml). Nothing is left: Done.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The incoming 1:1 call card has Teams' More options button with its one item, Go to Call settings, on every form of the card; it opens Settings at Calls and the call goes on ringing (#1066). Read in Teams 26334: the menu on 2026-12-26, the press on 2026-12-29.
+<!-- SECTION:FINAL_SUMMARY:END -->

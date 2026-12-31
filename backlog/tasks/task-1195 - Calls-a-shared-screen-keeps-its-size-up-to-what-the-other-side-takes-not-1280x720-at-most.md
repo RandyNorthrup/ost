@@ -7,7 +7,7 @@ status: To Do
 assignee:
   - '@calls'
 created_date: '2026-12-26T05:26:00Z'
-updated_date: '2026-12-26T13:52:00Z'
+updated_date: '2026-12-31T01:55:00Z'
 labels:
   - calls
   - parity
@@ -66,4 +66,15 @@ Why two-step is out:
 - Where it does refine (1500, or easy pages), the sharper steps cost about as much as the full page at once, so the small text is readable later than today in most cases, with 10-45% more bytes.
 - 720p first then full size costs a second full-size keyframe and is worse everywhere.
 Don't build it again. Frame skipping for shares is the candidate to judge against Teams' own times on the same pages and rates (Sunday's window). Before that: today's overshoot at rest, measured on its own, with the rate we announce to the pacing checked against what the encoder makes; and for frame skipping, a cap on frames skipped in a row and the loss on code after 5 s of standstill.
+
+#1, the 1:1 half, read by callbar in slot w1229 (2026-12-29 03:39-03:57 UTC): Teams 26334 on both sides, Test 5 sharing from testpc2, Test 1 watching on winpc (screen 1920x1080), numbers from Call health > Screen Sharing at 10 s and 30 s after the share started. The content is a Notepad text; "scroll" is one line every 100 ms. Codec av1 in software everywhere, loss 0 %.
+
+| what is shared | size sent | still, 10 s / 30 s | scrolling, 10 s / 30 s |
+| a 1920x1080 screen | 1920x1080 | 0.1 Mbps, 3.9 fps / about 0, 1.9 fps | 0.14 Mbps, 3.7 fps / 0.16 Mbps, 3.7 fps |
+| a 2560x1440 screen | 2560x1440 | 0.15 Mbps, 1.9 fps / about 0, 1.9 fps | 0.17 Mbps, 3.4 fps / 0.3 Mbps, 3.8 fps |
+| a 3840x2160 screen | 2560x1440 at 10 s, 3840x2160 at 30 s | 0.01 Mbps, 2.8 fps / about 0, 1.9 fps | not read |
+| one window, 1200x800 | 1190x794 | 0.08 Mbps (sender), 4.2 fps / 0.02 Mbps, 3.8 fps | not read |
+
+So Teams sends a screen or window at its own size, up to 3840x2160 (there it starts smaller), and with text it stays under 4 frames a second. The viewer's fps are the frames Teams counted, not a limit it was asked for; a video or fast motion wasn't shared.
+Open for #1: the same three rows in a meeting (S4-S6). They were not run: the meeting was never joined. Second try booked for 2026-12-31 22:00 UTC (slot w1231s).
 <!-- SECTION:NOTES:END -->
