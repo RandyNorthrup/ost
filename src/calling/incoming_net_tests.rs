@@ -773,11 +773,19 @@ async fn a_meeting_that_asks_before_joining_isnt_answered_but_joined() {
     let captcha = json!({ "selfParticipant": { "enableCaptcha": true } });
     let both =
         json!({ "selfParticipant": { "enforceConsentToJoin": true, "enableCaptcha": true } });
+    // (The roster in the answer names it too, in our own entry.)
+    let listed = |who: &str| {
+        let mut people = json!({});
+        people[who] = json!({ "enableCaptcha": true });
+        json!({ "roster": { "participants": people } })
+    };
+    let ours = listed(&format!("8:orgid:{}", crate::test_support::ME_OID));
     let mut declined = 0;
     for (said, reason) in [
         (&consent, "consentRequired"),
         (&captcha, "captchaRequired"),
         (&both, "consentRequired"),
+        (&ours, "captchaRequired"),
     ] {
         server.json(
             "POST",
@@ -852,11 +860,13 @@ async fn a_meeting_that_asks_before_joining_isnt_answered_but_joined() {
     assert!(AskedFirst::of(&e).is_some(), "{e:#}");
     assert_eq!((sent("answer-m"), sent("accept-m")), (0, 0));
 
-    // Nothing asked (an explicit no included): answered, once.
+    // Nothing asked (an explicit no included, or asked of somebody else):
+    // answered, once.
     let declined = sent("reject");
     let no =
         json!({ "selfParticipant": { "enforceConsentToJoin": false, "enableCaptcha": false } });
-    for (n, said) in [json!({}), no].into_iter().enumerate() {
+    let others = listed("8:orgid:abc");
+    for (n, said) in [json!({}), no, others].into_iter().enumerate() {
         server.json("POST", &cc("attach"), 200, attached_into_meeting(said));
         let call = IncomingCall::parse(&into_meeting().to_string()).unwrap();
         auth().answer(call, false, true).await.unwrap();
