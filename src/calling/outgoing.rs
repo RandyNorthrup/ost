@@ -5670,6 +5670,21 @@ impl MeetingLink {
         ))
     }
 
+    /// The join link that names it ([`Self::parse`] reads it back).
+    pub fn join_url(&self) -> String {
+        let path = format!(
+            "https://teams.microsoft.com/l/meetup-join/{}/{}",
+            self.thread_id.replace(':', "%3a").replace('@', "%40"),
+            self.message_id
+        );
+        match (&self.organizer_id, &self.tenant_id) {
+            (Some(o), Some(t)) => {
+                format!("{path}?context=%7b%22Tid%22%3a%22{t}%22%2c%22Oid%22%3a%22{o}%22%7d")
+            }
+            _ => path,
+        }
+    }
+
     /// The meeting's chat on Teams on the web (its Notes tab is there).
     pub fn chat_url(&self) -> String {
         format!(

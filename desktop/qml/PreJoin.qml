@@ -523,7 +523,10 @@ Window {
     // Teams' Join now: the state allows joining (not held in the lobby,
     // not already connecting), an audio choice is made (a room picked for
     // Room audio), and you're online.
-    readonly property bool canJoin: !lobby && !connecting && online && (audio !== "room" || !!room)
+    readonly property bool canJoin: !lobby && !connecting && online && (audio !== "room" || !!room) && !inOtherCall
+    /// In another call, which OST doesn't hold to join: Join waits until
+    /// it's over, and the alert bar says so.
+    readonly property bool inOtherCall: !connecting && !lobby && ["", "ended"].indexOf(calls.callState) < 0
     // Teams names the devices in use (the system's default by its own
     // name), as their pickers do.
     property int devicesRev: 0
@@ -625,8 +628,12 @@ Window {
         calls: win.calls
         onSubmit: solution => { win.captchaAnswered = true; win.calls.setPrejoinAnswers(solution, win.consentGiven); win.continueAfterChecks() }
     }
+    /// The last call's end may still show: it's over, and neither the wait
+    /// for the meeting's checks nor the join stops at it.
+    function endedCallGoes() { if (win.calls.callState === "ended") win.calls.callState = "" }
     function joinNow() {
         if (!win.canJoin) return
+        win.endedCallGoes()
         if (win.awaitChecks(false)) return
         if (win.checksPending()) { win.attendeeAfterChecks = false; return }
         if (win.audio === "computer" || win.audio === "phone") settingsBackend.setSetting("prejoinAudio", win.audio)
@@ -635,12 +642,8 @@ Window {
         if (win.micToggled) win.settings.setSetting("prejoinMicState", win.micOn ? "true" : "false")
         autoMuteTip.hide()
         win.effectsOpen = false
-        // In another call, OST doesn't hold it to join (the join does
-        // nothing, as before): no Connecting, whose Cancel would hang that
-        // call up.
-        const otherCall = win.calls.callState !== ""
-        if (otherCall) win.close()
-        else { win.connecting = true; cancelButton.forceActiveFocus() }
+        win.connecting = true
+        cancelButton.forceActiveFocus()
         // Teams joins with the computer's audio only for Computer audio or a
         // connected room device; a tenant room brings its own (added once in
         // the meeting).
@@ -656,15 +659,14 @@ Window {
         if (!win.canJoin) return
         // (The meeting's checks first, then the preview: Teams' dialog
         // manager stops either join.)
+        win.endedCallGoes()
         if (win.awaitChecks(true)) return
         if (win.checksPending()) { win.attendeeAfterChecks = true; return }
         win.settings.setSetting("prejoinVideoState", win.cameraOn ? "true" : "false")
         autoMuteTip.hide()
         win.effectsOpen = false
-        // (In another call: as Join now.)
-        const otherCall = win.calls.callState !== ""
-        if (otherCall) win.close()
-        else { win.connecting = true; cancelButton.forceActiveFocus() }
+        win.connecting = true
+        cancelButton.forceActiveFocus()
         win.joinAsAttendee()
     }
     /// Cancel's stop is under way: the call state it ends doesn't finish
@@ -751,7 +753,7 @@ Window {
     // Teams Premium meetings).
     Rectangle {
         id: alertBar
-        visible: win.alertType !== "" && !win.lobby
+        visible: (win.inOtherCall || win.alertType !== "") && !win.lobby
         y: titleRow.height
         width: parent.width - win.sidePaneW
         height: visible ? Math.max(36, alertText.implicitHeight + 16) : 0
@@ -772,6 +774,7 @@ Window {
             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
             color: theme.text
             text: {
+                if (win.inOtherCall) return theme.esc(qsTr("You're in another call. Leave it to join this meeting."))
                 switch (win.alertType) {
                 // (With its Learn more link: ECS
                 // preventScreenCaptureLearnMoreLink.)
@@ -792,6 +795,7 @@ Window {
         }
     }
     function alertBarForTest() { return alertBar }
+    function alertForTest() { return { visible: alertBar.visible, text: alertText.text } }
     function autoMuteTipForTest() { return { visible: autoMuteTip.visible, text: autoMuteTip.text, parent: autoMuteTip.parent === micToggle ? "wide" : "narrow" } }
 
     // Teams free's account card, when a meeting link opened the pre-join

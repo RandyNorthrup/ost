@@ -2827,7 +2827,12 @@ Window {
         && (!m.end || window.liveNow < new Date(new Date(m.end).getTime() + 5 * 60000)))
     Connections {
         target: callBackend
-        function onPrejoinRequested(url, title) { needPreJoin().openFor(url, title, "", "") }
+        // (Open for that meeting already: it stays as it's set there.)
+        function onPrejoinRequested(url, title) {
+            const p = needPreJoin()
+            if (p.visible && p.joinUrl === url && !p.retryReason) { p.raise(); p.requestActivate() }
+            else p.openFor(url, title, "", "")
+        }
     }
     // Teams' work location banners (TASK-0249; its PlacesAutoDetectLocation
     // BannersJob, shown only with ECS places.enableAutoDetectLocationBanners,

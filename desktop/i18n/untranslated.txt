@@ -352,6 +352,7 @@
 "OST Legal Information"		SettingsView.qml:4960	
 "OST Privacy Statement"		SettingsView.qml:4964	
 "OST asks after some calls. If a call had issues, Report a problem opens with its technical details (no one's name) for you to post as a public issue on GitHub."		SettingsView.qml:2398	
+"OST couldn't open this meeting's Join page. Join from the meeting's chat."		meeting_ring.rs:114	
 "OST notifications"		NotificationBanners.qml:36	
 "Objects"		EmojiPicker.qml:57 OutlookFormPane.qml:119	
 "Occurs day %1 of every month"		MeetingForm.qml:3609	
@@ -546,6 +547,7 @@
 "You can't view this app right now."		AppDetailsDialog.qml:672	
 "You'll be able to chat separately with the co-organizers and presenters in the planning group. Once saved access it from chat list or Calendar"		MeetingOptionsDialog.qml:351 MeetingOptionsDialog.qml:360	
 "You're following"		MeetingForm.qml:2558	
+"You're in another call. Leave it to join this meeting."		PreJoin.qml:777	
 "You're presenting"		CallWindow.qml:3496	
 "You've hit the %1-person limit for group chats. You'll need to remove someone before you send your message."		NewChat.qml:395	
 "You've invited %1 to edit"		OneDriveShare.qml:670	

@@ -3625,6 +3625,13 @@ impl qobject::CallBackend {
         if calling::call_state().to_string() != "ringing" {
             return;
         }
+        // Called into a meeting: nothing is answered, its Join page opens.
+        if let Some(ring) = self.rust().call_ids.into_meeting[0].clone() {
+            calling::set_call_continues(false);
+            calling::set_call_state(QString::default());
+            self.open_rung_meeting(ring);
+            return;
+        }
         self.answer_rung(with_video, LOCKS.asked());
     }
 

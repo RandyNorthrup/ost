@@ -1382,6 +1382,12 @@ impl calling::qobject::CallBackend {
     /// locally, as the service's hold is for 1:1 calls) and the window
     /// turns to the second call.
     pub fn accept_waiting_call(mut self: Pin<&mut Self>, with_video: bool) {
+        // Called into a meeting: its Join page opens, this call goes on.
+        if let Some(ring) = self.rust().call_ids.into_meeting[1].clone() {
+            calling::set_call_waiting_json(QString::default());
+            self.open_rung_meeting(ring);
+            return;
+        }
         // An unmute asked of the call now held is dropped: on Resume its
         // mic stays shut until clicked again (no mic opening long after).
         self.as_mut().rust_mut().unmute_pending = None;

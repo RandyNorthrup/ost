@@ -2457,6 +2457,97 @@ async fn a_meeting_that_asks_before_anyone_joins_is_declined() {
     }
 }
 
+/// A call into a meeting (someone there added you from its People pane) is
+/// no group chat's call. It names the meeting's Join page: the organizer
+/// from the attach's answer (the meeting's details, else its meetingInfo)
+/// or the invitation, and a channel's meeting by its post. With no
+/// organizer named there is no page to join from.
+#[tokio::test]
+async fn a_call_into_a_meeting_names_its_join_page() {
+    use super::super::outgoing::MeetingLink;
+    const MEETING: &str = "19:meeting_Zm9vYmFy@thread.v2";
+    const CHANNEL: &str = "19:c0ffee@thread.tacv2";
+    const ORGANIZER: &str = "11111111-2222-4333-8444-555555555555";
+    const TENANT: &str = "66666666-7777-4888-9999-aaaaaaaaaaaa";
+    // As it rang into a Meet now meeting (2026-12-31).
+    let into = |thread: &str| {
+        let mut v = forked();
+        v["callNotification"]["conversationType"] = json!("groupCall");
+        v["conversationInvitation"]["isMultiParty"] = json!(true);
+        v["groupChat"] = json!({ "threadId": thread, "messageId": "1795503865770" });
+        IncomingCall::parse(&v.to_string()).unwrap()
+    };
+    let ids = json!({ "organizerId": ORGANIZER, "tenantId": TENANT });
+    let mut props = ids.clone();
+    props["subject"] = json!("Weekly");
+    let details = json!({ "meetingDetails": { "meetingChatProperties": props } });
+    let info = json!({ "meetingInfo": ids });
+    let none = json!({});
+    let _ep = Endpoint::set();
+    // (What names the organizer: the join's answer, the invitation's data.)
+    for (what, thread, answer, data, title) in [
+        ("details", MEETING, &details, &none, Some("Weekly")),
+        ("meetingInfo", MEETING, &info, &none, Some("")),
+        ("the invitation", MEETING, &none, &info, Some("")),
+        ("a channel's", CHANNEL, &details, &none, Some("Weekly")),
+        ("nobody", MEETING, &none, &none, None),
+    ] {
+        let server = MockServer::start();
+        server.sign_in();
+        let mut output = json!({ "links": { "updateEndpointMetadata": cc("meta") } });
+        for (k, v) in answer.as_object().unwrap() {
+            output[k] = v.clone();
+        }
+        server.json(
+            "POST",
+            &cc("attach"),
+            200,
+            json!({
+                "callInvitation": {
+                    "callModalities": ["Audio"],
+                    "links": { "acceptance": cc("accept2"), "mediaAnswer": cc("ma2") },
+                    "invitationData": data,
+                },
+                "participants": { "from": { "id": "8:orgid:abc" } },
+                "additionalActionResponses": [{ "output": output }],
+            }),
+        );
+        let mut call = into(thread);
+        assert_eq!(call.group_thread(), None, "{what}");
+        assert_eq!(call.rings_from_group(), thread == MEETING, "{what}");
+        let post = if thread == CHANNEL {
+            "1795503865770"
+        } else {
+            "0"
+        };
+        assert_eq!(call.meeting(), Some((thread.into(), post.into())), "{what}");
+        assert_eq!(call.join_page(), None, "{what}: before the attach");
+        auth().probe_video(&mut call).await;
+        assert!(call.attached.is_some(), "{what}");
+        let page = call.join_page();
+        assert_eq!(page.as_ref().map(|p| p.1.as_str()), title, "{what}");
+        if let Some((url, _)) = page {
+            let link = MeetingLink::parse_join(&url).expect(what);
+            assert_eq!(
+                (link.thread_id.as_str(), link.message_id.as_str()),
+                (thread, post)
+            );
+            assert_eq!(link.organizer_id.as_deref(), Some(ORGANIZER), "{what}");
+            assert_eq!(link.tenant_id.as_deref(), Some(TENANT), "{what}");
+        }
+        // Nothing else went out: no answer, no acceptance, no decline.
+        let sent: Vec<_> = server.requests().into_iter().map(|r| r.url).collect();
+        assert_eq!(sent, [cc("attach")], "{what}");
+    }
+    // A group chat's call, and a 1:1 call, are into no meeting.
+    let group = into("19:grp@thread.v2");
+    assert_eq!(group.group_thread(), Some("19:grp@thread.v2"));
+    assert!(group.rings_from_group());
+    assert_eq!((group.meeting(), group.join_page()), (None, None));
+    let one = IncomingCall::parse(&forked().to_string()).unwrap();
+    assert_eq!((one.meeting(), one.rings_from_group()), (None, false));
+}
+
 /// TASK-1200: a meeting answered while its recording asks our agreement
 /// answers on a mute of its own, shut: an unmute click between the answer
 /// and connected (on the flag handed in by whoever answers, the window not

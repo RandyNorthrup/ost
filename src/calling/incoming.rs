@@ -73,7 +73,16 @@ impl AsksFirst {
     }
 }
 
-/// A ringing call's group chat, when it is a group call.
+/// A meeting's thread: a meeting's own chat (`19:meeting_…@thread.v2`) or
+/// a channel's (`@thread.tacv2`, a channel meeting's).
+fn is_meeting_thread(t: &str) -> bool {
+    t.starts_with("19:")
+        && (t.ends_with("@thread.tacv2")
+            || t.starts_with("19:meeting_") && t.ends_with("@thread.v2"))
+}
+
+/// A ringing multi-party call's chat thread (a group chat's, or a
+/// meeting's: [`IncomingCall::group_thread`] tells them apart).
 fn group_thread_of(v: &serde_json::Value) -> Option<String> {
     let multi = v
         .pointer("/conversationInvitation/isMultiParty")
@@ -139,9 +148,58 @@ impl IncomingCall {
     }
 
     /// The group chat whose group call this is (Teams' group calls ring
-    /// everyone in the chat); `None` for a 1:1 call.
+    /// everyone in the chat); `None` for a 1:1 call, and for an invitation
+    /// into a meeting ([`Self::meeting`]), which is no group chat's call.
     pub fn group_thread(&self) -> Option<&str> {
-        self.group_thread.as_deref()
+        self.group_thread
+            .as_deref()
+            .filter(|t| super::outgoing::is_group_chat(t))
+    }
+
+    /// Whether Teams' toast says the call comes "from a group": a
+    /// multi-party invitation naming its chat (a group chat's call, or a
+    /// meeting's invitation).
+    pub fn rings_from_group(&self) -> bool {
+        self.group_thread.is_some()
+    }
+
+    /// The meeting this invitation calls you into (someone in a meeting
+    /// added you from its People pane): its thread, and its post there (a
+    /// channel's meetings share its thread; a meeting's own chat needs
+    /// none, "0").
+    pub fn meeting(&self) -> Option<(String, String)> {
+        let thread = self
+            .thread_id()
+            .filter(|t| is_meeting_thread(t) && self.is_conference())?;
+        let post = self
+            .forked
+            .as_ref()
+            .and_then(|v| str_at(v, "/groupChat/messageId"))
+            .filter(|_| thread.ends_with("@thread.tacv2"))
+            .filter(|m| !m.is_empty() && m.bytes().all(|b| b.is_ascii_digit()));
+        Some((thread, post.unwrap_or_else(|| "0".into())))
+    }
+
+    /// The Join page of that meeting: its link and its title. `None` when
+    /// neither the attach's answer nor the invitation names the organizer:
+    /// the thread alone isn't enough to join.
+    pub fn join_page(&self) -> Option<(String, String)> {
+        use super::outgoing::{MeetingLink, meeting_organizer};
+        let (thread, post) = self.meeting()?;
+        let n = self.notification.as_ref().or(self.attached.as_ref())?;
+        let details = serde_json::json!({ "meetingDetails": n.meeting_details });
+        let info = super::meeting_info::from_join_response(&details).unwrap_or_default();
+        let (o, t) = (&info.organizer_id, &info.tenant_id);
+        let mut link = MeetingLink::for_chat(&thread, &info.full_join_url, o, t).or_else(|| {
+            let joined = n.conversation.as_ref().and_then(meeting_organizer);
+            let organizer = joined.or_else(|| meeting_organizer(self.invitation_data()?))?;
+            let (o, t) = organizer.split_once('@')?;
+            MeetingLink::for_chat(&thread, "", o, t)
+        })?;
+        if link.message_id == "0" {
+            link.message_id = post;
+        }
+        Some((link.join_url(), info.title))
     }
 
     /// What Teams' incoming-call toast says about the call besides who

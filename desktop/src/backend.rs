@@ -1665,6 +1665,9 @@ mod links_update;
 /// The screen's lock turns our camera, mic and sharing off.
 #[path = "lock_media_logic.rs"]
 mod lock_media;
+/// A call into a meeting: Accept opens its Join page.
+#[path = "meeting_ring.rs"]
+mod meeting_ring;
 #[path = "other_device.rs"]
 mod other_device;
 #[path = "presenting.rs"]
@@ -5615,6 +5618,8 @@ struct CallIds {
     /// Which call rings ([`call_waiting::waiting_key`]): the one an
     /// Accept is for.
     ringing: Option<(Option<String>, Option<String>)>,
+    /// The meetings the ringing and the waiting call call us into.
+    into_meeting: [Option<meeting_ring::MeetingRing>; 2],
 }
 
 impl CallIds {
@@ -5636,6 +5641,8 @@ impl CallIds {
                 .as_ref()
                 .and_then(|c| c.group_thread().map(str::to_string)),
             ringing: slot.ringing.as_ref().map(call_waiting::waiting_key),
+            into_meeting: [&slot.ringing, &slot.waiting]
+                .map(|c| c.as_ref().and_then(meeting_ring::MeetingRing::of)),
         }
     }
 
@@ -12872,6 +12879,7 @@ async fn ring_incoming(
     call: IncomingCall,
 ) {
     let mut slot = call_slot().lock().await;
+    meeting_ring::rings_again(&mut slot, &call);
     // Already ringing, in a call or in a meeting (a placed call or a
     // join): the call we're in keeps its window; the one ringing now
     // rings with Teams' call waiting toast over it (TASK-0502), and
@@ -19323,7 +19331,7 @@ pub(crate) fn incoming_toast_json(call: &IncomingCall) -> String {
         &context,
         &call.caller_id().unwrap_or_default(),
         &call.caller_name(),
-        call.group_thread().is_some(),
+        call.rings_from_group(),
         false,
     )
     .to_string()
