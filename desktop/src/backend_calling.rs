@@ -4839,8 +4839,7 @@ impl qobject::CallBackend {
                         // the call is left, and the question opens as for
                         // one not answered.
                         if let Some(asked) = active.asks_first(&invitation) {
-                            slot.left_calls.push(answered_id.clone());
-                            slot.left_tags.extend(answered_tag.clone());
+                            slot.leave(Some(answered_id.clone()), answered_tag.clone());
                             Err((active, asked.into()))
                         } else {
                             slot.answer_done();
@@ -5025,14 +5024,17 @@ impl qobject::CallBackend {
                     // Another device took it first: its end shows who (the
                     // window ends there), not this failure.
                     let taken = teams_cli::calling::signaling::answer_refused_as_taken(&e);
-                    if answer_lost(&answered_id, taken).await {
+                    let end = answer_ended(&answered_id, taken).await;
+                    if end == AnswerEnd::Lost {
                         tracing::info!("answer refused, the call taken elsewhere: {msg}");
                         call_waiting::rings_on(qt).await;
                         return;
                     }
-                    // Left while it was answered: no error to show.
+                    // Left while it was answered: no error to show, nor the
+                    // Join page of a meeting that asks something first.
+                    let left = !wanted || end == AnswerEnd::Left;
                     let asked = teams_cli::calling::join_checks::AskedFirst::of(&e).is_some();
-                    let cancelled = call_was_cancelled(&e) || !wanted && asked;
+                    let cancelled = call_was_cancelled(&e) || left && asked;
                     if cancelled {
                         tracing::info!("answer withdrawn: {msg}");
                     } else if asked {
@@ -5050,15 +5052,17 @@ impl qobject::CallBackend {
                     // one stays. Else a waiting call answered over a call
                     // goes back to that call.
                     let mut slot = call_slot().lock().await;
+                    let placing = cancel_placing().is_some();
                     // The meeting asks something first (its pre-meeting
                     // consent, a CAPTCHA) or is protected (Teams' alert
                     // first): declined, nothing of ours opened.
-                    let page = join_page(&mut slot, &e, !wanted, &answered_id, answered_tag);
-                    slot.leave_rung_id(&answered_id);
-                    let placing = cancel_placing().is_some();
+                    // Looked at before a held call is back in the window: the
+                    // page opens beside that one.
+                    let page = join_page(&slot, placing, &e, left);
+                    slot.leave(Some(answered_id), answered_tag);
                     let kept = call_waiting::window_is_anothers(&slot, placing)
                         || call_waiting::restore(&qt, &mut slot);
-                    if page.is_none() && !cancelled {
+                    if page.is_none() && !cancelled && !left {
                         let _ = qt.queue(move |_| core_status(QString::from(msg.as_str())));
                     }
                     if !kept {
@@ -5077,7 +5081,8 @@ impl qobject::CallBackend {
                     if !kept {
                         drop(slot);
                         // (One that rang beside it rings on: Leave came
-                        // before this answer was even out.)
+                        // before this answer was even out, or the meeting
+                        // asks first.)
                         call_waiting::rings_on(qt).await;
                     }
                 }
@@ -14089,21 +14094,21 @@ fn call_was_cancelled(e: &anyhow::Error) -> bool {
 
 /// The Join page to open when an answer ended with `e` because the meeting
 /// asks something before it lets anyone in: none for one left meanwhile, nor
-/// for an invitation that names no meeting (the error says it then). The
-/// declined invitation's late events (`id`, `tag`) are no call's of ours.
+/// while another call has the window (that call keeps it, TASK-1138), nor
+/// for an invitation that names no meeting (the error says it then). A call
+/// that only waits, or is on hold and comes back, hasn't got the window: the
+/// page opens beside it.
 pub(super) fn join_page(
-    slot: &mut CallSlot,
+    slot: &CallSlot,
+    placing: bool,
     e: &anyhow::Error,
     left: bool,
-    id: &str,
-    tag: Option<String>,
 ) -> Option<teams_cli::calling::join_checks::AskedFirst> {
     let asked = teams_cli::calling::join_checks::AskedFirst::of(e)?;
-    if !id.is_empty() {
-        slot.left_calls.push(id.to_string());
+    if left || asked.join_url.is_empty() || call_waiting::window_is_anothers(slot, placing) {
+        return None;
     }
-    slot.left_tags.extend(tag);
-    (!left && !asked.join_url.is_empty()).then(|| asked.clone())
+    Some(asked.clone())
 }
 
 #[cfg(test)]

@@ -15877,11 +15877,24 @@ fn show_answered_elsewhere(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBacken
 /// saying who took it (it came 3 ms before the 412 on testpc2).
 const ANSWER_LOST_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
+/// What became of an answer whose call didn't come on ([`answer_ended`]).
+#[derive(Debug, PartialEq, Eq)]
+enum AnswerEnd {
+    /// Another device took the call first: its end shows who.
+    Lost,
+    /// Leave took it out of the slot: its window has ended.
+    Left,
+    /// It was wanted until now: it failed, or its meeting asks something
+    /// first.
+    Unanswered,
+}
+
 /// After our answer failed: whether another device took the call first
 /// (its end came, or comes within ANSWER_LOST_WAIT when the answer was
-/// refused as taken). Either way the answer is no longer out. (Only this
-/// call's, `call_id`: once it was left, another may be being answered.)
-async fn answer_lost(call_id: &str, refused_as_taken: bool) -> bool {
+/// refused as taken), or it was left meanwhile. The answer is no longer
+/// out in any case. (Only this call's, `call_id`: once it was left,
+/// another may be being answered.)
+async fn answer_ended(call_id: &str, refused_as_taken: bool) -> AnswerEnd {
     let wait = if refused_as_taken {
         ANSWER_LOST_WAIT
     } else {
@@ -15892,13 +15905,14 @@ async fn answer_lost(call_id: &str, refused_as_taken: bool) -> bool {
         {
             let mut slot = call_slot().lock().await;
             if slot.answer_lost.take_if(|lost| lost == call_id).is_some() {
-                return true;
+                return AnswerEnd::Lost;
+            }
+            if !call_waiting::still_answering(&slot, call_id) {
+                return AnswerEnd::Left;
             }
             if std::time::Instant::now() >= until {
-                if slot.answering.as_deref() == Some(call_id) {
-                    slot.answer_done();
-                }
-                return false;
+                slot.answer_done();
+                return AnswerEnd::Unanswered;
             }
         }
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
@@ -25434,27 +25448,20 @@ mod call_slot_tests {
             title: "Weekly".into(),
         };
         let e = anyhow::Error::from(asked.clone()).context("answering");
-        let mut slot = CallSlot::default();
-        let page = |slot: &mut CallSlot, e: &anyhow::Error, left| {
-            calling::join_page(slot, e, left, "call-2", Some("a1b2c3d4e5f6".into()))
-        };
-        assert_eq!(page(&mut slot, &e, false), Some(asked.clone()));
-        // The declined invitation's end is no call's of ours.
-        assert!(slot.left_calls.contains(&"call-2".to_string()));
-        assert!(slot.is_left_call_event(Some("a1b2c3d4e5f6")));
+        let slot = CallSlot::default();
+        let page = |e: &anyhow::Error, left| calling::join_page(&slot, false, e, left);
+        assert_eq!(page(&e, false), Some(asked.clone()));
         // Left while it was asked: no page.
-        assert_eq!(page(&mut slot, &e, true), None);
+        assert_eq!(page(&e, true), None);
         // No meeting named: the error is shown instead.
         let nameless = AskedFirst {
             join_url: String::new(),
             ..asked
         };
-        assert_eq!(page(&mut slot, &nameless.into(), false), None);
-        // Any other failure is an ordinary one, its events still its own.
-        let mut slot = CallSlot::default();
+        assert_eq!(page(&nameless.into(), false), None);
+        // Any other failure is an ordinary one.
         let failed = anyhow::anyhow!("media answer failed: HTTP 500");
-        assert_eq!(page(&mut slot, &failed, false), None);
-        assert!(slot.left_calls.is_empty() && slot.left_tags.is_empty());
+        assert_eq!(page(&failed, false), None);
 
         // The answer's failure opens it after the call's window ended, and
         // the invitation declined isn't let ring again. The camera, the call
@@ -25468,9 +25475,7 @@ mod call_slot_tests {
         assert!(taken.contains("active.set_camera(true") && !taken.contains("join_page("));
         let at = |what: &str| failed.find(what).expect(what);
         assert!(at("} else if asked {") < at(".forget_call(&answered_id)"));
-        assert!(at("join_page(&mut slot, &e, !wanted") < at("call_waiting::restore("));
-        assert!(at("this.as_mut().end_call_ui();") < at("this.as_mut().join_checks_asked("));
-        assert!(at("this.as_mut().join_checks_asked(") < at("core_status("));
+        assert!(at("call_waiting::end_window(") < at("this.join_checks_asked("));
         // The window asks on the meeting's own pre-join.
         let main = include_str!("../qml/Main.qml");
         let asks = &main[main.find("function onJoinChecksAsked(").unwrap()..];

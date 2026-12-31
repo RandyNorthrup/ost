@@ -257,6 +257,96 @@ fn a_withdrawn_answer_leaves_another_calls_window_alone() {
     }
 }
 
+/// The meeting answered asks something before it lets anyone in (#1131): its
+/// Join page opens, unless another call has the window by then, which keeps
+/// it. One that only rings beside it, or was put on hold for it, hasn't.
+#[test]
+fn a_meeting_that_asks_first_leaves_another_calls_window() {
+    use teams_cli::calling::join_checks::{AskedFirst, JoinChecks};
+    use teams_cli::calling::outgoing::test_call;
+    let _server = teams_cli::test_support::MockServer::start();
+    let asked = AskedFirst {
+        checks: JoinChecks {
+            consent: true,
+            ..Default::default()
+        },
+        alert: None,
+        join_url: "https://teams.microsoft.com/l/meetup-join/19%3ameeting_Zm9v%40thread.v2/0"
+            .into(),
+        title: "Weekly".into(),
+    };
+    let e = anyhow::Error::from(asked.clone()).context("answering");
+    let page = |slot: &CallSlot, placing, left| calling::join_page(slot, placing, &e, left);
+    let waits = CallSlot {
+        waiting: Some(invite("b")),
+        ..Default::default()
+    };
+    let on_hold = CallSlot {
+        waiting_held: Some(Held::for_tests(None, None)),
+        ..Default::default()
+    };
+    for (slot, what) in [(&waits, "b waits"), (&on_hold, "b is on hold")] {
+        assert_eq!(page(slot, false, false), Some(asked.clone()), "{what}");
+        assert_eq!(page(slot, false, true), None, "{what}, the meeting left");
+    }
+    let rings = CallSlot {
+        ringing: Some(invite("b")),
+        ..Default::default()
+    };
+    let answered = CallSlot {
+        answering: Some("b".into()),
+        ..Default::default()
+    };
+    let is_on = CallSlot {
+        active: Some(ActiveCall::answered_for_tests(json!({}))),
+        ..Default::default()
+    };
+    let placed = CallSlot {
+        outgoing: Some(test_call::call()),
+        ..Default::default()
+    };
+    for (slot, placing, what) in [
+        (&rings, false, "b rings in the window"),
+        (&answered, false, "b is being answered"),
+        (&is_on, false, "b is on"),
+        (&placed, false, "a call placed since is on"),
+        (&CallSlot::default(), true, "a call is being placed"),
+    ] {
+        assert_eq!(page(slot, placing, false), None, "{what}");
+    }
+
+    // Decided before a held call is back in the slot, asked once the
+    // meeting's own window has ended, and before the next call rings.
+    let calling = include_str!("backend_calling.rs");
+    let answer = body(calling, "pub(super) fn answer_rung(", "\n    }\n");
+    in_order(
+        &answer[answer.find("answer failed: {msg}").unwrap()..],
+        &[
+            "let mut slot = call_slot().lock().await;",
+            "let page = join_page(&slot, placing, &e, left);",
+            "slot.leave(Some(answered_id), answered_tag);",
+            "|| call_waiting::restore(&qt, &mut slot);",
+            "if page.is_none() && !cancelled && !left {",
+            "end_window(",
+            "if let Some(asked) = page {",
+            "this.join_checks_asked(",
+            "call_waiting::rings_on(qt).await;",
+        ],
+    );
+    // Asked while the answer was out, the call is hung up as one we left:
+    // not by the person, so the page still opens.
+    in_order(
+        answer,
+        &[
+            "if let Some(asked) = active.asks_first(&invitation) {",
+            "slot.leave(Some(answered_id.clone()), answered_tag.clone());",
+            "Err((active, asked.into()))",
+            "let end = answer_ended(&answered_id, taken).await;",
+            "let left = !wanted || end == AnswerEnd::Left;",
+        ],
+    );
+}
+
 /// Leave while a call is answered: that answer is no longer out, and what
 /// still comes of the call is its own. Another's answer, out by then, stays.
 #[test]
@@ -271,6 +361,12 @@ fn leave_takes_only_the_answer_it_was_for() {
     assert!(!left_before_it_was_on(&mut slot, None, true));
     assert!(still_answering(&slot, "b") && !still_answering(&slot, "a"));
     assert!(!slot.is_left_call_event(Some(&tag_of("b"))));
+    // With it goes where its meeting's updates were noted (#1131).
+    let mut out = CallSlot::default();
+    out.answer_out(&invite("c"), &Default::default());
+    assert!(out.answering_invite.is_some());
+    assert!(left_before_it_was_on(&mut out, None, false));
+    assert!(out.answering_invite.is_none(), "c's news is still taken");
 }
 
 /// An answer's end (failed, or lost to another device) is that call's only:
@@ -283,16 +379,31 @@ fn an_answers_end_leaves_another_calls_answer_out() {
         .build()
         .unwrap();
     rt.block_on(async {
+        // A was left, b answered since, and lost to another device.
         {
             let mut slot = call_slot().lock().await;
             slot.answering = Some("b".into());
             slot.answer_lost = Some("b".into());
         }
-        assert!(!answer_lost("a", false).await, "not a's loss");
+        assert_eq!(answer_ended("a", true).await, AnswerEnd::Left);
         assert_eq!(call_slot().lock().await.answering.as_deref(), Some("b"));
-        assert!(answer_lost("b", false).await, "b's loss");
-        assert!(!answer_lost("b", false).await, "once");
+        assert_eq!(answer_ended("b", false).await, AnswerEnd::Lost);
+        // (Once: the loss was taken, b's answer is still out here.)
+        assert_eq!(answer_ended("b", false).await, AnswerEnd::Unanswered);
         assert_eq!(call_slot().lock().await.answering, None, "through");
+        // Its meeting asks something while the answer is out: hung up by
+        // us, its later events its own, but not left. Then left meanwhile.
+        for (leave, end) in [(false, AnswerEnd::Unanswered), (true, AnswerEnd::Left)] {
+            let mut slot = call_slot().lock().await;
+            slot.answering = Some("c".into());
+            slot.leave(Some("c".into()), None);
+            if leave {
+                assert!(left_before_it_was_on(&mut slot, None, false));
+            }
+            drop(slot);
+            assert_eq!(answer_ended("c", false).await, end);
+        }
+        *call_slot().lock().await = CallSlot::default();
     });
 }
 
