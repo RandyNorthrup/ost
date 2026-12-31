@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-26T04:16:00Z'
-updated_date: '2026-12-26T11:23:00Z'
+updated_date: '2026-12-31T02:01:00Z'
 labels:
   - calls
 dependencies: []
@@ -51,4 +51,7 @@ On main (#1037, merged 2026-12-26 11:23 UTC, head ea232484c): for #4, a phone 1:
 State check 2026-12-26 (main 574489ec3): the Built so far record (#1037) isn't on main yet (open: 15 checks passed, one still running, Codex found nothing), so nothing is ticked; #4 is ticked only once it's merged. #1's capture is cb1226v leg R today; #2 and #3 follow it. Status set to In Progress with a plan (it had work in a PR while still To Do).
 
 #4 ticked 2026-12-26 (main 69fa43c13, #1037 merged 11:23 UTC, PR head ea232484c): the read is the bundle reading above (a phone 1:1 and a work 1:1 both list Settings ▸ with Call health; a personal account's 1:1 has none while ECS leaves enableCallHealthForMeetings unset), and OST now builds both to match: on main, a phone 1:1's More has Settings ▸ with Call health, and Call health follows ECS's enableCallHealthForMeetings, so a personal account's 1:1 has none without it. Evidence: a_work_one_to_one_more_has_settings_with_call_health and call_health_follows_ecs_and_a_personal_account_has_none_without_it in src/calling/ubar.rs, green in #1037's CI on its head (16 checks passed); red drills by name in the record above (runs 51918135923, 51918135676). Not built, and not about the call kinds #4 names: Teams' role check (callHealthAllowedRoles ["Member"]) and its VDI check, which hide Call health in every kind of call alike.
+
+Read live 2026-12-29 03:37 UTC (slot w1229, leg M, Teams 26334 on winpc, a work 1:1 between Test 1 and Test 5, nothing in it pressed but the submenus): More has, from the top, the other person's name, View, Get more apps and agents, Record and transcribe, Video effects and settings, Audio settings, Language and speech, Settings, Park Call. Record and transcribe holds Start recording and Start transcription (recording-button-off, call-transcript-button-off); Settings holds Call health alone, whose panel has Network, Audio, Video and Screen Sharing.
+#1 (the requests, and what the other side sees) is booked for 2027-01-01 02:00 UTC (slot cb1231g).
 <!-- SECTION:NOTES:END -->
