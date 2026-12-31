@@ -286,7 +286,7 @@ Rectangle {
                     visible: keys.ringOn(row.modelData)
                     z: 2
                     x: 16; width: parent.width - 32; height: parent.height; radius: root.th.radius
-                    color: "transparent"; border.width: 2; border.color: root.th.text
+                    color: "transparent"; border.width: 2; border.color: root.th.onFill(hcFill1, root.th.text)
                 }
                 Rectangle {
                     objectName: "mentionUnreadDot"

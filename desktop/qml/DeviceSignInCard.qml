@@ -151,7 +151,7 @@ Rectangle {
         signal activated()
         width: Math.max(96, cbText.implicitWidth + 24); height: 32; radius: card.th.radius
         color: cb.primary ? (cbHover.hovered ? card.th.brandHover : card.th.brandFill) : (cbHover.hovered ? card.th.menuHover : card.th.surface)
-        border.color: cb.activeFocus ? card.th.text : cb.primary ? "transparent" : card.th.stroke
+        border.color: cb.activeFocus ? card.th.onFill(cb, card.th.text) : cb.primary ? "transparent" : card.th.stroke
         border.width: cb.activeFocus ? 2 : cb.primary ? 0 : 0.67
         activeFocusOnTab: true
         Keys.onReturnPressed: cb.activated()

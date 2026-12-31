@@ -365,7 +365,7 @@ Popup {
                         radius: 4
                         color: pop.th.highContrast && row.hot && !row.off ? pop.th.hcHighlight : "transparent"
                         border.width: rowsCol.current === row.index && pop.keyboard ? 2 : 0
-                        border.color: pop.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+                        border.color: pop.th.focusRing(rowFace)
                         readonly property color fg: row.off ? pop.th.disabled : pop.th.highContrast && row.hot ? "#000000" : row.hot ? pop.th.text : pop.th.textStrong
                         FluentIcon {
                             visible: rowsCol.checks && !!row.cmd && row.cmd.toggle && row.cmd.checked
@@ -472,6 +472,7 @@ Popup {
                                 color: pop.th.divider
                             }
                             Rectangle {
+                                id: tbFace
                                 visible: tb.modelData.kind !== "divider"
                                 anchors.fill: parent
                                 radius: 4
@@ -480,7 +481,7 @@ Popup {
                                     : tbHover.hovered ? pop.th.pick("#F5F5F5", "#383838", "#1AEBFF")
                                     : tb.checked ? pop.th.pick("#EBEBEB", "#333333", "#1AEBFF") : "transparent"
                                 border.width: tb.focused ? 2 : 0
-                                border.color: pop.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+                                border.color: pop.th.focusRing(tbFace)
                                 Glyph {
                                     anchors.centerIn: parent
                                     size: 16

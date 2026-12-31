@@ -265,13 +265,17 @@ Item {
                             GradientStop { position: 1.0; color: Qt.tint(root.progress, Qt.rgba(root.red.r, root.red.g, root.red.b, Math.max(0, Math.min(1, (usedFill.f - 0.8) / 0.2)))) }
                         }
                     }
-                    // Hover: a 1 px ring.
-                    Rectangle {
-                        anchors.fill: parent; radius: 8; color: "transparent"
-                        visible: (pillHover.hovered && !root.viewOnly) || pillFocus.activeFocus
-                        border.width: pillFocus.activeFocus ? 2 : 1
-                        border.color: pillFocus.activeFocus ? root.th.pick("#000000", "#FFFFFF", "#FFFFFF") : root.th.textStrong
-                    }
+                }
+                // Hover: a 1 px ring. The keyboard's is 2 px, and in High
+                // contrast around the pill: no colour shows on both the time
+                // used (#1AEBFF there) and the black of what is left.
+                Rectangle {
+                    readonly property bool around: root.th.highContrast && pillFocus.activeFocus
+                    anchors.fill: pillBox; anchors.margins: around ? -2 : 0
+                    radius: around ? 10 : 8; color: "transparent"
+                    visible: (pillHover.hovered && !root.viewOnly) || pillFocus.activeFocus
+                    border.width: pillFocus.activeFocus ? 2 : 1
+                    border.color: pillFocus.activeFocus ? root.th.focusRing(null) : root.th.textStrong
                 }
                 // Discussed, or the reorder dots on hover.
                 Item {
@@ -444,8 +448,11 @@ Item {
                     color: root.th.text
                     scale: handleHover.hovered || handleDrag.active ? 1.15 : 1
                 }
+                // (In High contrast as wide as the gap: the topic before it
+                // is #1AEBFF once its time is used.)
                 Rectangle {
                     anchors.fill: parent; radius: 2; color: "transparent"
+                    anchors.leftMargin: root.th.highContrast ? (parent.width - root.gap) / 2 : 0; anchors.rightMargin: anchors.leftMargin
                     visible: handleFocus.activeFocus
                     border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
                 }

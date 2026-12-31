@@ -33,7 +33,7 @@ AbstractButton {
             objectName: "focusRing"
             visible: cb.visualFocus
             anchors.fill: parent; radius: parent.radius
-            color: "transparent"; border.width: 2; border.color: cb.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+            color: "transparent"; border.width: 2; border.color: cb.th.focusRing(parent)
         }
     }
     contentItem: Item {

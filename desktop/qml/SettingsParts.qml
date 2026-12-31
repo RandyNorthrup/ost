@@ -484,7 +484,7 @@ Item {
             visible: bt.activeFocus
             anchors.fill: parent; radius: 4
             color: "transparent"
-            border.width: 2; border.color: bt.th.dark || bt.th.highContrast ? "#FFFFFF" : "#000000"
+            border.width: 2; border.color: bt.th.focusRing(bt)
         }
         Accessible.role: Accessible.Button
         Accessible.name: label

@@ -392,10 +392,10 @@ Rectangle {
                                         Rectangle {
                                             x: 8; y: 8; width: 16; height: 16; radius: 2
                                             color: hr.picked ? (pbh.hovered ? root.th.brandHover : root.th.brand) : "transparent"
-                                            border.width: 0.67; border.color: hr.picked ? color : pbh.hovered && !hr.block ? root.th.pick("#575757", "#C7C7C7", "#1AEBFF") : root.th.textSecondary
+                                            border.width: 0.67; border.color: hr.picked ? color : root.th.onFill(hr, pbh.hovered && !hr.block ? root.th.pick("#575757", "#C7C7C7", "#1AEBFF") : root.th.textSecondary)
                                             FluentIcon { visible: hr.picked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.pick("#FFFFFF", "#000000", "#000000") }
                                         }
-                                        Rectangle { visible: pickBox.activeFocus; anchors.fill: parent; anchors.margins: 4; radius: 4; color: "transparent"; border.width: 2; border.color: root.th.text }
+                                        Rectangle { visible: pickBox.activeFocus; anchors.fill: parent; anchors.margins: 4; radius: 4; color: "transparent"; border.width: 2; border.color: root.th.onFill(hr, root.th.text) }
                                         HoverHandler { id: pbh; cursorShape: hr.block ? Qt.ForbiddenCursor : Qt.PointingHandCursor }
                                         TapHandler { onTapped: root.togglePick(hr.m) }
                                         Keys.onSpacePressed: root.togglePick(hr.m)

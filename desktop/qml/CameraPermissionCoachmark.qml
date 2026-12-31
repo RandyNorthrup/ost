@@ -27,9 +27,6 @@ QC.Popup {
     focus: true
     background: FluentSurface { depth: 16; radius: 4; color: cm.th.surface }
 
-    /// Fluent's keyboard focus outline colour.
-    readonly property color focusStroke: cm.th.pick("#000000", "#FFFFFF", "#FFFFFF")
-
     Column {
         width: 264; spacing: 12
         Item {
@@ -55,7 +52,7 @@ QC.Popup {
                     radius: 4
                     color: closeButton.hovered ? cm.th.hover : "transparent"
                     border.width: closeButton.visualFocus ? 2 : 0
-                    border.color: cm.focusStroke
+                    border.color: cm.th.focusRing(closeFill)
                 }
                 contentItem: Item {
                     FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 16; color: cm.th.onFill(closeFill, cm.th.textStrong) }
@@ -88,7 +85,7 @@ QC.Popup {
                 radius: 4
                 color: openButton.hovered ? cm.th.rowHover : cm.th.surface
                 border.width: openButton.visualFocus ? 2 : 0.67
-                border.color: openButton.visualFocus ? cm.focusStroke : cm.th.stroke
+                border.color: openButton.visualFocus ? cm.th.focusRing(openFill) : cm.th.stroke
             }
             contentItem: Text {
                 id: openLabel

@@ -216,7 +216,7 @@ Item {
         visible: parent.activeFocus
         color: "transparent"
         border.width: 2
-        border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+        border.color: root.th.focusRing(parent)
     }
     // A popup of the bar's: opened by keyboard it takes the focus (show()
     // puts it on its first stop), and closing gives it back to the item that
@@ -537,7 +537,7 @@ Item {
                     readonly property bool on: c <= tableGrid.cols && r <= tableGrid.rows
                     width: 24; height: 24
                     color: on ? root.th.brand : root.th.surface
-                    border.width: activeFocus ? 2 : 0.67; border.color: activeFocus ? root.th.pick("#000000", "#FFFFFF", "#FFFFFF") : on ? "white" : root.th.pick("#424242", "#ADADAD", "#FFFFFF")
+                    border.width: activeFocus ? 2 : 0.67; border.color: activeFocus ? root.th.focusRing(cell) : on ? "white" : root.th.pick("#424242", "#ADADAD", "#FFFFFF")
                     onActiveFocusChanged: if (activeFocus) { tableGrid.cols = c; tableGrid.rows = r }
                     function activate(keys) {
                         tableGrid.close(); overflow.close(); root.command("table", cell.c + "x" + cell.r)

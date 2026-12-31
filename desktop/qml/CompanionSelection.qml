@@ -126,7 +126,7 @@ Rectangle {
             radius: 4
             color: "transparent"
             border.width: 2
-            border.color: cs.th.text
+            border.color: cs.th.onFill(face, cs.th.text)
         }
         Row {
             x: 24

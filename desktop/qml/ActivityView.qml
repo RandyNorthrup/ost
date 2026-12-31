@@ -314,7 +314,7 @@ Rectangle {
                 visible: keys.ringOn(it.modelData)
                 z: 2
                 x: 4; width: 358; height: parent.height; radius: root.th.radius
-                color: "transparent"; border.width: 2; border.color: root.th.text
+                color: "transparent"; border.width: 2; border.color: root.th.onFill(ground, root.th.text)
             }
             // Unread: a small dot left of the picture.
             Rectangle {

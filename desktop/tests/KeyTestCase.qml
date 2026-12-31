@@ -32,17 +32,37 @@ TestCase {
             if (c.border && c.border.width === 2 && c.color.a === 0) return c
         return null
     }
-    /// Whether the outline of what has the focus stands out from the fill it
-    /// is drawn on, 3:1 or more (WCAG 1.4.11): white on High contrast's light
-    /// blue or on a white button doesn't.
-    function ringSeenOn(fill) {
+    /// The contrast of two colours (WCAG): 1 to 21.
+    function contrast(one, other) {
         const light = c => {
             const f = v => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
             return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b)
         }
-        const a = light(outline(focused()).border.color), b = light(Qt.color(fill))
-        const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+        const a = light(Qt.color(one)), b = light(Qt.color(other))
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+    }
+    /// Whether the outline of what has the focus stands out from the fill it
+    /// is drawn on, 3:1 or more (WCAG 1.4.11): white on High contrast's light
+    /// blue or on a white button doesn't.
+    function ringSeenOn(fill) {
+        const ratio = contrast(outline(focused()).border.color, fill)
         verify(ratio >= 3, "the outline of \"" + focusName() + "\" on " + fill + ": " + ratio.toFixed(1) + " to 1")
+    }
+    /// An outline (a border of 2 px) as drawn against what it lies on, also as
+    /// drawn: what is right inside it, or right outside one that goes
+    /// `around` its control.
+    function drawnContrast(ring, around, what) {
+        const all = scene.Window.contentItem
+        let at = null
+        // (Once it's drawn where it is: a dialog that just opened may still
+        // move. In a window's middle it can lie on half a pixel: the second
+        // one is the outline's either way.)
+        tryVerify(() => {
+            const p = ring.mapToItem(all, 0, 0), img = grabImage(all)
+            at = x => img.pixel(Math.floor(p.x) + x, Math.round(p.y + ring.height / 2))
+            return Qt.colorEqual(at(1), ring.border.color)
+        }, 1000, what + ": its outline is drawn")
+        return contrast(at(1), at(around ? -2 : 4))
     }
     /// The focus is on `name`, and shows.
     function on(name, why) {

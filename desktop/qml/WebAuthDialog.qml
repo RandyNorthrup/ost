@@ -244,7 +244,7 @@ Popup {
                 id: hcFill1
                 anchors.right: parent.right; width: 32; height: 31.33; radius: 4
                 color: closeHover.hovered ? root.th.menuHover : "transparent"
-                border.width: activeFocus ? 2 : 0; border.color: root.th.text
+                border.width: activeFocus ? 2 : 0; border.color: root.th.onFill(hcFill1, root.th.text)
                 activeFocusOnTab: true
                 Keys.onReturnPressed: root.close()
                 Keys.onSpacePressed: root.close()
@@ -313,7 +313,7 @@ Popup {
                     }
                     width: parent ? parent.width : 0; height: 36; radius: 4
                     color: rowHover.hovered ? root.th.menuHover : "transparent"
-                    border.width: activeFocus ? 2 : 0; border.color: root.th.text
+                    border.width: activeFocus ? 2 : 0; border.color: root.th.onFill(accountRow, root.th.text)
                     activeFocusOnTab: true
                     Keys.onSpacePressed: accountRow.choose()
                     Keys.onReturnPressed: accountRow.choose()
@@ -408,7 +408,7 @@ Popup {
                 id: cancelButton
                 width: 96; height: 31.33; radius: 4
                 color: cancelHover.hovered ? root.th.menuHover : root.th.surface
-                border.color: activeFocus ? root.th.text : root.th.stroke; border.width: activeFocus ? 2 : 0.67
+                border.color: activeFocus ? root.th.onFill(cancelButton, root.th.text) : root.th.stroke; border.width: activeFocus ? 2 : 0.67
                 activeFocusOnTab: true
                 Keys.onReturnPressed: root.close()
                 Keys.onSpacePressed: root.close()
@@ -424,7 +424,7 @@ Popup {
                 visible: root.primaryText.length > 0
                 width: Math.max(96, primaryLabel.implicitWidth + 24); height: 31.33; radius: 4
                 color: !root.primaryOn ? root.th.bgDisabled : primaryHover.hovered ? root.th.brandHover : root.th.brandFill
-                border.width: activeFocus ? 2 : 0; border.color: root.th.text
+                border.width: activeFocus ? 2 : 0; border.color: root.th.onFill(primaryButton, root.th.text)
                 // (Off until it can act, as a disabled Fluent button: out of
                 // the Tab order, shown as unavailable to screen readers, and
                 // its keys and press action do nothing.)

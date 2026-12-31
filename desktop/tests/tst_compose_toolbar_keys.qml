@@ -169,6 +169,24 @@ Item {
             root.box.funOpen = false
         }
 
+        // High contrast fills a tool that is on with #1AEBFF (Formatting
+        // options while they show), where the outline was white (1.5 to 1,
+        // TASK-1280).
+        function test_the_outline_on_a_pressed_tool_in_high_contrast() {
+            theme.dark = true; theme.highContrast = true
+            const look = () => {
+                const ring = focused().children.find(c => c.border && c.border.width === 2)
+                return ring ? [nameOf(focused()), String(ring.color), String(ring.border.color)] : []
+            }
+            keyClick(Qt.Key_Tab)
+            compare(look(), ["Show Formatting options (Ctrl+Shift+X)", "#00000000", "#ffffff"])
+            keyClick(Qt.Key_Return)
+            verify(root.box.formatting, "on, the focus back in the message")
+            keyClick(Qt.Key_Tab)
+            compare(look(), ["Hide Formatting options (Ctrl+Shift+X)", "#1aebff", "#000000"])
+            theme.highContrast = false; theme.dark = false
+        }
+
         // A held Enter or Space on a tool presses it once (TASK-0857): the
         // key's repeats are taken by the toolbar, not pressed. (TestCase
         // can't send an auto-repeated key, so the repeats go through the

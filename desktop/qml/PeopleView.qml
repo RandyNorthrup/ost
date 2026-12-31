@@ -966,7 +966,7 @@ Item {
                         required property int index
                         width: ListView.view.width; height: modelData.phone ? 50 : 52; radius: 4
                         color: addDialog.highlighted === index || soh.hovered ? root.th.rowHover : "transparent"
-                        border.width: addDialog.highlighted === index && pickInput.activeFocus ? 2 : 0; border.color: root.th.text
+                        border.width: addDialog.highlighted === index && pickInput.activeFocus ? 2 : 0; border.color: root.th.onFill(so, root.th.text)
                         Rectangle {
                             visible: !!so.modelData.phone
                             x: 12; anchors.verticalCenter: parent.verticalCenter; width: 32; height: 32; radius: 16; color: "#4CCFCF"

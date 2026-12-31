@@ -112,7 +112,7 @@ Popup {
             visible: root.inCall
             x: 3; width: root.width - 15; height: 32; radius: 4
             color: ringHover.hovered || activeFocus ? root.th.menuHover : "transparent"
-            border.width: activeFocus ? 2 : 0; border.color: root.th.text
+            border.width: activeFocus ? 2 : 0; border.color: root.th.onFill(ringButton, root.th.text)
             activeFocusOnTab: true
             Keys.onReturnPressed: { root.close(); root.ringOthers() }
             Keys.onSpacePressed: { root.close(); root.ringOthers() }

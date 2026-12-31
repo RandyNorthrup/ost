@@ -65,7 +65,7 @@ Popup {
         id: closeButton
         x: root.width - 24 - 32; y: 24; width: 32; height: 32; radius: 4
         color: closeHover.hovered ? root.th.menuHover : "transparent"
-        border.width: activeFocus ? 2 : 0; border.color: root.th.text
+        border.width: activeFocus ? 2 : 0; border.color: root.th.onFill(closeButton, root.th.text)
         activeFocusOnTab: true
         Keys.onReturnPressed: root.close()
         Keys.onSpacePressed: root.close()
@@ -162,7 +162,7 @@ Popup {
             id: ringAll
             width: Math.max(96, ringAllText.implicitWidth + 24); height: 32; radius: 4
             color: ringAllHover.hovered ? root.th.menuHover : root.th.surface
-            border.color: activeFocus ? root.th.text : root.th.stroke; border.width: activeFocus ? 2 : 1
+            border.color: activeFocus ? root.th.onFill(ringAll, root.th.text) : root.th.stroke; border.width: activeFocus ? 2 : 1
             activeFocusOnTab: true
             Keys.onReturnPressed: root.pick(true)
             Keys.onSpacePressed: root.pick(true)
@@ -178,7 +178,7 @@ Popup {
             id: ringOne
             width: Math.max(96, ringText.implicitWidth + 24); height: 32; radius: 4
             color: ringHover.hovered ? root.th.brandHover : root.th.brandFill
-            border.width: activeFocus ? 2 : 0; border.color: root.th.text
+            border.width: activeFocus ? 2 : 0; border.color: root.th.onFill(ringOne, root.th.text)
             activeFocusOnTab: true
             Keys.onReturnPressed: root.pick(false)
             Keys.onSpacePressed: root.pick(false)
