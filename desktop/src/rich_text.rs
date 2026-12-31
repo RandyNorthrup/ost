@@ -824,11 +824,47 @@ mod tests {
         assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
     }
 
+    /// Teams' own list shapes (TASK-1171), each the same structure out of
+    /// every way a message leaves the box: an edit (Qt's import, then the
+    /// export), the send (the export through teams_html_with_media), and a
+    /// draft kept and brought back (compose_blocks, then the importer).
+    const NESTED: &[&str] = &[
+        "<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>",
+        "<ol><li>one<ol><li>two</li></ol></li><li>three</li></ol>",
+        "<ol><li>one<ul><li>dot</li></ul></li><li>two</li></ol>",
+        "<ul><li>a<ul><li>b<ul><li>c</li></ul></li></ul></li><li>d</li></ul>",
+        "<ol start=\"3\"><li>three</li><li>four</li></ol>",
+        "<ul><li>a<ul><li>b</li></ul></li></ul><p>between</p><ol><li>one</li></ol>",
+        // (The export puts one empty paragraph after a table: left out of
+        // the comparison below, which is about the list in the cell.)
+        "<p>a</p><table><tbody><tr><td><ul><li>x<ul><li>y</li></ul></li></ul></td></tr></tbody></table><p>b</p>",
+    ];
+
+    /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
+    fn nested_lists_keep_their_structure_every_way_out() {
+        let mut wrong = Vec::new();
+        for shape in NESTED {
+            let edited = edit_steps(shape, "").0;
+            let sent = teams_cli::api::messages::teams_html_with_media(&edited, &[]).0;
+            let drafted = blocks_to_html(&teams_cli::api::compose_blocks::compose_blocks_json(
+                &edited,
+            ));
+            for (way, got) in [("edit", &edited), ("send", &sent), ("draft", &drafted)] {
+                let got = got.replacen("</table><p>&nbsp;</p>", "</table>", 1);
+                if got != *shape {
+                    wrong.push(format!("{way}: {shape}\n   -> {got}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
     #[test]
     fn exported_code_blocks() {
         // One test (one thread) for everything needing Qt's GUI parts.
         formatting_commands();
         an_edited_message_keeps_its_formatting();
+        nested_lists_keep_their_structure_every_way_out();
         a_quote_stays_a_quote_however_often_it_is_edited();
         an_edited_quote_behaves_as_a_typed_one();
         a_mention_in_a_quote_stays_a_mention_of_the_same_person();

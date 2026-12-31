@@ -8,7 +8,8 @@
 //!
 //! The HTML is OST's own export, so the grammar is small: `<p>` (with an
 //! optional `margin-left` indent), `<h1>`–`<h3>`, `<hr>`, `<blockquote>`
-//! runs, `<ul>`/`<ol>` of `<li>`, Teams' code block (a CodeBlockEditor
+//! runs, `<ul>`/`<ol>` of `<li>` (a list inside a list item in it, an
+//! `<ol>` with its `start`), Teams' code block (a CodeBlockEditor
 //! marker paragraph and a `<pre class="language-…">`) and
 //! `<table><tbody><tr><td>…`. Inline content (b/i/u/s, styled spans, code,
 //! links, mentions, pictures, `<br>`) is left as HTML for Qt to read, with
@@ -28,9 +29,13 @@ pub struct ComposeBlock {
     /// In a quote.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub quote: bool,
-    /// A paragraph's indent steps (40 px each).
+    /// A paragraph's indent steps (40 px each); a list item's list, how
+    /// many lists in (0 at the top).
     #[serde(skip_serializing_if = "is_zero")]
     pub indent: u32,
+    /// A numbered list's first number, when not 1.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub start: u32,
     /// A heading's level (1-3).
     #[serde(skip_serializing_if = "is_zero")]
     pub level: u32,
@@ -72,7 +77,8 @@ pub fn compose_blocks_json(html: &str) -> String {
 fn parse(html: &str, lists: &mut u32) -> Vec<ComposeBlock> {
     let mut out = Vec::new();
     let mut quote = false;
-    let mut list: Option<(&'static str, u32)> = None;
+    // The lists open, the innermost last: kind, id and start.
+    let mut list: Vec<(&'static str, u32, u32)> = Vec::new();
     let mut rest = html;
     loop {
         rest = rest.trim_start();
@@ -101,19 +107,40 @@ fn parse(html: &str, lists: &mut u32) -> Vec<ComposeBlock> {
             "/blockquote" => quote = false,
             "ul" | "ol" => {
                 *lists += 1;
-                list = Some((if name == "ol" { "ol" } else { "ul" }, *lists));
+                let start = if name == "ol" {
+                    attr(tag, "start")
+                        .and_then(|s| s.trim().parse::<u32>().ok())
+                        .filter(|n| *n > 1)
+                        .unwrap_or(0)
+                } else {
+                    0
+                };
+                list.push((if name == "ol" { "ol" } else { "ul" }, *lists, start));
             }
-            "/ul" | "/ol" => list = None,
+            "/ul" | "/ol" => {
+                list.pop();
+            }
             "li" => {
-                let (inner, next) = until(after, "</li>");
-                rest = next;
-                let (kind, id) = list.unwrap_or_else(|| {
+                // Its own text: up to its end, or a list inside it (TASK-1171).
+                let end = ["</li>", "<ul", "<ol"]
+                    .iter()
+                    .filter_map(|t| after.find(t))
+                    .min()
+                    .unwrap_or(after.len());
+                let inner = &after[..end];
+                rest = &after[end..];
+                if rest.starts_with("</li>") {
+                    rest = &rest["</li>".len()..];
+                }
+                let (kind, id, start) = list.last().copied().unwrap_or_else(|| {
                     *lists += 1;
-                    ("ul", *lists)
+                    ("ul", *lists, 0)
                 });
                 out.push(ComposeBlock {
                     kind: "li",
                     quote,
+                    indent: list.len().saturating_sub(1) as u32,
+                    start,
                     list: kind,
                     list_id: id,
                     html: inline(inner),

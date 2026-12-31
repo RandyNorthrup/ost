@@ -28,6 +28,8 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 - **Editing a message keeps its headings, code blocks, inline code and
   horizontal lines.** Before, OST sent them back as plain paragraphs, even
   when you had changed something else.
+- **A list inside a list keeps its place** in what you send, in an edited
+  message and in a draft. Before, OST made separate lists of them.
 
 ## [0.6.15] - 2026-12-31
 
