@@ -264,6 +264,8 @@ pub(crate) fn refusal_detail(e: &anyhow::Error) -> String {
 /// sentence for it (refused_words):
 /// - words OST wrote for the person (api::calendar::ForThePerson, such as
 ///   KEPT_REPEAT_REFUSED: trying again never helps) as they are;
+/// - an answer refused because its meeting is cancelled by now
+///   (api::calendar::MeetingCancelled): Teams' sentence for that;
 /// - None when the request may have been made with no answer back (timed
 ///   out or cut off after it was sent, a gateway's 502 or 504, or a 408),
 ///   from any service (Outlook's actions, the answers and proposed times
@@ -286,6 +288,9 @@ pub(crate) fn refusal_words(e: &anyhow::Error, refused: String) -> Option<String
         .find_map(|c| c.downcast_ref::<teams_cli::api::calendar::ForThePerson>())
     {
         return Some(p.0.clone());
+    }
+    if teams_cli::api::calendar::meeting_cancelled(e) {
+        return teams_error_words("ErrorCalendarIsCancelledForRsvp");
     }
     if let Some(h) = e.chain().find_map(|c| c.downcast_ref::<HttpError>()) {
         // (408, 502, 504: maybe saved. A 503, with a Retry-After or not, is
@@ -355,22 +360,6 @@ fn open_outcome_words(e: &anyhow::Error) -> String {
         return display_error(&anyhow::Error::new(slow), 200);
     }
     display_error(e, 200)
-}
-
-/// The error code of a refused write: the service's answer's (an
-/// HttpError's body), or Outlook's ResponseCode of an answered no
-/// (TASK-1214).
-pub(crate) fn refusal_code(e: &anyhow::Error) -> Option<String> {
-    use teams_cli::api::client::HttpError;
-    e.chain().find_map(|c| {
-        c.downcast_ref::<HttpError>()
-            .and_then(|h| teams_cli::api::calendar::error_code(&h.body))
-            .or_else(|| {
-                c.downcast_ref::<teams_cli::api::calendar::OutlookRefused>()
-                    .map(|o| o.code.clone())
-                    .filter(|c| !c.is_empty())
-            })
-    })
 }
 
 /// Teams' sentence for a calendar error code (Teams 26334's calendar error
@@ -478,7 +467,7 @@ pub(crate) fn teams_error_words(code: &str) -> Option<String> {
     })
 }
 
-/// Teams' title for a refused write, by its code ([`refusal_code`],
+/// Teams' title for a refused write, by its code (api::calendar::refusal_code,
 /// [`teams_error_title`]); OST's own words for the person have none.
 pub(crate) fn refusal_title(e: &anyhow::Error) -> Option<String> {
     if e.chain().any(|c| {
@@ -487,7 +476,7 @@ pub(crate) fn refusal_title(e: &anyhow::Error) -> Option<String> {
     }) {
         return None;
     }
-    refusal_code(e).and_then(|c| teams_error_title(&c))
+    teams_cli::api::calendar::refusal_code(e).and_then(|c| teams_error_title(&c))
 }
 
 /// Teams' title for the error dialog of a calendar error code, where Teams

@@ -1331,6 +1331,9 @@ impl qobject::CalendarBackend {
                 // (Teams' title for a refusal's code, where Teams gives one:
                 // TASK-1214.)
                 let mut title = String::new();
+                // (An answer refused because its meeting is cancelled by now:
+                // the calendar is read again, so the meeting shows it.)
+                let outdated = matches!(&result, Err(e) if api::calendar::meeting_cancelled(e));
                 let (text, error) = match result {
                     Ok(v) => (v.to_string(), String::new()),
                     // A refused write says so in words; its status code
@@ -1415,6 +1418,8 @@ impl qobject::CalendarBackend {
                         if !shown {
                             this.as_mut().refresh_calendar();
                         }
+                    } else if outdated {
+                        this.as_mut().refresh_calendar();
                     }
                 }
                 // Teams for personal use's toast after the event page's
