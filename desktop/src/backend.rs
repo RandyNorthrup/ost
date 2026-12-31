@@ -2323,6 +2323,35 @@ impl CallSlot {
         counts
     }
 
+    /// The mic a call being set up starts its media with (`mute`), as the
+    /// recording consent kept for its `tag` has it: shut once that asks for
+    /// our agreement, so nothing is heard between the media's start and the
+    /// call stored, which takes the consent over and asks (Codex on #1131).
+    /// Never opened here. Whether it asks.
+    fn shut_starting_mic(
+        &self,
+        tag: Option<&str>,
+        mute: &std::sync::atomic::AtomicBool,
+        me: &str,
+    ) -> bool {
+        let asks = tag.is_some_and(|tag| {
+            self.early_consent
+                .iter()
+                .any(|(of, kept)| of.eq_ignore_ascii_case(tag) && kept.required(me))
+        });
+        if asks {
+            mute.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        asks
+    }
+
+    /// [`Self::shut_starting_mic`] for the call being answered, if any.
+    fn shut_answering_mic(&self) -> bool {
+        self.answering_invite.as_ref().is_some_and(|a| {
+            self.shut_starting_mic(a.tag.as_deref(), &a.mute, &user_mri_any_thread())
+        })
+    }
+
     /// Our answer to `call`, whose media starts with `mute`, goes out:
     /// another device taking it first now ends our window on "Call was
     /// answered by …", and what its meeting says is still noted.
@@ -2338,6 +2367,8 @@ impl CallSlot {
             mute: mute.clone(),
         });
         self.answer_lost = false;
+        // (Its recording may have begun while it rang.)
+        self.shut_answering_mic();
     }
 
     /// The answer is no longer out: its call is stored, or there is none.
@@ -6609,6 +6640,7 @@ fn consent_event(
             && slot.keep_early_consent(tag, v, &user_mri_any_thread())
         {
             tracing::info!("recording consent: kept for the call being set up");
+            slot.shut_answering_mic();
         }
         return None;
     }
@@ -25338,6 +25370,89 @@ mod call_slot_tests {
         ] {
             assert!(on_event.find(later).is_none_or(|at| asks < at), "{later}");
         }
+    }
+
+    /// A recording that asks for our agreement before the answered call is
+    /// here to take it (while it rang, or with the answer out) shuts the mic
+    /// its media starts with, there and then, and no click opens it (Codex
+    /// on #1131: what was said until the call was stored went out unasked).
+    #[test]
+    fn a_recording_that_asks_while_answering_shuts_the_mic() {
+        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+        // (The placing call's cancel is process-wide, and has_call() reads it.)
+        let _serial = CANCEL_PLACING_TESTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let v = serde_json::json!({
+            "callNotification": { "links": { "attach": "https://example.com/attach" } },
+            "groupChat": { "threadId": "19:meeting_Zm9v@thread.v2" },
+            "debugContent": { "callId": "call-1" },
+        });
+        let call = IncomingCall::parse(&v.to_string()).expect("an invitation");
+        let own = call.callback_tag().unwrap();
+        let update = |n: u64, asked: bool| {
+            serde_json::json!({
+                "callAgentPath": "conversation/conversationUpdate/",
+                "body": { "sequenceNumber": n, "meetingDetails": { "recordingConsentDetails": {
+                    "explicitRecordingConsentEnabled": true, "consentActivelyRequired": asked,
+                } } },
+            })
+        };
+        let comes = |slot: &mut CallSlot, tag: &str, n, asked| {
+            let told = consent_event(slot, Some(tag.to_string()), &update(n, asked));
+            assert!(told.is_none(), "no call is here to take it");
+        };
+        let answered = |slot: &mut CallSlot| {
+            let mute = std::sync::Arc::new(AtomicBool::new(false));
+            slot.answer_out(&call, &mute);
+            mute
+        };
+
+        // It began while the invitation rang: shut before the answer goes out.
+        let mut slot = CallSlot::default();
+        comes(&mut slot, &own, 3, true);
+        assert!(answered(&mut slot).load(SeqCst), "asked while it rang");
+        // It ended before we answered: nothing asks any more.
+        let mut slot = CallSlot::default();
+        comes(&mut slot, &own, 3, true);
+        comes(&mut slot, &own, 4, false);
+        assert!(!answered(&mut slot).load(SeqCst), "it asks no more");
+
+        // With the answer out, also over a call that is still shown: only
+        // this call's question, by its own tag.
+        for shown in [false, true] {
+            let other = || ActiveCall::answered_for_tests(serde_json::json!({ "links": {} }));
+            let mut slot = CallSlot {
+                active: shown.then(other),
+                ..Default::default()
+            };
+            let mute = answered(&mut slot);
+            comes(&mut slot, "ffffffffffff", 3, true);
+            comes(&mut slot, &own, 3, false);
+            assert!(!mute.load(SeqCst) && !slot.shut_answering_mic());
+            comes(&mut slot, &own.to_uppercase(), 4, true);
+            assert!(mute.load(SeqCst), "the mic sends before we agreed");
+            // An unmute until the call is stored: held back, and shut again.
+            mute.store(false, SeqCst);
+            assert!(slot.shut_answering_mic() && mute.load(SeqCst));
+            // Stored: from then on it's the call's own consent that counts.
+            slot.answer_done();
+            assert!(!slot.shut_answering_mic());
+        }
+
+        // The click asks that under the slot's lock, before it sets any mute.
+        let src = include_str!("backend_calling.rs");
+        let click = &src[src.find("    fn mute_to(").unwrap()..];
+        let click = &click[..click.find("\n    }\n").unwrap()];
+        let lock = click.find("call_slot().lock().await").unwrap();
+        let held = click
+            .find("if !muted && slot.shut_answering_mic() {")
+            .expect("an unmute opens the mic of a call that asks");
+        assert!(lock < held && held < click.find("mute_answered(call, muted)").unwrap());
+        assert!(held < click.find("m.store(muted, ").unwrap());
+        let back = &click[held..];
+        let back = &back[..back.find("\n            }\n").unwrap()];
+        assert!(back.contains("set_call_muted_shown(true)") && back.ends_with("return;"));
     }
 
     /// Raise hand and a reaction in a meeting that called us in go over the
