@@ -920,9 +920,40 @@ fn style(v: &str) -> Option<String> {
         if !chars || banned || negative || !sizes_ok(&k, &lower) {
             continue;
         }
-        out.push(format!("{k}:{val}"));
+        match k.as_str() {
+            "font" | "font-size" => out.push(format!("{k}:{}", at_least_smallest(val))),
+            _ => out.push(format!("{k}:{val}")),
+        }
     }
     (!out.is_empty()).then(|| out.join(";"))
+}
+
+/// The smallest letters a text is drawn with, in px: the same as in chat
+/// messages (`api::messages::text_style`).
+const SMALLEST: f64 = 8.0;
+
+/// A `font` or `font-size` value with a size under [`SMALLEST`] raised to
+/// it.
+fn at_least_smallest(val: &str) -> String {
+    let small = |word: &str| {
+        let word = word.to_ascii_lowercase();
+        let px = match (word.strip_suffix("px"), word.strip_suffix("pt")) {
+            (Some(n), _) => n.parse::<f64>().ok(),
+            (_, Some(n)) => n.parse::<f64>().ok().map(|pt| pt * 4.0 / 3.0),
+            _ => None,
+        };
+        px.is_some_and(|px| px < SMALLEST)
+    };
+    val.split(' ')
+        .map(|word| {
+            if small(word) {
+                format!("{SMALLEST}px")
+            } else {
+                word.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Sizes no bigger than a page: a font from 1 to 96 (px or pt), line
@@ -1271,6 +1302,26 @@ mod tests {
             s("font-size:11pt;font-family:Aptos, sans-serif;white-space:nowrap"),
             "<span style=\"font-size:11pt;font-family:Aptos, sans-serif;white-space:nowrap\">x</span>"
         );
+    }
+
+    /// Letters are at least as large as in chat messages (TASK-1411).
+    #[test]
+    fn no_letters_are_smaller_than_in_chat() {
+        let s = |v: &str| clean(&format!("<span style=\"{v}\">x</span>"));
+        for (written, kept) in [
+            ("font-size:1px", "font-size:8px"),
+            ("font-size:7.5PX", "font-size:8px"),
+            ("font-size:5pt", "font-size:8px"),
+            ("font-size:1px !important", "font-size:8px !important"),
+            ("font:italic 2px Arial", "font:italic 8px Arial"),
+            ("font-size:8px", "font-size:8px"),
+            ("font-size:6pt", "font-size:6pt"),
+            ("font-size:14px", "font-size:14px"),
+            ("font-size:small", "font-size:small"),
+            ("border-width:1px", "border-width:1px"),
+        ] {
+            assert_eq!(s(written), format!("<span style=\"{kept}\">x</span>"));
+        }
     }
 
     #[test]
