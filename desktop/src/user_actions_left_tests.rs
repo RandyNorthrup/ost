@@ -23,6 +23,8 @@ struct Kept {
     /// The answers to the next reads and writes, in place of doing them.
     no_read: VecDeque<Reply>,
     no_write: VecDeque<Reply>,
+    /// What somebody else does to a message right after each next read of it.
+    after_reads: VecDeque<fn(&mut serde_json::Value)>,
     /// The next write is done, and answered with a 500.
     lost: bool,
     /// Done as the next write comes in, before its answer.
@@ -77,11 +79,7 @@ impl Service {
 
     /// Message `id` edited elsewhere.
     fn edited_elsewhere(&self, id: &str) {
-        self.change(|k| {
-            let m = k.messages.get_mut(id).unwrap();
-            m["content"] = "<p>newer words</p>".into();
-            m["properties"]["edittime"] = 9_000.into();
-        });
+        self.change(|k| newer(k.messages.get_mut(id).unwrap()));
     }
 
     async fn read(&self, id: &str) -> MessageView {
@@ -121,10 +119,15 @@ fn answer(kept: &Mutex<Kept>, me: &str, r: &Request) -> Reply {
         if let Some(no) = k.no_read.pop_front() {
             return no;
         }
-        return match k.messages.get(&id) {
-            Some(m) => Reply::json(200, m.clone()),
-            None => Reply::status(404),
+        let after = k.after_reads.pop_front();
+        let Some(m) = k.messages.get_mut(&id) else {
+            return Reply::status(404);
         };
+        let now = Reply::json(200, m.clone());
+        if let Some(change) = after {
+            change(m);
+        }
+        return now;
     }
     let name = r.query("name").unwrap_or_default();
     let what = match (r.method.as_str(), name.as_str()) {
@@ -180,6 +183,12 @@ fn answer(kept: &Mutex<Kept>, me: &str, r: &Request) -> Reply {
         }
     }
     Reply::status(if lost { 500 } else { 200 })
+}
+
+/// Somebody else's edit of `m`.
+fn newer(m: &mut serde_json::Value) {
+    m["content"] = "<p>newer words</p>".into();
+    m["properties"]["edittime"] = 9_000.into();
 }
 
 /// The entry of `kind` on `id`, pressed while the message reads `before`.
@@ -535,6 +544,74 @@ fn what_changed_elsewhere_is_never_overwritten() {
             end(begin(pressed_on(Kind::Delete, id, &before)));
             assert_eq!(failed_json(), "{}");
             crate::edit_drafts::drop_draft(CHAT, id);
+        }
+        done_with(&path);
+    });
+}
+
+// Edited or deleted elsewhere between the read an edit is judged by and the
+// one its request is built from: judged anew, so nothing is written and ours
+// is dropped, by each of the three edit calls. One that reads differently
+// each time waits, and that is no try.
+#[test]
+fn a_change_between_an_edits_two_reads_is_never_overwritten() {
+    with_drafts(async {
+        open_gate().await;
+        let path = temp_path();
+        let html = "<p>the new words</p>";
+        let deleted: fn(&mut serde_json::Value) =
+            |m| m["properties"]["deletetime"] = "1797000009000".into();
+        let older: fn(&mut serde_json::Value) = |m| m["properties"]["edittime"] = 1_000.into();
+        let mut ids = (12_200_i64..).map(|n| format!("17970000{n}"));
+        for (way, name) in [
+            (Way::Plain("the new words"), "plain"),
+            (Way::Rich, "rich"),
+            (Way::With, "with"),
+        ] {
+            for (how, then) in [
+                ("edited", vec![newer as fn(&mut serde_json::Value)]),
+                ("deleted", vec![deleted]),
+                ("to and fro", vec![newer, older, newer, older]),
+            ] {
+                let id = &ids.next().unwrap();
+                let service = Service::start(&[id]);
+                let before = service.read(id).await;
+                let e = Edit {
+                    way,
+                    back: crate::edit_drafts::EditBack {
+                        html: html.into(),
+                        ..Default::default()
+                    },
+                    content: html,
+                    quote: None,
+                    mentions: Some(&[]),
+                    extras: &EditExtras::default(),
+                };
+                let w = kept(Kind::Edit).on_message(id);
+                quit_with(&path, vec![w.edit(&e, Some(&before), &me().unwrap())]);
+                service.change(|k| k.after_reads = then.into());
+                let (said, more) = round().await;
+                let wrote = service.writes();
+                assert!(wrote.is_empty(), "{name} {how}: {wrote:?}");
+                if how == "to and fro" {
+                    assert!(more && said.is_empty(), "{name} {how}: {said:?}");
+                    assert_eq!(on_disk(&path)[0].tries, 0, "{name} {how}");
+                    // (It would go before the next one's.)
+                    forget();
+                    continue;
+                }
+                assert_eq!(said.len(), 1, "{name} {how}: {said:?}");
+                assert!(
+                    said[0].starts_with("These changes weren't saved: "),
+                    "{name} {how}: {said:?}"
+                );
+                assert!(!more && !path.exists(), "{name} {how}");
+                let row = serde_json::json!({ id.as_str(): "edit" });
+                assert_eq!(failed_json(), row.to_string(), "{name} {how}");
+                let draft = crate::edit_drafts::draft(CHAT, id).map(|b| b.html);
+                assert_eq!(draft.as_deref(), Some(html), "{name} {how}");
+                crate::edit_drafts::drop_draft(CHAT, id);
+            }
         }
         done_with(&path);
     });
