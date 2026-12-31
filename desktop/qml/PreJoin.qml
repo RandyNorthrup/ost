@@ -86,8 +86,9 @@ Window {
         prejoinPeople = { present: 0, organizers: 0, lobby: 0, people: [] }
         micOn = win.settings.setting("prejoinMicState") !== "false"
         // (Not while it's covered by the companion choice: no camera
-        // running behind it.)
-        cameraOn = !companion && win.settings.setting("prejoinVideoState") === "true"
+        // running behind it; nor behind a locked screen, where a headset's
+        // button can bring you here.)
+        cameraOn = !companion && !win.calls.cameraOffByLock() && win.settings.setting("prejoinVideoState") === "true"
     }
     /// Join now was pressed (Teams' Connecting state, preset aN): the
     /// title reads "Connecting" with its animated dots, everything but

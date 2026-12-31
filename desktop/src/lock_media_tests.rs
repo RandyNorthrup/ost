@@ -366,12 +366,51 @@ fn a_question_or_a_join_from_before_a_lock_turns_nothing_on() {
         body(main, "    function mediaOffByLock() {", "\n    }\n"),
         &[
             "window.cameraOnJoin = false",
-            "if (!p || !(p.lobby || p.connecting)) return",
-            "window.muteOnJoin = true",
+            "if (!p) return",
             "p.cameraOn = false",
+            "if (!(p.lobby || p.connecting)) return",
+            "window.muteOnJoin = true",
             "p.micOn = false",
         ],
     );
+}
+
+/// A camera preview (the pre-join's, Settings', the video flyout's) ends at
+/// the lock too, and none starts by itself behind it: only with the setting
+/// on, and until the screen is unlocked.
+#[test]
+fn a_camera_preview_ends_at_a_lock_and_none_starts_behind_it() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let setting = LOCK_MEDIA_OFF.swap(false, SeqCst);
+    assert!(!lock_keeps_camera_off());
+    machine_lock_changed(true);
+    assert!(!lock_keeps_camera_off(), "the setting is off");
+    LOCK_MEDIA_OFF.store(true, SeqCst);
+    assert!(lock_keeps_camera_off(), "locked");
+    machine_lock_changed(false);
+    assert!(!lock_keeps_camera_off(), "unlocked");
+    LOCK_MEDIA_OFF.store(setting, SeqCst);
+
+    in_order(
+        click("    pub(super) fn lock_media_off("),
+        &[
+            "LOCKS.lock();",
+            "self.as_mut().set_camera_preview(false);",
+            "media_off_by_lock();",
+        ],
+    );
+    // What starts one by itself asks first; what shows one hears of its end.
+    let prejoin = include_str!("../qml/PreJoin.qml");
+    let opens = body(prejoin, "    function applyCachedState() {", "\n    }\n");
+    assert!(opens.contains("cameraOn = !companion && !win.calls.cameraOffByLock() && "));
+    let settings = include_str!("../qml/SettingsView.qml");
+    assert!(settings.contains("!be.cameraPreviewRunning() && !be.cameraOffByLock())\n"));
+    for shows in [
+        include_str!("../qml/VideoFlyout.qml"),
+        include_str!("../qml/VideoEffectsPane.qml"),
+    ] {
+        assert!(shows.contains("function onMediaOffByLock() { root.previewing = false }"));
+    }
 }
 
 /// What a re-offer's answer shows is queued with the slot still held, so

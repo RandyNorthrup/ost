@@ -477,6 +477,10 @@ pub mod qobject {
         /// Ring (or stop ringing) for an incoming call.
         #[qinvokable]
         fn set_ringer(self: Pin<&mut CallBackend>, on: bool);
+        /// The screen is locked and "Turn off my camera and mic when my
+        /// screen locks" is on: no preview starts by itself.
+        #[qinvokable]
+        fn camera_off_by_lock(self: &CallBackend) -> bool;
         /// Pre-join: show your camera as the "self" preview, or stop.
         /// False when the camera can't be opened.
         #[qinvokable]
@@ -2949,6 +2953,10 @@ impl qobject::CallBackend {
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
             .is_some_and(|p| p.running())
+    }
+
+    pub fn camera_off_by_lock(&self) -> bool {
+        lock_keeps_camera_off()
     }
 
     pub fn set_camera_preview(self: Pin<&mut Self>, on: bool) -> bool {
@@ -8273,6 +8281,7 @@ impl qobject::CallBackend {
     /// as always.
     pub(super) fn lock_media_off(mut self: Pin<&mut Self>) {
         LOCKS.lock();
+        self.as_mut().set_camera_preview(false);
         self.as_mut().media_off_by_lock();
         if lock_media::has_our_media(&self.call_state().to_string()) {
             tracing::info!("screen locked in a call: camera, mic and sharing off");

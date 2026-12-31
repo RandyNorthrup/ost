@@ -10788,10 +10788,21 @@ static LOCK_MEDIA_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 /// reports an answered call accepted as it connects).
 static HFP_INCOMING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// The screen is locked, by what logind said last.
+static SCREEN_LOCKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Behind the locked screen, with the setting on: no camera starts by
+/// itself.
+fn lock_keeps_camera_off() -> bool {
+    SCREEN_LOCKED.load(Ordering::SeqCst) && LOCK_MEDIA_OFF.load(Ordering::SeqCst)
+}
+
 /// The screen locked or unlocked. With the setting on, locking during a
 /// call turns off your camera, mic and screen sharing, as Teams does, also
-/// what was asked for before and is still starting.
+/// what was asked for before and is still starting; and it ends a camera
+/// preview.
 pub fn machine_lock_changed(locked: bool) {
+    SCREEN_LOCKED.store(locked, std::sync::atomic::Ordering::SeqCst);
     if !locked || !LOCK_MEDIA_OFF.load(std::sync::atomic::Ordering::SeqCst) {
         return;
     }

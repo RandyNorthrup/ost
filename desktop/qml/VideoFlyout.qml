@@ -66,6 +66,7 @@ Popup {
         if (tab === "avatars") enterAvatars()
     }
     onClosed: if (previewing) { previewing = false; callBackend.setCameraPreview(false) }
+    Connections { target: callBackend; function onMediaOffByLock() { root.previewing = false } }
     readonly property bool avatarsShown: opened && tab === "avatars" && avatarsOffered
     onAvatarsShownChanged: videoEffects.avatarViews += avatarsShown ? 1 : -1
     // Teams: the Avatars tab with your video off makes the avatar the
@@ -75,9 +76,10 @@ Popup {
     function videoGoesOn() { return cameraOn || callBackend.cameraStarting() }
     function enterAvatars() {
         if (videoGoesOn() || videoEffects.avatarCamera) return
-        if (previewing) callBackend.setCameraPreview(false)
+        const be = callBackend
+        if (previewing) be.setCameraPreview(false)
         videoEffects.setAvatarCamera(true)
-        previewing = callBackend.setCameraPreview(true)
+        previewing = be.setCameraPreview(true)
     }
     function enterEffects() {
         if (videoGoesOn() || !videoEffects.avatarCamera) return

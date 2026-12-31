@@ -80,13 +80,15 @@ Rectangle {
     }
     function setPreview(on) {
         if (on === previewing) return
-        previewing = on && callBackend.setCameraPreview(true)
-        if (!on) callBackend.setCameraPreview(false)
+        const be = callBackend
+        previewing = on && be.setCameraPreview(true)
+        if (!on) be.setCameraPreview(false)
     }
     onVisibleChanged: {
         if (visible) { reload(); flick.contentY = 0 }
         else { setPreview(false); showAll = false; notice = "" }
     }
+    Connections { target: callBackend; function onMediaOffByLock() { root.previewing = false } }
     // Turning the camera on ends the private preview (the call's video
     // shows the effects now).
     onCameraOnChanged: if (cameraOn) setPreview(false)

@@ -1790,9 +1790,11 @@ Window {
     function mediaOffByLock() {
         window.cameraOnJoin = false
         const p = window.preJoin
-        if (!p || !(p.lobby || p.connecting)) return
-        window.muteOnJoin = true
+        if (!p) return
+        // (Its preview is off in any case, and stays off after the unlock.)
         p.cameraOn = false
+        if (!(p.lobby || p.connecting)) return
+        window.muteOnJoin = true
         p.micOn = false
     }
     Connections {

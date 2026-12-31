@@ -3793,7 +3793,9 @@ Rectangle {
                             videoCard.previewing = false
                             callBackend.setCameraPreview(false)
                         }
-                        if (!videoCard.previewing && (d.opens || "") !== "" && !callBackend.cameraPreviewRunning())
+                        // (Not behind the locked screen, which ended it.)
+                        const be = callBackend
+                        if (!videoCard.previewing && (d.opens || "") !== "" && !be.cameraPreviewRunning() && !be.cameraOffByLock())
                             videoCard.previewing = callBackend.setCameraPreview(true)
                     }
                 }
