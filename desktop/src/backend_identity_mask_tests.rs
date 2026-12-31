@@ -3585,6 +3585,10 @@ const NAME_FIELDS: &[(&str, Name)] = &[
         "CalendarName",
         NotPeople("a team, channel, chat, calendar, tag or folder's name"),
     ),
+    (
+        "calleeName",
+        NotPeople("your call assistant's greeting and instructions, in your own settings"),
+    ),
     ("categoryName", NotPeople("a category")),
     (
         "channel_name",

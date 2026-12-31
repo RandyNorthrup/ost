@@ -3,10 +3,11 @@ id: TASK-1383
 title: >-
   Calling settings: a change sends the whole object as last loaded, so another
   device's change since then is overwritten
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-28T04:12:00Z'
-updated_date: '2026-12-31T10:27:00Z'
+updated_date: '2026-12-31T16:31:00Z'
 labels:
   - settings
   - calls
@@ -40,6 +41,15 @@ set_voice_setting's own comment says that voicemail takes only the changed field
 - [ ] #4 A change made before the settings are loaded never writes defaults over saved ones
 - [ ] #5 What Teams does is noted: whether it reads again before it saves, or builds on its store
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. One module saves the calling settings (desktop/src/backend_settings_calling.rs): read, change, write, one change after the other for each whole.
+2. The page sends only what a choice changes, and offers a setting only once it was read.
+3. A delegate's permission (saved from the read since 0.6.14) the same on main.
+4. Tests per kind against the test server, drills, a cloud run; what Teams does goes into docs/spec/settings.md.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 

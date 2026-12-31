@@ -193,6 +193,8 @@ pub struct SettingsRust {
     /// What settings_json shows: as loaded and saved, and the changes on
     /// their way.
     shown: settings_logic::ShownSettings,
+    /// What was saved of the calling settings a moment ago.
+    calling_saves: std::sync::Arc<settings_calling::Saves>,
     settings_error: QString,
     rsvp_flags_json: QString,
     url_previews_blocked: bool,
@@ -720,6 +722,8 @@ impl qobject::SettingsBackend {
         }
         // Shown at once; taken back if the save fails.
         let before = self.rust().settings_json.to_string();
+        let saves = &self.rust().calling_saves;
+        let calling = settings_calling::Change::new(saves, &kind, &name, &value, &before);
         let change = (self.as_mut().rust_mut().shown).change(&kind, &name, &value);
         self.as_mut().show_settings();
         self.as_mut().set_settings_error(QString::default());
@@ -739,6 +743,9 @@ impl qobject::SettingsBackend {
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
+                if let Some(calling) = calling {
+                    return anyhow::Ok(Some(calling.save(&client).await?));
+                }
                 if kind == "personal" {
                     use api::personal_settings as ps;
                     let address = value["address"].as_str().unwrap_or_default();
@@ -777,51 +784,6 @@ impl qobject::SettingsBackend {
                 } else if kind == "mt" && name == "oof" {
                     api::preferences::set_automatic_replies(&client, &value).await?;
                     anyhow::Ok(None)
-                } else if kind == "mt" && name == "redirection" {
-                    let b = api::preferences::call_redirection_body(
-                        value["forwardAll"].as_bool().unwrap_or(false),
-                        value["unansweredToVoicemail"].as_bool().unwrap_or(true),
-                        value["delay"].as_u64().unwrap_or(20) as u32,
-                    );
-                    api::preferences::set_voice_setting(&client, "redirection", &b).await?;
-                    anyhow::Ok(None)
-                } else if kind == "mt" && name == "ringtone" {
-                    let current: serde_json::Value =
-                        serde_json::from_str(&before).unwrap_or_default();
-                    let (kind, rname) = ringtone_choice(&value);
-                    let body = api::preferences::ringtone_body_for(
-                        &current["mt"]["voice"]["ringtoneSettings"],
-                        &kind,
-                        &rname,
-                    );
-                    api::preferences::set_voice_setting(&client, "ringtone", &body).await?;
-                    anyhow::Ok(None)
-                } else if kind == "mt" && name == "forwarding" {
-                    let current: serde_json::Value =
-                        serde_json::from_str(&before).unwrap_or_default();
-                    let vm = current["mt"]["callingPolicy"]["allowVoicemail"].as_str()
-                        != Some("AlwaysDisabled");
-                    let body = forwarding_change(
-                        &current["mt"]["voice"]["callRedirectionSettings"],
-                        &value,
-                        vm,
-                    );
-                    api::preferences::set_voice_setting(&client, "redirection", &body).await?;
-                    anyhow::Ok(None)
-                } else if kind == "mt" && name == "callGroup" {
-                    let current: serde_json::Value =
-                        serde_json::from_str(&before).unwrap_or_default();
-                    match call_group_change(
-                        &current["mt"]["voice"]["callRedirectionSettings"],
-                        &value,
-                    ) {
-                        Some(body) => {
-                            api::preferences::set_voice_setting(&client, "redirection", &body)
-                                .await?
-                        }
-                        None => anyhow::bail!("call group full"),
-                    }
-                    anyhow::Ok(None)
                 } else if kind == "mt" && name == "delegate" {
                     use api::call_delegation as cd;
                     let mri = value["mri"].as_str().unwrap_or_default().to_string();
@@ -841,88 +803,6 @@ impl qobject::SettingsBackend {
                         }
                         _ => {}
                     }
-                    anyhow::Ok(None)
-                } else if kind == "mt" && name == "attendant" {
-                    // Teams PUTs the whole settings; the first turn-on
-                    // where Bookings is allowed also makes the follow-up
-                    // booking page and saves its ids.
-                    use api::call_delegation as cd;
-                    let current: serde_json::Value =
-                        serde_json::from_str(&before).unwrap_or_default();
-                    let base = current["mt"]["attendant"].clone();
-                    let mut next = api::preferences::merged(
-                        if base.is_object() {
-                            base.clone()
-                        } else {
-                            json!({})
-                        },
-                        &value,
-                    );
-                    let first_on =
-                        cd::wants_bookings(
-                            &current["mt"]["attendantPolicy"],
-                            &base,
-                            value["isEnabled"].as_bool() == Some(true),
-                        ) && api::ecs::setting("calling", "enableBookingsByDefaultForPA")
-                            .and_then(|v| v.as_bool())
-                            .unwrap_or(true);
-                    if first_on {
-                        next["enableBookingCalendar"] = json!(true);
-                    }
-                    cd::set_attendant(&client, &next).await?;
-                    if first_on {
-                        let email = client.user_principal_name().unwrap_or_default();
-                        match cd::create_bookings_service(&client, &email).await {
-                            Ok((service, code)) => {
-                                next["bookingServiceId"] = json!(service);
-                                next["bookingCode"] = json!(code);
-                                cd::set_attendant(&client, &next).await?;
-                            }
-                            Err(e) => tracing::warn!(
-                                "follow-up booking page not made: {}",
-                                short_error(&e)
-                            ),
-                        }
-                    }
-                    anyhow::Ok(None)
-                } else if kind == "mt" && name == "bookings" {
-                    // Teams' bookingCalendarDetails / updateBookingService
-                    // for the page the intelligent call delegation keeps.
-                    use api::call_delegation as cd;
-                    let current: serde_json::Value =
-                        serde_json::from_str(&before).unwrap_or_default();
-                    let s = &current["mt"]["attendant"];
-                    let (service, code) = (
-                        s["bookingServiceId"]
-                            .as_str()
-                            .unwrap_or_default()
-                            .to_string(),
-                        s["bookingCode"].as_str().unwrap_or_default().to_string(),
-                    );
-                    let email = client.user_principal_name().unwrap_or_default();
-                    if service.is_empty() || code.is_empty() {
-                        anyhow::bail!("no follow-up booking page yet");
-                    }
-                    if value["op"].as_str() == Some("load") {
-                        let details =
-                            cd::bookings_service(&client, &email, &service, &code).await?;
-                        return anyhow::Ok(Some(details));
-                    }
-                    let mut next = current["mt"]["bookings"].clone();
-                    for (k, v) in value.as_object().cloned().unwrap_or_default() {
-                        next[&k] = v;
-                    }
-                    cd::update_bookings_service(&client, &email, &service, &code, &next).await?;
-                    anyhow::Ok(None)
-                } else if kind == "mt" && name == "voicemail" {
-                    let current: serde_json::Value =
-                        serde_json::from_str(&before).unwrap_or_default();
-                    let base = current["mt"]["vm"].clone();
-                    let body = api::preferences::merged(
-                        if base.is_object() { base } else { json!({}) },
-                        &value,
-                    );
-                    api::preferences::set_voice_setting(&client, "voicemail", &body).await?;
                     anyhow::Ok(None)
                 } else if kind == "mt" {
                     api::preferences::set_middle_tier_setting(
@@ -945,8 +825,8 @@ impl qobject::SettingsBackend {
             }
             .await;
             let _ = qt.queue(move |mut this| match result {
-                // `whole`: the user property (or the booking page) as the
-                // service has it now.
+                // `whole`: the user property, or the calling settings, as
+                // the service has them now.
                 Ok(whole) => {
                     this.as_mut().rust_mut().shown.saved(change, whole);
                     this.as_mut().show_settings();

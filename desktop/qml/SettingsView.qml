@@ -149,12 +149,12 @@ Rectangle {
             copilotHistory: !!window.copilotState.deleteHistory && work,
             earlyAccess: !!u.previewAllowed && work,
             attendant: pa.offered && work,
-            callGroup: fwd.ev && fwd.pol.allowCallGroups === true && work,
+            callGroup: calls.known && fwd.ev && fwd.pol.allowCallGroups === true && work,
             delegates: fwd.ev && fwd.pol.allowDelegation === true && work,
             forwardAll: fwd.controls && work,
             alsoRing: fwd.controls && !fwd.immediate && work,
-            unanswered: ((fwd.controls && (!fwd.immediate || fwd.cf.targetType === "MyDelegates")) || (!fwd.ev && !calls.forwardAll)) && work,
-            ringDelay: ((fwd.controls && fwd.unType !== "DoNothing" && (!fwd.immediate || fwd.cf.targetType === "MyDelegates")) || (!fwd.ev && !calls.forwardAll && calls.toVoicemail)) && work,
+            unanswered: ((fwd.controls && (!fwd.immediate || fwd.cf.targetType === "MyDelegates")) || (fwd.plain && !fwd.immediate)) && work,
+            ringDelay: ((fwd.controls && fwd.unType !== "DoNothing" && (!fwd.immediate || fwd.cf.targetType === "MyDelegates")) || (fwd.plain && !fwd.immediate && calls.toVoicemail)) && work,
             moreRingtones: fwd.ev && work,
             // Display ▸ Position on the screen and Size: where OST draws its
             // own banners.
@@ -402,6 +402,12 @@ Rectangle {
         color: root.th.textSecondary
     }
 
+    // In place of calling settings that weren't read (`calls`' unread).
+    component UnreadLine: Text {
+        width: parent ? parent.width - 28 : 0
+        wrapMode: Text.Wrap; textFormat: Text.PlainText
+        font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.textSecondary
+    }
     component RecognitionCard: Rectangle {
         id: rc
         property string icon
@@ -4299,11 +4305,20 @@ Rectangle {
                 id: calls
                 visible: false
                 readonly property var redir: (root.mt.voice || {}).callRedirectionSettings || {}
-                readonly property var pending: root.mt.redirection || null
-                readonly property bool forwardAll: pending ? pending.forwardAll : (redir.callForwardingSettings || {}).isEnabled === true
-                readonly property bool toVoicemail: pending ? pending.unansweredToVoicemail : (redir.unansweredCallSettings || {}).isEnabled !== false
-                readonly property int delay: pending ? pending.delay : ((redir.unansweredCallSettings || {}).delaySeconds || 20)
-                function save(fa, vm, d) { root.setMt("redirection", { forwardAll: fa, unansweredToVoicemail: vm, delay: d }) }
+                readonly property bool toVoicemail: (redir.unansweredCallSettings || {}).isEnabled !== false
+                readonly property int delay: (redir.unansweredCallSettings || {}).delaySeconds || 20
+                // Not read (yet, or the read failed), these settings aren't
+                // offered: what they'd show wouldn't be yours.
+                readonly property bool known: {
+                    const r = (root.mt.voice || {}).callRedirectionSettings
+                    return r !== undefined && (r === null || Object.keys(r).length > 0) && typeof fwd.pol.ev === "boolean"
+                }
+                // (They come from another read than the forwarding: Teams'
+                // voice admin settings.)
+                readonly property bool tonesKnown: (root.mt.voice || {}).ringtoneSettings !== undefined
+                readonly property bool vmKnown: root.mt.vm !== undefined
+                /// Shown in place of what wasn't read.
+                readonly property string unread: root.synced.loaded === true || Backends.settings.settingsError ? qsTr("Something went wrong. Try again later.") : qsTr("Loading…")
                 // Teams' voicemail settings (the voice admin settings'
                 // electedSettings), with each change shown at once.
                 readonly property var vm: Object.assign({ vmUseOof: false, vmUseAutoRepliesForOof: false, vmCallAnswerRule: "", vmAudioLang: "", vmDefaultGreetingPromptOverwrite: "", vmDefaultOofGreetingPromptOverwrite: "", vmTransferTarget: null }, root.mt.vm || {})
@@ -4374,8 +4389,9 @@ Rectangle {
                 id: pa
                 readonly property var pol: root.mt.attendantPolicy || {}
                 readonly property var s: root.mt.attendant || {}
-                readonly property bool offered: pol.personalAttendant === "EnabledUserOverride" || pol.personalAttendant === "Enabled"
-                readonly property bool userChoice: pol.personalAttendant === "EnabledUserOverride"
+                // (Once its settings were read.)
+                readonly property bool offered: root.mt.attendant !== undefined && (pol.personalAttendant === "EnabledUserOverride" || pol.personalAttendant === "Enabled")
+                readonly property bool userChoice: offered && pol.personalAttendant === "EnabledUserOverride"
                 readonly property bool on: pol.personalAttendant === "Enabled" || (userChoice && s.isEnabled === true)
                 // Teams shows the rest once the settings exist and it's on.
                 readonly property bool shown: on && !!root.mt.attendant
@@ -4398,12 +4414,7 @@ Rectangle {
                     if (!v || !String(v).trim()) return ({})
                     try { const o = JSON.parse(decodeURIComponent(escape(Qt.atob(v)))); return o && typeof o === "object" && !Array.isArray(o) ? o : ({}) } catch (e) { return ({}) }
                 }
-                function setCustom(patch) {
-                    const o = Object.assign({}, custom, patch)
-                    const kept = {}
-                    Object.keys(o).forEach(k => { if (o[k] !== null && o[k] !== undefined && o[k] !== "") kept[k] = o[k] })
-                    set({ calleeName: Object.keys(kept).length ? Qt.btoa(unescape(encodeURIComponent(JSON.stringify(kept)))) : "" })
-                }
+                function setCustom(patch) { set({ custom: patch }) }
                 // Teams' languages (ECS personalAttendantSupportedLanguages,
                 // shown by name); "en" and "fr" read as en-US and fr-FR.
                 readonly property var languageNames: ({
@@ -4466,6 +4477,7 @@ Rectangle {
                 visible: root.page === "calls" && !root.subPage
                 icon: "call-forward-20"; title: qsTr("Call handling and forwarding")
                 bottomPad: 21.4
+                UnreadLine { visible: !calls.known; text: calls.unread }
                 // Teams Phone (Enterprise Voice) users get Teams 26304's call
                 // handling (settings-app Fg / Po / also-ring; api::
                 // call_forwarding): Forward all my calls with where to, else
@@ -4497,7 +4509,9 @@ Rectangle {
                     readonly property bool ev: pol.ev === true
                     // With Intelligent call delegation on, Teams shows its
                     // notice in place of the forwarding choices.
-                    readonly property bool controls: ev && !pa.on
+                    readonly property bool controls: ev && calls.known && !pa.on
+                    // The two choices of an account without Teams Phone.
+                    readonly property bool plain: calls.known && !ev
                     readonly property var r: (root.mt.voice || {}).callRedirectionSettings || {}
                     readonly property var cf: r.callForwardingSettings || {}
                     readonly property var un: r.unansweredCallSettings || {}
@@ -4631,32 +4645,32 @@ Rectangle {
                     onPicked: i => fwd.change({ op: "unansweredDelay", seconds: secs[i] })
                 }
                 SettingsParts.SwitchRow {
-                    visible: !fwd.ev
+                    visible: fwd.plain
                     label: qsTr("Forward all calls to voicemail")
-                    on: calls.forwardAll
-                    onToggled: v => calls.save(v, calls.toVoicemail, calls.delay)
+                    on: fwd.immediate
+                    onToggled: v => fwd.change(v ? { op: "forwardAll", targetType: "Voicemail" } : { op: "forwardAllOff" })
                 }
-                SettingsParts.Divider { visible: !fwd.ev && !calls.forwardAll }
-                SettingsParts.SubHeading { visible: !fwd.ev && !calls.forwardAll; text: qsTr("When you can't answer a call"); gapAbove: 15.6 }
-                SettingsParts.Gap { visible: !fwd.ev && !calls.forwardAll; size: 10 }
+                SettingsParts.Divider { visible: fwd.plain && !fwd.immediate }
+                SettingsParts.SubHeading { visible: fwd.plain && !fwd.immediate; text: qsTr("When you can't answer a call"); gapAbove: 15.6 }
+                SettingsParts.Gap { visible: fwd.plain && !fwd.immediate; size: 10 }
                 OutlineDropdown {
-                    visible: !fwd.ev && !calls.forwardAll
+                    visible: fwd.plain && !fwd.immediate
                     width: 293.3; height: 30
                     options: [{ label: qsTr("Do not redirect calls") }, { label: qsTr("Redirect to voicemail") }]
                     current: calls.toVoicemail ? 1 : 0
                     accessibleName: qsTr("When you can't answer a call")
-                    onPicked: i => calls.save(false, i === 1, calls.delay)
+                    onPicked: i => fwd.change({ op: "unanswered", targetType: i === 1 ? "Voicemail" : "DoNothing" })
                 }
-                SettingsParts.SubHeading { visible: !fwd.ev && !calls.forwardAll && calls.toVoicemail; text: qsTr("Ring for this many seconds before redirecting"); gapAbove: 15.7 }
-                SettingsParts.Gap { visible: !fwd.ev && !calls.forwardAll && calls.toVoicemail; size: 10 }
+                SettingsParts.SubHeading { visible: fwd.plain && !fwd.immediate && calls.toVoicemail; text: qsTr("Ring for this many seconds before redirecting"); gapAbove: 15.7 }
+                SettingsParts.Gap { visible: fwd.plain && !fwd.immediate && calls.toVoicemail; size: 10 }
                 OutlineDropdown {
-                    visible: !fwd.ev && !calls.forwardAll && calls.toVoicemail
+                    visible: fwd.plain && !fwd.immediate && calls.toVoicemail
                     width: 293.3; height: 30
                     readonly property var secs: [5, 10, 15, 20, 30, 40, 50, 60]
                     options: secs.map(n => ({ label: n === 20 ? qsTr("20 seconds (default)") : qsTr("%1 seconds").arg(n) }))
                     current: Math.max(0, secs.indexOf(calls.delay))
                     accessibleName: qsTr("Ring for this many seconds before redirecting")
-                    onPicked: i => calls.save(false, true, secs[i])
+                    onPicked: i => fwd.change({ op: "unansweredDelay", seconds: secs[i] })
                 }
                 // Teams' "Choose a ringtone for you" (measured on winpc
                 // 2026-11-15): 31.4 under the row above, the dropdown
@@ -4667,7 +4681,7 @@ Rectangle {
                 // group) and delegated calls (settings-app n1: Regular,
                 // CallGroup, Delegate), each 15.6 under the one before.
                 Repeater {
-                    model: fwd.ev ? [{ kind: "Regular", label: qsTr("Choose a ringtone for you") }, { kind: "CallGroup", label: qsTr("Choose a ringtone for forwarded calls") }, { kind: "Delegate", label: qsTr("Choose a ringtone for delegated calls") }]
+                    model: !calls.tonesKnown ? [] : fwd.ev ? [{ kind: "Regular", label: qsTr("Choose a ringtone for you") }, { kind: "CallGroup", label: qsTr("Choose a ringtone for forwarded calls") }, { kind: "Delegate", label: qsTr("Choose a ringtone for delegated calls") }]
                                   : [{ kind: "Regular", label: qsTr("Choose a ringtone for you") }]
                     Column {
                         id: toneRow
@@ -4741,60 +4755,65 @@ Rectangle {
                     buttonText: qsTr("Record a greeting")
                     onClicked: Backends.call.recordVoicemailGreeting()
                 }
-                SettingsParts.Gap { size: 15.1 }
-                SettingsParts.Divider {}
-                SettingsParts.SubHeading { text: qsTr("Choose a language for your default greeting"); gapAbove: 15.6 }
-                SettingsParts.Gap { size: 10.7 }
-                SearchCombobox {
-                    width: 258.7; height: 30.7
-                    options: calls.greetingLanguages.map(l => ({ key: l[2], label: l[0], sublabel: l[1] }))
-                    current: calls.vm.vmAudioLang || ""
-                    accessibleName: qsTr("Choose a language for your default greeting")
-                    onPicked: code => calls.setVm("vmAudioLang", code)
-                }
-                SettingsParts.Gap { size: 15.6 }
-                SettingsParts.Divider {}
-                SettingsParts.SubHeading { text: qsTr("Choose what happens when the call is redirected to voicemail"); gapAbove: 15.7 }
-                SettingsParts.Gap { size: 10.7 }
-                OutlineDropdown {
-                    width: 293.3; height: 30
-                    options: [{ label: qsTr("Let the caller record a message") }, { label: qsTr("Let the caller record a message or be transferred to someone else") }, { label: qsTr("Play your greeting and end the call") }, { label: qsTr("Play greeting then transfer the call to someone else") }, { label: qsTr("End the call without playing your greeting") }]
-                    current: calls.rules.indexOf(calls.rule)
-                    placeholder: qsTr("Choose what happens when the call is redirected to voicemail")
-                    accessibleName: qsTr("Choose what happens when the call is redirected to voicemail")
-                    onPicked: i => calls.pickRule(calls.rules[i])
-                }
-                // The transfer rules' target (Teams' rg, measured on winpc
-                // 2026-11-19): 15.6 under the dropdown, at the body's right.
-                SettingsParts.Gap { visible: calls.transferRule; size: 15.6 }
-                Item {
-                    visible: calls.transferRule
-                    width: parent.width; height: transferPicker.height
-                    VoicemailTransferPicker {
-                        id: transferPicker
-                        anchors.right: parent.right
-                        targetMri: calls.targetCleared ? "" : calls.targetMri
-                        targetName: { const n = Backends.core.peopleNamesJson ? JSON.parse(Backends.core.peopleNamesJson) : ({}); return n[calls.targetMri] || "" }
-                        targetPresence: { const n = Backends.chat.peoplePresenceJson ? JSON.parse(Backends.chat.peoplePresenceJson) : ({}); return n[calls.targetMri] || "" }
-                        people: { const v = Backends.chat.newChatPeopleJson ? JSON.parse(Backends.chat.newChatPeopleJson) : ({}); return v.items || [] }
-                        peopleQuery: { const v = Backends.chat.newChatPeopleJson ? JSON.parse(Backends.chat.newChatPeopleJson) : ({}); return v.query || "" }
-                        onSearch: q => Backends.chat.newChatPeople(q)
-                        onPicked: (mri, oid, name) => calls.pickTarget(mri, oid)
-                        // Teams' Delete only clears the box (nothing is saved
-                        // until someone else is picked).
-                        onRemoved: calls.targetCleared = true
+                SettingsParts.Gap { visible: !calls.vmKnown; size: 15.1 }
+                UnreadLine { visible: !calls.vmKnown; text: calls.unread }
+                Column {
+                    visible: calls.vmKnown
+                    width: parent.width
+                    SettingsParts.Gap { size: 15.1 }
+                    SettingsParts.Divider {}
+                    SettingsParts.SubHeading { text: qsTr("Choose a language for your default greeting"); gapAbove: 15.6 }
+                    SettingsParts.Gap { size: 10.7 }
+                    SearchCombobox {
+                        width: 258.7; height: 30.7
+                        options: calls.greetingLanguages.map(l => ({ key: l[2], label: l[0], sublabel: l[1] }))
+                        current: calls.vm.vmAudioLang || ""
+                        accessibleName: qsTr("Choose a language for your default greeting")
+                        onPicked: code => calls.setVm("vmAudioLang", code)
+                    }
+                    SettingsParts.Gap { size: 15.6 }
+                    SettingsParts.Divider {}
+                    SettingsParts.SubHeading { text: qsTr("Choose what happens when the call is redirected to voicemail"); gapAbove: 15.7 }
+                    SettingsParts.Gap { size: 10.7 }
+                    OutlineDropdown {
+                        width: 293.3; height: 30
+                        options: [{ label: qsTr("Let the caller record a message") }, { label: qsTr("Let the caller record a message or be transferred to someone else") }, { label: qsTr("Play your greeting and end the call") }, { label: qsTr("Play greeting then transfer the call to someone else") }, { label: qsTr("End the call without playing your greeting") }]
+                        current: calls.rules.indexOf(calls.rule)
+                        placeholder: qsTr("Choose what happens when the call is redirected to voicemail")
+                        accessibleName: qsTr("Choose what happens when the call is redirected to voicemail")
+                        onPicked: i => calls.pickRule(calls.rules[i])
+                    }
+                    // The transfer rules' target (Teams' rg, measured on winpc
+                    // 2026-11-19): 15.6 under the dropdown, at the body's right.
+                    SettingsParts.Gap { visible: calls.transferRule; size: 15.6 }
+                    Item {
+                        visible: calls.transferRule
+                        width: parent.width; height: transferPicker.height
+                        VoicemailTransferPicker {
+                            id: transferPicker
+                            anchors.right: parent.right
+                            targetMri: calls.targetCleared ? "" : calls.targetMri
+                            targetName: { const n = Backends.core.peopleNamesJson ? JSON.parse(Backends.core.peopleNamesJson) : ({}); return n[calls.targetMri] || "" }
+                            targetPresence: { const n = Backends.chat.peoplePresenceJson ? JSON.parse(Backends.chat.peoplePresenceJson) : ({}); return n[calls.targetMri] || "" }
+                            people: { const v = Backends.chat.newChatPeopleJson ? JSON.parse(Backends.chat.newChatPeopleJson) : ({}); return v.items || [] }
+                            peopleQuery: { const v = Backends.chat.newChatPeopleJson ? JSON.parse(Backends.chat.newChatPeopleJson) : ({}); return v.query || "" }
+                            onSearch: q => Backends.chat.newChatPeople(q)
+                            onPicked: (mri, oid, name) => calls.pickTarget(mri, oid)
+                            // Teams' Delete only clears the box (nothing is saved
+                            // until someone else is picked).
+                            onRemoved: calls.targetCleared = true
+                        }
+                    }
+                    SettingsParts.Gap { size: 15.6 }
+                    SettingsParts.Divider {}
+                    SettingsParts.Gap { size: 15.7 }
+                    SettingsParts.ButtonRow {
+                        label: qsTr("Set up text-to-speech customized greeting option")
+                        sublabel: qsTr("If you\u2019ve recorded a greeting, it\u2019ll override this option.")
+                        buttonText: calls.vm.vmDefaultGreetingPromptOverwrite ? qsTr("Edit custom greeting") : qsTr("Write a custom greeting")
+                        onClicked: { greetingDialog.oof = false; greetingDialog.show(calls.vm.vmDefaultGreetingPromptOverwrite || "") }
                     }
                 }
-                SettingsParts.Gap { size: 15.6 }
-                SettingsParts.Divider {}
-                SettingsParts.Gap { size: 15.7 }
-                SettingsParts.ButtonRow {
-                    label: qsTr("Set up text-to-speech customized greeting option")
-                    sublabel: qsTr("If you\u2019ve recorded a greeting, it\u2019ll override this option.")
-                    buttonText: calls.vm.vmDefaultGreetingPromptOverwrite ? qsTr("Edit custom greeting") : qsTr("Write a custom greeting")
-                    onClicked: { greetingDialog.oof = false; greetingDialog.show(calls.vm.vmDefaultGreetingPromptOverwrite || "") }
-                }
-                
             }
             Text {
                 visible: root.page === "calls" && !root.subPage
@@ -4807,16 +4826,20 @@ Rectangle {
             SettingsParts.Card {
                 visible: root.page === "calls" && !root.subPage
                 icon: "voicemail-20"; title: qsTr("Out-of-office voicemail")
-                SettingsParts.SubHeading { text: qsTr("When should your greeting play") }
-                SettingsParts.Gap { size: 15 }
-                SettingsParts.CheckRow { label: qsTr("All the time"); checked: calls.vm.vmUseOof === true; onToggled: v => calls.setVm("vmUseOof", v) }
-                SettingsParts.CheckRow { label: qsTr("When Outlook automatic replies are on"); checked: calls.vm.vmUseAutoRepliesForOof === true; onToggled: v => calls.setVm("vmUseAutoRepliesForOof", v) }
-                SettingsParts.ButtonRow {
-                    label: qsTr("Your custom greeting")
-                    buttonText: calls.vm.vmDefaultOofGreetingPromptOverwrite ? qsTr("Edit custom greeting") : qsTr("Write a custom greeting")
-                    onClicked: { greetingDialog.oof = true; greetingDialog.show(calls.vm.vmDefaultOofGreetingPromptOverwrite || "") }
+                UnreadLine { visible: !calls.vmKnown; text: calls.unread }
+                Column {
+                    visible: calls.vmKnown
+                    width: parent.width
+                    SettingsParts.SubHeading { text: qsTr("When should your greeting play") }
+                    SettingsParts.Gap { size: 15 }
+                    SettingsParts.CheckRow { label: qsTr("All the time"); checked: calls.vm.vmUseOof === true; onToggled: v => calls.setVm("vmUseOof", v) }
+                    SettingsParts.CheckRow { label: qsTr("When Outlook automatic replies are on"); checked: calls.vm.vmUseAutoRepliesForOof === true; onToggled: v => calls.setVm("vmUseAutoRepliesForOof", v) }
+                    SettingsParts.ButtonRow {
+                        label: qsTr("Your custom greeting")
+                        buttonText: calls.vm.vmDefaultOofGreetingPromptOverwrite ? qsTr("Edit custom greeting") : qsTr("Write a custom greeting")
+                        onClicked: { greetingDialog.oof = true; greetingDialog.show(calls.vm.vmDefaultOofGreetingPromptOverwrite || "") }
+                    }
                 }
-                
             }
             // Teams 26304's Call group and Delegates cards (Teams Phone
             // users where the calling policy allows them; measured on
@@ -4824,7 +4847,7 @@ Rectangle {
             // Manage with the members' pictures (the call group's under
             // "Ring everyone at once:" / "Ring in the order below:").
             Text {
-                visible: root.page === "calls" && !root.subPage && fwd.ev && fwd.pol.allowCallGroups === true
+                visible: root.page === "calls" && !root.subPage && calls.known && fwd.ev && fwd.pol.allowCallGroups === true
                 text: qsTr("Call group")
                 font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; lineHeight: 22; lineHeightMode: Text.FixedHeight
                 color: root.th.text
@@ -4833,7 +4856,7 @@ Rectangle {
             }
             SettingsParts.Card {
                 id: cgCard
-                visible: root.page === "calls" && !root.subPage && fwd.ev && fwd.pol.allowCallGroups === true
+                visible: root.page === "calls" && !root.subPage && calls.known && fwd.ev && fwd.pol.allowCallGroups === true
                 readonly property var members: (fwd.r.callGroupDetails || {}).targets || []
                 icon: "people-team-20"; title: qsTr("Call group")
                 subtitle: qsTr("Call group members can receive calls on your behalf.")
@@ -4877,7 +4900,7 @@ Rectangle {
             // order, members are dragged into place.
             SettingsParts.Card {
                 id: cgPage
-                visible: root.page === "calls" && root.subPage === "callGroup"
+                visible: root.page === "calls" && root.subPage === "callGroup" && calls.known
                 readonly property var members: (fwd.r.callGroupDetails || {}).targets || []
                 readonly property bool inOrder: ((fwd.r.callGroupDetails || {}).callOrder || "").toLowerCase() === "inorder"
                 readonly property bool orderLocked: members.length < 2 || members.length > 5
@@ -5515,6 +5538,7 @@ Rectangle {
                 subtitle: qsTr("Allow anyone to check your availability and book appointments on your calendar. Follow-ups can be joined through OST.")
                 readonly property var b: root.mt.bookings || ({})
                 readonly property bool on: pa.s.enableBookingCalendar === true
+                readonly property bool known: root.mt.bookings !== undefined
                 readonly property var durations: [["PT15M", qsTr("15 mins")], ["PT30M", qsTr("30 mins")], ["PT45M", qsTr("45 mins")], ["PT1H", qsTr("1 hr", "calling:k1k7srxwz")]]
                 readonly property var leads: [["PT1H", qsTr("1 hr", "calling:k7msymmhf")], ["PT8H", qsTr("8 hrs")], ["PT12H", qsTr("12 hrs")], ["PT24H", qsTr("1 day")], ["PT48H", qsTr("2 days")]]
                 readonly property var advances: [["P7D", qsTr("7 days")], ["P14D", qsTr("14 days")], ["P30D", qsTr("30 days")], ["P60D", qsTr("60 days")], ["P90D", qsTr("90 days")]]
@@ -5530,7 +5554,9 @@ Rectangle {
                     return days.map(d => { var e = bh.find(x => x && x.day === d); var s = (e && e.timeSlots || []).map(t => ({ start: t.start || 0, end: t.end || 0 })); return { day: d, enabled: s.length > 0, timeSlots: s } })
                 }
                 readonly property bool custom: b.hasCustomServiceWindows === true || (((b.bookingServiceWindows || [])[0] || {}).bookableHours || []).length > 0
-                function saveHours(list) { save({ hasCustomServiceWindows: true, bookingServiceWindows: [{ bookableHours: list.map(d => ({ day: d.day, timeSlots: d.enabled ? d.timeSlots : [] })) }] }) }
+                // The week as shown is for a page with no hours of its own
+                // yet; else only `day`'s are changed.
+                function saveHours(list, day) { save({ hasCustomServiceWindows: true, hours: list.map(d => ({ day: d.day, timeSlots: d.enabled ? d.timeSlots : [] })), day: day }) }
                 function clockText(m) { if (m === 1440) return "12:00 AM"; const h = Math.floor(m / 60), mm = String(m % 60).padStart(2, "0"); return (h === 0 ? 12 : h > 12 ? h - 12 : h) + ":" + mm + " " + (h < 12 ? "AM" : "PM") }
                 SettingsParts.SwitchRow {
                     label: qsTr("Enable scheduling follow-ups")
@@ -5538,8 +5564,9 @@ Rectangle {
                     on: fuCard.on
                     onToggled: v => pa.set({ enableBookingCalendar: v })
                 }
+                UnreadLine { visible: fuCard.on && !fuCard.known; text: Backends.settings.settingsError ? qsTr("Something went wrong. Try again later.") : qsTr("Loading…") }
                 Repeater {
-                    model: fuCard.on ? [
+                    model: fuCard.on && fuCard.known ? [
                         { label: qsTr("How long should follow-up events be"), list: fuCard.durations, cur: fuCard.pick(fuCard.durations, fuCard.b.defaultDuration, 1), key: "defaultDuration" },
                         { label: qsTr("How soon can follow-ups be scheduled"), list: fuCard.leads, cur: fuCard.pick(fuCard.leads, fuCard.b.minimumLeadTime, 0), key: "minimumLeadTime" },
                         { label: qsTr("How far in advance can follow-ups be scheduled"), list: fuCard.advances, cur: fuCard.pick(fuCard.advances, fuCard.b.maximumAdvanceTime, 3), key: "maximumAdvanceTime" }
@@ -5563,7 +5590,7 @@ Rectangle {
                     }
                 }
                 Column {
-                    visible: fuCard.on
+                    visible: fuCard.on && fuCard.known
                     width: parent.width
                     SettingsParts.Divider {}
                     SettingsParts.Gap { size: 25.3 }
@@ -5605,7 +5632,7 @@ Rectangle {
                                         stateLabel: false
                                         on: dayCol.modelData.enabled
                                         accessibleName: qsTr("%1 availability").arg(dayCol.modelData.day)
-                                        onToggled: v => { const l = JSON.parse(JSON.stringify(fuCard.hours)); l[dayCol.index].enabled = v; if (v && !l[dayCol.index].timeSlots.length) l[dayCol.index].timeSlots = [{ start: 540, end: 1020 }]; fuCard.saveHours(l) }
+                                        onToggled: v => { const l = JSON.parse(JSON.stringify(fuCard.hours)); l[dayCol.index].enabled = v; if (v && !l[dayCol.index].timeSlots.length) l[dayCol.index].timeSlots = [{ start: 540, end: 1020 }]; fuCard.saveHours(l, dayCol.modelData.day) }
                                     }
                                 }
                             }
@@ -5621,7 +5648,7 @@ Rectangle {
                                     function change(start, end) {
                                         const l = JSON.parse(JSON.stringify(fuCard.hours))
                                         l[dayCol.index].timeSlots[slotRow.index] = { start: start, end: end > start ? end : start + 15 }
-                                        fuCard.saveHours(l)
+                                        fuCard.saveHours(l, dayCol.modelData.day)
                                     }
                                     OutlineDropdown {
                                         width: 120; height: 32; filled: true
@@ -5658,7 +5685,7 @@ Rectangle {
                                             const l = JSON.parse(JSON.stringify(fuCard.hours))
                                             if (adds) l[dayCol.index].timeSlots.push({ start: 540, end: 1020 })
                                             else l[dayCol.index].timeSlots.splice(slotRow.index, 1)
-                                            fuCard.saveHours(l)
+                                            fuCard.saveHours(l, dayCol.modelData.day)
                                         }
                                     }
                                 }
