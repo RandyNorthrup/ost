@@ -82,3 +82,40 @@ commit	8acfc8752	replaced	41f5c9369e (TASK-1220): the same; main's sender keeps 
 commit	558c797f3	replaced	671f410d93 (TASK-1086): the same, over main's data_channel_logic.rs; its QML test is tst_transcript_pane_open.qml
 commit	ca1dcbee0	replaced	52de6f371c (TASK-1086): the same check; comment and test certificate differ
 commit	9aef0f7d5	replaced	f4a968cd9a (TASK-1153): the same; main has sealed drafts, so it asks drafts_sealed()
+commit	a8b0378f3	replaced	8a61a72c9e (TASK-1321): the same, over main's consent_elsewhere and breakout_logic.rs
+commit	bf40b94ad	replaced	8a61a72c9e (TASK-1321): the same; main places calls in outgoing.rs's Placed
+commit	c204d0188	replaced	b070f2f15e (TASK-1324): the same
+commit	7714a9873	replaced	68924e3961 (TASK-1256): the same
+commit	2b241ddd5	replaced	27452eef0b (TASK-1276): the same
+commit	f5e680f58	replaced	d933e241d5 (TASK-1255): the same
+commit	eba100e22	replaced	e079221a9a (TASK-1272): every list's mark is kept by what names the row; 2cb1451510 (TASK-0857) for the people list
+commit	9ba463fe3	replaced	9d6463214c and 1aa465e82d (TASK-1309): the same
+commit	d8de19a5c	replaced	1517c38cfd (TASK-1327): the same; main has sealed drafts, so it asks drafts_sealed()
+commit	94161ab58	replaced	e92a4f64ed: the same, over main's Backends
+commit	ff57a0b7a	replaced	e7378a9e98 (TASK-1344, #1275): the same, typed over Backends
+commit	e31a9659b	replaced	c4e85c1d33 (TASK-1344, #1275): the same
+commit	7b3793b37	replaced	in this merge, as TASK-1358 has it for main (a meeting's dialogs and answers stay with that meeting)
+commit	bc5ad9b55	replaced	c9c50f2dd3 and 5c997c75f8 (TASK-1347): the same, over main's form with hosted edits
+commit	932831fed	replaced	2a91852e60 (#1139), its commit of the same name: the kept changes are taken where a call is stored
+commit	ef465fc5a	replaced	e264055ea0 (TASK-1367): the same, over main's call_teardown.rs
+commit	a4ff14084	replaced	88397b1259 (TASK-0883): the same shared read, and changes made in a fresh one
+commit	8b7a71790	replaced	aa09e81a9a (#1139): the same three ways back
+commit	fd9816601	replaced	in this merge, over main's take_replaced, carry_over and ring_replacement (TASK-1361)
+commit	e50ef1b9f	replaced	in this merge, over main's typed dialogs (Backends.chat)
+commit	549c56cf9	replaced	c130c729b2: the same, over Backends
+commit	d97d3ac0d	replaced	in this merge, as TASK-1367 has it for main (camera_switch_logic.rs)
+commit	d49905eda	replaced	main's EventsView never had the two addresses in a constant, so its picture check reads them
+commit	206ff8c6a	replaced	in this merge, over main's mute_to (TASK-1157)
+commit	7344a8b21	replaced	0fcfceb7e4 (TASK-1220): the same; its checks are in offer_capture_logic.rs since ea468bb4f3 (TASK-0943.09)
+commit	3dc12827c	replaced	in this merge, over main's ShownSettings (backend_settings_logic.rs)
+commit	4506762fe	replaced	in this merge, over main's Placed (outgoing.rs), in the three ways a join is stored
+commit	361fa5ff4c	replaced	e958692509 (TASK-1430): the same, and it also collects the earlier run's ended processes; its tests are in restart_fds_tests.rs
+test	a_call_that_lost_a_kept_change_asks	a7e6f08be9	main keeps every change of a call, so none is lost: a_kept_consent_change_isnt_pushed_out_nor_taken_by_another_call
+test	every_reader_of_the_drafts_list_asks_whose_it_is	1517c38cfd	the_scheduled_messages_reader_asks_whose_list_it_is and a_drafts_list_is_used_only_for_the_account_it_was_read_for
+test	a_switch_after_a_stop_for_consent_starts_nothing	e264055ea0	a_switch_the_consent_gate_blocks_stops_the_camera_and_starts_nothing
+test	back_from_a_room_the_meeting_takes_its_kept_consent_before_its_resumed	aa09e81a9a	a_main_meeting_back_in_the_slot_has_taken_its_kept_consent: all three ways back
+test	let_in_from_its_lobby_the_meeting_takes_its_kept_consent_first	aa09e81a9a	the same one
+test	the_room_ended_the_meeting_in_its_lobby_takes_its_kept_consent_first	aa09e81a9a	the same one
+test	a_failure_is_shared_by_its_waiters_and_not_kept	c5f0a8ffc8	readers_that_waited_share_a_refusal and a_refusal_other_than_not_found_isnt_kept
+test	a_merged_write_starts_from_a_fresh_read_not_the_kept_answer	c5f0a8ffc8	a_move_is_made_in_a_fresh_read_not_the_kept_one and a_setting_changed_here_leaves_another_devices_as_they_are
+test	the_kept_answer_is_the_accounts_and_goes_with_signing_out	c1ccaf8e2d	a_sign_out_forgets_them_and_a_later_read_of_its_keeps_nothing

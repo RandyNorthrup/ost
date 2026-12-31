@@ -31,6 +31,11 @@ fn replacement(id: &str, who: &str, name: &str) -> IncomingCall {
         .expect("a replacement invitation")
 }
 
+/// Whether there was a call to replace.
+fn replaces_a_call(replaced: &Dropped) -> bool {
+    replaced.active.is_some() || replaced.outgoing.is_some()
+}
+
 /// on_call_event's replacement, without its effects: what it leaves and
 /// what the window shows.
 fn replace(slot: &mut CallSlot, call: IncomingCall) -> (Dropped, Ringing) {
@@ -154,8 +159,9 @@ fn a_replacement_for_a_call_that_ended_meanwhile_still_rings() {
     assert_eq!(ringing_id(&slot).as_deref(), Some("r-1"));
 }
 
-/// The event names no call it replaces: whichever is shown is the one,
-/// also when the replacement comes from someone else. A held call isn't.
+/// Once the event is the shown call's (call_replacement_logic.rs), that call
+/// is the one, also when the replacement comes from someone else. A held
+/// call isn't.
 #[test]
 fn a_replacement_replaces_the_call_shown_and_no_held_one() {
     let _server = MockServer::start();
@@ -705,11 +711,15 @@ fn holds_and_outcomes_are_asked_about_first() {
         assert!(part[asks..then].contains("return;"));
         assert!(!part[asks..then].contains(".lock()"));
     };
-    asked_first(
-        from("replacement_invitation(json) {\n"),
-        "on_your_hold(&mut slot)",
-        "take_replaced(&mut slot)",
-    );
+    let replaces = include_str!("call_replacement_logic.rs");
+    let hold = replaces.find("on_your_hold(slot)").expect("a hold");
+    let taken = replaces.find("take_replaced(slot)").expect("the take");
+    // (Before its events count as a left call's: it goes on.)
+    let left = replaces
+        .find("    leave_behind(slot, call, tag);")
+        .expect("left");
+    assert!(hold < left && left < taken);
+    assert!(replaces[hold..left].contains("return Replacement::Left;"));
     let outcome = "outcome_counts(&slot, call_tag.as_deref())";
     asked_first(
         from("park_pickup_code(json) {\n"),

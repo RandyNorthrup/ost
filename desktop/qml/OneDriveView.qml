@@ -2667,16 +2667,29 @@ Item {
 
     FileDialog {
         id: uploadPicker
+        // The folder it was opened in, and who was signed in: the system's
+        // dialog may still be open when another folder shows.
+        property var to: null
+        function start() { to = root.place(); open() }
         title: qsTr("Upload files")
         fileMode: FileDialog.OpenFiles
-        onAccepted: root.upload(root.here.drive_id, root.here.item_id,
-            selectedFiles.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))).join("\n"))
+        onAccepted: root.uploadPicked(selectedFiles.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))), to)
     }
     // Create or upload ▸ Folder upload: a folder and all in it.
     FolderDialog {
         id: folderUploadPicker
+        property var to: null
+        function start() { to = root.place(); open() }
         title: qsTr("Upload folder")
-        onAccepted: root.upload(root.here.drive_id, root.here.item_id, decodeURIComponent(selectedFolder.toString().replace(/^file:\/\//, "")))
+        onAccepted: root.uploadPicked([decodeURIComponent(selectedFolder.toString().replace(/^file:\/\//, ""))], to)
+    }
+    /// The folder shown, as a picker keeps it: {drive_id, item_id, by}.
+    function place() { return { drive_id: root.here.drive_id, item_id: root.here.item_id, by: String(Backends.core.userMri) } }
+    /// Upload what a picker answered into the folder it was opened in.
+    function uploadPicked(paths, to) {
+        if (!to || !paths.length) return
+        if (to.by !== String(Backends.core.userMri)) { Backends.core.showToast(qsTr("Couldn't upload the file. Please try again."), ""); return }
+        root.upload(to.drive_id, to.item_id, paths.join("\n"))
     }
     // Create or upload's new files (TASK-0638).
     CreateFiles {
@@ -2684,8 +2697,8 @@ Item {
         ui: root.th; filesApi: Backends.files; mainApi: Backends.core
         folder: ({ drive_id: root.here.drive_id, id: root.here.item_id })
         onNewFolder: folderDialog.open()
-        onUploadFiles: uploadPicker.open()
-        onUploadFolder: folderUploadPicker.open()
+        onUploadFiles: uploadPicker.start()
+        onUploadFolder: folderUploadPicker.start()
         onCreated: root.request(root.view, root.here.drive_id, root.here.item_id)
         onNotice: (state, title, detail) => actions.notice(state, title, detail)
     }

@@ -746,27 +746,54 @@ Item {
         }
         return ev
     }
-    /// calendarBackend.calendarActionDone.
+    /// What the page `p` (the form, or a personal account's page) asks for:
+    /// its answer finds it by its number (TASK-1358).
+    function askFor(p, op, args) {
+        if (tells.indexOf(op) >= 0) { const c = Object.assign({}, askedFor); c[p.page] = p.called; askedFor = c }
+        calendarAction(op, JSON.stringify(Object.assign({ id: p.event.id || "", _page: p.page }, args || {})))
+    }
+    /// Answers told when their page is gone, and what those were called.
+    readonly property var tells: ["attachFile", "uploadShare", "shareLink"]
+    property var askedFor: ({})
+    /// Answers only the page that asked can take: they change it, or what
+    /// it sends. (The rest name their event or its meeting, as Meeting
+    /// options' do, or are the account's own.)
+    readonly property var pageAnswers: ["findTimes", "attachFile", "deleteAttachment", "personalMeetingOptions", "setPersonalMeetingOptions",
+        "uploadShare", "shareLink", "graphicsFile", "createFolder", "availability"]
+    /// An answer whose page is gone: what was made is said, as nothing
+    /// shows it.
+    function tellLate(op, r, page) {
+        const of = askedFor[page] || qsTr("(No title)")
+        const said = op === "uploadShare" && r.url ? qsTr("\"%1\" is in your OneDrive. Its link wasn't added to \"%2\".")
+                   : op === "shareLink" && r.url ? qsTr("The link to \"%1\" wasn't added to \"%2\".")
+                   : op === "attachFile" && r.id ? qsTr("\"%1\" was attached to \"%2\".") : ""
+        if (said) Backends.core.showToast(said.arg(r.name || "").arg(of), "")
+    }
+    /// calendarBackend.calendarActionDone; `page`: the page that asked
+    /// (calendar_place.mjs).
     property string mtTimeZone: ""
-    function actionDone(op, result, error) {
+    function actionDone(op, result, error, page) {
         const r = result ? JSON.parse(result) : {}
+        const formAsked = !!form && form.page === page
+        const pageAsked = !!personalPage && personalPage.page === page
+        if (pageAnswers.indexOf(op) >= 0 && !formAsked && !pageAsked) { if (!error) tellLate(op, r, page); return }
         // (The meeting may exist, not read back: the form's next Save is a
         // new create, TASK-1213.)
-        if (op === "schedule" && error && r.renewTransactionId && form) form.renewTransactionId()
+        if (op === "schedule" && error && r.renewTransactionId && formAsked) form.renewTransactionId()
         // (The meeting took this Save's update, its patch failed: the next
         // Save compares body and repeat with what this one sent, Codex on
         // #1080.)
-        if (op === "schedule" && error && r.updateTaken && form) form.updateTaken()
+        if (op === "schedule" && error && r.updateTaken && formAsked) form.updateTaken()
         // (Its create refused for sure: nothing made; any other failure may
         // have made it. Codex on #1080.)
-        if (op === "schedule" && error && !r.renewTransactionId && form) form.saveFailed(!!r.createRefused)
+        if (op === "schedule" && error && !r.renewTransactionId && formAsked) form.saveFailed(!!r.createRefused)
 
         // (Its update had no clear answer: the next Save compares body and
         // repeat with what this one sent too, TASK-1214.)
-        if (op === "schedule" && error && r.updateMaybeTaken && form) form.updateMaybeTaken()
+        if (op === "schedule" && error && r.updateMaybeTaken && formAsked) form.updateMaybeTaken()
         // (A recovery found the meeting: the next Save updates it by its id,
         // never looking for it by time again. Codex on #1080.)
-        if (op === "schedule" && error && r.foundId && form) form.foundId = r.foundId
+        if (op === "schedule" && error && r.foundId && formAsked) form.foundId = r.foundId
         if (op === "detail" && !error && personalLayer.visible && personalPage && personalPage.event && r.id === personalPage.event.id) personalPage.detail = r
         // (A personal account's answer, saved: the open page's RSVP names it;
         // a failed one leaves the page as it was.)
@@ -799,7 +826,7 @@ Item {
             if (r.attendees && !(form.event.attendees || []).length) form.takeAttendees(r.attendees)
         }
         else if (op === "outlookEvent") { if (!error && form && form.event && r.id === form.event.id) form.outlookInfo = r }
-        else if (personalLayer.visible && personalPage && (op === "personalMeetingOptions" || op === "setPersonalMeetingOptions")) personalPage.actionDone(op, r, error)
+        else if (pageAsked && (op === "personalMeetingOptions" || op === "setPersonalMeetingOptions")) personalPage.actionDone(op, r, error)
         else if (["findTimes", "attachFile", "deleteAttachment", "attachmentFile", "eventOptions", "setEventOptions", "eventFacilitator", "makeMeeting",
                   "personalMeetingOptions", "setPersonalMeetingOptions",
                   "uploadShare", "shareLink", "graphics", "graphicsThemes", "graphicsFile", "emailReminders", "newCategory",
@@ -855,12 +882,13 @@ Item {
         else if (op === "meetingTabs" && !error) { if (form && r.home === form.tabHome) form.addedTabs = r.tabs || [] }
         else if (op === "availability" && !error) { if (form) form.freeBusy = r.freeBusy || {}; if (r.timeZone) mtTimeZone = r.timeZone }
         else if ((op === "schedule" || op === "update" || op === "cancel" || op === "addToMyCalendar") && !error) {
-            closeForm()
+            // (The page that saved it; another may be open by now, TASK-1358.)
+            if (formAsked) closeForm()
             // (New ▸ Channel meeting's window closes once it's saved, as
             // Teams 26334's; a failed save keeps it open.)
             // (Its own window, not the last pop-out: a New event opened in a
             // window meanwhile keeps its draft.)
-            if (op === "schedule" && form && form.poppedOut && formPopout) formPopout.close()
+            if (op === "schedule" && formAsked && form.poppedOut && formPopout) formPopout.close()
             loadExtraEvents()
         }
         // A new meeting's picked options, set after its form closed, and
@@ -3696,10 +3724,12 @@ Item {
         formHost = null
     }
     /// The event page closed by its own action (Back, Escape, an answer,
-    /// Remove from calendar): its pane closes too when it's elsewhere.
+    /// Remove from calendar): its pane closes too when it's elsewhere, and
+    /// with it what it has asked for (its number, MeetingForm's turnPage).
     function closeForm() {
         formLayer.visible = false; layerOpen = false
         keepHostedEdits = false
+        if (form) form.turnPage()
         if (form) form.dropMoreOptions()
         if (formHost) { closingHosted = true; hostedFormClosed(); closingHosted = false }
     }
@@ -5891,20 +5921,20 @@ Item {
                 anchors.fill: parent
                 people: root.people
                 me: root.me
-                onBack: personalLayer.visible = false
+                onBack: root.closePersonal()
                 onJoin: root.joinMeeting(personalPage.event.join_url, personalPage.event.subject || qsTr("Meeting"))
                 onSearchPeople: q => root.searchPeople(q)
                 onCancelMeeting: {
                     root.calendarAction("cancel", JSON.stringify({ event: personalPage.event, teamId: "", note: "", scope: "" }))
-                    personalLayer.visible = false
+                    root.closePersonal()
                 }
-                onCalendarCall: (op, args) => root.calendarAction(op, JSON.stringify(Object.assign({ id: personalPage.event.id || "" }, args || {})))
+                onCalendarCall: (op, args) => root.askFor(personalPage, op, args)
                 onUpgradeRequested: root.upgradeRequested()
                 // An invitee's RSVP, Remove from calendar and Open meeting chat.
                 // (Decline takes the event off the calendar: Teams free's page
                 // goes back to the calendar at once.)
-                onRespond: response => { const e = personalPage.event; if (response === "Decline") personalLayer.visible = false; root.personalRespond(e, response) }
-                onRemoveFromCalendar: { root.personalRemove(personalPage.event); personalLayer.visible = false }
+                onRespond: response => { const e = personalPage.event; if (response === "Decline") root.closePersonal(); root.personalRespond(e, response) }
+                onRemoveFromCalendar: { root.personalRemove(personalPage.event); root.closePersonal() }
                 onOpenChat: root.openMeetingChat(personalPage.event.join_url, personalPage.event.subject || qsTr("Meeting"), false)
                 // Save goes back to the calendar, as Teams' does.
                 onSave: f => {
@@ -5918,7 +5948,7 @@ Item {
                     }
                     root.calendarAction("update", JSON.stringify({ id: out.editingId, form: out, joinUrl: e.join_url || "", eventType: e.event_type || "",
                                                                   icalUid: "", startUtc: e.start_utc || "", seriesMasterId: e.series_master_id || "", calendar: e.calendar_id || "" }))
-                    personalLayer.visible = false
+                    root.closePersonal()
                 }
             }
             }
@@ -6302,7 +6332,7 @@ Item {
                     // sends; TASK-1065.)
                     keptRepeatSource: root
                     onCommand: act => root.formAct(act)
-                    onCalendarCall: (op, args) => root.calendarAction(op, JSON.stringify(Object.assign({ id: form.event.id || "" }, args || {})))
+                    onCalendarCall: (op, args) => root.askFor(form, op, args)
                     onCopilotPrompt: label => { if (label) root.openCopilotWith(label, true); else root.copilotOpen = !root.copilotOpen }
                     onSearchPeople: q => root.searchPeople(q)
                     onClosed: root.closeForm()
@@ -6313,7 +6343,7 @@ Item {
                     onOpenChatAt: (thread, id) => root.openChatMessage(thread, id, form.event.subject || qsTr("Meeting"))
                     onAvailabilityWanted: mails => {
                         const s = form.startAt, e = form.endAt
-                        root.calendarAction("availability", JSON.stringify({ people: mails.map(m => [m, m]), start: root.isoLocal(s), end: root.isoLocal(e) }))
+                        root.calendarAction("availability", JSON.stringify({ people: mails.map(m => [m, m]), start: root.isoLocal(s), end: root.isoLocal(e), _page: form.page }))
                     }
                     onSubmit: f => {
                         const out = {
@@ -6343,7 +6373,7 @@ Item {
                         // (A channel meeting's update goes to its team's calendar by
                         // its iCalUId and start, as Teams' form sends a team event's.)
                         if (out.editingId) root.calendarAction("update", JSON.stringify({ id: out.editingId, form: out, joinUrl: form.event.join_url || "", eventType: form.event.event_type || "",
-                                                                                          icalUid: form.savePath === "middleTier" ? form.event.ical_uid : "", startUtc: form.event.start_utc || "", endUtc: form.event.end_utc || "", seriesMasterId: form.event.series_master_id || "", calendar: form.event.calendar_id || "" }))
+                                                                                          icalUid: form.savePath === "middleTier" ? form.event.ical_uid : "", startUtc: form.event.start_utc || "", endUtc: form.event.end_utc || "", seriesMasterId: form.event.series_master_id || "", calendar: form.event.calendar_id || "", _page: form.page }))
                         else {
                             // (What the first Save sent, for a meeting that try
                             // made: TASK-1213.)
@@ -6353,12 +6383,12 @@ Item {
                             if (form.maybeSent) out.maybeSent = JSON.parse(form.maybeSent)
                             if (form.foundId) out.foundId = form.foundId
                             // (The Options pane's picks, set once it's made: TASK-1091.)
-                            root.calendarAction("schedule", JSON.stringify({ form: out, options: f.meetingOptions || {} }))
+                            root.calendarAction("schedule", JSON.stringify({ form: out, options: f.meetingOptions || {}, _page: form.page }))
                         }
                     }
                     onCancelMeeting: (note, scope) => {
                         const e = root.withTeam(form.event)
-                        root.calendarAction("cancel", JSON.stringify({ event: e, teamId: e.team_id || "", note: note, scope: scope }))
+                        root.calendarAction("cancel", JSON.stringify({ event: e, teamId: e.team_id || "", note: note, scope: scope, _page: form.page }))
                     }
                     onRespond: (response, send, msg, series) => {
                         const e = form.event
@@ -6375,13 +6405,14 @@ Item {
                         const team = String(form.event.calendar_id || "").startsWith("group:") ? String(form.event.calendar_id).replace(/^group:/, "") : ""
                         root.calendarAction("forward", JSON.stringify({ team: team, id: form.event.id || "", subject: form.event.subject || "", people: people, note: note }))
                     }
-                    onAddToCalendar: root.calendarAction("addToMyCalendar", JSON.stringify({ group: String(form.event.calendar_id || "").replace(/^group:/, ""), id: form.event.id, subject: form.event.subject || "" }))
+                    onAddToCalendar: root.calendarAction("addToMyCalendar", JSON.stringify({ group: String(form.event.calendar_id || "").replace(/^group:/, ""), id: form.event.id, subject: form.event.subject || "", _page: form.page }))
                 }
             }
         }
     }
     /// The scheduling form and event page, once made (null before).
     readonly property var form: formLoader.item
+    function closePersonal() { personalLayer.visible = false; personalPage.turnPage() }
     /// The form, made now if it isn't yet.
     function needForm() {
         formLoader.active = true

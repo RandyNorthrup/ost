@@ -229,6 +229,10 @@ Item {
     MenuPopup {
         id: rowMenu
         property var app: null
+        /// Whose app it is: the page may show another team (or chat) by the
+        /// time a row here is picked.
+        property var from: ({})
+        onAboutToShow: from = { team: view.teamId, scope: view.scope }
         margins: 8
         // (A private channel's app has no Remove here until Teams' call for
         // it is captured: removing it from the team would be wrong.)
@@ -236,7 +240,7 @@ Item {
         onPicked: i => {
             const k = items[i].key
             if (k === "link") Backends.core.copyText("https://teams.microsoft.com/l/app/" + rowMenu.app.id + "?source=manage-apps-copy-link")
-            else if (k === "remove") view.chatApi.channelAction(view.chatMode ? "chat-app-remove" : "team-app-remove", view.teamId, view.scope, rowMenu.app.id)
+            else if (k === "remove") view.chatApi.channelAction(view.chatMode ? "chat-app-remove" : "team-app-remove", rowMenu.from.team, rowMenu.from.scope, rowMenu.app.id)
         }
     }
 
@@ -247,7 +251,9 @@ Item {
         // meeting's masking tightens. TASK-0642.)
         property bool keepOnMasking: true
         property string icon: ""
-        function start() { nameField.text = ""; urlField.text = ""; descField.text = ""; icon = ""; open(); nameField.forceActiveFocus() }
+        /// The team it was opened for.
+        property var asked: ({})
+        function start() { asked = { id: view.teamId, thread: view.teamThread }; nameField.text = ""; urlField.text = ""; descField.text = ""; icon = ""; open(); nameField.forceActiveFocus() }
         readonly property bool valid: nameField.text.trim().length > 0 && /^https:\/\//i.test(urlField.text.trim()) && descField.text.trim().length > 0
         anchors.centerIn: Overlay.overlay
         modal: true; focus: true; width: 600; height: 561.8; padding: 24
@@ -317,7 +323,7 @@ Item {
                 Btn {
                     text: qsTr("Create"); primary: true; enabled: webhook.valid
                     onClicked: {
-                        view.chatApi.channelAction("team-webhook", view.teamId, view.teamThread, JSON.stringify({ name: nameField.text.trim(), url: urlField.text.trim(), description: descField.text.trim(), icon: webhook.icon.replace(/^file:\/\//, "") }))
+                        view.chatApi.channelAction("team-webhook", webhook.asked.id, webhook.asked.thread, JSON.stringify({ name: nameField.text.trim(), url: urlField.text.trim(), description: descField.text.trim(), icon: webhook.icon.replace(/^file:\/\//, "") }))
                         webhook.close()
                     }
                 }

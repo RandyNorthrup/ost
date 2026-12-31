@@ -163,8 +163,7 @@ pub(super) fn take_every_call(slot: &mut CallSlot) -> Leaving {
         }
         push_placed(&mut out, p.call.take(), Leave::Conversation);
     }
-    let transfers = std::mem::take(&mut slot.cancel_transfers);
-    for cancel in slot.cancel_consult.take().into_iter().chain(transfers) {
+    if let Some(cancel) = slot.cancel_consult.take() {
         let _ = cancel.send(());
     }
     if let Some(mut c) = slot.active.take() {
@@ -274,6 +273,8 @@ pub(crate) fn end_every_call_at_exit() {
             let leaving = {
                 let mut guard = call_slot().lock().await;
                 LEAVING.store(true, std::sync::atomic::Ordering::SeqCst);
+                // (One being placed for a transfer of ours is withdrawn.)
+                call_transfer::call_off();
                 take_every_call(&mut guard)
             };
             // (Every call of this process, those just taken included.)

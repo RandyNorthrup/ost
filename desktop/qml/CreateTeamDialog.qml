@@ -209,7 +209,7 @@ Popup {
         border.color: primary || !on ? "transparent" : dlg.th.stroke; border.width: 0.67
         Text { id: btnText; anchors.centerIn: parent; textFormat: Text.PlainText; text: btn.text; font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(btn, !btn.on ? dlg.th.disabled : btn.primary ? dlg.th.textOnBrand : dlg.th.text) }
         HoverHandler { id: btnHover; enabled: btn.on; cursorShape: Qt.PointingHandCursor }
-        TapHandler { enabled: btn.on; onTapped: btn.clicked() }
+        TapHandler { enabled: btn.on; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: btn.clicked() }
         activeFocusOnTab: true
         Keys.onReturnPressed: e => { if (KeyPress.acts(e, btn.on)) btn.clicked() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e, btn.on)) btn.clicked() }
@@ -226,7 +226,7 @@ Popup {
         color: closeHover.hovered ? dlg.th.menuHover : "transparent"
         FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: dlg.th.onFill(hcFill1, dlg.th.textStrong) }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: parent.clicked() }
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: parent.clicked() }
         activeFocusOnTab: true
         Keys.onReturnPressed: e => { if (KeyPress.acts(e)) hcFill1.clicked() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e)) hcFill1.clicked() }

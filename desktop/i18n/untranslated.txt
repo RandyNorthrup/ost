@@ -112,6 +112,7 @@
 "An office building on a desk"		AutoLocationDialog.qml:48	
 "Animals"		EmojiPicker.qml:38 OutlookFormPane.qml:118	
 "Annotation is available when you share your screen"		SharingControlBar.qml:226	
+"Another meeting is open now, so nothing was changed."		MeetingForm.qml:6770 PersonalEventPage.qml:682	
 "Anyone with the link can also access this Loop component"		LoopAccessPopover.qml:88	
 "Are you sure you want to delete the <0>%1</0> channel? All conversations will be deleted."		ChannelMenu.qml:318	
 "Ask a question"		EventStagePreview.qml:131	
@@ -521,6 +522,7 @@
 "Sprint"		CalendarView.qml:269	
 "Start a call with %1"		CallWindow.qml:5548	
 "The message wasn't sent, because its files couldn't be shared with the chat"		backend_chat.rs:3692	
+"The link to \"%1\" wasn't added to \"%2\"."		CalendarView.qml:768	
 "These changes may not have been saved:"		user_actions.rs:999	
 "These changes weren't saved:"		user_actions.rs:992	
 "Steel"		OutlookNewCategory.qml:42	
@@ -627,6 +629,8 @@
 "Your sign-in ended before this was saved. Here is what you had typed."		EventFormWindow.qml:71	
 "You’ll pick a screen, window, or tab. Recording will start automatically. For optimal quality, ensure this tab is in view while recording."		VideoClipRecorder.qml:609	
 "[Me]"		OneDriveView.qml:755	
+"\"%1\" is in your OneDrive. Its link wasn't added to \"%2\"."		CalendarView.qml:767	
+"\"%1\" was attached to \"%2\"."		CalendarView.qml:769	
 "a chat"		user_actions.rs:937	
 "about %1"		ManageTeam.qml:163 ManageTeam.qml:166 ManageTeam.qml:170	
 "about 1 hour"		ManageTeam.qml:162	

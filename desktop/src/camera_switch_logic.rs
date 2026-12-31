@@ -10,6 +10,9 @@
 
 use std::sync::{Mutex, PoisonError};
 
+use teams_cli::calling::call_request::OpQueue;
+use teams_cli::calling::camera::AVATAR_DEVICE;
+
 /// What a switch needs to know and do of a call's own camera.
 pub(super) trait OwnCamera {
     /// It's sending.
@@ -88,6 +91,65 @@ impl LastTurn {
     pub(super) fn is_off(&self, generation: u64) -> bool {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) == Some(generation)
     }
+}
+
+/// The videos turned on in 1:1 calls whose answer to our re-offer is still
+/// out: which call (its operations' queue), and whether your avatar was
+/// your video as you turned it on. The camera starts only with the answer,
+/// and by then the window may have your camera as the camera again.
+#[derive(Default)]
+pub(super) struct WaitingStarts(Vec<(OpQueue, bool)>);
+
+impl WaitingStarts {
+    /// Offered to the call of `queue`, turned on with your avatar (`avatar`)
+    /// or with your camera.
+    pub(super) fn offered(&mut self, queue: &OpQueue, avatar: bool) {
+        self.0.retain(|(q, _)| !q.same(queue));
+        self.0.push((queue.clone(), avatar));
+    }
+
+    /// Whether the video that waits in the call of `queue` was turned on
+    /// with your avatar.
+    pub(super) fn with_avatar(&self, queue: &OpQueue) -> bool {
+        self.0.iter().any(|(q, avatar)| *avatar && q.same(queue))
+    }
+
+    /// Only those whose re-offer still `waits` go on waiting: the others
+    /// were answered, refused, not sent or let go, or their call is gone.
+    pub(super) fn keep(&mut self, mut waits: impl FnMut(&OpQueue) -> bool) {
+        self.0.retain(|(q, _)| waits(q));
+    }
+
+    pub(super) fn any(&self) -> bool {
+        !self.0.is_empty()
+    }
+}
+
+/// What the call's answer starts: your avatar if you turned your video on
+/// with it, whatever the window has as the camera since; else `now`, the
+/// camera chosen (which is your avatar if you chose it meanwhile).
+pub(super) fn started_with(avatar: bool, now: Option<String>) -> Option<String> {
+    if avatar {
+        Some(AVATAR_DEVICE.to_string())
+    } else {
+        now
+    }
+}
+
+/// What waits on our answer to a recording's question when it held back a
+/// camera: your camera, or your avatar if that was what you turned on (as
+/// the other questions name their share or content camera).
+pub(super) const ASK_CAMERA: &str = "camera";
+pub(super) const ASK_AVATAR: &str = "camera:avatar";
+
+/// The question for a camera held back, turned on with your avatar or not.
+pub(super) fn question(with_avatar: bool) -> &'static str {
+    if with_avatar { ASK_AVATAR } else { ASK_CAMERA }
+}
+
+/// Whether a question's `action` is a camera's.
+pub(super) fn asks_camera(action: &str) -> bool {
+    [ASK_CAMERA, ASK_AVATAR].contains(&action)
 }
 
 #[cfg(test)]
@@ -256,9 +318,12 @@ mod tests {
             if window_first {
                 last.asked(false, 3);
             }
-            let chosen = switch_to(&mut call, last.is_off(3), false, REAL);
-            assert!(matches!(chosen, Switched::Off), "{chosen:?}");
-            assert!(call.opened.is_empty(), "started by itself");
+            // (Your camera back in your avatar's place is such a choice.)
+            for device in [REAL, AVATAR] {
+                let chosen = switch_to(&mut call, last.is_off(3), false, device);
+                assert!(matches!(chosen, Switched::Off), "{device}: {chosen:?}");
+                assert!(call.opened.is_empty(), "{device} started by itself");
+            }
             last.asked(false, 3);
             call.turn(false, None).unwrap();
             // The Camera button.
@@ -268,6 +333,94 @@ mod tests {
             assert!(matches!(avatar, Switched::Done(Ok(()))), "{avatar:?}");
             assert_eq!(call.opened, [REAL, AVATAR]);
         }
+    }
+
+    // A 1:1 call's camera starts only once the call has answered our
+    // re-offer. Turned on with your avatar, it's your avatar that starts,
+    // though Camera's flyout, opened meanwhile, made your camera the camera
+    // again; turned on with your camera, it's the one chosen by then.
+    #[test]
+    fn the_answer_starts_the_video_you_turned_on() {
+        let (call, other) = (OpQueue::default(), OpQueue::default());
+        let mut starts = WaitingStarts::default();
+        starts.offered(&call, true);
+        // Another call's isn't this one's.
+        starts.offered(&other, false);
+        assert_eq!(
+            started_with(starts.with_avatar(&call), real()).as_deref(),
+            Some(AVATAR_DEVICE),
+            "your camera started"
+        );
+        assert_eq!(started_with(starts.with_avatar(&other), real()), real());
+        // The next one in the same call is its own.
+        starts.offered(&call, false);
+        assert_eq!(started_with(starts.with_avatar(&call), real()), real());
+        let avatar = Some(AVATAR_DEVICE.to_string());
+        assert_eq!(
+            started_with(false, avatar.clone()),
+            avatar,
+            "your avatar, chosen meanwhile, didn't start"
+        );
+    }
+
+    // Nothing waits any more once the re-offer is answered or came to
+    // nothing, and one that still waits isn't touched by that.
+    #[test]
+    fn a_start_that_came_to_nothing_leaves_nothing_behind() {
+        let (gone, waits) = (OpQueue::default(), OpQueue::default());
+        let mut starts = WaitingStarts::default();
+        assert!(!starts.any());
+        starts.offered(&gone, true);
+        starts.offered(&waits, true);
+        starts.keep(|q| q.same(&waits));
+        assert!(starts.any());
+        assert!(!starts.with_avatar(&gone), "kept for a call that's gone");
+        assert!(starts.with_avatar(&waits), "forgotten though it waits");
+        starts.keep(|_| false);
+        assert!(!starts.any());
+    }
+
+    // A recording that asks holds a camera back: after Yes, what you turned
+    // on starts. The question carries your avatar all the way, for every
+    // way a camera is held back, and Camera's flyout leaves the camera alone
+    // from Yes until the call has replied.
+    #[test]
+    fn the_recordings_question_carries_your_avatar() {
+        assert_eq!((question(true), question(false)), (ASK_AVATAR, ASK_CAMERA));
+        assert!(asks_camera(question(true)) && asks_camera(question(false)));
+        for other in ["", "mic", "share:screen", "contentCamera:/dev/video0"] {
+            assert!(!asks_camera(other), "{other}");
+        }
+        let calling = include_str!("backend_calling.rs");
+        assert!(!calling.contains("ask_recording_consent(\"camera\")"));
+        for asks in [
+            "ask_recording_consent(camera_switch::question(ost_vfx::avatar::active()))",
+            "ask_recording_consent(camera_switch::question(with_avatar));",
+            "ask = Some(camera_switch::question(with_avatar));",
+            "held = Some((change, slot.camera_starts.with_avatar(queue)));",
+        ] {
+            assert!(calling.contains(asks), "{asks}");
+        }
+        let answer = &calling[calling.find("    pub fn recording_consent(").unwrap()..];
+        let answer = &answer[..answer.find("\n    }\n").unwrap()];
+        let steps = [
+            "let video = agree && camera_switch::asks_camera(&action);",
+            "camera_agreed = ",
+            "runtime().spawn(",
+            "if !calling::call_camera_on() && action == camera_switch::ASK_AVATAR {",
+            "ost_vfx::avatar::set_active(true);",
+            "match action.as_str() {",
+        ];
+        let at: Vec<_> = steps
+            .iter()
+            .map(|s| answer.find(s).unwrap_or_else(|| panic!("no {s}")))
+            .collect();
+        assert!(at.is_sorted(), "{at:?}");
+        // The call gone, a failure and the reply: each ends the wait.
+        assert_eq!(answer.matches("camera_agreed = None;").count(), 3);
+        let starting = &calling[calling.find("    pub fn camera_starting(").unwrap()..];
+        let starting = &starting[..starting.find("\n    }\n").unwrap()];
+        assert!(starting.contains("camera_agreed"));
     }
 
     // The app goes by these: the turn is noted as it's asked, the switch
@@ -292,10 +445,66 @@ mod tests {
             body(calling, "    pub fn toggle_camera(", "\n    }\n"),
             &[
                 "LAST_CAMERA_TURN.asked(on, generation);",
+                "let with_avatar = ost_vfx::avatar::active();",
                 "runtime().spawn(async move {",
                 "CameraClick::Turn => {}",
                 "let device = if ost_vfx::avatar::active() {",
                 "c.set_camera(on, device)",
+                // Kept with the re-offer, before it's sent; not over the one
+                // that waits when this one couldn't be made.
+                "Reoffer::Camera(on)",
+                "if on && !op.is_failed() {",
+                "slot.camera_starts.offered(queue, with_avatar);",
+            ],
+        );
+        in_order(
+            body(calling, "pub(crate) async fn reoffer_reply(", "\n}\n"),
+            &[
+                "slot.camera_starts.with_avatar(&queue)",
+                "take_reoffer_answer(",
+                "Ok(ReofferStep::StartCamera) if blocked =>",
+                "Ok(ReofferStep::StartCamera) => {",
+                "camera_switch::started_with(with_avatar, camera_device())",
+                "video_allowed_now()",
+                "c.set_camera(true, device)",
+            ],
+        );
+        // Every holder of the slot lets go of what waits no more. One that
+        // was refused for glare and goes again still waits.
+        let backend = include_str!("backend.rs");
+        in_order(
+            body(backend, "impl Drop for CallSlotGuard<'_> {", "\n}\n"),
+            &[
+                "end_camera_starts_that_wait_no_more(&mut self.0);",
+                "CAMERA_START_WAITS.store(self.0.camera_starts.any(), Ordering::SeqCst);",
+            ],
+        );
+        in_order(
+            body(
+                backend,
+                "\nfn end_camera_starts_that_wait_no_more(",
+                "\n}\n",
+            ),
+            &["c.reoffer_pending() || c.glare_waiting()"],
+        );
+        // No answer in time: dropped under the slot's lock, so the start goes
+        // as that is let go.
+        in_order(
+            body(calling, "pub(crate) async fn reoffer_timed_out(", "\n}\n"),
+            &[
+                "let mut guard = call_slot().lock().await;",
+                "c.expire_reoffer(token)",
+                "drop(guard);",
+            ],
+        );
+        // Your camera takes your avatar's place only in a video the window
+        // shows on.
+        in_order(
+            body(calling, "    pub fn set_avatar_camera(", "\n    }\n"),
+            &[
+                "if !on && !calling::call_camera_on() {",
+                "return;",
+                "switch_call_camera(self.qt_thread(), None);",
             ],
         );
         in_order(
@@ -315,7 +524,9 @@ mod tests {
                 "match switch_camera(&mut guard, going_off, device.clone()) {",
                 "Switched::Done(Err(e)) => camera_switch_failed(&qt, generation, e),",
                 // The window's word is for the question, nothing else.
-                "Switched::HeldBack if shown_on => camera_held_back(&qt, generation),",
+                "Switched::HeldBack if shown_on => {",
+                "device.as_deref() == Some(teams_cli::calling::camera::AVATAR_DEVICE);",
+                "camera_held_back(&qt, generation, with_avatar);",
                 "Switched::HeldBack | Switched::Off | Switched::NoCall => {}",
             ],
         );
@@ -332,7 +543,7 @@ mod tests {
         let switch = body(calling, "\nfn switch_call_camera(", "\n}\n");
         assert_eq!(switch.matches("shown_on").count(), 2, "{switch}");
         in_order(
-            body(include_str!("backend.rs"), "\nfn switch_camera(", "\n}\n"),
+            body(backend, "\nfn switch_camera(", "\n}\n"),
             &[
                 "let blocked = consent_blocks(slot);",
                 "camera_switch::switch(",
@@ -352,6 +563,8 @@ mod tests {
             ),
         ] {
             let way = body(calling, way, "\n    }\n");
+            // (It may only hold your camera back, as above.)
+            let way = way.replace("if !on && !calling::call_camera_on() {", "");
             assert!(way.contains(asked), "{way}");
             assert!(
                 !way.contains("call_camera_on()"),

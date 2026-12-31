@@ -62,15 +62,15 @@ Popup {
     property bool previewing: false
     onOpened: {
         const d = JSON.parse(Backends.call.videoDevices())
-        // Teams opens on Avatars when your avatar is your video, or when
-        // there's no camera to show.
-        tab = avatarsOffered && ((root.fx.avatarCamera && cameraOn) || (d.devices || []).length === 0) ? "avatars" : "effects"
+        // Teams opens on Avatars when your avatar is your video (one that
+        // is starting too), or when there's no camera to show.
+        tab = avatarsOffered && ((root.fx.avatarCamera && videoGoesOn()) || (d.devices || []).length === 0) ? "avatars" : "effects"
         cameras = d.devices || []
         current = d.current || ""
         root.blocked = root.cameras.length ? "" : d.blocked || ""
         root.fx.load()
         // Teams previews the camera in the flyout while video is off.
-        previewing = !cameraOn && (cameras.length > 0 || root.fx.avatarCamera) && Backends.call.setCameraPreview(true)
+        previewing = !videoGoesOn() && (cameras.length > 0 || root.fx.avatarCamera) && Backends.call.setCameraPreview(true)
         if (tab === "avatars") enterAvatars()
     }
     onClosed: if (previewing) { previewing = false; Backends.call.setCameraPreview(false) }
@@ -78,15 +78,17 @@ Popup {
     onAvatarsShownChanged: root.fx.avatarViews += avatarsShown ? 1 : -1
     // Teams: the Avatars tab with your video off makes the avatar the
     // camera (the preview is then your avatar); the Effects tab with your
-    // video off brings your camera back.
+    // video off brings your camera back. Not while your video is starting
+    // (not shown on yet): it starts as you turned it on.
+    function videoGoesOn() { return cameraOn || Backends.call.cameraStarting() }
     function enterAvatars() {
-        if (cameraOn || root.fx.avatarCamera) return
+        if (videoGoesOn() || root.fx.avatarCamera) return
         if (previewing) Backends.call.setCameraPreview(false)
         root.fx.setAvatarCamera(true)
         previewing = Backends.call.setCameraPreview(true)
     }
     function enterEffects() {
-        if (cameraOn || !root.fx.avatarCamera) return
+        if (videoGoesOn() || !root.fx.avatarCamera) return
         if (previewing) Backends.call.setCameraPreview(false)
         root.fx.setAvatarCamera(false)
         previewing = cameras.length > 0 && Backends.call.setCameraPreview(true)

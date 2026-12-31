@@ -50,6 +50,8 @@ Item {
             verify(view.form, "the form")
             return view.form
         }
+        // The Save's answer, for the page that sent it (TASK-1358).
+        function answerSave(result, error) { view.actionDone("schedule", result, error, view.form.page) }
         // The one schedule a Save sent: its form.
         function scheduled(form) { return sentWith(form).form }
         function sentWith(form) {
@@ -68,7 +70,7 @@ Item {
             const first = scheduled(form).transactionId
             verify(/^\d+-\d+-\d+-\d+-\d+$/.test(first), "five numbers joined with -: " + first)
             // (A Save that got no answer, or was refused: the form stays.)
-            view.actionDone("schedule", "", "We could not schedule this meeting. Please try again.")
+            answerSave("", "We could not schedule this meeting. Please try again.")
             verify(form.visible, "still open")
             form.location = "Room 1"
             compare(scheduled(form).transactionId, first, "saved again: the same id")
@@ -102,7 +104,7 @@ Item {
             const first = scheduled(form)
             compare(first.firstTry.subject, "Plan", "the first Save's own")
             verify(first.firstTry.firstTry === undefined, "not nested")
-            view.actionDone("schedule", "", "The connection timed out")
+            answerSave("", "The connection timed out")
             form.location = "Room 2"
             const second = scheduled(form)
             compare(second.location, "Room 2")
@@ -119,12 +121,12 @@ Item {
             form.setBody("<p>Agenda A</p>")
             const first = scheduled(form)
             verify(first.bodyHtml.indexOf("Agenda A") >= 0, first.bodyHtml)
-            view.actionDone("schedule", "", "The connection timed out")
+            answerSave("", "The connection timed out")
             form.setBody("<p>Agenda B</p>")
             form.location = "Room 3"
             const second = scheduled(form)
             verify(second.firstTry.bodyHtml.indexOf("Agenda A") >= 0, "still the first Save's body")
-            view.actionDone("schedule", JSON.stringify({ updateTaken: true }),
+            answerSave(JSON.stringify({ updateTaken: true }),
                             "This meeting was scheduled, but your latest changes weren't saved. Save again to send them.")
             verify(form.visible, "still open")
             form.setBody("<p>Agenda A</p>")
@@ -134,7 +136,7 @@ Item {
             compare(third.firstTry.location, "", "the first Save's other values")
             compare(third.transactionId, first.transactionId, "the same id")
             // (A failure that took nothing moves nothing.)
-            view.actionDone("schedule", "", "We could not schedule this meeting. Please try again.")
+            answerSave("", "We could not schedule this meeting. Please try again.")
             verify(scheduled(form).firstTry.bodyHtml.indexOf("Agenda B") >= 0)
         }
 
@@ -147,16 +149,16 @@ Item {
             const form = newForm()
             form.setBody("<p>Agenda A</p>")
             scheduled(form)
-            view.actionDone("schedule", JSON.stringify({ createRefused: true }), "We could not schedule this meeting. Please try again.")
+            answerSave(JSON.stringify({ createRefused: true }), "We could not schedule this meeting. Please try again.")
             verify(form.visible, "still open")
             form.setBody("<p>Agenda B</p>")
             const second = scheduled(form)
             verify(second.firstTry.bodyHtml.indexOf("Agenda B") >= 0, "B is the first try now: " + second.firstTry.bodyHtml)
-            view.actionDone("schedule", "", "The connection timed out")
+            answerSave("", "The connection timed out")
             form.setBody("<p>Agenda A</p>")
             const third = scheduled(form)
             verify(third.firstTry.bodyHtml.indexOf("Agenda B") >= 0, "B kept: it may have made the meeting")
-            view.actionDone("schedule", JSON.stringify({ createRefused: true }), "We could not schedule this meeting. Please try again.")
+            answerSave(JSON.stringify({ createRefused: true }), "We could not schedule this meeting. Please try again.")
             verify(scheduled(form).firstTry.bodyHtml.indexOf("Agenda B") >= 0, "kept through a later no")
             compare(third.transactionId, second.transactionId, "the same id throughout")
         }
@@ -171,10 +173,10 @@ Item {
             form.setBody("<p>Agenda A</p>")
             const first = scheduled(form)
             verify(first.maybeSent === undefined, "none before")
-            view.actionDone("schedule", "", "The connection timed out")
+            answerSave("", "The connection timed out")
             form.setBody("<p>Agenda B</p>")
             const second = scheduled(form)
-            view.actionDone("schedule", JSON.stringify({ updateMaybeTaken: true }),
+            answerSave(JSON.stringify({ updateMaybeTaken: true }),
                             "This meeting was scheduled, but your latest changes weren't saved. Save again to send them.")
             verify(form.visible, "still open")
             form.setBody("<p>Agenda A</p>")
@@ -185,7 +187,7 @@ Item {
             compare(third.maybeSent[0].recurrence, second.recurrence, "the repeat as sent")
             compare(third.transactionId, first.transactionId, "the same id")
             // (Taken since: the meeting has that Save's, nothing maybe.)
-            view.actionDone("schedule", JSON.stringify({ updateTaken: true }),
+            answerSave(JSON.stringify({ updateTaken: true }),
                             "This meeting was scheduled, but your latest changes weren't saved. Save again to send them.")
             verify(scheduled(form).maybeSent === undefined, "cleared")
         }
@@ -197,12 +199,12 @@ Item {
             const form = newForm()
             const first = scheduled(form)
             verify(first.foundId === undefined, "none before")
-            view.actionDone("schedule", JSON.stringify({ updateTaken: true, foundId: "IMM-1" }),
+            answerSave(JSON.stringify({ updateTaken: true, foundId: "IMM-1" }),
                             "This meeting was scheduled, but your latest changes weren't saved. Save again to send them.")
             compare(scheduled(form).foundId, "IMM-1")
-            view.actionDone("schedule", "", "We could not schedule this meeting. Please try again.")
+            answerSave("", "We could not schedule this meeting. Please try again.")
             compare(scheduled(form).foundId, "IMM-1", "kept through another failure")
-            view.actionDone("schedule", JSON.stringify({ renewTransactionId: true }),
+            answerSave(JSON.stringify({ renewTransactionId: true }),
                             "This meeting may already have been scheduled. Check your calendar before you try again.")
             verify(scheduled(form).foundId === undefined, "a new id: none")
         }
@@ -212,7 +214,7 @@ Item {
         function test_after_may_exist_the_next_save_is_a_new_create() {
             const form = newForm()
             const first = scheduled(form)
-            view.actionDone("schedule", JSON.stringify({ renewTransactionId: true }),
+            answerSave(JSON.stringify({ renewTransactionId: true }),
                             "This meeting may already have been scheduled. Check your calendar before you try again.")
             verify(form.visible, "still open")
             const next = scheduled(form)
@@ -220,7 +222,7 @@ Item {
             verify(next.transactionId !== first.transactionId, "a new id")
             compare(next.firstTry.transactionId, next.transactionId, "its own first try")
             // (Another failure keeps the id.)
-            view.actionDone("schedule", "", "We could not schedule this meeting. Please try again.")
+            answerSave("", "We could not schedule this meeting. Please try again.")
             compare(scheduled(form).transactionId, next.transactionId)
         }
     }

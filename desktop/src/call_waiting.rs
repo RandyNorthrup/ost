@@ -1267,6 +1267,30 @@ pub(super) fn restore(
     true
 }
 
+/// End meeting: the meeting shown is out of the slot with its media
+/// stopped, and only then the call held behind it comes back (`restore`,
+/// as after Leave), still on hold. Before the service is asked: a refused
+/// End changes nothing about it. Returns the meeting, to be ended for
+/// everyone.
+pub(super) fn take_ended_meeting(
+    slot: &mut CallSlot,
+    restore: impl FnOnce(&mut CallSlot) -> bool,
+) -> Option<OutgoingCall> {
+    let mut meeting = slot.outgoing.take()?;
+    if slot.waiting_held.is_some() {
+        // The meeting's late events (its end too) aren't the held call's,
+        // nor are its people's legs; the held call keeps the echo
+        // canceller and send estimate.
+        slot.left_tags.push(meeting.call_tag().to_string());
+        slot.replaced_peer = None;
+        slot.roster_legs.clear();
+        meeting.supersede_media();
+    }
+    meeting.stop_media();
+    restore(slot);
+    Some(meeting)
+}
+
 /// Show the held call `held` in the window again, on hold. `swapped`: the
 /// call that was shown didn't end but was just held in its place (Resume
 /// of a held call), so its ends are still its own.
@@ -1475,6 +1499,8 @@ fn hold_shown(
             ui.reduced_bots.push(b);
         }
     }
+    // Another call is taken: a transfer asked in the one shown is off.
+    call_transfer::call_off();
     // The first call's mic as it is now (before its hold below
     // touches it): it may have been muted or unmuted while the hold
     // was out, after the window's state was saved.
@@ -2577,7 +2603,11 @@ mod tests {
         // Each with that call's own consent.
         let compact: String = calling.split_whitespace().collect();
         let sites = compact.matches("settle_start_gated(").count();
-        assert!(sites >= 7, "{sites}");
+        // (The joins go through settle_joined, which settles so.)
+        let joins = compact
+            .matches("settle_joined(&mutslot,&mutcall,&mute,")
+            .count();
+        assert!(sites + joins >= 7, "{sites} {joins}");
         assert_eq!(
             compact
                 .matches("settle_start_gated(&mute,call.recording_consent_required(),")
@@ -2916,6 +2946,8 @@ mod tests {
                 let locked = &code[code[..at].rfind("call_slot().lock().await").unwrap()..at];
                 assert!(
                     locked.contains(&format!("adopt_early_consent_placed(&mutslot,&mut{call});"))
+                        // (settle_joined takes them first.)
+                        || locked.contains(&format!("settle_joined(&mutslot,&mut{call},"))
                         || locked.contains(&format!("letSome({call})=slot.moved_from.take()")),
                     "`{call}` goes into the slot without its kept consent: {}",
                     &locked[locked.len().saturating_sub(300)..]
@@ -2971,7 +3003,7 @@ mod tests {
     #[test]
     fn a_transfers_new_call_that_asks_is_shown_and_told_muted() {
         let calling = include_str!("backend_calling.rs");
-        let transfer = &calling[calling.find("pub(crate) async fn take_transfer(").unwrap()..];
+        let transfer = &calling[calling.find("pub(super) async fn take_transfer(").unwrap()..];
         let transfer: String = transfer[..transfer.find("\n}\n").unwrap()]
             .split_whitespace()
             .collect();
@@ -3054,7 +3086,7 @@ mod tests {
         let taken = event.find("&& consent_elsewhere(").unwrap();
         for handler in [
             "slot.consult_tag.as_deref() == Some(tag.as_str())",
-            ".is_left_call_event(",
+            "call_replacement::is_left_event(",
             "tagged_call_logic::preheat_event(",
             "tagged_call_logic::kept_main_event(",
             "tagged_call_logic::lobby_return_event(",
@@ -3111,7 +3143,9 @@ mod tests {
         let ask = &ask[..ask.find("return;").unwrap()];
         assert!(
             ask.find("if call_generation() == generation {").unwrap()
-                < ask.find("ask_recording_consent(\"camera\")").unwrap(),
+                < ask
+                    .find("ask_recording_consent(camera_switch::question(")
+                    .unwrap(),
             "the camera's question goes to whatever call is shown"
         );
         let mute = &calling[calling.find("    fn mute_to(").unwrap()..];
@@ -3382,7 +3416,7 @@ mod tests {
                 < check
         );
         assert!(check < camera.find("set_camera(on, device)").unwrap());
-        assert!(camera[check..].contains("ask_recording_consent(\"camera\")"));
+        assert!(camera[check..].contains("ask_recording_consent(camera_switch::question("));
         let reoffer = &calling[calling.find("pub(crate) async fn reoffer_reply(").unwrap()..];
         let blocked = reoffer.find("let blocked = consent_blocks(slot);").unwrap();
         assert!(
@@ -3605,6 +3639,299 @@ mod tests {
         let later = begin_merge(&mut slot, "8:orgid:aaa".into(), None, "B, A".into(), None);
         assert!(merge_still_for_shown(&slot, later));
         assert!(!merge_still_for_shown(&slot, token));
+    }
+
+    // End meeting with a 1:1 call held behind the meeting: that call is the
+    // slot's again before the service is asked, so also when it refuses, and
+    // the meeting's late events aren't its own.
+    #[tokio::test]
+    async fn the_call_held_behind_a_meeting_is_back_once_the_meeting_is_ended() {
+        use teams_cli::calling::outgoing::test_call;
+        use teams_cli::test_support::MockServer;
+        let server = MockServer::start();
+        for (nth, status) in [(1, 200), (2, 403)] {
+            server.json("DELETE", test_call::CONV, status, serde_json::json!({}));
+            let asked = || server.requests_to(test_call::CONV).len();
+            let one_to_one =
+                ActiveCall::invited_for_tests(serde_json::json!({ "links": {} }), None)
+                    .tagged_for_tests(Some("bbbbbbbbbbbb"));
+            let queue = one_to_one.queue().clone();
+            let mut slot = CallSlot {
+                outgoing: Some(test_call::call()),
+                replaced_peer: Some("8:orgid:abc".into()),
+                ..Default::default()
+            };
+            slot.roster_legs
+                .insert("8:orgid:abc".into(), serde_json::json!({}));
+            push_held(&mut slot, Held::for_tests(Some(one_to_one), None));
+            // (`restore`'s own part in the slot: the window's needs Qt.)
+            let ended = take_ended_meeting(&mut slot, |slot| {
+                assert!(slot.outgoing.is_none(), "the meeting is still shown");
+                slot.active = slot.waiting_held.take().and_then(|held| held.active);
+                slot.active.is_some()
+            });
+            let ended = ended.expect("the meeting shown is the one to end");
+            let back = slot.active.as_ref().expect("the held call is lost");
+            assert!(back.queue().same(&queue), "another call came back");
+            assert_eq!(asked(), nth - 1, "the service was asked first");
+            assert!(slot.is_left_call_event(Some(ended.call_tag())));
+            assert!(!slot.is_left_call_event(back.call_tag()));
+            assert!(slot.replaced_peer.is_none() && slot.roster_legs.is_empty());
+
+            let answer = ended.end_for_everyone().await;
+            assert_eq!(answer.is_ok(), status == 200, "HTTP {status}");
+            assert_eq!(asked(), nth);
+        }
+        // Nothing held: the meeting just goes. No meeting: nothing is done.
+        let mut slot = CallSlot {
+            outgoing: Some(test_call::call()),
+            ..Default::default()
+        };
+        assert!(take_ended_meeting(&mut slot, |_| false).is_some());
+        assert!(slot.outgoing.is_none() && slot.left_tags.is_empty());
+        assert!(take_ended_meeting(&mut slot, |_| panic!("no meeting ended")).is_none());
+    }
+
+    // The step End meeting takes back to the held call is Leave's; the
+    // meeting's media has stopped by then, and the service is asked last.
+    #[test]
+    fn end_meeting_goes_back_to_the_held_call_as_leave_does() {
+        let calling = include_str!("backend_calling.rs");
+        let waiting = include_str!("call_waiting.rs");
+        let body = |source: &'static str, from: &str, to: &str| {
+            let at = source.find(from).unwrap_or_else(|| panic!("{from}"));
+            &source[at..at + source[at..].find(to).unwrap()]
+        };
+        let in_order = |body: &str, steps: &[&str]| {
+            let mut from = 0;
+            for step in steps {
+                let at = body[from..].find(step);
+                from += at.unwrap_or_else(|| panic!("missing, or too early: {step}"));
+            }
+        };
+        let end = body(calling, "    pub fn end_meeting(mut self", "\n    }\n");
+        in_order(
+            end,
+            &[
+                "end_call_ui();",
+                "call_waiting::take_ended_meeting(&mut slot, |slot| {",
+                "call_waiting::restore(&qt, slot)",
+                "drop(slot);",
+                "call.end_for_everyone().await",
+            ],
+        );
+        let leave = body(calling, "    pub fn hang_up(mut self", "\n    }\n");
+        assert!(leave.contains("call_waiting::restore(&qt, &mut slot)"));
+        let step = body(waiting, "fn take_ended_meeting(", "\n}\n");
+        in_order(
+            step,
+            &[
+                "slot.outgoing.take()?;",
+                "meeting.supersede_media();",
+                "meeting.stop_media();",
+                "restore(slot);",
+            ],
+        );
+    }
+
+    /// The replacement of a held call never leaves that call behind: its
+    /// events stay its own (it comes back with Resume). (In the app
+    /// `held_event` drops such a replacement first, as Teams does.)
+    #[test]
+    fn a_held_call_is_never_left_behind_for_its_replacement() {
+        let event = serde_json::json!({
+            "callAgentPath": "call/replacement/",
+            "body": {
+                "callInvitation": { "links": { "acceptance": "https://x" } },
+                "debugContent": { "callId": "n1" },
+            },
+        });
+        let call = teams_cli::calling::incoming::replacement_invitation(&event.to_string())
+            .expect("a replacement's invitation");
+        let a = ActiveCall::invited_for_tests(serde_json::json!({ "links": {} }), None);
+        let a = a.tagged_for_tests(Some("aaaaaaaaaaaa"));
+        let mut slot = CallSlot::default();
+        push_held(&mut slot, Held::for_tests(Some(a), None));
+        let tag = Some("aaaaaaaaaaaa");
+        let does = super::super::call_replacement::replacement(&mut slot, &call, tag, false);
+        assert!(matches!(
+            does,
+            super::super::call_replacement::Replacement::Rings
+        ));
+        assert!(
+            !slot.is_left_call_event(tag),
+            "the held call's events are lost when it's back"
+        );
+    }
+
+    /// A joined meeting's call about to be stored (`settle_joined`), its
+    /// mic on: the mute the window then shows, the call's own mute, and
+    /// whether what the window shows of it asks for our agreement.
+    fn joined_with_the_mic_on(slot: &mut CallSlot, call: &mut OutgoingCall) -> (bool, bool, bool) {
+        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+        let mute = std::sync::Arc::new(AtomicBool::new(false));
+        let mut view = JoinedView::of(call);
+        let shown = super::super::settle_joined(slot, call, &mute, &mut view);
+        let (details, consent) = view.recording_consent;
+        (shown, mute.load(SeqCst), details.required(consent))
+    }
+
+    /// The recording asks, and this update has our agreement (`agreed`).
+    fn asks_with_our_answer(agreed: bool) -> serde_json::Value {
+        let state = if agreed {
+            "consentToRecording"
+        } else {
+            "denyConsentToRecording"
+        };
+        let mut v = recording_asks();
+        v["roster"]["participants"][teams_cli::calling::outgoing::test_call::me_mri()] =
+            serde_json::json!({ "publishedStates": [{ "stateType": state }] });
+        v
+    }
+
+    /// Join now joins muted while our agreement is needed, and always with
+    /// the mic off or with "Don't use audio".
+    #[test]
+    fn join_now_joins_muted_while_our_agreement_is_needed() {
+        use super::super::joins_muted;
+        // (mic on, with the computer's audio, asked for our agreement)
+        assert!(!joins_muted(true, true, false));
+        assert!(joins_muted(true, true, true), "the mic opens unasked");
+        for asks in [true, false] {
+            assert!(joins_muted(false, true, asks), "the mic was off");
+            assert!(joins_muted(true, false, asks), "Don't use audio");
+            assert!(joins_muted(false, false, asks));
+        }
+    }
+
+    /// Our agreement needed before Join now: the join is stored muted and
+    /// the window shows it. Agreed before (the meeting shows our answer), or
+    /// not asked, the mic is as chosen.
+    #[test]
+    fn a_join_is_stored_muted_while_our_agreement_is_needed() {
+        use teams_cli::calling::outgoing::test_call;
+        let _server = teams_cli::test_support::MockServer::start();
+        let mut slot = CallSlot::default();
+        let mut asked = test_call::call();
+        asked.apply_recording_consent(&asks_with_our_answer(false));
+        assert_eq!(
+            joined_with_the_mic_on(&mut slot, &mut asked),
+            (true, true, true),
+            "joined with the mic open, unasked"
+        );
+        let mut agreed = test_call::call();
+        agreed.apply_recording_consent(&asks_with_our_answer(true));
+        assert_eq!(
+            joined_with_the_mic_on(&mut slot, &mut agreed),
+            (false, false, false),
+            "agreed before joining, and the mic stays shut"
+        );
+        let mut not_asked = test_call::call();
+        assert_eq!(
+            joined_with_the_mic_on(&mut slot, &mut not_asked),
+            (false, false, false)
+        );
+    }
+
+    /// The recording begins to ask while the join is on its way: the call
+    /// takes it as it's stored, before the window or the camera go on.
+    /// Another call's change stays for that call, and our answer in the
+    /// same update counts.
+    #[test]
+    fn a_join_takes_the_consent_that_came_while_it_was_on_its_way() {
+        use teams_cli::calling::outgoing::test_call;
+        let _server = teams_cli::test_support::MockServer::start();
+        let kept = |slot: &mut CallSlot, tag: &str, v: &serde_json::Value| {
+            assert!(slot.keep_early_consent(tag.into(), v, &test_call::me_mri()));
+        };
+        let mut slot = CallSlot::default();
+        let mut call = test_call::call();
+        let own = call.call_tag().to_string();
+        kept(&mut slot, "another", &recording_asks());
+        assert_eq!(
+            joined_with_the_mic_on(&mut slot, &mut call),
+            (false, false, false),
+            "another call's change shut this one's mic"
+        );
+        kept(&mut slot, &own, &recording_asks());
+        let (shown, muted, _) = joined_with_the_mic_on(&mut slot, &mut call);
+        assert!(shown && muted, "what came while it joined didn't shut it");
+        assert!(call.recording_consent_required());
+        let mut call = test_call::call();
+        kept(&mut slot, &own, &asks_with_our_answer(true));
+        assert_eq!(
+            joined_with_the_mic_on(&mut slot, &mut call),
+            (false, false, false),
+            "our agreement in it didn't count"
+        );
+    }
+
+    /// The window shows the consent the join has as it's stored, not the
+    /// one read before: its camera starts after that, and asks first.
+    #[test]
+    fn a_join_shows_the_consent_it_has_as_its_stored() {
+        use teams_cli::calling::outgoing::test_call;
+        let _server = teams_cli::test_support::MockServer::start();
+        let mut slot = CallSlot::default();
+        let mut call = test_call::call();
+        let (tag, v) = (call.call_tag().to_string(), recording_asks());
+        super::super::consent_event(&mut slot, Some(tag), &v);
+        let (_, _, asks) = joined_with_the_mic_on(&mut slot, &mut call);
+        assert!(asks, "the window shows the consent from before");
+    }
+
+    /// The steps of a join, in this order, in the function `from` starts.
+    fn joins_in_order(from: &str, steps: &[&str]) {
+        let calling = include_str!("backend_calling.rs");
+        let body = &calling[calling.find(from).unwrap()..];
+        let body = &body[..body.find("\n    }\n").unwrap()];
+        let mut at = 0;
+        for step in steps {
+            let next = body[at..].find(step);
+            at += next.unwrap_or_else(|| panic!("missing, or too early: {step}")) + step.len();
+        }
+        assert!(!body.contains("settle_start("), "stored without the gate");
+    }
+
+    /// Join now on the pre-join's call: its mute is set from the consent it
+    /// has, before the join goes out, and settled with it as it's stored.
+    #[test]
+    fn join_now_asks_the_pre_joins_call_before_its_mic() {
+        joins_in_order(
+            "    pub(super) fn join_meeting_picked(",
+            &[
+                "joins_muted(mic_on, with_audio, call.recording_consent_required());",
+                "Some(flag) => begin_mute_of(flag, muted),",
+                "calling::set_call_muted(muted);",
+                ".join_preheated_as_set(with_audio, answers.as_ref())",
+                "call_slot().lock().await;",
+                "let shown = settle_joined(&mut slot, &mut call, &mute, &mut view);",
+                "show_started_mute(&qt, shown);",
+                "slot.outgoing = Some(call);",
+                "this.as_mut().show_joined(view, in_lobby);",
+                "this.as_mut().unmute_as_shown(id, true);",
+            ],
+        );
+    }
+
+    /// A join without a preheat (a move between meetings too): settled the
+    /// same way, also when it waits in the main meeting's lobby.
+    #[test]
+    fn a_fresh_join_is_settled_with_its_consent() {
+        joins_in_order(
+            "    pub(super) fn start_meeting_join(",
+            &[
+                "outgoing::join_meeting_with(&link, &call_tag, how, cancel_rx),",
+                "call_slot().lock().await;",
+                "// (Its start is over; the window shows the room.)",
+                "settle_joined(&mut slot, &mut call, &mute, &mut view);",
+                "slot.lobby_return.replace((call,",
+                "let shown = settle_joined(&mut slot, &mut call, &mute, &mut view);",
+                "show_started_mute(&qt, shown);",
+                "slot.outgoing = Some(call);",
+                "this.as_mut().show_joined(view, in_lobby);",
+            ],
+        );
     }
 
     /// Up to three held calls (Teams desktop): the newest on top, then
