@@ -341,30 +341,37 @@ Item {
     /// values and nothing else.
     function askMadeOptions() {
         picksAsked = optionPicks
-        if (Object.keys(optionPicks).length) calendarCall("setEventOptions", { joinUrl: madeLink, changes: optionPicks })
-        else calendarCall("eventOptions", { joinUrl: madeLink })
+        if (Object.keys(optionPicks).length) madeOptionsCall("setEventOptions", { changes: optionPicks })
+        else madeOptionsCall("eventOptions", {})
+    }
+    /// Nobody is invited to madeMeeting yet: its people pickers offer the
+    /// form's attendees, as Teams' form has them.
+    function madeOptionsCall(op, more) {
+        const people = required.concat(optional).map(p => p.address).filter(a => !!a)
+        calendarCall(op, Object.assign({ joinUrl: madeLink }, people.length ? { attendees: people } : {}, more))
     }
     /// The made meeting's options read or set: `applied` the names sent,
     /// `refused` those of them the meeting didn't take. A pick goes when the
     /// meeting has it: one refused, or made since, stays.
     function madeOptionsRead(byName, applied, refused) {
         const values = {}, choices = Object.assign({}, madeChoices), picks = Object.assign({}, optionPicks)
-        for (const n in byName) values[n] = byName[n].currentValue
+        for (const n in byName) values[n] = PaneOptions.optionValue(byName[n])
         for (const n of applied) {
             if (refused.indexOf(n) >= 0) continue
             // (Asked for as a pick and set back to the default since: no
             // choice any more.)
             if (picks[n] !== undefined || picksAsked[n] === undefined) choices[n] = values[n]
-            if (picks[n] === values[n]) delete picks[n]
+            if (PaneOptions.sameValue(picks[n], values[n])) delete picks[n]
         }
         madeValues = values; madeChoices = choices; optionPicks = picks
     }
-    /// The dialog's Apply: its values take the place of the pane's picks.
+    /// The dialog's Apply. A new meeting's are picks as the pane's are, in
+    /// their place: until the meeting has them they go with the Save.
     function applyOptions(changes) {
-        const picks = Object.assign({}, optionPicks)
-        for (const n in changes) delete picks[n]
-        optionPicks = picks; picksAsked = ({})
-        calendarCall("setEventOptions", { joinUrl: optionsLink, changes: changes })
+        if (!madeLink) return calendarCall("setEventOptions", { joinUrl: optionsLink, changes: changes })
+        optionPicks = Object.assign({}, optionPicks, changes)
+        picksAsked = optionPicks
+        madeOptionsCall("setEventOptions", { changes: changes })
     }
     property bool dirty: false
     /// Calendar ▸ New ▸ Virtual appointment (Teams' template, measured

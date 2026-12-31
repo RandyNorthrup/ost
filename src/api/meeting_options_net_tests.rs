@@ -444,6 +444,138 @@ async fn only_the_picks_the_create_missed_are_set_after_it() {
     );
 }
 
+/// Someone as a people picker's Apply sends them.
+fn person(id: &str) -> Value {
+    json!({"mri": format!("8:orgid:{id}"), "upn": format!("{id}@example.test"), "objectId": id})
+}
+
+/// A meeting's options with these co-organizers.
+fn with_co_organizers(people: Value) -> Value {
+    json!({"success": true, "options": [
+        {"name": "AutoAdmittedUsers", "type": "List", "currentValue": "Everyone"},
+        {"name": "CoOrganizers", "type": "PeopleSelection", "selectedPeople": people, "success": true},
+    ]})
+}
+
+// TASK-1094 (Codex on #1281): people applied on the meeting made at More
+// options go along to another place's. A people picker's value is in
+// `selectedPeople`; looked for in `currentValue`, they were never confirmed.
+#[tokio::test]
+async fn a_new_meetings_picked_people_are_set_and_confirmed() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    server.json(
+        "GET",
+        &options_url(),
+        200,
+        with_co_organizers(json!([person("c")])),
+    );
+    // The answer names them in its own order, with more about each.
+    let mut both = [person("b"), person("a")];
+    both[0]["userType"] = json!("Member");
+    server.json("POST", &options_url(), 200, with_co_organizers(json!(both)));
+    let picked = [("CoOrganizers", json!([person("a"), person("b")]))];
+    let got = set_for_new_meeting(&client, &join_link(), &picked).await;
+    assert_eq!(got.set, ["CoOrganizers"], "{got:?}");
+    assert!(got.failed.is_empty() && got.error.is_empty(), "{got:?}");
+    assert_eq!(got.seen["CoOrganizers"], json!([person("c")]));
+    assert_eq!(posts(&server).len(), 1);
+
+    // There already (their create or an earlier post): nothing posted.
+    server.json("GET", &options_url(), 200, with_co_organizers(json!(both)));
+    let got = set_for_new_meeting(&client, &join_link(), &picked).await;
+    assert_eq!(got.set, ["CoOrganizers"], "{got:?}");
+    assert_eq!(posts(&server).len(), 1, "still the first");
+}
+
+// The same people kept for a later start: shown as picked until they are
+// set, and found set at that start.
+#[tokio::test]
+async fn picked_people_are_shown_and_found_at_a_later_start() {
+    let mut p = pending(&join_link(), "8:orgid:me");
+    p.picks = json!({"CoOrganizers": [person("a")]})
+        .as_object()
+        .unwrap()
+        .clone();
+    let options = |people: Value| {
+        let all = with_co_organizers(people);
+        all["options"].as_array().unwrap().clone()
+    };
+    let (shown, being) = with_picks(&options(json!([])), &p);
+    assert_eq!(being, ["CoOrganizers"]);
+    assert_eq!(shown[1]["selectedPeople"], json!([person("a")]));
+    assert!(shown[1].get("currentValue").is_none(), "{shown:?}");
+    assert!(with_picks(&options(json!([person("a")])), &p).1.is_empty());
+
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    server.json(
+        "GET",
+        &options_url(),
+        200,
+        with_co_organizers(json!([person("a")])),
+    );
+    let v = settle_resumed(&client, &p, None).await;
+    assert_eq!(v["set"], json!(["CoOrganizers"]), "{v}");
+    assert!(posts(&server).is_empty());
+}
+
+// TASK-1094 (Codex on #1281): nobody is invited to a new meeting yet, so its
+// people pickers had nobody to offer. They offer whom its form names.
+#[tokio::test]
+async fn a_new_meetings_pickers_offer_its_forms_attendees() {
+    const PROFILES: &str = "https://teams.microsoft.com/api/mt/amer/beta/users/fetchShortProfile";
+    const OID: &str = "0e1a0000-0000-4000-8000-0000001094a1";
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let already = json!({"mri": "8:orgid:X", "upn": "x@example.test", "objectId": "x"});
+    let mut o = MeetingOptions {
+        invitees: vec![already.clone()],
+        ..Default::default()
+    };
+    offer_attendees(&client, &mut o, &[]).await;
+    assert!(server.requests_to(PROFILES).is_empty(), "nobody named");
+
+    server.json(
+        "POST",
+        PROFILES,
+        200,
+        json!({"value": [
+            {"mri": "8:orgid:ann", "objectId": "ann", "userPrincipalName": "ann@example.test", "email": "Ann.A@example.test", "tenantId": "t1"},
+            // (No object id of its own, no sign-in name: from the others.)
+            {"mri": format!("8:orgid:{OID}"), "email": "bo@other.test", "type": "Federated"},
+            {"mri": "8:orgid:x", "objectId": "x", "userPrincipalName": "x@example.test"},
+            {"mri": "8:orgid:unknown", "email": "unknown_email_address@invalid.teams.ms"},
+            {"mri": "8:live:.cid.1", "email": "free@example.test"},
+            {"mri": "8:orgid:nameless", "objectId": "nameless"},
+        ]}),
+    );
+    let named: Vec<String> = ["ann.a@example.test", "bo@other.test"]
+        .map(String::from)
+        .into();
+    offer_attendees(&client, &mut o, &named).await;
+    assert_eq!(
+        o.invitees,
+        [
+            already.clone(),
+            json!({"mri": "8:orgid:ann", "upn": "ann@example.test", "objectId": "ann", "tenantId": "t1", "isFederated": false}),
+            json!({"mri": format!("8:orgid:{OID}"), "upn": "bo@other.test", "objectId": OID, "isFederated": true}),
+        ]
+    );
+    let asked = &server.requests_to(PROFILES)[0];
+    assert_eq!(asked.json(), json!(named));
+    assert_eq!(asked.query("isMailAddress").as_deref(), Some("true"));
+
+    // A lookup that fails: the options are shown all the same.
+    server.on("POST", PROFILES, |_| Reply::status(503));
+    o.invitees.truncate(1);
+    offer_attendees(&client, &mut o, &named).await;
+    assert_eq!(o.invitees, [already]);
+}
+
 #[test]
 fn a_create_carries_only_options_of_a_known_type() {
     let picks = json!({"AutoAdmittedUsers": "OrganizerOnly", "AutoRecordAndTranscribeMode": 1, "Other": "x"});
@@ -1462,6 +1594,31 @@ async fn an_apply_names_the_option_the_service_refused() {
         .unwrap();
     assert_eq!(not, ["AllowMeetingChat"]);
     assert_eq!(saved.options.len(), 2);
+}
+
+// TASK-1132: the values an answer confirms, written another way than they
+// were sent: people by who they are, a slider's number, flags in any order.
+#[test]
+fn an_answer_confirms_a_value_however_it_is_written() {
+    let person = |id: &str| json!({"mri": format!("8:orgid:{id}"), "upn": "p@example.com", "objectId": id, "displayName": "P"});
+    let options = [
+        json!({"name": "CoOrganizers", "type": "PeopleSelection", "selectedPeople": [person("B"), person("a")]}),
+        json!({"name": "WatermarkForScreenSharingOpacity", "type": "Range", "currentValue": "30"}),
+        json!({"name": "AttendeeRestrictions", "type": "List", "currentValue": "DisableVideo, DisableAudio"}),
+    ];
+    let sent = |id: &str| json!({"mri": format!("8:orgid:{id}")});
+    let changes = [
+        ("CoOrganizers", json!([sent("a"), sent("b")])),
+        ("WatermarkForScreenSharingOpacity", json!(30)),
+        ("AttendeeRestrictions", json!("DisableAudio,DisableVideo")),
+    ];
+    assert!(unconfirmed(&changes, &options).is_empty());
+    let changes = [
+        ("CoOrganizers", json!([sent("a")])),
+        ("WatermarkForScreenSharingOpacity", json!(40)),
+        ("AttendeeRestrictions", json!("DisableAudio")),
+    ];
+    assert_eq!(unconfirmed(&changes, &options).len(), 3);
 }
 
 // TASK-1091 (third review of #954): an Apply next to a new meeting's picks

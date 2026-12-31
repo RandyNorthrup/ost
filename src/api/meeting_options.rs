@@ -136,6 +136,51 @@ pub async fn get(
     Ok(MeetingOptions::from_reply(&v))
 }
 
+/// Adds the people with these mail addresses to `o`'s invitees, whom the
+/// people pickers offer: a new meeting's form has named them, nobody is
+/// invited yet. Teams' form hands its dialog the same list (26334's
+/// `getInvitees`). Someone without a Teams account isn't offered; a lookup
+/// that fails offers nobody more.
+pub async fn offer_attendees(client: &TeamsClient, o: &mut MeetingOptions, addresses: &[String]) {
+    if addresses.is_empty() {
+        return;
+    }
+    let profiles = match super::rooms::profiles_by_mail(client, addresses).await {
+        Ok(p) => p,
+        Err(e) => {
+            tracing::info!("the attendees aren't offered in the people pickers: {e:#}");
+            return;
+        }
+    };
+    for p in profiles.iter().filter_map(invitee_from_profile) {
+        let mri = |p: &Value| p["mri"].as_str().unwrap_or_default().to_lowercase();
+        if !o.invitees.iter().any(|i| mri(i) == mri(&p)) {
+            o.invitees.push(p);
+        }
+    }
+}
+
+/// A profile as the pickers take an invitee: `{mri, upn, objectId}` with the
+/// `tenantId` when known, and whether they are of another organization. None
+/// without one of the three, as in Teams 26334.
+fn invitee_from_profile(p: &Value) -> Option<Value> {
+    let text = |k: &str| p[k].as_str().filter(|s| !s.is_empty());
+    if text("email") == Some(super::rooms::UNKNOWN_EMAIL) {
+        return None;
+    }
+    let mri = text("mri")?;
+    let object_id = text("objectId").or_else(|| crate::identity::work_object_id(mri))?;
+    let upn = text("userPrincipalName").or_else(|| text("email"))?;
+    let mut out = json!({
+        "mri": mri, "upn": upn, "objectId": object_id,
+        "isFederated": p["type"] == "Federated",
+    });
+    if let Some(t) = text("tenantId") {
+        out["tenantId"] = t.into();
+    }
+    Some(out)
+}
+
 /// The meeting's lobby chat (Teams' organizers messaging people in the
 /// lobby; captured from Teams desktop 2026-11-11): `POST {mt}/beta/
 /// meetings/lobby/getOrCreateLobbyChatThreadId` with `{messageId,
@@ -475,6 +520,53 @@ impl std::fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
+/// Whether option `o` has the value `want`: a people picker's by who is in
+/// it, a slider's as a number, a list of flags ("DisableAudio, DisableVideo")
+/// by the flags in it, whatever the order.
+fn has_value(o: &Value, want: &Value) -> bool {
+    let people = |v: &Value| -> std::collections::BTreeSet<String> {
+        v.as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| p["mri"].as_str().map(str::to_lowercase))
+            .collect()
+    };
+    let number = |v: &Value| {
+        v.as_f64()
+            .or_else(|| v.as_str().and_then(|s| s.parse::<f64>().ok()))
+    };
+    let flags = |v: &Value| -> Option<std::collections::BTreeSet<String>> {
+        v.as_str()
+            .map(|s| s.split(',').map(|f| f.trim().to_string()).collect())
+    };
+    let now = &o["currentValue"];
+    match o["type"].as_str() {
+        Some("PeopleSelection" | "PresenterSelection") => {
+            people(&o["selectedPeople"]) == people(want)
+        }
+        Some("Range") => number(now).is_some() && number(now) == number(want),
+        _ => now == want || (flags(now).is_some() && flags(now) == flags(want)),
+    }
+}
+
+/// Option `name`'s value in `options`: whom a people picker names, else
+/// its `currentValue`; null for one not listed.
+fn value_in(options: &[Value], name: &str) -> Value {
+    options
+        .iter()
+        .find(|o| o["name"] == name)
+        .map(|o| o[value_key(o)].clone())
+        .unwrap_or(Value::Null)
+}
+
+/// Where option `o` keeps its value.
+fn value_key(o: &Value) -> &'static str {
+    match o["type"].as_str() {
+        Some("PeopleSelection" | "PresenterSelection") => "selectedPeople",
+        _ => "currentValue",
+    }
+}
+
 /// Which of `changes` `options` don't confirm: an option counts as set
 /// only when it's listed with the value asked for and not refused
 /// (`success: false`).
@@ -485,7 +577,7 @@ pub fn unconfirmed(changes: &[(&str, Value)], options: &[Value]) -> Vec<String> 
             !options.iter().any(|o| {
                 o["name"].as_str() == Some(*name)
                     && o.get("success") != Some(&json!(false))
-                    && &o["currentValue"] == want
+                    && has_value(o, want)
             })
         })
         .map(|(name, _)| name.to_string())
@@ -638,13 +730,10 @@ pub async fn set_for_new_meeting_keeping(
             return got;
         }
     };
-    let value_of = |name: &str| {
-        before
-            .options
-            .iter()
-            .find(|o| o["name"].as_str() == Some(name))
-            .map(|o| o["currentValue"].clone())
-            .unwrap_or(Value::Null)
+    let value_of = |name: &str| value_in(&before.options, name);
+    let has = |name: &str, want: &Value| {
+        let mut named = before.options.iter().filter(|o| o["name"] == name);
+        named.any(|o| has_value(o, want))
     };
     let seen_now: serde_json::Map<String, Value> = changes
         .iter()
@@ -655,7 +744,7 @@ pub async fn set_for_new_meeting_keeping(
         // unchanged: nothing is posted over a value nobody checked.)
         let moved = changes.iter().any(|(n, want)| {
             let now = value_of(n);
-            seen.get(*n).is_none_or(|was| *was != now) && now != *want
+            seen.get(*n).is_none_or(|was| *was != now) && !has(n, want)
         });
         if moved {
             let mut got =
@@ -672,7 +761,7 @@ pub async fn set_for_new_meeting_keeping(
     // or the create carried them, as Teams' does): set, nothing posted.
     let missing: Changes = changes
         .iter()
-        .filter(|(n, want)| value_of(n) != *want)
+        .filter(|(n, want)| !has(n, want))
         .cloned()
         .collect();
     let (sent, locked): (Changes, Changes) = missing.into_iter().partition(|(name, _)| {
@@ -1030,14 +1119,8 @@ pub fn pending_after_apply(
         }
         // (An option the answer doesn't list: seen as nothing, so a later
         // start posts nothing over whatever it has then.)
-        let value_of = |name: &str| {
-            after
-                .iter()
-                .find(|o| o["name"].as_str() == Some(name))
-                .map(|o| o["currentValue"].clone())
-                .unwrap_or(Value::Null)
-        };
-        e.seen = e.picks.keys().map(|n| (n.clone(), value_of(n))).collect();
+        let seen = e.picks.keys().map(|n| (n.clone(), value_in(after, n)));
+        e.seen = seen.collect();
     })
 }
 
@@ -1247,10 +1330,11 @@ pub fn with_picks(options: &[Value], p: &PendingOptions) -> (Vec<Value>, Vec<Str
                 .as_str()
                 .and_then(|n| p.picks.get(n).map(|v| (n, v)))
             {
-                Some((n, v)) if o["currentValue"] != *v => {
+                Some((n, v)) if !has_value(o, v) => {
                     shown.push(n.to_string());
                     let mut o = o.clone();
-                    o["currentValue"] = v.clone();
+                    let key = value_key(&o);
+                    o[key] = v.clone();
                     o
                 }
                 _ => o.clone(),
@@ -1374,19 +1458,13 @@ pub async fn settle_resumed(
             got
         }
         Ok(now) => {
-            let value_of = |name: &str| {
-                now.options
-                    .iter()
-                    .find(|o| o["name"].as_str() == Some(name))
-                    .map(|o| o["currentValue"].clone())
-                    .unwrap_or(Value::Null)
-            };
+            let value_of = |name: &str| value_in(&now.options, name);
             let (mut set, mut failed, mut changed) = (Vec::new(), Vec::new(), false);
             for (n, want) in &p.picks {
-                let has = value_of(n);
-                if has == *want {
+                let mut named = now.options.iter().filter(|o| o["name"] == n.as_str());
+                if named.any(|o| has_value(o, want)) {
                     set.push(n.clone());
-                } else if p.seen.get(n).is_some_and(|s| *s != has) {
+                } else if p.seen.get(n).is_some_and(|s| *s != value_of(n)) {
                     changed = true;
                     failed.push(n.clone());
                 } else {

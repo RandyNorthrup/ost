@@ -861,6 +861,10 @@ impl qobject::CalendarBackend {
                         {
                             (o.options, being_set) = api::meeting_options::with_picks(&o.options, &p);
                         }
+                        // (A new meeting's form names whom it will invite: the
+                        // people pickers offer them already, as Teams' do.)
+                        let attendees: Vec<String> = args["attendees"].as_array().into_iter().flatten().filter_map(|a| a.as_str().map(str::to_string)).collect();
+                        api::meeting_options::offer_attendees(&client, &mut o, &attendees).await;
                         let (people, organizer_person) = picker_people(&o, &tenant, &organizer).await;
                         let facilitator = o.options.iter().find(|x| x["name"] == "IsGroupCopilotEnabled").and_then(|x| x["currentValue"].as_bool());
                         // (An Apply's answer names the options it sent: the
