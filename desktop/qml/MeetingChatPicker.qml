@@ -5,6 +5,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Window
+import "focus_within.mjs" as FocusWithin
+import "mark_key.mjs" as MarkKey
+import "roving.mjs" as Roving
 
 // Teams' "Add a chat as a tab" picker (MeetingChatPeopleTrigger, read in
 // Teams' meeting-relevant-people code and measured on winpc 2026-11-27):
@@ -13,6 +16,10 @@ import QtQuick.Window
 // while focused) over the meeting's people, or "No one to show here yet".
 // Picking someone adds them to the field (several make a group chat);
 // Enter or Tab, or closing it any way but Escape, opens the chat as a tab.
+// By keyboard (TASK-1419): the field keeps the focus while Up and Down go
+// through the people (a screen reader hears each) and Enter or Tab adds the
+// one gone to; with nobody to add, Tab goes on. Shift+Tab goes to the people
+// picked: one stop, Left and Right along them, Enter or Space takes one out.
 Popup {
     id: root
     // (No meeting's people: meeting chats by their titles; what is typed in it stays when a
@@ -45,11 +52,43 @@ Popup {
         const below = header.mapToItem(null, 0, header.height)
         const winH = header.Window.window ? header.Window.window.height : 640
         maxListHeight = Math.max(80, winH - below.y - 9 - 34 - 6 - 8 - 12)
-        selected = []; field.text = ""; cancelled = false
+        selected = []; field.text = ""; marked = ""; cancelled = false
         open()
         field.forceActiveFocus()
     }
-    function pick(p) { selected = selected.concat([p]); field.text = ""; field.forceActiveFocus() }
+    /// The person the arrows went to (their id; mark_key.mjs): the mark stays
+    /// on them as people join and leave.
+    property string marked: ""
+    readonly property int at: MarkKey.at(shown, marked, p => p.id)
+    function move(key) {
+        const to = Roving.gridStep(key, at, shown.length, 1)
+        if (to < 0) return
+        marked = shown[to].id
+        peopleList.positionViewAtIndex(to, ListView.Contain)
+        field.Accessible.announce(shown[to].name)
+    }
+    /// Enter or Tab in the field: adds the person gone to (gone meanwhile,
+    /// the first is marked and said instead); with none, opens the chat, with
+    /// the first person when nobody is picked. False: there is nobody.
+    function confirm() {
+        if (marked) {
+            const e = MarkKey.enter(shown, marked, p => p.id)
+            if (e && e.take !== undefined) { pick(shown[e.take]); return true }
+            marked = e ? shown[0].id : ""
+            if (e) { field.Accessible.announce(shown[0].name); return true }
+        }
+        if (selected.length === 0 && shown.length > 0) pick(shown[0])
+        if (selected.length > 0) submit()
+        return selected.length > 0
+    }
+    /// Taken out: the chips are made anew, and the keyboard goes on to the
+    /// next one.
+    function remove(i) {
+        const was = chips.keysAt()
+        selected = selected.filter((_, n) => n !== i)
+        if (was >= 0) chips.focusChip(was)
+    }
+    function pick(p) { marked = ""; selected = selected.concat([p]); field.text = ""; field.forceActiveFocus() }
     function submit() { close() }
     onAboutToHide: {
         // Teams: Escape cancels; any other way out opens what was picked.
@@ -71,7 +110,24 @@ Popup {
                 id: chips
                 x: 8; y: 4; width: parent.width - 16
                 spacing: 4
+                // The chips' keyboard group (a Flow, as RovingRow is for a
+                // Row); the field is a stop of its own.
+                property list<Item> items: [chipRep]
+                property Item current: null
+                property int lastIndex: -1
+                activeFocusOnTab: root.selected.length > 0 || activeFocus
+                onActiveFocusChanged: if (activeFocus) Roving.entered(chips)
+                // keyboard-group: Left and Right go along the chips, Enter and Space remove one
+                Keys.onPressed: e => { e.accepted = Roving.keyPressed(chips, e, Window.activeFocusItem, false, Application.layoutDirection === Qt.RightToLeft, it => it.Accessible.pressAction()) }
+                /// The chip the keyboard is on, or -1.
+                function keysAt() {
+                    for (let i = 0; i < chipRep.count; i++) if (FocusWithin.within(Window.activeFocusItem, chipRep.itemAt(i))) return i
+                    return -1
+                }
+                /// On chip `i`, or the last one; none left, on the field.
+                function focusChip(i) { (chipRep.count > 0 ? chipRep.itemAt(Math.min(i, chipRep.count - 1)) : field).forceActiveFocus(Qt.TabFocusReason) }
                 Repeater {
+                    id: chipRep
                     model: root.selected
                     Rectangle {
                         id: chip
@@ -88,37 +144,34 @@ Popup {
                             Text { textFormat: Text.PlainText; text: chip.modelData.name; font.family: root.th.font; font.pixelSize: 12; color: root.th.text; anchors.verticalCenter: parent.verticalCenter }
                             FluentIcon {
                                 name: "dismiss-12"; size: 12; color: root.th.textStrong; anchors.verticalCenter: parent.verticalCenter
-                                TapHandler { onTapped: root.selected = root.selected.filter((s, i) => i !== chip.index) }
-                                Accessible.role: Accessible.Button
-                                Accessible.name: qsTr("Remove %1").arg(chip.modelData.name)
+                                TapHandler { onTapped: root.remove(chip.index) }  // keyboard: the chip is the stop, Enter or Space takes it out
+                                Accessible.ignored: true
                             }
                         }
+                        FocusRing { th: root.th }
+                        Accessible.onPressAction: root.remove(chip.index)
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Remove %1").arg(chip.modelData.name)
                     }
                 }
-                TextInput {
+                FieldLine {
                     id: field
+                    th: root.th; label: qsTr("Select a participant")
+                    hint: root.selected.length === 0 ? label : ""; hintColor: root.th.textSecondary
                     width: Math.max(80, chips.width - (root.selected.length ? 120 : 0)); height: 24
-                    verticalAlignment: TextInput.AlignVCenter
-                    font.family: root.th.font; font.pixelSize: 14
-                    color: root.th.text
-                    clip: true
-                    Text {
-                        visible: !field.text && root.selected.length === 0
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: qsTr("Select a participant")
-                        font: field.font; color: root.th.textSecondary
-                    }
+                    onTextEdited: root.marked = ""
                     Keys.onPressed: e => {
-                        if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Tab) {
-                            if (root.selected.length === 0 && root.shown.length > 0) root.pick(root.shown[0])
-                            if (root.selected.length > 0) root.submit()
+                        if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) {
+                            if (!e.isAutoRepeat) root.confirm()
                             e.accepted = true
+                        } else if (e.key === Qt.Key_Tab && !(e.modifiers & Qt.ShiftModifier)) {
+                            e.accepted = root.confirm()
+                        } else if (e.key === Qt.Key_Down || e.key === Qt.Key_Up) {
+                            root.move(e.key); e.accepted = true
                         } else if (e.key === Qt.Key_Backspace && !field.text && root.selected.length > 0) {
                             root.selected = root.selected.slice(0, -1); e.accepted = true
                         }
                     }
-                    Accessible.role: Accessible.EditableText
-                    Accessible.name: qsTr("Select a participant")
                     Accessible.description: qsTr("Enter or Tab to open chat.")
                 }
             }
@@ -145,12 +198,15 @@ Popup {
             interactive: contentHeight > height
             boundsBehavior: Flickable.StopAtBounds
             model: root.shown
+            // keyboard-group: the field's Up, Down, Enter and Tab go through the rows
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
             delegate: Rectangle {
                 id: opt
                 required property var modelData
+                required property int index
+                readonly property bool marked: index === root.at
                 x: 4; width: peopleList.width - 8; height: 40; radius: 4
-                color: optHover.hovered ? root.th.menuHover : "transparent"
+                color: optHover.hovered || marked ? root.th.menuHover : "transparent"
                 Avatar { x: 8; size: 28; name: opt.modelData.name; photoId: opt.modelData.id; anchors.verticalCenter: parent.verticalCenter }
                 Text {
                     x: 44; width: parent.width - 52; anchors.verticalCenter: parent.verticalCenter
@@ -161,6 +217,13 @@ Popup {
                 }
                 HoverHandler { id: optHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.pick(opt.modelData) }
+                Rectangle {
+                    visible: opt.marked
+                    anchors.fill: parent; radius: 4
+                    color: "transparent"
+                    border.width: 2; border.color: root.th.focusRing(opt)
+                }
+                Accessible.selected: marked
                 Accessible.role: Accessible.ListItem
                 Accessible.name: qsTr("Add %1").arg(opt.modelData.name)
             }

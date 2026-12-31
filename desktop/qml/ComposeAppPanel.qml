@@ -18,6 +18,8 @@ import "request_ids.mjs" as RequestIds
 //   "Unable to reach app. Please try again." (14, at 16, 103).
 // - Several commands (or the app's own list, fetchCommands): one row per
 //   command, its title and description.
+// By keyboard (TASK-1419): a search opens in its field; Tab goes to the
+// commands or results, one stop: Up and Down, Home and End, Enter or Space.
 Popup {
     id: root
     // (No meeting's people: an app; what is typed in it stays when a
@@ -25,7 +27,15 @@ Popup {
     property bool keepOnMasking: true
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
+    focus: true
     onAboutToShow: inside.active = true
+    onOpened: if (command) queryRef.forceActiveFocus()
+    // Its search field and its rows, once what it shows is made.
+    property TextInput queryRef: null
+    property RovingColumn rowsRef: null
+    // (Other results, or opened again: Tab goes to the first row, not to the
+    // place the keyboard left.)
+    onResultsChanged: if (rowsRef) { rowsRef.current = null; rowsRef.lastIndex = -1 }
     property var app: ({})
     /// The search command (a query panel) or null (the command list).
     property var command: null
@@ -99,6 +109,7 @@ Popup {
         width: root.availableWidth; height: root.availableHeight
         sourceComponent: Component {
             Item {
+                Component.onCompleted: { root.queryRef = query; root.rowsRef = body }
                 Binding { target: root; property: "bodyHeight"; value: body.implicitHeight }
                 width: root.availableWidth; height: root.availableHeight
             Item {
@@ -125,28 +136,29 @@ Popup {
                     topLeftRadius: 4; topRightRadius: 4; bottomLeftRadius: 2; bottomRightRadius: 2
                     color: root.th.pick("#F5F5F5", "#1F1F1F", "#000000")
                     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: query.activeFocus ? 2 : root.th.tableBorder; color: query.activeFocus ? root.th.brand : root.th.textSecondary }
-                    TextInput {
+                    FieldLine {
                         id: query
+                        th: root.th; label: qsTr("Search here"); hint: label; hintColor: root.th.textSecondary
                         x: 12; width: parent.width - 48; anchors.verticalCenter: parent.verticalCenter
-                        font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true
-                        Text { visible: !query.text; text: qsTr("Search here"); font: query.font; color: root.th.textSecondary }
                         onAccepted: root.ask(text)
                         onTextEdited: searchDelay.restart()
-                        Accessible.role: Accessible.EditableText
-                        Accessible.name: qsTr("Search here")
                     }
                     Timer { id: searchDelay; interval: 400; onTriggered: root.ask(query.text) }
                     FluentIcon { anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter } name: "search-20"; size: 20; color: root.th.textSecondary }
                 }
                 Flickable {
+                    id: page
                     x: 0; y: root.command ? 103 : 60
                     width: parent.width; height: parent.height - y - 8
                     contentHeight: body.implicitHeight
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
-                    Column {
+                    FocusFollow { view: page }
+                    RovingColumn {
                         id: body
                         width: parent.width
+                        items: [commandRep, resultRep]
+                        activeFocusOnTab: commandRep.count + resultRep.count > 0 || activeFocus
                         Text {
                             visible: !!root.error
                             x: 16; width: 308
@@ -159,6 +171,7 @@ Popup {
                         BusyIndicator { visible: root.loading; running: visible; anchors.horizontalCenter: parent.horizontalCenter }
                         // The app's commands (no search command picked).
                         Repeater {
+                            id: commandRep
                             model: root.command ? [] : root.commands
                             Rectangle {
                                 id: cmdRow
@@ -172,13 +185,17 @@ Popup {
                                     Text { visible: !!cmdRow.modelData.description; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: cmdRow.modelData.description || ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(cmdRow, root.th.textSecondary) }
                                 }
                                 HoverHandler { id: cmdHover; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: { const c = cmdRow.modelData; root.close(); root.commandPicked(c) } }
+                                function press() { const c = modelData; root.close(); root.commandPicked(c) }
+                                TapHandler { onTapped: cmdRow.press() }
+                                FocusRing { th: root.th; anchors.margins: 0; radius: 4; border.color: root.th.focusRing(cmdRow) }
+                                Accessible.onPressAction: press()
                                 Accessible.role: Accessible.MenuItem
                                 Accessible.name: cmdRow.modelData.title || ""
                             }
                         }
                         // Search results: each attachment's preview.
                         Repeater {
+                            id: resultRep
                             model: root.command ? root.results : []
                             Rectangle {
                                 id: resRow
@@ -199,7 +216,10 @@ Popup {
                                     Text { visible: !!resRow.modelData.text; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: resRow.modelData.text; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(resRow, root.th.textSecondary) }
                                 }
                                 HoverHandler { id: resHover; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: { const a = resRow.modelData.attachment; root.close(); root.resultPicked(a) } }
+                                function press() { const a = modelData.attachment; root.close(); root.resultPicked(a) }
+                                TapHandler { onTapped: resRow.press() }
+                                FocusRing { th: root.th; anchors.margins: 0; radius: 4; border.color: root.th.focusRing(resRow) }
+                                Accessible.onPressAction: press()
                                 Accessible.role: Accessible.ListItem
                                 Accessible.name: resRow.modelData.title
                             }
