@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@coverage-agent'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-28T11:36:00Z'
+updated_date: '2026-12-31T18:20:00Z'
 labels:
   - testing
   - openssf
@@ -120,4 +120,6 @@ Figures as of the 2026-12-25 backlog collection. Lines: main's last finished pus
 State check 2026-12-26: AC #2 met: coverage.yml's branch-coverage job runs every night (cron 23 1 * * *, nightly toolchain, cargo llvm-cov --branch); its figure is in docs/testing/coverage.md (Branch coverage: 72.02% on run 48456006372, 76.56% of app code on run 48889669143) and in docs/security/openssf-best-practices.md (test_branch_coverage80: 78.06%, run 50944804516), which says plainly that it is below gold's 80%. Not met: #1 (lines at 89.04%, under 90%), #4 (the final line and branch figures aren't in yet). #3 holds for every test added so far (behaviour asserted, run in CI) and is checked again at the end, so it stays open.
 
 State check 2026-12-28 (#1265): #1 and #4 met. Main's Coverage run 52270338346 (49e2ed188) reads 91.40 % of lines with coverage.md's files left out, and #1265 raises COVERAGE_FLOOR to 90.5 and COVERAGE_BRANCH_FLOOR to 81.9 and takes two files off the left-out list. Its own run 52276531899 reads 91.46 % of lines and 82.66 % of branches (78.06 % and 68.53 % of all app code); coverage.md and the OpenSSF doc quote both with the run id. Both gold criteria read Yes in the doc; the form still has to follow. #3 is checked once the open packages are done.
+
+Built so far (#1654): the child task for the refusals of src/private_fs.rs and of src/api/recaps.rs, and its answers with parts missing. Branches covered: private_fs.rs 72.95 % to 82.79 %, recaps.rs 77.78 % to 97.41 % (nightly 52878741190, then the pull request's Coverage run 52957252469, which reads 91.49 % of lines and 82.81 % of branches in all). #3 here stays open until the last package is done.
 <!-- SECTION:NOTES:END -->
