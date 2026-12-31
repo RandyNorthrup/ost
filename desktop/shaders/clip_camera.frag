@@ -13,6 +13,8 @@
 // 1280 x 720 clip, sampled at each block's corner plus 16 px, as Stream.
 // `content` is where the camera's picture lies in the item (normalised),
 // so the mask, which covers the whole camera frame, lines up with it.
+// masked: 0 while there is no mask of this camera yet: nobody is in the
+// picture then (mode 1 shows the backdrop alone, mode 2 blurs it all).
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf {
@@ -22,6 +24,7 @@ layout(std140, binding = 0) uniform buf {
     float pixelate;
     float blurLod;
     vec4 content;
+    float masked;
 };
 layout(binding = 1) uniform sampler2D source;
 layout(binding = 2) uniform sampler2D mask;
@@ -57,7 +60,7 @@ void main()
         return;
     }
     vec2 m = (qt_TexCoord0 - content.xy) / content.zw;
-    float p = (m.x < 0.0 || m.y < 0.0 || m.x > 1.0 || m.y > 1.0) ? 0.0 : texture(mask, m).r;
+    float p = (masked < 0.5 || m.x < 0.0 || m.y < 0.0 || m.x > 1.0 || m.y > 1.0) ? 0.0 : texture(mask, m).r;
     float a = smoothstep(0.3, 0.8, p);
     if (mode < 1.5)
         fragColor = vec4(cam.rgb * a * a, a * cam.a) * qt_Opacity;

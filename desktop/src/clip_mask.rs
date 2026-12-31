@@ -30,7 +30,8 @@ pub mod qobject {
         #[base = QQuickPaintedItem]
         /// Segment while on (off: the worker idles and frames are ignored).
         #[qproperty(bool, active)]
-        /// A mask has come in since it was turned on.
+        /// A mask has come in since it was turned on. Until then the mask
+        /// shows nobody: what uses it takes the whole picture for the room.
         #[qproperty(bool, has_mask)]
         type ClipMask = super::ClipMaskRust;
     }
@@ -42,7 +43,8 @@ pub mod qobject {
         /// Take the camera's frames from `sink` (a VideoOutput's videoSink).
         #[qinvokable]
         unsafe fn attach(self: Pin<&mut ClipMask>, sink: *mut QObject);
-        /// Show the newest mask, if a new one is in (QML calls it on a timer).
+        /// Show the newest mask, if a new one is in (QML calls it on a
+        /// timer); turned off, show nobody (QML calls it then, once).
         #[qinvokable]
         fn refresh(self: Pin<&mut ClipMask>);
     }
@@ -66,12 +68,19 @@ use ost_vfx::MASK;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
+/// A mask, and the `run` its frame was taken at.
+type RunMask = (u64, Vec<f32>);
+
 pub struct ClipMaskRust {
     active: bool,
     has_mask: bool,
-    worker: Option<mpsc::SyncSender<Vec<u8>>>,
-    /// The worker's newest mask.
-    newest: Arc<Mutex<Option<Vec<f32>>>>,
+    /// Counts the times it was turned off. A frame and its mask carry the
+    /// count they were taken at, so a mask of an earlier time on (another
+    /// place you sat, another camera) is never shown.
+    run: u64,
+    worker: Option<mpsc::SyncSender<(u64, Vec<u8>)>>,
+    /// The worker's newest mask, and the `run` of its frame.
+    newest: Arc<Mutex<Option<RunMask>>>,
     /// The worker is segmenting a frame.
     busy: Arc<AtomicBool>,
     /// The worker is gone (its model didn't load): frames are no longer
@@ -86,12 +95,42 @@ impl Default for ClipMaskRust {
         Self {
             active: false,
             has_mask: false,
+            run: 0,
             worker: None,
             newest: Arc::new(Mutex::new(None)),
             busy: Arc::new(AtomicBool::new(false)),
             failed: Arc::new(AtomicBool::new(false)),
             mask: vec![0.0; MASK * MASK],
         }
+    }
+}
+
+impl ClipMaskRust {
+    /// Turned off: the mask shows nobody, and what the worker still has of
+    /// this time on is let go when it comes.
+    fn turned_off(&mut self) {
+        self.run = self.run.wrapping_add(1);
+        self.mask.fill(0.0);
+    }
+
+    /// Take the worker's newest mask into the one shown. Whether there was
+    /// one of this time on.
+    fn take_newest(&mut self) -> bool {
+        let newest = self.newest.lock().unwrap().take();
+        let Some((run, new)) = newest else {
+            return false;
+        };
+        if run != self.run {
+            return false;
+        }
+        if self.has_mask {
+            for (a, b) in self.mask.iter_mut().zip(new.iter()) {
+                *a = *a * 0.4 + *b * 0.6;
+            }
+        } else {
+            self.mask = new;
+        }
+        true
     }
 }
 
@@ -116,7 +155,7 @@ unsafe extern "C" {
 /// Shared with the camera thread's callback: hand a frame to the worker.
 fn submit(r: &mut ClipMaskRust, rgb: Vec<u8>) {
     if r.worker.is_none() {
-        let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(1);
+        let (tx, rx) = mpsc::sync_channel::<(u64, Vec<u8>)>(1);
         let (newest, busy, failed) = (r.newest.clone(), r.busy.clone(), r.failed.clone());
         let spawned = std::thread::Builder::new()
             .name("ost-clip-segment".into())
@@ -129,9 +168,9 @@ fn submit(r: &mut ClipMaskRust, rgb: Vec<u8>) {
                         return;
                     }
                 };
-                while let Ok(rgb) = rx.recv() {
+                while let Ok((run, rgb)) = rx.recv() {
                     if let Ok(mask) = seg.segment(&rgb) {
-                        *newest.lock().unwrap() = Some(mask);
+                        *newest.lock().unwrap() = Some((run, mask));
                     }
                     busy.store(false, Ordering::SeqCst);
                 }
@@ -142,7 +181,7 @@ fn submit(r: &mut ClipMaskRust, rgb: Vec<u8>) {
     }
     if let Some(tx) = &r.worker {
         r.busy.store(true, Ordering::SeqCst);
-        match tx.try_send(rgb) {
+        match tx.try_send((r.run, rgb)) {
             Ok(()) => {}
             Err(mpsc::TrySendError::Full(_)) => r.busy.store(false, Ordering::SeqCst),
             Err(mpsc::TrySendError::Disconnected(_)) => {
@@ -174,32 +213,12 @@ impl qobject::ClipMask {
 
     pub fn refresh(mut self: Pin<&mut Self>) {
         if !self.rust().active {
-            if self.rust().has_mask {
-                self.as_mut()
-                    .rust_mut()
-                    .mask
-                    .iter_mut()
-                    .for_each(|m| *m = 0.0);
-                self.as_mut().set_has_mask(false);
-            }
-            return;
-        }
-        let Some(m) = self.rust().newest.lock().unwrap().take() else {
-            return;
-        };
-        let first = !self.rust().has_mask;
-        {
-            let mut r = self.as_mut().rust_mut();
-            if first {
-                r.mask = m;
-            } else {
-                for (a, b) in r.mask.iter_mut().zip(m.iter()) {
-                    *a = *a * 0.4 + *b * 0.6;
-                }
-            }
-        }
-        if first {
+            self.as_mut().rust_mut().turned_off();
+            self.as_mut().set_has_mask(false);
+        } else if self.as_mut().rust_mut().take_newest() {
             self.as_mut().set_has_mask(true);
+        } else {
+            return;
         }
         let (w, h) = (self.width() as i32, self.height() as i32);
         self.as_mut().update(&QRect::new(0, 0, w.max(1), h.max(1)));
@@ -305,7 +324,7 @@ mod tests {
     /// more frames: the camera callback stops shrinking and copying them.
     #[test]
     fn frames_stop_once_the_worker_is_gone() {
-        let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(1);
+        let (tx, rx) = mpsc::sync_channel(1);
         drop(rx);
         let mut r = ClipMaskRust {
             active: true,
@@ -316,5 +335,94 @@ mod tests {
         submit(&mut r, vec![0; 3]);
         assert!(!wants(&r));
         assert!(!r.busy.load(Ordering::SeqCst));
+    }
+
+    /// The worker brings back a mask made of the frame taken at `run`.
+    fn bring(r: &ClipMaskRust, run: u64, v: f32) {
+        *r.newest.lock().unwrap() = Some((run, vec![v; MASK * MASK]));
+    }
+
+    #[test]
+    fn turned_off_the_mask_shows_nobody() {
+        let mut r = ClipMaskRust::default();
+        bring(&r, r.run, 1.0);
+        assert!(r.take_newest());
+        assert!(r.mask.iter().all(|m| *m == 1.0));
+        r.turned_off();
+        assert!(r.mask.iter().all(|m| *m == 0.0));
+    }
+
+    /// A frame still with the worker as it is turned off, and one whose
+    /// mask was in but not yet shown: neither is the first mask of the next
+    /// time on.
+    #[test]
+    fn a_mask_of_an_earlier_time_on_is_never_shown() {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let mut r = ClipMaskRust {
+            active: true,
+            worker: Some(tx),
+            ..Default::default()
+        };
+        submit(&mut r, vec![7; 3]);
+        let (run, _) = rx.recv().unwrap();
+        r.turned_off();
+        bring(&r, run, 1.0);
+        assert!(!r.take_newest());
+        assert!(r.mask.iter().all(|m| *m == 0.0));
+        // (It is gone, and the next time on's own is taken.)
+        assert!(r.newest.lock().unwrap().is_none());
+        submit(&mut r, vec![7; 3]);
+        let (run, _) = rx.recv().unwrap();
+        bring(&r, run, 0.5);
+        assert!(r.take_newest());
+        assert!(r.mask.iter().all(|m| *m == 0.5));
+    }
+
+    /// Another camera with the backdrop on all the while: the one before
+    /// closes, which turns this off (VideoClipRecorder.qml), and opens anew.
+    /// The mask of its last frame comes in late, once the new camera is
+    /// open: it isn't shown, whether the new one's first mask is in or not.
+    #[test]
+    fn a_late_mask_of_the_camera_before_is_never_shown() {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let mut r = ClipMaskRust {
+            active: true,
+            worker: Some(tx),
+            ..Default::default()
+        };
+        submit(&mut r, vec![1; 3]);
+        let (before, _) = rx.recv().unwrap();
+        r.active = false;
+        r.turned_off();
+        r.active = true;
+        // (No frame of the new camera goes to the worker while it is busy
+        // with the old one's.)
+        assert!(!wants(&r));
+        bring(&r, before, 1.0);
+        r.busy.store(false, Ordering::SeqCst);
+        assert!(wants(&r));
+        assert!(!r.take_newest());
+        assert!(r.mask.iter().all(|m| *m == 0.0));
+        submit(&mut r, vec![2; 3]);
+        let (now, _) = rx.recv().unwrap();
+        bring(&r, now, 0.5);
+        assert!(r.take_newest());
+        r.has_mask = true;
+        bring(&r, before, 1.0);
+        assert!(!r.take_newest());
+        assert!(r.mask.iter().all(|m| *m == 0.5));
+    }
+
+    /// The first mask is shown as it is, each later one eased into it.
+    #[test]
+    fn later_masks_are_eased_into_the_one_shown() {
+        let mut r = ClipMaskRust::default();
+        bring(&r, 0, 1.0);
+        assert!(r.take_newest());
+        r.has_mask = true;
+        bring(&r, 0, 0.0);
+        assert!(r.take_newest());
+        assert!(r.mask.iter().all(|m| (*m - 0.4).abs() < 1e-6));
+        assert!(!r.take_newest());
     }
 }

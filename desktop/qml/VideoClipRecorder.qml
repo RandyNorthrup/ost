@@ -600,6 +600,9 @@ Popup {
                         layer.smooth: true
                         layer.effect: ShaderEffect {
                             property var mask: maskSource
+                            // Until the camera's own first mask is in, all of the
+                            // picture is the room: blurred, or cut out.
+                            property real masked: clipMask.hasMask ? 1 : 0
                             property real mode: camPreview.camMode
                             property real pixelate: camPreview.pixelate ? 1 : 0
                             property real blurLod: 4.5
@@ -665,11 +668,13 @@ Popup {
             smooth: false
             asynchronous: true
         }
-        // The person mask for the backdrop (a texture, never shown).
+        // The person mask for the backdrop (a texture, never shown). It
+        // starts over each time the camera opens: you may sit elsewhere, and
+        // another camera sees another room.
         ClipMask {
             id: clipMask
             width: 192; height: 192
-            active: rec.opened && (rec.cutoutOn || (rec.backdropOn && fx.backdrop.kind === "blur"))
+            active: rec.opened && camFeed.running && (rec.cutoutOn || (rec.backdropOn && fx.backdrop.kind === "blur"))
             Component.onCompleted: attach(camPreview.videoSink)
             Timer { interval: 33; repeat: true; running: clipMask.active; onTriggered: clipMask.refresh() }
             onActiveChanged: if (!active) refresh()
