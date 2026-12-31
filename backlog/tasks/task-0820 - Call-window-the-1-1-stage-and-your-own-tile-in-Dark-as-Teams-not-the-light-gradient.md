@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-15T05:39:00Z'
-updated_date: '2026-12-27T18:27:00Z'
+updated_date: '2026-12-31T01:55:00Z'
 labels:
   - calls
   - theme
@@ -49,4 +49,12 @@ On main (#1015, merged 2026-12-26 05:28 UTC, 582fbac1b):
 - #3 (the held call's On hold and the stage's text, live in all three themes) is not done.
 
 Review round (coordinator): the stage's glow is hidden while their video or their shared screen is on the stage (test_dark_no_glow_under_their_video_or_share, video and share, red without the binding); changelog.d/TASK-0820.fixed.md added. tst_call_stage_dark.qml: 8 passed.
+
+Light's second reading is there (slot w1229, leg T, 2026-12-29 03:49-03:50 UTC): Teams 26334 on two PCs, a held 1:1 (Test 1 on winpc held it, Test 5 on testpc2), the theme set in Teams' own settings to Light, Dark and High contrast, computed styles and a picture of each. Both PCs agree:
+- Light: calling-screen-background and your own tile flat #F5F5F5, glows at .08 on both; title bar #EBEBEB, bar #FFFFFF. "On hold" #242424 under the picture, the name on its label white.
+- Dark: #1F1F1F, glows at .1; title bar #0A0A0A, bar #292929; "On hold" white.
+- High contrast: black everywhere, "On hold" white, no glow visible (their stops end at 0 %).
+- The side that holds shows "On hold 00:27" with the time; the side that is held shows "On hold" without one.
+Same as the first reading of 2026-12-26 (testpc1). So OST's Light can change now: flat #F5F5F5 with the glows instead of its linear gradient, on the stage and your own tile, in a change of its own under this task.
+#3 stays open: these are Teams' values; OST's held call isn't read live in the three themes yet.
 <!-- SECTION:NOTES:END -->
