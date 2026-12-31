@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-27T01:23:00Z'
-updated_date: '2026-12-31T14:32:00Z'
+updated_date: '2026-12-31T20:45:00Z'
 labels:
   - bug
   - calling
@@ -71,4 +71,8 @@ Left for AC #5: the lobby list of an answered call.
 Left for later: Sign language mode on an answered meeting. The published role (Signer or Interpreter, with its pairing) and the "is signing" events go over a join's links today; the answered call has a publishState link of its own (Raise hand uses it), so both can be sent over that, and the mode offered again.
 
 An offer with SDES keys (no DTLS) is answered the same way: its media has the answer's mute from its first frame, so a question that comes while the answer is out shuts it before anything is sent.
+
+#1131 is on main (2026-12-31, 5209f03c04). Checked at its head: CI and CodeQL green, Coverage green one test line earlier. State check 2026-12-31 (main 5209f03c04): In Progress is right, as AC #4 waits for a live call from Teams and AC #1 and #5 for the lobby list of an answered call.
+
+Known: a recording's question that comes while the answer is out shuts the mic at once, but until the answered call is stored the call window can still show the mic as on.
 <!-- SECTION:NOTES:END -->
