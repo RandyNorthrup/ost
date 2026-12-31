@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@finisher-agent'
 created_date: '2026-12-24T07:06:00Z'
-updated_date: '2026-12-31T02:01:00Z'
+updated_date: '2026-12-31T06:21:00Z'
 labels:
   - desktop
   - chat
@@ -132,4 +132,10 @@ Decided with the coordinator (2026-12-24, plan on 0.6.5's send paths): #1's line
 - What was in order already: in the form and in the queue (kept whole), beside a box in use, going up, the clip in all its states, a schedule that has passed (Send refuses), and schedule, delivery option and quote in the box.
 - Tests: tst_held_messages_come_back.qml, 16 rows, all red on the code before. Thirteen faults put in one at a time, each red at the rows predicted: the draft not called its own (in the box, or while you're in another chat), the quit's save written without it, the box's files left out (the same two), the older file's choice not put back, dropped for a file that isn't there, or dropped as it goes up, a cloud file not read again, link settings left as being changed, the pasted link forgotten, the quote as it was kept, and what was read while you were in another chat not written. One row (the older file, its chat left) read the file too early at first and missed two of them; it waits now, and those runs were repeated.
 - With 17 neighbouring QML files 347 tests passed on Qt 6.11.2; all 895 Node tests passed. No Rust line changed.
+
+2026-12-31, after Codex's security review of 1f883ab65: a held file that wasn't there when the message was held has no known place. What was at its path after a restart was taken for it as long as it was no link itself, also when a folder on the way was a link by then, and that place was noted as the right one. It counts as gone now, at the restore, at Send and before its upload (held::stands, held::opened), and nothing is noted later (held::missing).
+- What it costs: a file that comes back to such a path has to be attached again, under another name while the message still has the old entry. A drive that was mounted when you pressed Send and isn't at the restart is known, so that is as before.
+- Tests: a_held_file_not_known_where_it_led_is_never_taken (a real link in the folder's place, across three writes and restarts), and the read of one nobody noted. With the old rule back in stands the first goes red, with it back in opened both, and nothing else. All tests passed on Ubuntu 26.04 (1865 desktop, 156 ost-vfx, 5257 engine), and so did clippy with and without the desktop's test feature.
+
+- The whole suite ran before the last rewrite of a condition in held::missing, which does the same; the 81 held tests and clippy ran after it.
 <!-- SECTION:NOTES:END -->
