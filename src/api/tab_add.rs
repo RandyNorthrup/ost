@@ -1629,7 +1629,7 @@ async fn chat_tab(
     // (How Teams renames the middle tier's tabs isn't known: not offered
     // for them.)
     let (perms, icon, config) = tabs::app_facts(client, &tab.app_id).await;
-    let (menu, context) = tabs::menus(tab.kind, true, perms, false, false);
+    let (menu, context) = tabs::menus(tab.kind, true, &perms, false, false);
     // (A channel meeting's tab has no Copy link to tab either: its
     // chevron showed Rename, About this tab and Remove on winpc.)
     let meeting = meeting_post(chat_id).is_some();
@@ -1659,9 +1659,7 @@ async fn chat_tab(
     tab.menu = here(&menu);
     tab.context_menu = here(&context);
     tab.icon = icon;
-    // (In this conversation's scope: a channel meeting's post is the
-    // team's, a chat a group chat.)
-    tab.meeting_side_panel = perms.side_panel_in(meeting);
+    tab.meeting_side_panel = perms.side_panel(tab.set_up, &tab.entity_id);
     if tab.menu.iter().any(|m| m.key == "updateTab") {
         tab.config_url = config;
     }
@@ -3175,8 +3173,13 @@ mod tests {
         // A chat website tab's menu (right-click, or ">" under "+N"):
         // Copy link, Rename, About, Remove. It never becomes the open tab,
         // so it has no chevron menu.
-        let (_, context) =
-            tabs::menus(Kind::Website, true, tabs::AppFlags::default(), false, false);
+        let (_, context) = tabs::menus(
+            Kind::Website,
+            true,
+            &tabs::AppFlags::default(),
+            false,
+            false,
+        );
         let keys: Vec<&str> = context
             .iter()
             .map(|m| m.key)

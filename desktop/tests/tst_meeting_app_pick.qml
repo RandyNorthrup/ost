@@ -286,5 +286,18 @@ Item {
                 compare(calls("openMeetingAppTab").length, listed ? 0 : 1)
             }
         }
+
+        // Of the picked app's listed tabs without an address, its own side
+        // panel tab gets the page and a call bar button; another tab of the
+        // app doesn't, nor one that was set up (TASK-1354).
+        function test_the_picked_apps_page_is_only_its_own_tabs() {
+            pane.openRecent(recents([app("a", true, true)])[0])
+            result("a", "t1")
+            const listed = (id, entity, page, setUp) => Object.assign(tab(id, "a", page), { entity_id: entity, set_up: setUp, meeting_side_panel: false })
+            tabs([listed("t1", "", "", false), listed("t2", "e", "", false), listed("t3", "chat", "", false),
+                  listed("t4", "", "", true), listed("t5", "chat", "about:blank", false)])
+            compare(open(), "t1")
+            compare(w.meetingAppTabs.map(t => t.id), ["t1", "t2"])
+        }
     }
 }

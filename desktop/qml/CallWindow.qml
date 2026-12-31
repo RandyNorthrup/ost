@@ -1483,8 +1483,8 @@ Window {
         function onMeetingTabsJsonChanged() {
             var s = win.appHost.meetingTabsJson ? JSON.parse(win.appHost.meetingTabsJson) : null
             if (!s || s.loading || !win.live || !win.appsThread || s.channel !== win.appsThread) return
-            // (Only an app with a meeting side panel: a chat-only app's tab
-            // isn't one of the meeting's apps.)
+            // (Only a tab that is a meeting side panel itself: an app's
+            // chat-only tab isn't one of the meeting's apps.)
             var tabs = (s.tabs || []).map(win.withPage)
             win.meetingAppTabs = tabs.filter(t => t.kind === "Extension" && !!t.content_template && !!t.meeting_side_panel)
             // An app just added: its side panel, once its tab is saved
@@ -1528,11 +1528,13 @@ Window {
     /// open, or another was picked.
     property var pendingAppPick: null
     /// The pages of the apps opened without setup, by app id in lower case:
-    /// what a listed tab without an address of its own shows.
+    /// what a listed tab without an address of its own shows. (Not a tab
+    /// that was set up, nor another of the app's: TASK-1354.)
     property var staticPages: ({})
     function withPage(t) {
-        var p = t.content_template ? null : staticPages[(t.app_id || "").toLowerCase()]
-        return p ? Object.assign({}, t, { content_template: p.content_template, entity_id: t.entity_id || p.entity_id }) : t
+        var p = !t.content_template && !t.set_up ? staticPages[(t.app_id || "").toLowerCase()] : null
+        if (!p || (t.entity_id && t.entity_id !== p.entity_id)) return t
+        return Object.assign({}, t, { content_template: p.content_template, entity_id: t.entity_id || p.entity_id, meeting_side_panel: true })
     }
     /// An app installed in a chat whose own tab is a side panel is never
     /// set up, one with a setup page neither (Teams 26334, TASK-1092). A

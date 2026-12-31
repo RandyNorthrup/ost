@@ -2365,3 +2365,149 @@ fn an_app_opens_without_setup_when_its_own_tab_is_the_chats_side_panel() {
     assert_eq!(meeting_panel(&apart, "groupchat").url, "");
     assert_eq!(meeting_panel(&apart, "team").entity, "b");
 }
+
+// TASK-1354: of an app with a side panel tab and a chat-only tab the first
+// alone gets a call bar button (meeting_side_panel): a static tab by its
+// staticTabs entry with the same entityId, one that was set up by
+// galleryTabs[0].
+#[tokio::test]
+async fn a_tabs_call_bar_button_comes_from_its_own_definition_entry() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let multi = "multi-tab-app-1354";
+    server.json(
+        "GET",
+        &format!("{MT}/beta/users/apps/definitions/{multi}"),
+        200,
+        json!({
+            "staticTabs": [
+                {"entityId": "panel", "scopes": ["groupchat", "team"], "context": ["meetingSidePanel", "meetingChatTab"]},
+                {"entityId": "chat", "scopes": ["groupchat", "team"], "context": ["meetingChatTab"]},
+                {"entityId": "team-only", "scopes": ["team"], "context": ["meetingSidePanel"]},
+            ],
+            "galleryTabs": [
+                {"scopes": ["groupchat", "team"], "context": ["meetingChatTab"]},
+                {"scopes": ["groupchat", "team"], "context": ["meetingSidePanel"]},
+            ],
+        }),
+    );
+    let gal = "gallery-panel-app-1354";
+    server.json(
+        "GET",
+        &format!("{MT}/beta/users/apps/definitions/{gal}"),
+        200,
+        json!({
+            "staticTabs": [
+                {"entityId": "chat", "scopes": ["groupchat", "team"], "context": ["meetingChatTab"]},
+            ],
+            "galleryTabs": [
+                {"scopes": ["groupchat"], "context": ["meetingSidePanel", "meetingChatTab"]},
+            ],
+        }),
+    );
+    let thread = "19:meeting_1354@thread.v2";
+    serve_meeting_chat(&server, thread, &[]);
+    server.json(
+        "GET",
+        &mt_tabs_url(thread),
+        200,
+        json!({"value": [
+            {"id": "t-panel", "appId": multi, "name": "Panel", "order": 10,
+             "configuration": {"entityId": "panel", "contentUrl": "https://a.example.test/panel"}},
+            {"id": "t-chat", "appId": multi, "name": "ChatOnly", "order": 20,
+             "configuration": {"entityId": "chat", "contentUrl": "https://a.example.test/chat"}},
+            {"id": "t-team", "appId": multi, "name": "TeamOnly", "order": 30,
+             "configuration": {"entityId": "team-only", "contentUrl": "https://a.example.test/team"}},
+            {"id": "t-setup", "appId": multi, "name": "SetUpChatOnly", "order": 40,
+             "directive": "extension-tab",
+             "configuration": {"entityId": "panel", "contentUrl": "https://a.example.test/setup"}},
+            {"id": "t-gal-setup", "appId": gal, "name": "GalSetUp", "order": 50,
+             "directive": "extension-tab",
+             "configuration": {"entityId": "any", "contentUrl": "https://b.example.test/setup"}},
+            {"id": "t-gal-chat", "appId": gal, "name": "GalChatStatic", "order": 60,
+             "configuration": {"entityId": "chat", "contentUrl": "https://b.example.test/chat"}},
+            {"id": "t-gal-empty", "appId": gal, "name": "GalEmptyEntity", "order": 70,
+             "configuration": {"entityId": "", "contentUrl": "https://b.example.test/empty"}},
+        ]}),
+    );
+    let listed = chat_tabs(&client, thread).await.unwrap();
+    let sp = |id: &str| {
+        listed
+            .iter()
+            .find(|t| t.id == id)
+            .unwrap()
+            .meeting_side_panel
+    };
+    assert!(sp("t-panel"), "static tab with meetingSidePanel");
+    assert!(!sp("t-chat"), "chat-only static tab on the same app");
+    assert!(
+        sp("t-team"),
+        "Teams asks a listed tab for no scope, only for its side panel"
+    );
+    assert!(
+        !sp("t-setup"),
+        "set-up tab checks galleryTabs[0], not staticTabs or galleryTabs[1]"
+    );
+    assert!(
+        sp("t-gal-setup"),
+        "set-up tab whose galleryTabs[0] has meetingSidePanel"
+    );
+    assert!(
+        !sp("t-gal-chat"),
+        "chat-only static tab on gallery-panel app"
+    );
+    assert!(!sp("t-gal-empty"), "static tab without entityId");
+
+    // A channel meeting's post: the same question.
+    let channel = "19:chan1354@thread.tacv2";
+    let post = format!("{channel};messageid=99");
+    let id_team = new_tab_id();
+    let mut team_tab = tab_json(&id_team, "TeamOnly", 10);
+    team_tab["definitionId"] = json!(multi);
+    team_tab.as_object_mut().unwrap().remove("directive");
+    team_tab["settings"] =
+        json!({"entityId": "team-only", "contentUrl": "https://a.example.test/team"});
+    let id_chat = new_tab_id();
+    let mut chat_tab_p = tab_json(&id_chat, "ChatOnly", 20);
+    chat_tab_p["definitionId"] = json!(multi);
+    chat_tab_p.as_object_mut().unwrap().remove("directive");
+    chat_tab_p["settings"] =
+        json!({"entityId": "chat", "contentUrl": "https://a.example.test/chat"});
+    let id_gal = new_tab_id();
+    let mut gal_tab = tab_json(&id_gal, "GalSetUp", 30);
+    gal_tab["definitionId"] = json!(gal);
+    gal_tab["directive"] = json!("extension-tab");
+    gal_tab["settings"] = json!({"entityId": "any", "contentUrl": "https://b.example.test/setup"});
+    let post_url = format!(
+        "{CHAT}/v1/users/ME/conversations/{}/messages/99",
+        enc(channel)
+    );
+    server.json(
+        "GET",
+        &post_url,
+        200,
+        json!({"properties": {
+            id_team: team_tab.to_string(),
+            id_chat: chat_tab_p.to_string(),
+            id_gal: gal_tab.to_string(),
+        }}),
+    );
+    let post_tabs = chat_tabs(&client, &post).await.unwrap();
+    let sp_post = |name: &str| {
+        post_tabs
+            .iter()
+            .find(|t| t.name == name)
+            .unwrap()
+            .meeting_side_panel
+    };
+    assert!(sp_post("TeamOnly"), "a static tab for the side panel");
+    assert!(
+        !sp_post("ChatOnly"),
+        "chat-only static tab in channel meeting"
+    );
+    assert!(
+        sp_post("GalSetUp"),
+        "a set-up tab whose galleryTabs[0] is for the side panel"
+    );
+}
