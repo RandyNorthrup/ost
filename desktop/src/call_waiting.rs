@@ -2429,6 +2429,34 @@ mod tests {
         }
     }
 
+    // An older update of either call's own, that its recording asks no more,
+    // comes after the question: neither opens (Codex on #1675).
+    #[test]
+    fn an_older_update_that_comes_late_takes_no_question_back() {
+        let body = |number: i64, asks: bool| {
+            json!({ "sequenceNumber": number, "meetingDetails": {
+                "recordingConsentDetails": {
+                    "explicitRecordingConsentEnabled": true,
+                    "consentActivelyRequired": asks,
+                } } })
+        };
+        let its_own = |number: i64| {
+            json!({ "callAgentPath": "conversation/conversationUpdate/",
+                "body": body(number, false) })
+        };
+        let mut slot = beside(invited(false), Held::for_tests(Some(invited(false)), None));
+        assert_eq!(untagged(&mut slot, body(10, true)), Some(true));
+        super::super::consent_update(&mut slot, &its_own(9));
+        assert!(consent_blocks(&slot), "the call shown opened again");
+        let held = slot.waiting_held.as_mut().unwrap();
+        held_consent(held, &its_own(9));
+        assert!(held_asks(held), "Resume wouldn't ask");
+        held_consent(held, &its_own(11));
+        assert!(!held_asks(held), "its newer update counts");
+        super::super::consent_update(&mut slot, &its_own(11));
+        assert!(!consent_blocks(&slot));
+    }
+
     // The same with a meeting shown and an answered call on hold.
     #[test]
     fn a_recording_that_names_no_call_asks_in_a_held_answered_call_too() {
