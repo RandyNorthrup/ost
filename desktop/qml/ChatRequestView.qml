@@ -74,7 +74,9 @@ Rectangle {
         anchors.fill: parent; radius: 4
         visible: parent.activeFocus
         color: "transparent"
-        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
+        border.width: 2; border.color: root.th.focusRing(over)
     }
 
     readonly property string personName: person && person.name ? person.name : ""
@@ -184,7 +186,7 @@ Rectangle {
                             Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.preview() }
                             Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.preview() }
                             Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.preview() }
-                            FocusOutline { anchors.margins: -2 }
+                            FocusOutline { anchors.margins: -2; over: null }
                             Accessible.onPressAction: root.preview()
                             Accessible.role: Accessible.Link
                             Accessible.name: text
