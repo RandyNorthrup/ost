@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-27T17:50:00Z'
-updated_date: '2026-12-31T03:50:00Z'
+updated_date: '2026-12-31T11:52:00Z'
 labels:
   - audio
   - desktop
@@ -36,7 +36,7 @@ A Bluetooth headset that switches to its call profile can take most of a second;
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Built so far on task-1333-devices-open (8a18c5900d): the speaker test's tone, the microphone test, its level meter and the voice profile's recording open their device on a thread of its own (DeviceSlot, desktop/src/device_slot.rs), and the button returns at once.
+Built so far (#1647) on task-1333-devices-open (8a18c5900d): the speaker test's tone, the microphone test, its level meter and the voice profile's recording open their device on a thread of its own (DeviceSlot, desktop/src/device_slot.rs), and the button returns at once.
 - #2: a device that doesn't open is said as before: a_device_that_does_not_open_is_said, and tst_voice_capture_dialog.qml for the recording (Teams' text for the microphone).
 - #3: a_late_device_holds_nobody, stopped_while_it_opens_it_closes_again_unsaid and another_start_takes_the_place_of_the_one_before. Three faults put back one at a time in a cloud run of 2026-12-28 each turned them red: waiting for the device in the button, keeping a device that opens after its stop, opening it under the lock.
 - On main with #1270 (cloud run of 2026-12-31): 1920 desktop, 5311 engine and 157 video-effects tests, both clippy runs, the QML tests; the late-device tests 20 times.
