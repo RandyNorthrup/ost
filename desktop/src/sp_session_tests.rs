@@ -156,6 +156,42 @@ fn only_a_work_accounts_device_code_session_wants_them() {
     }
 }
 
+/// The cookies are the window's own account's (TASK-1205): a fresh sign-in's
+/// before anything was loaded for it, and once it was; never another
+/// account's stored beside it, for which OST restarts.
+#[test]
+fn only_the_windows_own_account_wants_them() {
+    use teams_cli::auth::pin;
+    use teams_cli::identity::AccountIdentity;
+    use teams_cli::test_support::{ME_OID, MockServer, signed_in_config};
+    let server = MockServer::start();
+    let ann = signed_in_config();
+    let anns = ann.user_principal_name();
+    assert!(anns.is_some());
+    let mut bob = signed_in_config();
+    let (bobs_oid, bobs) = ("99999999-8888-7777-6666-555555555555", "bob@contoso.com");
+    bob.set_identity(AccountIdentity::work(
+        bobs_oid,
+        None,
+        None,
+        Some(bobs.into()),
+    ));
+    server.sign_in_with(ann.clone());
+    pin::forget_for_tests();
+    assert_eq!(wanted(), anns, "signed in, nothing loaded yet");
+    assert!(pin::load_begins(Some(ME_OID), teams_cli::auth::sign_in()));
+    assert_eq!(wanted(), anns, "loaded for it");
+    server.sign_in_with(bob.clone());
+    assert_eq!(wanted(), None, "another account's beside it");
+    server.sign_in_with(ann);
+    assert_eq!(wanted(), anns, "its own again");
+    // The restart's process: nothing loaded, the new account stored.
+    server.sign_in_with(bob);
+    pin::forget_for_tests();
+    assert_eq!(wanted().as_deref(), Some(bobs));
+    pin::forget_for_tests();
+}
+
 #[test]
 fn a_failed_fetch_is_tried_again_sooner_and_never_later_than_the_refresh() {
     let minutes = |n: u64| Duration::from_secs(n * 60);
