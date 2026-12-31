@@ -13,3 +13,7 @@
 - Keyboard: Add an agent and Add a tab work by keyboard. The arrows move
   along the apps, Enter or Space opens one, and Tab goes through the
   collections, See all, Back and the buttons below (TASK-0857).
+- Keyboard: the Store works by keyboard. Left and Right move along its tabs,
+  whose menus open with Enter or Space; the arrows move along the apps and
+  the devices; Tab goes through See all, Back, the filter, Your agents and
+  apps, Manage your apps and the cart (TASK-0857).
