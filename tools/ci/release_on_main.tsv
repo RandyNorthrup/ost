@@ -72,6 +72,7 @@ test	clearing_history_sets_the_clear_time_it_returns	2f23cb1b8f	TASK-1179: the t
 test	group_chat_ids_are_the_thread_v2_chats	0e3b681eb0	TASK-1352: group chats made in Skype count too: group_chat_ids_are_the_group_chats
 test	a_chats_members_still_list_when_profiles_fail	706d00db98	TASK-1350: members without a name are listed too: a_chats_members_all_list_when_profiles_are_refused
 test	an_edit_is_refused_while_a_picture_it_cant_take_is_there	1487e5096b	TASK-1398: such a picture is kept and goes back as it came: an_edit_sends_back_a_picture_it_cant_take
+test	the_engine_reaches_only_the_static_hosts	e92a4f64ed	QML reads local resources only now, no host at all: the_engine_reaches_no_host
 commit	caf631a2c	replaced	48f5bdaea (TASK-1202): the same check of the first audio device list, in main's form
 commit	343675759	replaced	ae0e0d15d (TASK-1202): the same, with main's account restart
 commit	998c2c905	replaced	90186b9217 (TASK-1220): the same; the share's end uses main's call_qt(), and the tests main's own forwarder
