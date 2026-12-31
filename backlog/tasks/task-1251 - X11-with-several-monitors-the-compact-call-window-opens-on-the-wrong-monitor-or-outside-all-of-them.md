@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-27T02:17:00Z'
-updated_date: '2026-12-28T14:12:00Z'
+updated_date: '2026-12-31T20:30:00Z'
 labels:
   - bug
   - desktop
@@ -64,8 +64,10 @@ Wayland (headless KWin 6.6.7, LayerShellQt, two 1920x1080 monitors; places as KW
 
 #2 is open: on the layer shell OST moves the window itself and stops at the monitor's edges (test_dragged_it_stays_on_its_monitor). Under X11 the window manager moves it, as before, so OST doesn't hold it there: it stays where it is dropped, on another monitor too, and "stays inside that monitor" isn't met there. If Teams' own small window doesn't stay on its monitor either when dragged, the criterion changes, not the code.
 #4: test_a_share_sends_its_own_monitors_sizes; no share was started in the runs.
-#5: tst_call_monitor_work_area.qml runs on two monitors. With the old placement put back, test_the_small_window_is_in_its_own_monitors_corner and test_dragged_it_stays_on_its_monitor fail; 11 such drills on 2026-12-28 were red where expected, and so were those for the later changes. 17 of 17 pass on Qt 6.10.2 and 6.11.2.
+#5: tst_call_monitor_work_area.qml runs on two monitors. With the old placement put back, test_the_small_window_is_in_its_own_monitors_corner and test_dragged_it_stays_on_its_monitor fail; 11 such drills on 2026-12-28 were red where expected, and so were those for the later changes. 20 of 20 pass on Qt 6.10.2 and 6.11.2.
 The desktop's Rust tests in the second run: 1890 passed, 0 failed. The call's end and the start of a share putting the window back came after that run; it is QML only and has its own tests.
+
+After those runs, on 2026-12-31: the small window goes by the call window's monitor instead of its own screen, which with Qt 6.10.2 under X11 could end in a crash when a monitor was unplugged, and a panel that grows or moves is followed again. The binding also reads what Qt says is free of the whole desktop, which changes with the panels, and the work area is asked for again each time the window shows. Measured with the real window files, stand-ins for the backends, Xvfb and Qt 6.10.2; the whole app hasn't run with it.
 
 Teams 26334, by reading its code only, nothing measured: a share's start puts the small window back in the corner. Without a kept place its older window code takes the shared screen's monitor, else the primary one; OST keeps the call window's, as this task asks. What it does for the next call isn't settled (docs/spec/call-and-meeting-window.md).
 

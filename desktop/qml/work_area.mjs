@@ -7,11 +7,18 @@
 // Tested by desktop/tests/work_area.test.mjs and
 // desktop/tests/tst_call_monitor_work_area.qml.
 
+/// What Qt says is free of the whole desktop. No monitor's own, but it changes
+/// with the panels, and a binding hears of that only through what it reads.
+function free(screen) {
+    return screen ? [screen.desktopAvailableWidth, screen.desktopAvailableHeight] : [];
+}
+
 /// The work area {x, y, width, height} of `screen` (a Qt screen), as `tool`
 /// (a WindowTool) says; the whole monitor where it doesn't know.
 export function monitorWorkArea(tool, screen) {
     // (All of the monitor's own is read first, so that a binding follows its
-    // place and its size too.)
+    // place, its size and the panels too.)
+    free(screen);
     const own = {
         x: screen && screen.virtualX || 0,
         y: screen && screen.virtualY || 0,
