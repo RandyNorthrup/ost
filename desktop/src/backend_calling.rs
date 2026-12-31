@@ -1637,6 +1637,28 @@ pub mod qobject {
         /// The timer ran out: Teams' chime.
         #[qinvokable]
         fn timer_chime(self: &CallBackend);
+        /// Play one of OST's own sounds (OwnSound.qml): the file at `url`,
+        /// on the speaker named `speaker` as the settings name it ("": the
+        /// system's default), which is looked up now; the default while it
+        /// isn't there, or nothing with `only`. `looped`: again and again
+        /// until stop_sound. A voice ("ring", "banner", …) plays one sound
+        /// at a time. Never waits; the number is sound_ended's.
+        #[qinvokable]
+        fn play_sound(
+            self: Pin<&mut CallBackend>,
+            voice: &QString,
+            url: &QString,
+            speaker: &QString,
+            looped: bool,
+            only: bool,
+        ) -> i32;
+        /// The voice is silent from here on.
+        #[qinvokable]
+        fn stop_sound(self: &CallBackend, voice: &QString);
+        /// The sound play_sound gave this number came to its end, or
+        /// couldn't be played (in time).
+        #[qsignal]
+        fn sound_ended(self: Pin<&mut CallBackend>, number: i32);
         /// Teams' "Turn off other videos": stop (or resume) asking for
         /// others' cameras.
         #[qinvokable]
@@ -12994,6 +13016,31 @@ impl qobject::CallBackend {
 
     pub fn timer_chime(&self) {
         teams_cli::calling::ringtone::chime();
+    }
+
+    pub fn play_sound(
+        self: Pin<&mut Self>,
+        voice: &QString,
+        url: &QString,
+        speaker: &QString,
+        looped: bool,
+        only: bool,
+    ) -> i32 {
+        let qt = self.qt_thread();
+        crate::own_sounds::play(
+            &voice.to_string(),
+            url,
+            &speaker.to_string(),
+            looped,
+            only,
+            move |number| {
+                let _ = qt.queue(move |this| this.sound_ended(number as i32));
+            },
+        ) as i32
+    }
+
+    pub fn stop_sound(&self, voice: &QString) {
+        crate::own_sounds::stop(&voice.to_string());
     }
 
     pub fn download_attendance_list(self: Pin<&mut Self>) {

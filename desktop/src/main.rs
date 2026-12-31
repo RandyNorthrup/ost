@@ -63,6 +63,7 @@ mod net_guard_test;
 mod net_state;
 mod notify_bus;
 mod open_timing;
+mod own_sounds;
 mod pdf_child;
 mod pdf_pages;
 mod pdf_protocol;
@@ -621,9 +622,10 @@ mod qt_audio_ban_tests {
     /// system, or the user's with QT_AUDIO_BACKEND=pulseaudio) aborts the
     /// process when an audio sink or source starts while the sound server
     /// restarts (libpulse's assertion in pa_context_get_state: the context
-    /// manager dropped its context). OST's sounds go through MediaPlayer,
-    /// which doesn't reach it; so no Qt audio sink, source, audio input or
-    /// sound effect in OST's code.
+    /// manager dropped its context). OST plays its rings and notifications'
+    /// sounds itself (own_sounds.rs), and what Qt plays goes through
+    /// MediaPlayer, which doesn't reach it; so no Qt audio sink, source,
+    /// audio input or sound effect in OST's code.
     #[test]
     fn no_qt_audio_sink_or_source_in_ost() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));

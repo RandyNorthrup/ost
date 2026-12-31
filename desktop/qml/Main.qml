@@ -1500,14 +1500,6 @@ Window {
     }
     // Teams' notification banners: messages, meetings that started, the
     // test banner, and the incoming call, in the corner Settings picks.
-    // (The banners read the audio devices just after this window's first
-    // frame, which loads Qt Multimedia's backend then rather than before it;
-    // TASK-0492.)
-    Connections {
-        target: window
-        enabled: !banners.outputs
-        function onFrameSwapped() { banners.readDevices() }
-    }
     NotificationBanners {
         id: banners
         host: window
@@ -1540,13 +1532,7 @@ Window {
     }
     // The ringtone, on the speaker and on the secondary ringer when one is
     // chosen, again and again.
-    // (On the speakers the banners keep: a ring never asks for them.)
-    CallRinger {
-        id: ringers
-        ringtone: incomingCalls.ringtone
-        speakers: banners.outputList
-        defaultSpeaker: banners.outputDefault
-    }
+    CallRinger { id: ringers; ringtone: incomingCalls.ringtone }
     function callToast(base, ctx) { return incomingCalls.callToast(base, ctx) }
     // The window turns to the second call: the first call's chat pane and
     // private chats close (their composer would write to the first chat).

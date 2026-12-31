@@ -416,6 +416,7 @@ fn main() {
         "qml/TimerSpin.qml",
         "qml/ToastTimer.qml",
         "qml/NotificationBanners.qml",
+        "qml/OwnSound.qml",
         "qml/EnrollmentDone.qml",
         "qml/FaceCaptureDialog.qml",
         "qml/VoiceCaptureDialog.qml",
@@ -771,6 +772,7 @@ fn main() {
             cc.file("src/webengine.cpp");
             cc.file("src/web_gpu_probe.cpp");
             cc.file("src/native.cpp");
+            cc.file("src/sounddecode.cpp");
             cc.file("src/pdfpages.cpp");
             cc.file("src/a11ypress.cpp");
             cc.file("src/netguard.cpp");
@@ -791,6 +793,7 @@ fn main() {
     println!("cargo::rerun-if-changed=src/webengine.cpp");
     println!("cargo::rerun-if-changed=src/web_gpu_probe.cpp");
     println!("cargo::rerun-if-changed=src/native.cpp");
+    println!("cargo::rerun-if-changed=src/sounddecode.cpp");
     println!("cargo::rerun-if-changed=src/pdfpages.cpp");
     println!("cargo::rerun-if-changed=src/a11ypress.cpp");
     println!("cargo::rerun-if-changed=src/netguard.cpp");

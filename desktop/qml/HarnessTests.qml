@@ -19,13 +19,8 @@ QtObject {
     readonly property var kShortcuts: shortcutsDialogHolder.item
     readonly property var kRail: rail
     readonly property var kBanners: banners
-    /// The ringers as a ring starts them (PerfTest's sound step), or
-    /// stopped.
-    function ringForTest(on) {
-        if (on) { ringers.active = true; ringers.item.ringer.play(); return ringers.item.ringer }
-        if (ringers.item) ringers.item.ringer.stop()
-        return null
-    }
+    /// The ring as a call's starts it (PerfTest's sound step), or stopped.
+    function ringForTest(on) { if (on) ringers.start(); else ringers.stop() }
     /// The web profile every page shares, made now if it isn't (PerfTest's
     /// renew step, --perf-renew-split).
     function webProfileForTest() { return webAppsProfile.shared() }

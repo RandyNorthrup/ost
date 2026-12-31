@@ -210,6 +210,7 @@ on:
       - src/calling/shared_window.rs
       - src/calling/sign_detection.rs
       - src/calling/signaling.rs
+      - src/calling/sounds.rs
       - src/calling/spatial.rs
       - src/calling/srtp.rs
       - src/calling/system_sound.rs
@@ -456,6 +457,7 @@ on:
       - src/calling/shared_window.rs
       - src/calling/sign_detection.rs
       - src/calling/signaling.rs
+      - src/calling/sounds.rs
       - src/calling/spatial.rs
       - src/calling/srtp.rs
       - src/calling/system_sound.rs

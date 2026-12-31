@@ -1671,6 +1671,7 @@ const NO_PEOPLE_SIGNALS: &[&str] = &[
     "share_done",
     "share_point_signed_in",
     "shared_window_moved",
+    "sound_ended",
     "stopped",
     "store_reply",
     "suggested_invoke_done",
@@ -5249,6 +5250,11 @@ const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
         NotMeeting("a call health page"),
     ),
     (
+        "CallRinger.qml",
+        &["ringer.speaker", "secondRinger.speaker"],
+        NotMeeting("an audio device"),
+    ),
+    (
         "CallWindow.qml",
         &["breakoutNames", "win.breakoutNames"],
         LetGo(
@@ -5752,6 +5758,11 @@ const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
         "NewChat.qml",
         &["picked"],
         NotMeeting("the people you pick for a new chat"),
+    ),
+    (
+        "NotificationBanners.qml",
+        &["sound.speaker"],
+        NotMeeting("an audio device"),
     ),
     ("OdspCopilotPane.qml", &["fileName"], NotMeeting("a file")),
     (
