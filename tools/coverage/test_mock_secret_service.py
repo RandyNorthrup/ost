@@ -15,6 +15,7 @@ python3-gi and python3-cryptography.
 
 import os
 import secrets
+import socket
 import subprocess
 import sys
 import tempfile
@@ -176,7 +177,8 @@ def main():
             procs.append(
                 subprocess.Popen(["dbus-daemon", "--session", "--nofork", "--nopidfile", f"--address={address}"])
             )
-            wait_for("the bus", lambda: os.path.exists(f"{run}/bus"))
+            # (Its socket's file is there before it listens.)
+            wait_for("the bus", lambda: socket.socket(socket.AF_UNIX).connect_ex(f"{run}/bus") == 0)
             procs.append(
                 subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "mock_secret_service.py")], env=env)
             )

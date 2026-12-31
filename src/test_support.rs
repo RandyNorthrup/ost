@@ -1174,6 +1174,13 @@ pub fn log_lines() -> (LogLines, tracing::subscriber::DefaultGuard) {
     (lines, tracing::subscriber::set_default(subscriber))
 }
 
+/// Whether the message bus at `socket` takes connections yet. That the file is
+/// there doesn't say so: dbus-daemon makes it (bind) before it listens, and
+/// whoever connects in between is refused (TASK-1421).
+pub fn bus_listens(socket: &std::path::Path) -> bool {
+    std::os::unix::net::UnixStream::connect(socket).is_ok()
+}
+
 /// For a test of what finds the session's message bus by itself, through the
 /// environment (the keyring, the tray): runs the test `name` (as `cargo test`
 /// lists it) once more in a process of its own, where a private bus is the
