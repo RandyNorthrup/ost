@@ -23,6 +23,10 @@ pub const LEG: &str = "https://api.flightproxy.teams.microsoft.com/api/v2/cc/leg
 pub const SURL: &str = "https://pub-ent-usea-01-t.trouter.teams.microsoft.com/v4/f/abc/x1234/";
 pub const EP: &str = "ep-1";
 pub const CALL_ID: &str = "chain-1";
+/// Another meeting's conversation and leg ([`other_call`]).
+pub const OTHER_CONV: &str =
+    "https://api.flightproxy.teams.microsoft.com/api/v2/ep/conv-usea-01.conv.skype.com/conv/c2";
+pub const OTHER_LEG: &str = "https://api.flightproxy.teams.microsoft.com/api/v2/cc/legs/l2";
 
 pub fn l(name: &str) -> String {
     format!("{CONV}/{name}/")
@@ -144,4 +148,17 @@ pub fn call() -> OutgoingCall {
         join_checks: Default::default(),
         ops: Default::default(),
     }
+}
+
+/// Another meeting's call than [`call`]'s: its own id, tag, and links to end
+/// or leave it.
+pub fn other_call() -> OutgoingCall {
+    let mut other = call();
+    other.call_id = "chain-2".into();
+    other.call_tag = "5678".into();
+    other.controller = Some(OTHER_CONV.into());
+    other.call_leg = Some(format!("{OTHER_LEG}/callLeg/"));
+    other.end_url = Some(format!("{OTHER_LEG}/end/"));
+    other.leave_link = Some(format!("{OTHER_CONV}/leave/"));
+    other
 }

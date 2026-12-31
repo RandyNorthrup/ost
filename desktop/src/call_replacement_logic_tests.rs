@@ -291,8 +291,8 @@ fn leaving_lasts_until_the_call_is_out_of_the_slot() {
     };
     let calling = include_str!("backend_calling.rs");
     for (start, taken) in [
-        ("    pub fn hang_up(mut self", "slot.active.take()"),
-        ("    pub fn end_meeting(mut self", "take_ended_meeting("),
+        ("    pub fn hang_up(mut self", "pressed.take_left("),
+        ("    pub fn end_meeting(mut self", "pressed.take_ended("),
     ] {
         in_order(
             body(calling, start, "\n    }\n"),

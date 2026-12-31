@@ -68,6 +68,15 @@ impl Held {
             call.set_muted(true);
         }
     }
+
+    /// Put the call shown on hold in `slot`, on top of the others, as
+    /// accepting a waiting call does (for tests).
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub(super) fn hold_shown_for_tests(slot: &mut CallSlot) {
+        let held = Self::for_tests(slot.active.take(), slot.outgoing.take());
+        push_held(slot, held);
+    }
 }
 
 /// How many calls can be on hold at once (Teams desktop: up to three held
@@ -101,19 +110,17 @@ pub(super) fn held_ids(slot: &CallSlot) -> Vec<String> {
 /// newest becomes the one on top (whose events and Merge Calls come
 /// first).
 fn take_held(slot: &mut CallSlot, call_id: &str) -> Option<Held> {
-    if slot
-        .waiting_held
-        .as_ref()
-        .is_some_and(|h| h.call_id().as_deref() == Some(call_id))
-    {
+    take_held_if(slot, |h| h.call_id().as_deref() == Some(call_id))
+}
+
+/// [`take_held`], for the held call that `is` it.
+fn take_held_if(slot: &mut CallSlot, is: impl Fn(&Held) -> bool) -> Option<Held> {
+    if slot.waiting_held.as_ref().is_some_and(&is) {
         let held = slot.waiting_held.take();
         slot.waiting_held = slot.held_more.pop();
         return held;
     }
-    let i = slot
-        .held_more
-        .iter()
-        .position(|h| h.call_id().as_deref() == Some(call_id))?;
+    let i = slot.held_more.iter().position(is)?;
     Some(slot.held_more.remove(i))
 }
 
@@ -140,9 +147,33 @@ pub(super) fn leave_held(slot: &mut CallSlot, call_id: &str) -> bool {
     let Some(held) = take_held(slot, call_id) else {
         return false;
     };
-    forget_held_content(Some(call_id.to_string()));
+    let (outgoing, active) = let_go_of_held(slot, held);
+    runtime().spawn(async move {
+        leave_calls(outgoing, active, "call waiting: leaving the held call").await;
+    });
+    tracing::info!("call waiting: the held call left");
+    true
+}
+
+/// Take the held call whose operations go through `queue` out of the slot,
+/// to be left or ended: Leave or End meeting was pressed in it, and another
+/// call taken over it before the press had its turn. The call shown now
+/// stays.
+pub(super) fn take_held_call(
+    slot: &mut CallSlot,
+    queue: &OpQueue,
+) -> Option<(Option<OutgoingCall>, Option<ActiveCall>)> {
+    let held = take_held_if(slot, |h| h.queue().is_some_and(|q| q.same(queue)))?;
+    tracing::info!("call waiting: the call to leave was on hold by now");
+    Some(let_go_of_held(slot, held))
+}
+
+/// A held call taken out of the slot to be left: its late events are its
+/// own, and the window's held calls go on without it.
+fn let_go_of_held(slot: &mut CallSlot, held: Held) -> (Option<OutgoingCall>, Option<ActiveCall>) {
+    forget_held_content(held.call_id());
     repair_second(slot, &held);
-    slot.left_calls.push(call_id.to_string());
+    slot.left_calls.extend(held.call_id());
     // Its late events (placed or answered: their callback tag) aren't
     // the call shown's.
     slot.left_tags.extend(held.tag());
@@ -152,15 +183,8 @@ pub(super) fn leave_held(slot: &mut CallSlot, call_id: &str) -> bool {
     if let Some(c) = &held.active {
         c.supersede_media();
     }
-    let Held {
-        active, outgoing, ..
-    } = held;
-    runtime().spawn(async move {
-        leave_calls(outgoing, active, "call waiting: leaving the held call").await;
-    });
-    tracing::info!("call waiting: the held call left");
     republish_held(slot);
-    true
+    (held.outgoing, held.active)
 }
 
 /// The person in the call held for a waiting call (Merge Calls): their
@@ -514,6 +538,15 @@ impl Held {
 
     pub(super) fn active_mut(&mut self) -> Option<&mut ActiveCall> {
         self.active.as_mut()
+    }
+
+    /// What its operations go through (which call it is: an answered one may
+    /// have no id).
+    pub(super) fn queue(&self) -> Option<&OpQueue> {
+        self.outgoing
+            .as_ref()
+            .map(OutgoingCall::queue)
+            .or_else(|| self.active.as_ref().map(ActiveCall::queue))
     }
 
     /// Its callback tag: a placed call's, or an answered one's (TASK-0661).
@@ -1091,28 +1124,59 @@ pub(super) fn restore(
     true
 }
 
-/// End meeting: the meeting shown is out of the slot with its media
-/// stopped, and only then the call held behind it comes back (`restore`,
-/// as after Leave), still on hold. Before the service is asked: a refused
-/// End changes nothing about it. Returns the meeting, to be ended for
-/// everyone.
-pub(super) fn take_ended_meeting(
+/// Leave and End meeting: the call shown is out of the slot (one we placed
+/// or joined first), a meeting's media stopped, and only then the call held
+/// behind it comes back (`restore`), still on hold. Before the service is
+/// asked: a refused End changes nothing about it. Returns the call, to be
+/// left or ended.
+pub(super) fn take_shown(
     slot: &mut CallSlot,
     restore: impl FnOnce(&mut CallSlot) -> bool,
-) -> Option<OutgoingCall> {
-    let mut meeting = slot.outgoing.take()?;
+) -> (Option<OutgoingCall>, Option<ActiveCall>) {
+    let mut outgoing = slot.outgoing.take();
+    let active = match outgoing {
+        Some(_) => None,
+        None => slot.active.take(),
+    };
+    if outgoing.is_none() && active.is_none() {
+        return (None, None);
+    }
     if slot.waiting_held.is_some() {
-        // The meeting's late events (its end too) aren't the held call's,
-        // nor are its people's legs; the held call keeps the echo
-        // canceller and send estimate.
-        slot.left_tags.push(meeting.call_tag().to_string());
+        // The call's late events (its end too) aren't the held call's, nor
+        // are its people's legs; the held call keeps the echo canceller and
+        // send estimate.
+        let placed = outgoing.as_ref().map(|c| c.call_tag().to_string());
+        let answered = active.as_ref().and_then(|c| c.call_tag());
+        slot.left_tags
+            .extend(placed.or_else(|| answered.map(str::to_string)));
         slot.replaced_peer = None;
         slot.roster_legs.clear();
-        meeting.supersede_media();
+        if let Some(call) = &outgoing {
+            call.supersede_media();
+        }
+        if let Some(call) = &active {
+            call.supersede_media();
+        }
     }
-    meeting.stop_media();
+    if let Some(call) = &mut outgoing {
+        call.stop_media();
+    }
     restore(slot);
-    Some(meeting)
+    (outgoing, active)
+}
+
+/// What [`restore`] does in the slot, for tests (the window's part needs
+/// Qt).
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub(super) fn restore_in_slot(slot: &mut CallSlot) -> bool {
+    let Some(held) = slot.waiting_held.take() else {
+        return false;
+    };
+    slot.waiting_held = slot.held_more.pop();
+    slot.active = held.active;
+    slot.outgoing = held.outgoing;
+    true
 }
 
 /// Show the held call `held` in the window again, on hold. `swapped`: the
@@ -1226,7 +1290,11 @@ fn bring_back(
     (ui.muted, ui.has_audio) = back_as_the_call_is(now, (ui.muted, ui.has_audio));
     window_shows_muted(ui.muted);
     window_shows_audio(ui.has_audio);
-    let _ = qt.queue(move |this| this.restore_held_call(ui));
+    let ids = call_ids_with_window(slot);
+    let _ = qt.queue(move |mut this| {
+        show_call_ids(this.as_mut(), ids);
+        this.restore_held_call(ui);
+    });
 }
 
 /// A held call brought back shows the mute and audio the call has (a
@@ -3324,10 +3392,9 @@ mod tests {
                 .insert("8:orgid:abc".into(), serde_json::json!({}));
             push_held(&mut slot, Held::for_tests(Some(one_to_one), None));
             // (`restore`'s own part in the slot: the window's needs Qt.)
-            let ended = take_ended_meeting(&mut slot, |slot| {
+            let (ended, _) = take_shown(&mut slot, |slot| {
                 assert!(slot.outgoing.is_none(), "the meeting is still shown");
-                slot.active = slot.waiting_held.take().and_then(|held| held.active);
-                slot.active.is_some()
+                restore_in_slot(slot)
             });
             let ended = ended.expect("the meeting shown is the one to end");
             let back = slot.active.as_ref().expect("the held call is lost");
@@ -3341,14 +3408,15 @@ mod tests {
             assert_eq!(answer.is_ok(), status == 200, "HTTP {status}");
             assert_eq!(asked(), nth);
         }
-        // Nothing held: the meeting just goes. No meeting: nothing is done.
+        // Nothing held: the meeting just goes. No call: nothing is done.
         let mut slot = CallSlot {
             outgoing: Some(test_call::call()),
             ..Default::default()
         };
-        assert!(take_ended_meeting(&mut slot, |_| false).is_some());
+        assert!(take_shown(&mut slot, |_| false).0.is_some());
         assert!(slot.outgoing.is_none() && slot.left_tags.is_empty());
-        assert!(take_ended_meeting(&mut slot, |_| panic!("no meeting ended")).is_none());
+        let (placed, answered) = take_shown(&mut slot, |_| panic!("no call went"));
+        assert!(placed.is_none() && answered.is_none());
     }
 
     // The step End meeting takes back to the held call is Leave's; the
@@ -3373,21 +3441,28 @@ mod tests {
             end,
             &[
                 "end_call_ui();",
-                "call_waiting::take_ended_meeting(&mut slot, |slot| {",
-                "call_waiting::restore(&qt, slot)",
+                "pressed.take_ended(&mut slot, |slot| call_waiting::restore(&qt, slot));",
                 "drop(slot);",
                 "call.end_for_everyone().await",
             ],
         );
         let leave = body(calling, "    pub fn hang_up(mut self", "\n    }\n");
-        assert!(leave.contains("call_waiting::restore(&qt, &mut slot)"));
-        let step = body(waiting, "fn take_ended_meeting(", "\n}\n");
+        in_order(
+            leave,
+            &[
+                "end_call_ui();",
+                "pressed.take_left(&mut slot, |slot| call_waiting::restore(&qt, slot));",
+                "drop(slot);",
+                "call.hang_up().await",
+            ],
+        );
+        let step = body(waiting, "fn take_shown(", "\n}\n");
         in_order(
             step,
             &[
-                "slot.outgoing.take()?;",
-                "meeting.supersede_media();",
-                "meeting.stop_media();",
+                "slot.outgoing.take();",
+                "call.supersede_media();",
+                "call.stop_media();",
                 "restore(slot);",
             ],
         );

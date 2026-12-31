@@ -1645,6 +1645,9 @@ pub struct BackendRust {
     thumbnail_fetching: HashSet<String>,
 }
 
+/// Which call a press of Leave or End meeting is for.
+#[path = "call_pressed_logic.rs"]
+mod call_pressed;
 /// A transferred call that replaces one of ours.
 #[path = "call_replacement_logic.rs"]
 mod call_replacement;
@@ -4802,6 +4805,14 @@ async fn leave_moved_from(call: OutgoingCall) {
     }
 }
 
+/// Hang up a call we answered, on the sign-in it was answered under
+/// (Leave, and End meeting on such a call).
+async fn hang_up_answered(call: ActiveCall) {
+    if let Err(e) = call.leave().await {
+        tracing::warn!("hang up failed: {}", short_error(&e));
+    }
+}
+
 /// Whether the call can have captions: OST runs them through the meeting's
 /// recorder for a meeting it joined (a room invited into a meeting has
 /// none), so a room remote offers Captions only then.
@@ -5724,6 +5735,9 @@ struct CallIds {
     /// The calls held for waiting ones (call waiting), and one merged
     /// from them a moment ago.
     held_waiting: Vec<String>,
+    /// The calls on hold (call waiting), by their queues
+    /// ([`call_pressed::Pressed`]).
+    held_calls: Vec<OpQueue>,
     /// The ringing call's group chat, when a group chat's call rings.
     ringing_group: Option<String>,
     /// Which call rings ([`call_waiting::waiting_key`]): the one an
@@ -5746,6 +5760,9 @@ impl CallIds {
             held_waiting: call_waiting::held_ids(slot)
                 .into_iter()
                 .chain(slot.merged_away.as_ref().and_then(|m| m.call_id()))
+                .collect(),
+            held_calls: call_waiting::held_calls(slot)
+                .filter_map(|h| h.queue().cloned())
                 .collect(),
             ringing_group: slot
                 .ringing
@@ -5782,7 +5799,24 @@ fn publish_call_ids(ids: CallIds) {
         }
         *last = ids.clone();
     }
-    CALL.queue(move |mut call| call.as_mut().rust_mut().call_ids = ids);
+    CALL.queue(move |call| show_call_ids(call, ids));
+}
+
+/// The calls' ids on the call's object (Qt thread).
+fn show_call_ids(mut call: Pin<&mut calling::qobject::CallBackend>, ids: CallIds) {
+    call.as_mut().rust_mut().call_ids = ids;
+}
+
+/// The ids as the slot has them, for the window's change to another call
+/// to show in the same turn of the Qt thread ([`show_call_ids`]): a press
+/// finds the window and its ids at one call, never between two.
+fn call_ids_with_window(slot: &CallSlot) -> CallIds {
+    let ids = CallIds::of(slot);
+    last_call_ids()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone_from(&ids);
+    ids
 }
 
 /// Publish a call that is joining (not in the slot yet) as the placed
