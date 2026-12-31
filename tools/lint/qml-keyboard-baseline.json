@@ -118,7 +118,6 @@
  "desktop/qml/LoopCard.qml": 3,
  "desktop/qml/LoopChromeBar.qml": 5,
  "desktop/qml/Main.qml": 8,
- "desktop/qml/ManageAppsView.qml": 8,
  "desktop/qml/MeetView.qml": 10,
  "desktop/qml/MeetingChatOptions.qml": 1,
  "desktop/qml/MeetingChatPicker.qml": 2,
