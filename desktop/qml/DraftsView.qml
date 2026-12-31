@@ -41,7 +41,9 @@ Rectangle {
         anchors.fill: parent; radius: 4
         visible: parent.activeFocus
         color: "transparent"
-        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
+        border.width: 2; border.color: root.th.focusRing(over)
     }
     // A draft's row: what the arrows go to in it.
     component DraftRow: Item {
@@ -164,7 +166,7 @@ Rectangle {
                     HoverHandler { id: itemHover; cursorShape: Qt.PointingHandCursor }
                     function open() { root.openDraft(item.modelData.id, item.modelData.name) }
                     TapHandler { onTapped: face.open() }
-                    FocusOutline { anchors.leftMargin: 16; anchors.rightMargin: 16; radius: root.th.radius }
+                    FocusOutline { anchors.leftMargin: 16; anchors.rightMargin: 16; radius: root.th.radius; over: hcFill1 }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Draft to %1").arg(item.modelData.name)
                     Accessible.onPressAction: face.open()

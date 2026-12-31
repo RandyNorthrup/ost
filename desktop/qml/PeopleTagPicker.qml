@@ -74,7 +74,9 @@ Item {
         anchors.fill: parent; radius: 4
         visible: parent.activeFocus
         color: "transparent"
-        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
+        border.width: 2; border.color: root.th.focusRing(over)
     }
     function focusField() { field.forceActiveFocus() }
     function pick(p) {
