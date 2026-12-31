@@ -1457,7 +1457,8 @@ fn looks_alike(a: &str, b: &str) -> bool {
 
 /// `c` as the characters it looks like (its TR39 skeleton), when it's
 /// outside ASCII; else itself. An "ð" is a "d" with a stroke, as its capital
-/// is there (the table has the sign "∂" for it).
+/// is there (the table has the sign "∂" for it): a name of that one letter
+/// needs its stroke ([`may_be`], Codex).
 ///
 /// A letter there with an accent stays itself where accents aren't left out
 /// of names (TASK-0928): it would be read without what makes it that letter
@@ -1467,7 +1468,7 @@ fn look_alike(c: char) -> Vec<char> {
         return vec![c];
     }
     if c == 'ð' {
-        return vec!['d'];
+        return vec!['d', '\u{335}'];
     }
     let mut buf = [0u8; 4];
     let alike: Vec<char> =
