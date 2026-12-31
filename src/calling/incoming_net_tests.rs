@@ -865,11 +865,105 @@ async fn a_meeting_that_asks_before_joining_isnt_answered_but_joined() {
     }
 }
 
+/// Codex's security review on #1131: a protected meeting (Prevent screen
+/// capture, a watermark on its video or shared screens) that calls us in
+/// isn't answered, with or without video, attached at the answer or while it
+/// rang: declined once, nothing of ours sent, and its Join page named with
+/// Teams' alert for it. Its consent is asked there too. One that has the
+/// protections off is answered.
+#[tokio::test]
+async fn a_protected_meeting_isnt_answered_but_shown_its_alert() {
+    use super::super::join_checks::AskedFirst;
+    let server = MockServer::start();
+    server.sign_in();
+    let _ep = Endpoint::set();
+    for (method, path) in [
+        ("DELETE", "reject"),
+        ("POST", "answer-m"),
+        ("POST", "accept-m"),
+    ] {
+        server.json(method, &cc(path), 200, json!({}));
+    }
+    let sent = |path: &str| server.requests_to(&cc(path)).len();
+    let details = |capability: serde_json::Value| json!({ "meetingCapability": capability });
+    let marks = |video: bool, screens: bool| json!({ "waterMarkCapability": { "enabledForVideo": video, "enabledForVbss": screens } });
+    let prevented = json!({ "preventScreenCapture": true });
+    let (watermark, capture) = ("watermarkUnsupported", "preventScreenCaptureAudioOnly");
+    let mut declined = 0;
+    for (capability, alert) in [
+        (marks(true, false), watermark),
+        (marks(false, true), watermark),
+        (prevented.clone(), capture),
+    ] {
+        let said = json!({ "meetingDetails": details(capability) });
+        server.json(
+            "POST",
+            &cc("attach"),
+            200,
+            attached_into_meeting(said.clone()),
+        );
+        for (rang, video) in [(false, true), (false, false), (true, true)] {
+            let mut call = IncomingCall::parse(&into_meeting().to_string()).unwrap();
+            if rang {
+                auth().probe_video(&mut call).await;
+                assert!(call.attached.is_some());
+            }
+            let e = auth()
+                .answer(call, video, true)
+                .await
+                .err()
+                .unwrap_or_else(|| panic!("answered without the alert: {said}"));
+            declined += 1;
+            let asked = AskedFirst::of(&e).expect("why it wasn't answered");
+            assert_eq!((asked.alert, asked.reason()), (Some(alert), ""), "{said}");
+            assert!(!asked.join_url.is_empty(), "{said}");
+            assert_eq!((sent("answer-m"), sent("accept-m")), (0, 0), "{said}");
+            assert_eq!(sent("reject"), declined, "{said}");
+        }
+    }
+    // Its consent too: asked, with the alert.
+    let said = json!({
+        "meetingDetails": details(prevented),
+        "selfParticipant": { "enforceConsentToJoin": true },
+    });
+    server.json("POST", &cc("attach"), 200, attached_into_meeting(said));
+    let call = IncomingCall::parse(&into_meeting().to_string()).unwrap();
+    let e = auth().answer(call, false, true).await.err().unwrap();
+    let asked = AskedFirst::of(&e).unwrap();
+    assert_eq!(
+        (asked.alert, asked.reason()),
+        (Some(capture), "consentRequired")
+    );
+    // Turned on by an update while it rang.
+    server.json("POST", &cc("attach"), 200, attached_into_meeting(json!({})));
+    let mut call = IncomingCall::parse(&into_meeting().to_string()).unwrap();
+    auth().probe_video(&mut call).await;
+    let update = json!({
+        "callAgentPath": "conversation/conversationUpdate/",
+        "body": { "sequenceNumber": 2, "meetingDetails": details(marks(true, true)) },
+    });
+    assert!(call.news().note(&update, "8:orgid:me"));
+    let e = auth().answer(call, false, true).await.err().unwrap();
+    assert_eq!(AskedFirst::of(&e).unwrap().alert, Some(watermark));
+    assert_eq!((sent("answer-m"), sent("accept-m")), (0, 0));
+
+    let declined = sent("reject");
+    let mut off = marks(false, false);
+    off["preventScreenCapture"] = json!(false);
+    let said = json!({ "meetingDetails": details(off) });
+    server.json("POST", &cc("attach"), 200, attached_into_meeting(said));
+    let call = IncomingCall::parse(&into_meeting().to_string()).unwrap();
+    let active = auth().answer(call.clone(), true, true).await.unwrap();
+    assert!(active.asks_first(&call).is_none());
+    assert_eq!((sent("accept-m"), sent("reject")), (1, declined));
+}
+
 /// The meeting's question can come while our answer is already on its way
 /// (Codex on #1131): asked as its relays are fetched, no answer goes out;
 /// asked as the answer goes out, no media opens and nothing is accepted.
 /// Either way the invitation is declined and its Join page asks. Asked
-/// later still, the answered call says so where it would be stored.
+/// later still, the answered call says so where it would be stored. One that
+/// becomes a protected meeting then is stopped the same way.
 #[tokio::test]
 async fn a_question_that_comes_while_the_answer_is_out_stops_it() {
     use super::super::{join_checks::AskedFirst, relays, turn};
@@ -902,13 +996,25 @@ async fn a_question_that_comes_while_the_answer_is_out_stops_it() {
         "callAgentPath": "conversation/conversationUpdate/",
         "body": { "sequenceNumber": 2, "selfParticipant": { "enforceConsentToJoin": true } },
     });
+    let protects = json!({
+        "callAgentPath": "conversation/conversationUpdate/",
+        "body": { "sequenceNumber": 2, "meetingDetails": {
+            "meetingCapability": { "preventScreenCapture": true } } },
+    });
     let meeting = super::super::webrtc_audio::tests::processor_move_offer()
         .replace("52.113.222.85", "127.0.0.1")
         .replace(" 3478 ", " 9 ")
         .replace(" 3480 ", " 9 ");
     let offers = [("web", web), ("meeting", meeting), ("keys", sdes_offer())];
     let mut declined = 0;
-    for (kind, offer) in &offers {
+    let news = [
+        (&asks, "consentRequired", None),
+        (&protects, "", Some("preventScreenCaptureAudioOnly")),
+    ];
+    for ((kind, offer), (says, reason, alert)) in offers
+        .iter()
+        .flat_map(|offer| news.iter().map(move |says| (offer, says)))
+    {
         // (An offer without DTLS fetches no relays, and only that one is
         // answered in full without a caller.)
         let steps = match *kind {
@@ -916,8 +1022,11 @@ async fn a_question_that_comes_while_the_answer_is_out_stops_it() {
             _ => ["relays", "answer"],
         };
         for step in steps {
-            let what = format!("{kind}, asked at {step}");
-            let (answer, accept) = (format!("{kind}-{step}-a"), format!("{kind}-{step}-b"));
+            let what = format!("{kind}, \"{reason}\" asked at {step}");
+            let (answer, accept) = (
+                format!("{kind}{reason}-{step}-a"),
+                format!("{kind}{reason}-{step}-b"),
+            );
             let mut attached = attached_into_meeting(json!({}));
             attached["callInvitation"] = json!({
                 "links": { "acceptance": cc(&accept), "mediaAnswer": cc(&answer) },
@@ -926,7 +1035,7 @@ async fn a_question_that_comes_while_the_answer_is_out_stops_it() {
             server.json("POST", &cc("attach"), 200, attached);
             let call = IncomingCall::parse(&into_meeting().to_string()).unwrap();
             let at = |path: &str, method: &str, step_here: bool, status: u16| {
-                let (news, asks) = (call.news().clone(), asks.clone());
+                let (news, asks) = (call.news().clone(), (*says).clone());
                 server.on(method, path, move |_| {
                     if step_here {
                         assert!(news.note(&asks, "8:orgid:me"));
@@ -942,7 +1051,7 @@ async fn a_question_that_comes_while_the_answer_is_out_stops_it() {
             if step == "accept" {
                 let active = answered.unwrap_or_else(|e| panic!("{what}: {e:#}"));
                 let asked = active.asks_first(&call).expect(&what);
-                assert_eq!(asked.reason(), "consentRequired", "{what}");
+                assert_eq!((asked.reason(), asked.alert), (*reason, *alert), "{what}");
                 assert!(!asked.join_url.is_empty(), "{what}");
                 assert_eq!((sent(&answer), sent(&accept)), (1, 1), "{what}");
                 assert_eq!(sent("reject"), declined, "{what}: left, not declined");
@@ -951,14 +1060,14 @@ async fn a_question_that_comes_while_the_answer_is_out_stops_it() {
             declined += 1;
             let e = answered.err().unwrap_or_else(|| panic!("{what}: answered"));
             let asked = AskedFirst::of(&e).unwrap_or_else(|| panic!("{what}: {e:#}"));
-            assert_eq!(asked.reason(), "consentRequired", "{what}");
+            assert_eq!((asked.reason(), asked.alert), (*reason, *alert), "{what}");
             assert_eq!(asked.title, "Weekly", "{what}");
             let answers = usize::from(step == "answer");
             assert_eq!((sent(&answer), sent(&accept)), (answers, 0), "{what}");
             assert_eq!(sent("reject"), declined, "{what}");
         }
     }
-    assert_eq!(declined, 5);
+    assert_eq!(declined, 10);
     // One that asks nothing is taken on.
     server.json("POST", &cc("attach"), 200, attached_into_meeting(json!({})));
     server.json("POST", &cc("answer-m"), 200, json!({}));

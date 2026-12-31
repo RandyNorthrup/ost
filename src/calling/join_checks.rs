@@ -437,12 +437,17 @@ impl JoinDenial {
 }
 
 /// A meeting that called us in asks for something before it lets anyone in
-/// ([`JoinChecks`], from the attach's answer): the invitation wasn't
-/// answered. Teams asks only on its pre-join, never in a call, so the
-/// meeting's own Join page asks here too.
+/// ([`JoinChecks`], from the attach's answer), or is a protected one, whose
+/// alert comes before joining: the invitation wasn't answered. Teams asks
+/// and warns only on its pre-join, never in a call, so the meeting's own
+/// Join page does it here too.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AskedFirst {
     pub checks: JoinChecks,
+    /// Teams' alert for a protected meeting (Prevent screen capture, a
+    /// watermark: [`super::meeting_options::prejoin_alert`]), shown on the
+    /// Join page.
+    pub alert: Option<&'static str>,
     /// The meeting's join link; empty when the invitation names no meeting.
     pub join_url: String,
     /// Its title, when the attach's answer had one.
@@ -456,19 +461,26 @@ impl AskedFirst {
     }
 
     /// What the Join page asks first, named as a refused join's end reason
-    /// is: the consent, then the CAPTCHA (Teams' order).
+    /// is: the consent, then the CAPTCHA (Teams' order). Empty when it asks
+    /// nothing and only shows its alert.
     pub fn reason(&self) -> &'static str {
         if self.checks.consent {
             "consentRequired"
-        } else {
+        } else if self.checks.captcha {
             "captchaRequired"
+        } else {
+            ""
         }
     }
 }
 
 impl std::fmt::Display for AskedFirst {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("This meeting asks something before you join it, so the call wasn't answered")
+        f.write_str(if self.checks.any() {
+            "This meeting asks something before you join it, so the call wasn't answered"
+        } else {
+            "This meeting's video is protected, so the call wasn't answered"
+        })
     }
 }
 
@@ -478,6 +490,39 @@ impl std::error::Error for AskedFirst {}
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// What the Join page is opened for: the consent, then the CAPTCHA; a
+    /// protected meeting asks neither, its alert says why.
+    #[test]
+    fn a_join_page_says_why_the_call_wasnt_answered() {
+        let asked = |consent, captcha, alert| AskedFirst {
+            checks: JoinChecks {
+                consent,
+                captcha,
+                ..Default::default()
+            },
+            alert,
+            join_url: String::new(),
+            title: String::new(),
+        };
+        let alert = Some("watermarkUnsupported");
+        for (asked, reason, says) in [
+            (
+                asked(true, true, alert),
+                "consentRequired",
+                "asks something",
+            ),
+            (
+                asked(false, true, None),
+                "captchaRequired",
+                "asks something",
+            ),
+            (asked(false, false, alert), "", "video is protected"),
+        ] {
+            assert_eq!(asked.reason(), reason);
+            assert!(asked.to_string().contains(says), "{asked}");
+        }
+    }
 
     #[test]
     fn a_later_update_adds_checks_and_replaces_their_text() {
