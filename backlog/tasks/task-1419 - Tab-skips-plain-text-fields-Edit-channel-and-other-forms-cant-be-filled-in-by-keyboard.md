@@ -56,7 +56,16 @@ Found by TASK-1271's test for its live look, against stand-in services.
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Edit channel and the rule: tst_edit_channel_dialog_keys.qml and test_qml_keyboard.py (Fields). Five dialogs after it: tst_form_dialogs_keys.qml. Their pictures before and after are the same to the byte.
+Built so far (#1655): Edit channel by keyboard with its test, the shared fields FieldLine and FieldLines, and the lint's rule with its baseline (147 fields in 89 files). #1 and #2 are ticked with the second PR; #3 to #6 are open.
+
+Built so far (second PR): twelve dialogs by keyboard, each with a test that presses Tab through it, and five single fields. The baseline is down to 128 fields in 72 files. The shared parts are FieldLine, FieldLines, DialogStop and LinkStop.
+- tst_form_dialogs_keys.qml: a breakout room's name and announcement, your own name in a meeting, the two reports, the check that you're a real person.
+- tst_channel_dialogs_keys.qml: sharing a channel, an existing page, people for a chat, the timer's numbers, a quantity.
+- tst_create_files_keys.qml: naming a new file, adding a link.
+- tst_tab_and_channel_pickers_keys.qml: a website as a tab, an app's tab, the channels a post also goes to (one stop, as Fluent's tree).
+Without its change each test is red. Pictures of the dialogs before and after are the same to the byte, but for two: the tab dialog's focus line is one pixel shorter at each end, as the shared one is, and the list of team owners marks the person Enter takes.
+
+The other files left in the baseline are in work for TASK-0857 and others; SharePeoplePicker, MeetingChatPicker, ComposeAppPanel and LoopChromeBar are not.
 
 Open: a browser selects the text of a one-line field when Tab gets into it, so in Teams typing replaces it. Qt's TextInput puts the cursor there and selects nothing; FieldLine does the same for now.
 <!-- SECTION:NOTES:END -->
