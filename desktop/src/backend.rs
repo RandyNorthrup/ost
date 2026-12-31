@@ -20100,8 +20100,8 @@ static HELD_LEADS: std::sync::Mutex<crate::held::Leads> =
 /// Of the held message `id`'s local `paths`, those no longer there or
 /// leading to another file now.
 fn held_files_missing(id: &str, paths: &[String]) -> Vec<String> {
-    let mut leads = HELD_LEADS.lock().unwrap_or_else(|e| e.into_inner());
-    crate::held::missing(&mut leads, id, paths)
+    let leads = HELD_LEADS.lock().unwrap_or_else(|e| e.into_inner());
+    crate::held::missing(&leads, id, paths)
 }
 
 /// Whether the held message `id`'s file `path` still leads where it did.

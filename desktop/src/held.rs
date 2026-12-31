@@ -26,6 +26,8 @@
 //! before you press Send, so the item keeps where the path led when it was
 //! held (`at`: [`Leads`]). At the restore, at Send and before its upload it
 //! has to lead there still ([`stands`]); what's in the file may have changed.
+//! One that wasn't there when it was held led nowhere, so whatever is at its
+//! path later isn't taken for it: it counts as gone.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -132,19 +134,16 @@ pub(crate) fn with_leads(json: &str, known: &mut Leads) -> String {
 }
 
 /// Whether `path`, a file of the held item `id`, still leads where it did
-/// when it was held (the same link to the same place counts). Where that
-/// isn't known, whether it's there and no link itself. True for a path the
+/// when it was held (the same link to the same place counts). Never where
+/// that isn't known: a file put there since, or a folder on the way to it
+/// that's a link now, can't be told from yours. True for a path the
 /// item doesn't have: that's its clip's, which only the recorder and the
 /// renderer name, in OST's own owner-only folder and never through a link
 /// (`recorder_file`, `render_own_clip`; TASK-0995).
 pub(crate) fn stands(known: &Leads, id: &str, path: &str) -> bool {
     match known.get(id).and_then(|files| files.get(path)) {
         None => true,
-        Some(at) if at.is_empty() => {
-            std::fs::symlink_metadata(crate::link_gate::file_url_to_path(path))
-                .is_ok_and(|m| !m.file_type().is_symlink())
-        }
-        Some(at) => leads_to(path) == *at,
+        Some(at) => !at.is_empty() && leads_to(path) == *at,
     }
 }
 
@@ -156,20 +155,17 @@ pub(crate) fn opened(known: &Leads, id: &str, path: &str) -> anyhow::Result<std:
     use anyhow::Context;
     use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
     let led = known.get(id).and_then(|files| files.get(path));
-    // (Not known where it led: no link itself. And a pipe put in its place
-    // isn't waited for.)
-    let unknown = led.is_some_and(|at| at.is_empty());
-    let no_link = if unknown { libc::O_NOFOLLOW } else { 0 };
+    // (A pipe put in its place isn't waited for.)
     let file = std::fs::OpenOptions::new()
         .read(true)
-        .custom_flags(libc::O_NONBLOCK | no_link)
+        .custom_flags(libc::O_NONBLOCK)
         .open(crate::link_gate::file_url_to_path(path))
         .with_context(|| format!("Cannot read {path}"))?;
     anyhow::ensure!(file.metadata()?.is_file(), "Not a file: {path}");
-    if let Some(at) = led.filter(|at| !at.is_empty()) {
+    if let Some(at) = led {
         let is = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))?;
         anyhow::ensure!(
-            is.to_string_lossy() == at.as_str(),
+            !at.is_empty() && is.to_string_lossy() == at.as_str(),
             "a held message's file is gone"
         );
     }
@@ -178,21 +174,18 @@ pub(crate) fn opened(known: &Leads, id: &str, path: &str) -> anyhow::Result<std:
 
 /// Of `paths` (the held item `id`'s local files and recording), those no
 /// longer there or leading elsewhere now ([`stands`]); empty ones are left
-/// out. Where one led that wasn't known is noted: the next check asks for
-/// the same place.
-pub(crate) fn missing(known: &mut Leads, id: &str, paths: &[String]) -> Vec<String> {
-    let mut gone = Vec::new();
-    for p in paths.iter().filter(|p| !p.trim().is_empty()) {
-        let there = std::fs::symlink_metadata(crate::link_gate::file_url_to_path(p)).is_ok();
-        if !there || !stands(known, id, p) {
-            gone.push(p.clone());
-        } else if let Some(at) = known.get_mut(id).and_then(|files| files.get_mut(p))
-            && at.is_empty()
-        {
-            *at = leads_to(p);
-        }
-    }
-    gone
+/// out.
+pub(crate) fn missing(known: &Leads, id: &str, paths: &[String]) -> Vec<String> {
+    let there = |p: &str| {
+        std::fs::symlink_metadata(crate::link_gate::file_url_to_path(p)).is_ok()
+            && stands(known, id, p)
+    };
+    paths
+        .iter()
+        .filter(|p| !p.trim().is_empty())
+        .filter(|p| !there(p))
+        .cloned()
+        .collect()
 }
 
 /// What the account's held file says, read once per sign-in.

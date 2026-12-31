@@ -140,13 +140,13 @@ fn a_file_gone_is_named() {
     let gone = d.join("gone.pdf").to_string_lossy().into_owned();
     assert_eq!(
         missing(
-            &mut Leads::new(),
+            &Leads::new(),
             "1",
             &[here.clone(), format!("file://{gone}"), String::new()]
         ),
         [format!("file://{gone}")]
     );
-    assert!(missing(&mut Leads::new(), "1", &[format!("file://{here}")]).is_empty());
+    assert!(missing(&Leads::new(), "1", &[format!("file://{here}")]).is_empty());
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -208,9 +208,9 @@ impl Attached {
         std::fs::rename(self.dir.join("kept"), self.dir.join("was")).unwrap();
         std::os::unix::fs::symlink(self.dir.join("other"), self.dir.join("kept")).unwrap();
     }
-    fn missing(&mut self, files: &[&str]) -> Vec<String> {
+    fn missing(&self, files: &[&str]) -> Vec<String> {
         let paths: Vec<String> = files.iter().map(|f| self.path(f)).collect();
-        missing(&mut self.leads, "1", &paths)
+        missing(&self.leads, "1", &paths)
             .iter()
             .map(|p| p.rsplit('/').next().unwrap().to_string())
             .collect()
@@ -287,14 +287,14 @@ fn a_held_file_is_read_from_the_one_that_was_asked_for() {
     assert_eq!(a.read("notes.pdf", |_| ()).as_deref(), Some("edited"));
     std::fs::remove_file(a.dir.join("notes.pdf")).unwrap();
     assert_eq!(a.read("notes.pdf", |_| ()), None, "not there");
-    // (Not known where it led: only as no link itself.)
+    // (Not known where it led: not read at all.)
     let b = Attached::new("leads-read-unknown");
     let bare = b.item(&["report.pdf", "link.pdf"]);
     let b = Attached {
         dir: b.dir.clone(),
         leads: read_leads(bare.as_array().unwrap()),
     };
-    assert_eq!(b.read("report.pdf", |_| ()).as_deref(), Some("report.pdf"));
+    assert_eq!(b.read("report.pdf", |_| ()), None, "a file nobody noted");
     assert_eq!(b.read("link.pdf", |_| ()), None, "a link nobody noted");
 }
 
@@ -371,35 +371,37 @@ fn a_later_write_keeps_where_a_held_file_led() {
     assert!(a.stands("report.pdf"), "attached again as it is now");
 }
 
-// Not known where it led (not there when it was held, or written without
-// it): one that's there and no link itself is taken, from then on for that
-// place only; a link isn't.
+// Not there when it was held (or written without where it led): what is at
+// its path later isn't taken for it, a file or a link, nor one of yours
+// that a link in a folder's place leads to; at no later write or start
+// either. Attached again, it's a new one.
 #[test]
-fn a_held_file_not_known_where_it_led_is_taken_only_as_no_link() {
+fn a_held_file_not_known_where_it_led_is_never_taken() {
     let mut a = Attached::new("leads-unknown");
-    let all = ["report.pdf", "link.pdf", "kept/report.pdf"];
+    let all = ["report.pdf", "link.pdf"];
     let bare = a.item(&all);
     a.leads = read_leads(bare.as_array().unwrap());
-    assert!(a.stands("report.pdf") && !a.stands("link.pdf"));
-    assert_eq!(a.missing(&all), ["link.pdf"]);
-    // (Noted by that check, and kept by the next write: its folder's place
-    // taken by a link, the file itself is no link and yet another one.)
-    a.write(&all);
-    a.restart();
-    a.swap_folder();
-    assert_eq!(
-        a.missing(&["report.pdf", "kept/report.pdf"]),
-        ["report.pdf"]
-    );
-    assert!(!a.stands("kept/report.pdf") && a.stands("report.pdf"));
-    // (Not there when it was held.)
+    assert!(!a.stands("report.pdf") && !a.stands("link.pdf"));
+    assert_eq!(a.missing(&all), all);
     let mut b = Attached::new("leads-late");
-    std::fs::remove_file(b.dir.join("notes.pdf")).unwrap();
+    std::fs::remove_file(b.dir.join("kept/report.pdf")).unwrap();
     b.leads = Leads::new();
-    b.write(&["notes.pdf"]);
-    std::os::unix::fs::symlink(b.dir.join("secret"), b.dir.join("notes.pdf")).unwrap();
-    b.write(&["notes.pdf"]);
-    assert_eq!(b.missing(&["notes.pdf"]), ["notes.pdf"]);
+    b.write(&["kept/report.pdf"]);
+    b.restart();
+    assert!(!b.stands("kept/report.pdf"), "nothing there yet");
+    // Its folder is a link to another one now, with a file of yours.
+    b.swap_folder();
+    let late = ["kept/report.pdf"];
+    for when in ["at the restore", "at Send", "after another write"] {
+        assert_eq!(b.missing(&late), ["report.pdf"], "{when}");
+        assert!(!b.stands(late[0]), "{when}");
+        assert_eq!(b.read(late[0], |_| ()), None, "{when}");
+        b.write(&late);
+        b.restart();
+    }
+    b.write(&[]);
+    b.write(&late);
+    assert!(b.missing(&late).is_empty(), "attached again as it is now");
 }
 
 #[test]
