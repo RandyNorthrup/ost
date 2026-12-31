@@ -7158,18 +7158,109 @@ pub fn plain_content(text: &str) -> String {
     format!("<p>{}</p>", html_escape(text))
 }
 
+/// A message's HTML with the spaces and line breaks that show nothing taken
+/// out, as HTML collapses them: several are one space, and one beside a
+/// paragraph's, a list's or a table's tag or a `<br>` is none. A `<pre>`
+/// keeps its text as it is, and a hard space (`&nbsp;`) always counts.
+fn evened(html: &str) -> String {
+    const LINES: [&str; 16] = [
+        "p",
+        "br",
+        "hr",
+        "ul",
+        "ol",
+        "li",
+        "blockquote",
+        "pre",
+        "table",
+        "tbody",
+        "tr",
+        "td",
+        "th",
+        "h1",
+        "h2",
+        "h3",
+    ];
+    let mut out = String::with_capacity(html.len());
+    let mut ends = super::TagEnds::default();
+    let mut rest = html;
+    let mut pre = 0usize;
+    // Nothing is on this line yet, and a space was read but not written.
+    let (mut fresh, mut space) = (true, false);
+    loop {
+        let (text, tags) = rest.split_at(rest.find('<').unwrap_or(rest.len()));
+        if pre > 0 {
+            out.push_str(text);
+        } else {
+            for c in text.chars() {
+                if c.is_ascii_whitespace() {
+                    space = !fresh;
+                    continue;
+                }
+                if std::mem::take(&mut space) {
+                    out.push(' ');
+                }
+                fresh = false;
+                out.push(c);
+            }
+        }
+        let Some(end) = ends.end(tags) else {
+            if space && !tags.is_empty() {
+                out.push(' ');
+            }
+            out.push_str(tags);
+            return out;
+        };
+        let tag = &tags[..=end];
+        rest = &tags[end + 1..];
+        let closing = tag.starts_with("</");
+        let name = tag
+            .trim_start_matches(['<', '/'])
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .next()
+            .unwrap_or_default();
+        if LINES.contains(&name) {
+            (fresh, space) = (true, false);
+        } else {
+            if std::mem::take(&mut space) {
+                out.push(' ');
+            }
+            fresh &= name != "img";
+        }
+        if name == "pre" {
+            pre = if closing {
+                pre.saturating_sub(1)
+            } else {
+                pre + 1
+            };
+        }
+        out.push_str(tag);
+    }
+}
+
 /// The print (SHA-256) of all the view shows of a message that an edit
 /// can change: its text with its formatting, pictures, GIFs and clips
 /// where they're written, the people it mentions, its quote, its files,
 /// its delivery option, and a post's subject and who may reply. Two reads
-/// with one print look the same (TASK-1179).
+/// with one print look the same (TASK-1179). The chat service writes line
+/// breaks of its own between a message's tags, which show nothing: they
+/// don't count ([`evened`]).
 pub fn shown_print(m: &MessageView) -> String {
     use sha2::{Digest, Sha256};
     let files: Vec<&str> = m.files.iter().map(|f| f.object_url.as_str()).collect();
+    let flow: Vec<FlowPart> = m
+        .flow
+        .iter()
+        .map(|p| FlowPart {
+            html: evened(&p.html),
+            quote: p.quote.as_deref().map(evened),
+            ..p.clone()
+        })
+        .collect();
     let all = serde_json::json!({
-        "html": m.html,
-        "flow": m.flow,
-        "box": m.edit_html,
+        "html": evened(&m.html),
+        "flow": flow,
+        "box": evened(&m.edit_html),
         "box_media": m.edit_media,
         "images": m.images,
         "media": m.media,
