@@ -140,6 +140,27 @@ struct Kept {
     resent: Option<Instant>,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Kept-packet sequence reads inside [`find`] on this thread, so tests
+    /// can count lookup steps without a wall clock.
+    static FIND_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+fn take_find_steps() -> usize {
+    FIND_STEPS.with(|c| c.replace(0))
+}
+
+impl Kept {
+    fn seq(&self) -> u16 {
+        #[cfg(test)]
+        FIND_STEPS.with(|c| c.set(c.get() + 1));
+        self.seq
+    }
+}
+
 #[derive(Default)]
 struct State {
     /// The negotiated RTX payload type for each media payload type it
@@ -179,9 +200,9 @@ impl State {
 /// the history for each of 512 numbers never sent was 300,000 steps a
 /// NACK).
 fn find(kept: &mut VecDeque<Kept>, seq: u16) -> Option<&mut Kept> {
-    let first = kept.front()?.seq;
+    let first = kept.front()?.seq();
     let i = kept
-        .binary_search_by_key(&seq.wrapping_sub(first), |k| k.seq.wrapping_sub(first))
+        .binary_search_by_key(&seq.wrapping_sub(first), |k| k.seq().wrapping_sub(first))
         .ok()?;
     kept.get_mut(i)
 }
