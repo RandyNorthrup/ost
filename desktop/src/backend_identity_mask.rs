@@ -1136,8 +1136,9 @@ impl Text<'_> {
         out
     }
 
-    /// `text` as it is written without the hidden names, except inside a
-    /// permitted name, both read without case or accents ([`plain_letters`]).
+    /// `text` as it is written without the hidden names, read without case or
+    /// accents ([`plain_letters`]), except inside a permitted name as it is
+    /// written ([`written_as`]).
     fn plain_pass(&self, text: &str) -> String {
         let mut seen = self.letters.borrow_mut();
         let mut out = text.to_string();
@@ -1150,9 +1151,13 @@ impl Text<'_> {
             let keep: Vec<(usize, usize)> = self
                 .permitted
                 .iter()
-                .map(|p| letters_of(p, &mut seen))
-                .filter(|p| p.len() > word.letters.len())
-                .flat_map(|p| letter_hits(&out, &letters, &p, &[]))
+                .map(|p| (p, letters_of(p, &mut seen)))
+                .filter(|(_, read)| read.len() > word.letters.len())
+                .flat_map(|(p, read)| {
+                    let mut hits = letter_hits(&out, &letters, &read, &[]);
+                    hits.retain(|(a, z)| written_as(p, &out[*a..*z]));
+                    hits
+                })
                 .collect();
             if !keep.is_empty() {
                 hits = letter_hits(&out, &letters, &word.letters, &keep);
@@ -1355,6 +1360,15 @@ fn may_be(name: &str, shown: &str) -> bool {
     read_len(name) > 1
         || !fold(name).chars().flat_map(look_alike).any(left_out_mark)
         || fold(name) == fold(shown)
+}
+
+/// Whether `shown`, a stretch of text, is the permitted name `name` (as fold
+/// writes it) as it is written: but for case and its canonical form the same,
+/// accents and look-alike letters too. Only there does a hidden name inside
+/// it stay: "Zoë Lee Smith" may be a hidden "Zoë Lee" with a word after her,
+/// not the "Zoe Lee Smith" on show (TASK-0928, Codex security review).
+fn written_as(name: &str, shown: &str) -> bool {
+    fold(shown) == name
 }
 
 /// `s` as a name in text is matched, case kept until each look-alike
@@ -1715,8 +1729,9 @@ fn unspaced(c: char) -> bool {
 /// entities read, as a whole word, ignoring case) replaced by `with`,
 /// across tags and entities: the first piece of text the name covers
 /// takes `with`, the rest of the name's text goes, and the tags stay.
-/// A name inside a longer permitted one stays. Without `tags` (a body with
-/// no markup), a "<" is text like any other.
+/// A name inside a longer permitted one stays where that is written as it is
+/// ([`written_as`]). Without `tags` (a body with no markup), a "<" is text
+/// like any other.
 fn across_html(
     html: &str,
     names: &[String],
@@ -1983,14 +1998,18 @@ fn across_html(
             continue;
         }
         let len = read_len(name);
+        let written = |a: usize, z: usize| shown[a..z].iter().map(|s| s.0).collect::<String>();
         let keep: Vec<(usize, usize)> = permitted
             .iter()
             .filter(|p| read_len(p) > len)
-            .flat_map(|p| find(p))
+            .flat_map(|p| {
+                let mut hits = find(p);
+                hits.retain(|(a, z)| written_as(p, &written(*a, *z)));
+                hits
+            })
             .collect();
         for (a, z) in found {
-            let written: String = shown[a..z].iter().map(|s| s.0).collect();
-            if !may_be(name, &written)
+            if !may_be(name, &written(a, z))
                 || keep.iter().any(|(ka, kz)| a >= *ka && z <= *kz)
                 || cuts.iter().any(|(ca, cz)| a < *cz && z > *ca)
             {

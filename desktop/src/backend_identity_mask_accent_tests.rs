@@ -222,8 +222,7 @@ fn a_name_without_its_accents_is_not_taken_inside_a_word() {
     );
 }
 
-/// The longer of two hidden names goes first, and a longer shown name keeps
-/// what it holds, without the accents too.
+/// The longer of two hidden names goes first, without the accents too.
 #[test]
 fn the_longer_name_counts_without_its_accents() {
     let m = meeting(&["Zoe", "Zoë Lee"], &[]);
@@ -231,12 +230,65 @@ fn the_longer_name_counts_without_its_accents() {
         seen_both(&m, "Hi Zoe Lee and Zoë"),
         "Hi Attendee and Attendee"
     );
-    for hidden in ["Zoë", "Zoe"] {
-        let m = meeting(&[hidden], &["Zoë Smith"]);
-        assert_eq!(
-            seen_both(&m, "Zoë Smith, Zoe Smith, Zoe, Zoë"),
-            "Zoë Smith, Zoe Smith, Attendee, Attendee"
-        );
+}
+
+/// A longer shown name keeps the hidden one inside it only where it is
+/// written as it is, but for case and how an accent is encoded: with other
+/// accents, or another script's letters, it may be the hidden person with a
+/// word after them (Codex security review). In plain text, in HTML, across
+/// its tags, as character references and between a "<" and a ">".
+#[test]
+fn a_longer_shown_name_keeps_only_what_is_written_as_it_is() {
+    for hidden in ["Zoë Lee", "Zoe Lee"] {
+        for (shown, stays, goes) in [
+            (
+                "Zoe Lee Smith",
+                ["Zoe Lee Smith", "ZOE LEE SMITH", "zoe lee smith"],
+                ["Zoë Lee Smith", "Zoe\u{308} Lee Smith", "Zoé Lee Smith"],
+            ),
+            (
+                "Zoë Lee Smith",
+                ["Zoë Lee Smith", "Zoe\u{308} Lee Smith", "ZOË LEE SMITH"],
+                ["Zoe Lee Smith", "Zoé Lee Smith", "Z\u{43e}ë Lee Smith"],
+            ),
+        ] {
+            let m = meeting(&[hidden], &[shown]);
+            for text in stays {
+                assert_eq!(
+                    seen_both(&m, &format!("It is {text}.")),
+                    format!("It is {text}.")
+                );
+                for html in [
+                    text.replacen(' ', "&nbsp;", 1),
+                    text.replacen(' ', "</b> <b>", 1),
+                ] {
+                    let html = format!("<p><b>{html}</b></p>");
+                    assert_eq!(seen(&m, &html), html, "{hidden} beside {shown}");
+                }
+            }
+            for text in goes {
+                assert_eq!(
+                    seen_both(&m, &format!("It is {text}.")),
+                    "It is Attendee Smith.",
+                    "{hidden} beside {shown}: {text:?}"
+                );
+                for (html, masked) in [
+                    (text.replacen(' ', "&nbsp;", 1), "<p>Attendee Smith</p>"),
+                    (
+                        text.replace("Lee", "<b>Lee</b>"),
+                        "<p>Attendee<b></b> Smith</p>",
+                    ),
+                    (text.replace('ë', "&euml;"), "<p>Attendee Smith</p>"),
+                ] {
+                    assert_eq!(
+                        seen(&m, &format!("<p>{html}</p>")),
+                        masked,
+                        "{hidden} beside {shown}: {html:?}"
+                    );
+                }
+                assert_eq!(seen(&m, &format!("x <{text}> hi")), "x <Attendee Smith> hi");
+            }
+        }
     }
 }
 
