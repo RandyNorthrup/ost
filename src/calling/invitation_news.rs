@@ -6,7 +6,7 @@
 //! while the invitation still rings and while it's being answered, so its
 //! updates come then too: what it asks before it lets us in
 //! ([`JoinChecks`]), and its capability, which says whether it hides
-//! attendee names. Each clone of an invitation shares one
+//! attendee names and whether it's protected ([`prejoin_alert`]). Each clone of an invitation shares one
 //! [`InvitationNews`], and so does its answer: an update noted on the
 //! invitation is seen by the answer already under way.
 
@@ -15,7 +15,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use serde_json::Value;
 
 use super::join_checks::{JoinChecks, join_checks};
-use super::meeting_options::{MeetingCapability, meeting_capability, meeting_capability_after};
+use super::meeting_options::{
+    MeetingCapability, meeting_capability, meeting_capability_after, prejoin_alert,
+};
 use super::update_order::UpdateOrder;
 
 /// What its updates have said since the attach.
@@ -25,6 +27,9 @@ pub struct InvitationNews(Arc<Mutex<News>>);
 #[derive(Debug, Default)]
 struct News {
     checks: JoinChecks,
+    /// Teams' pre-join alert for a protected meeting: named once, it stays,
+    /// as a check does.
+    alert: Option<&'static str>,
     /// The updates that named the capability, in the order they came.
     capability: Vec<Value>,
 }
@@ -35,21 +40,37 @@ impl InvitationNews {
     }
 
     /// An update of the meeting's: what it asks of us (`me`) counts as the
-    /// attach's answer does, and its capability is kept for the call.
-    /// Whether it asks anything.
+    /// attach's answer does, and its capability is kept for the call. One
+    /// that makes it a protected meeting counts as asking (OST signs in, so
+    /// never as a guest). Whether it asks anything.
     pub fn note(&self, update: &Value, me: &str) -> bool {
         let asked = join_checks(update, me);
+        let capability = meeting_capability(update);
+        let alert = capability.and_then(|c| prejoin_alert(&c, false));
         let mut news = self.get();
         news.checks.merge(&asked);
-        if meeting_capability(update).is_some() {
+        news.alert = alert.or(news.alert);
+        if capability.is_some() {
             news.capability.push(update.clone());
         }
-        asked.any()
+        asked.any() || alert.is_some()
     }
 
     /// What it has asked for since the attach.
     pub fn checks(&self) -> JoinChecks {
         self.get().checks.clone()
+    }
+
+    /// The alert of the protected meeting it has become since the attach.
+    pub fn alert(&self) -> Option<&'static str> {
+        self.get().alert
+    }
+
+    /// Whether the invitation isn't to be answered for what it has said
+    /// since the attach: its Join page comes first.
+    pub(super) fn asks(&self) -> bool {
+        let news = self.get();
+        news.checks.any() || news.alert.is_some()
     }
 
     /// The capability that was `before` (the attach's answer) once the
@@ -113,6 +134,32 @@ mod tests {
         assert!(!rings.note(&asks(json!({ "enforceConsentToJoin": false })), ME));
         assert!(answered.checks().consent);
         assert!(!InvitationNews::default().checks().any());
+    }
+
+    /// A meeting that becomes a protected one while it rings asks: Teams'
+    /// alert comes first, on its Join page. Said once, it stays said; one
+    /// that names no protection, or none of it on, asks nothing.
+    #[test]
+    fn a_protected_meeting_asks() {
+        let watermark = |on: bool| json!({ "waterMarkCapability": { "enabledForVbss": on } });
+        let rings = InvitationNews::default();
+        let answered = rings.clone();
+        for nothing in [
+            json!({ "lockMeeting": true }),
+            json!({ "preventScreenCapture": false }),
+            watermark(false),
+        ] {
+            assert!(!rings.note(&update(1, nothing), ME));
+            assert!(!answered.asks() && answered.alert().is_none());
+        }
+        assert!(rings.note(&update(2, watermark(true)), ME));
+        assert!(answered.asks() && !answered.checks().any());
+        assert_eq!(answered.alert(), Some("watermarkUnsupported"));
+        assert!(!rings.note(&update(3, watermark(false)), ME));
+        assert_eq!(answered.alert(), Some("watermarkUnsupported"));
+        let prevented = json!({ "preventScreenCapture": true });
+        assert!(rings.note(&update(4, prevented), ME));
+        assert_eq!(answered.alert(), Some("preventScreenCaptureAudioOnly"));
     }
 
     /// The capability is the attach's, then each update's: a partial one

@@ -2912,11 +2912,14 @@ Window {
         target: callBackend
         function onPrejoinRequested(url, title) { window.needPreJoin().openFor(url, title, "", "") }
         // A meeting that called us in asks before it lets anyone in (its
-        // pre-meeting consent, a CAPTCHA): not answered, its pre-join asks.
-        function onJoinChecksAsked(url, title, reason) {
+        // pre-meeting consent, a CAPTCHA) or is a protected one: not
+        // answered, its pre-join asks, with Teams' alert (known already,
+        // the meeting's details still on their way).
+        function onJoinChecksAsked(url, title, reason, alert) {
             const page = window.needPreJoin()
             page.openFor(url, title || qsTr("Microsoft Teams meeting"), "", "")
             page.titleFromDetails = true
+            if (page.alertType === "") page.alertType = alert
             page.retryChecks(reason)
         }
     }

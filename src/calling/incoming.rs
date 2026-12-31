@@ -138,11 +138,17 @@ impl IncomingCall {
     }
 
     /// What its meeting, attached as `n`, asks by now before it lets us in,
-    /// with the Join page that asks it: none when it asks nothing.
+    /// with the Join page that asks it: none when it asks nothing. A
+    /// protected meeting (Prevent screen capture, a watermark) shows Teams'
+    /// alert there first (Codex on #1131).
     fn asks_first(&self, n: &CallNotification) -> Option<super::join_checks::AskedFirst> {
         let mut checks = n.join_checks.clone();
         checks.merge(&self.news.checks());
-        checks.any().then(|| self.asked_first(n, checks))
+        let alert = self.news.alert().or_else(|| alert_at_attach(n));
+        (checks.any() || alert.is_some()).then(|| super::join_checks::AskedFirst {
+            alert,
+            ..self.asked_first(n, checks)
+        })
     }
 
     /// The Join page of the meeting it calls us into, which asks `checks`:
@@ -182,6 +188,7 @@ impl IncomingCall {
         });
         super::join_checks::AskedFirst {
             checks,
+            alert: None,
             join_url: link.unwrap_or_default(),
             title: info.title,
         }
@@ -1631,6 +1638,11 @@ pub(super) fn consent_at_attach(
 /// for a call that is no meeting's.
 fn capability_at_attach(n: &CallNotification) -> Option<super::meeting_options::MeetingCapability> {
     n.meeting.as_ref()?;
+    capabilities_at_attach(n).into_iter().next()
+}
+
+/// Each capability the attach's answer names, the conversation's first.
+fn capabilities_at_attach(n: &CallNotification) -> Vec<super::meeting_options::MeetingCapability> {
     let details = n
         .meeting_details
         .as_ref()
@@ -1638,7 +1650,16 @@ fn capability_at_attach(n: &CallNotification) -> Option<super::meeting_options::
     n.conversation
         .iter()
         .chain(&details)
-        .find_map(super::meeting_options::meeting_capability)
+        .filter_map(super::meeting_options::meeting_capability)
+        .collect()
+}
+
+/// Teams' pre-join alert for the meeting the attach's answer describes, when
+/// it's a protected one (OST signs in, so never as a guest).
+fn alert_at_attach(n: &CallNotification) -> Option<&'static str> {
+    capabilities_at_attach(n)
+        .iter()
+        .find_map(|c| super::meeting_options::prejoin_alert(c, false))
 }
 
 /// The first value under `key` anywhere in `v` (depth first).
@@ -3598,8 +3619,9 @@ pub async fn decline(http: &reqwest::Client, skype_token: &str, call: &IncomingC
 
 /// The invitation `call`, attached as `n`, unless its meeting asks for
 /// something nobody has answered before it lets us in (its pre-meeting
-/// consent, a CAPTCHA): then it's declined, and nothing of ours is sent or
-/// opened. A meeting's Join page asks ([`super::join_checks::AskedFirst`]).
+/// consent, a CAPTCHA) or is a protected one, whose alert nobody has seen:
+/// then it's declined, and nothing of ours is sent or opened. A meeting's
+/// Join page asks and warns ([`super::join_checks::AskedFirst`]).
 async fn declined_if_asked_first(
     http: &reqwest::Client,
     skype_token: &str,
@@ -3612,6 +3634,7 @@ async fn declined_if_asked_first(
     tracing::info!(
         consent = asked.checks.consent,
         captcha = asked.checks.captcha,
+        alert = asked.alert,
         "the meeting asks before anyone joins: not answered"
     );
     if let Err(e) = decline(http, skype_token, call).await {
@@ -3625,7 +3648,7 @@ async fn declined_if_asked_first(
 /// relays take a while) and before its media opens, as the meeting's
 /// question can come any time after the attach's answer (Codex on #1131).
 fn nothing_asked_since(n: &CallNotification) -> Result<()> {
-    if n.news.checks().any() {
+    if n.news.asks() {
         return Err(super::invitation_news::AskedMeanwhile.into());
     }
     Ok(())

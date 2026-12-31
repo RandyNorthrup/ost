@@ -6462,7 +6462,8 @@ fn names_join_checks(json: &str) -> bool {
 /// asks of us (`me`) before it lets us in, and its capability (whether it
 /// hides attendee names). Noted on the invitation whose callback tag the
 /// event carries (the ringing one, the one waiting beside a call, or the
-/// one being answered), where it counts as the attach's answer does. Asked
+/// one being answered), where it counts as the attach's answer does. One
+/// that is protected by then asks too, for Teams' alert to be seen. Asked
 /// while our answer is out, the mic is shut: the answer stops, or the call
 /// is left as it would be stored. Whether it asks anything.
 fn ringing_meeting_asks(
@@ -24874,6 +24875,7 @@ mod call_slot_tests {
                 consent: true,
                 ..Default::default()
             },
+            alert: None,
             join_url: "https://teams.microsoft.com/l/meetup-join/19%3ameeting_Zm9v%40thread.v2/0"
                 .into(),
             title: "Weekly".into(),
@@ -24922,6 +24924,10 @@ mod call_slot_tests {
         let asks = &asks[..asks.find("\n        }\n").unwrap()];
         let opened = asks.find("page.openFor(url,").unwrap();
         assert!(opened < asks.find("page.retryChecks(reason)").unwrap());
+        // With a protected meeting's alert, which opening it would clear.
+        assert!(failed.contains("QString::from(asked.alert.unwrap_or_default()),"));
+        let details = asks.find("page.titleFromDetails = true").unwrap();
+        assert!(opened < details && details < asks.find("page.alertType = alert").unwrap());
     }
 
     /// What a meeting asks before it lets anyone in, said by an update while
@@ -25035,6 +25041,14 @@ mod call_slot_tests {
         assert!(says(&slot, &asked));
         assert!(call.news().checks().captcha, "the answer doesn't hear it");
         assert!(shut(&mute), "the mic could open");
+        // One that becomes protected asks as well: Teams' alert first.
+        let protects = serde_json::json!({ "sequenceNumber": 5, "meetingDetails": {
+            "meetingCapability": { "waterMarkCapability": { "enabledForVideo": true } } } });
+        let protects = event("conversationUpdate", Some(&own), protects);
+        let mute = std::sync::Arc::default();
+        slot.answer_out(&call, &mute);
+        assert!(says(&slot, &protects) && shut(&mute));
+        assert_eq!(call.news().alert(), Some("watermarkUnsupported"));
         // Stored, or not answered: the call itself hears of it from then on.
         slot.answer_done();
         assert!(!slot.has_call() && !says(&slot, &asked));

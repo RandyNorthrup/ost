@@ -10,7 +10,8 @@ import "../qml" as Ost
 // pre-meeting consent, a CAPTCHA; Codex on #1131): its call isn't answered,
 // its pre-join opens and asks at once, as Main.qml's onJoinChecksAsked opens
 // it. Agreed: joined once, with the answer. Declined, closed or cancelled:
-// nothing is joined and nothing said. The real PreJoin with its backends'
+// nothing is joined and nothing said. A protected meeting (a watermark,
+// Prevent screen capture) opens it with Teams' alert, asking nothing. The real PreJoin with its backends'
 // stand-ins. Offscreen (tools/ci/qml-tests.sh).
 Item {
     id: top
@@ -49,11 +50,15 @@ Item {
 
         // As Main.qml's onJoinChecksAsked, then the preheat's answer.
         function asked(reason, checks) {
-            w.openFor(url, "Weekly", "", "")
-            w.titleFromDetails = true
-            w.retryChecks(reason)
+            opened(reason, "")
             callBackend.prejoinInfoJson = JSON.stringify({ title: "Weekly sync", checks: checks || {} })
             tryCompare(w, "subject", "Weekly sync")
+        }
+        function opened(reason, alert) {
+            w.openFor(url, "Weekly", "", "")
+            w.titleFromDetails = true
+            if (w.alertType === "") w.alertType = alert
+            w.retryChecks(reason)
         }
         function dialog() { return w.consentDialogForTest() }
         function answers() { return callBackend.mockCalls.filter(c => c[0] === "setPrejoinAnswers").map(c => c.slice(1)) }
@@ -107,6 +112,42 @@ Item {
             wait(50)
             compare(joined.count, 0)
             w.cancel()
+            compare(joined.count, 0)
+        }
+
+        // A protected meeting: its alert from the first moment, before the
+        // meeting's details are there and with them. Nothing is asked and
+        // nothing joined until Join now.
+        function test_a_protected_meeting_shows_its_alert_data() {
+            return [
+                { tag: "watermark", alert: "watermarkUnsupported", says: "A watermark will be applied" },
+                { tag: "screen capture", alert: "preventScreenCaptureAudioOnly", says: "protection against screenshots" }
+            ]
+        }
+        function test_a_protected_meeting_shows_its_alert(data) {
+            // (The call that rang has ended in its own window.)
+            callBackend.callState = "ended"
+            opened("", data.alert)
+            compare(callBackend.callState, "")
+            const bar = w.alertBarForTest()
+            tryVerify(() => bar.visible)
+            verify(!dialog().visible && !w.captchaRequired && !w.consentRefused)
+            callBackend.prejoinInfoJson = JSON.stringify({ title: "Weekly sync", checks: {}, alert: data.alert })
+            tryCompare(w, "subject", "Weekly sync")
+            verify(bar.visible)
+            compare(w.alertType, data.alert)
+            compare(joined.count, 0)
+            w.joinNow()
+            tryCompare(joined, "count", 1)
+            compare(answers(), [])
+        }
+
+        // It asks for the consent as well: both.
+        function test_a_protected_meeting_that_asks_too() {
+            opened("consentRequired", "watermarkUnsupported")
+            tryVerify(() => dialog().visible)
+            verify(w.alertBarForTest().visible)
+            dialog().close()
             compare(joined.count, 0)
         }
     }

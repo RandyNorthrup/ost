@@ -1407,13 +1407,16 @@ pub mod qobject {
         fn prejoin_requested(self: Pin<&mut CallBackend>, join_url: QString, title: QString);
         /// A meeting that called us in asks something before it lets anyone
         /// in, so the call wasn't answered: open its pre-join and ask there
-        /// (`reason`: "consentRequired" or "captchaRequired").
+        /// (`reason`: "consentRequired", "captchaRequired" or "", nothing),
+        /// with Teams' alert for a protected meeting (`alert`, as the
+        /// pre-join's `alertType`, or "").
         #[qsignal]
         fn join_checks_asked(
             self: Pin<&mut CallBackend>,
             join_url: QString,
             title: QString,
             reason: QString,
+            alert: QString,
         );
         /// You typed RTT on another of your devices: Teams empties this
         /// device's RTT box.
@@ -5049,7 +5052,8 @@ impl qobject::CallBackend {
                         super::delivered::seen().forget_call(&answered_id);
                     }
                     // The meeting asks something first (its pre-meeting
-                    // consent, a CAPTCHA): declined, nothing of ours opened.
+                    // consent, a CAPTCHA) or is protected (Teams' alert
+                    // first): declined, nothing of ours opened.
                     let mut slot = call_slot().lock().await;
                     let page = join_page(&mut slot, &e, withdrawn, &answered_id, answered_tag);
                     // A waiting call answered over a call: back to that call.
@@ -5064,6 +5068,7 @@ impl qobject::CallBackend {
                                 QString::from(asked.join_url.as_str()),
                                 QString::from(asked.title.as_str()),
                                 QString::from(asked.reason()),
+                                QString::from(asked.alert.unwrap_or_default()),
                             );
                         });
                         return;
