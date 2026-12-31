@@ -1859,6 +1859,7 @@ Window {
         // chats were the other call's.
         // (The popped-out Notes are the other call's: they close too.)
         function onCallSwitched() {
+            win.closeLeaveAsks()
             win.side = ""; win.closeAllPrivateTabs(); win.pendingPrivateChat = null; win.closeNotesWindow()
             // The other call's compliance notice isn't this one's (TASK-0642):
             // it starts over, from the call now shown (whose recorders may
@@ -1954,6 +1955,7 @@ Window {
         onTriggered: win.seconds = Math.floor((Date.now() - win.connectedAt) / 1000)
     }
     onStateChanged: {
+        if (state !== "connected") closeLeaveAsks()
         if (state === "connected") nsiAlways = Backends.call.nsiAlwaysShown()
         // Resuming a held meeting carries on its time (nextConnectedAt); a
         // call that replaced the one we were in (a transfer, a merge, a
@@ -6531,6 +6533,10 @@ Window {
         }
     }
     ConfirmDialog { id: endAsk; onConfirmed: win.endMeeting() }
+    /// The Leave menu and its questions are about the call they were opened
+    /// in: they close as the window turns to another one or the call ends,
+    /// so their answer never ends the next call.
+    function closeLeaveAsks() { leaveMenu.close(); leaveConfirm.close(); endAsk.close(); restartEventAsk.close() }
     // Teams' Restart event confirmation (Mu with actionType restartEvent).
     ConfirmDialog {
         id: restartEventAsk
@@ -8224,6 +8230,7 @@ Window {
     function dialPadForTest() { dialPad.open() }
     function transferDialogForTest() { return picker }
     function leaveMenuForTest() { leaveMenu.open() }
+    function leaveAsksForTest() { return [leaveMenu, leaveConfirm, endAsk, restartEventAsk] }
     function audioOptionsForTest() { openAudioOptions(barItem("MicrophoneButton")) }
     function inviteForTest() { side = "people"; inviteDialog.open() }
     function inviteDialogForTest() { return inviteDialog }

@@ -1930,6 +1930,9 @@ mod call_end_logic;
 /// (on_call_event, TASK-0943.06).
 #[path = "call_handover_logic.rs"]
 mod call_handover_logic;
+/// Which call a press of Leave or End meeting is for.
+#[path = "call_pressed_logic.rs"]
+mod call_pressed;
 /// A transferred call that replaces one of ours.
 #[path = "call_replacement_logic.rs"]
 mod call_replacement;
@@ -6029,28 +6032,6 @@ async fn hang_up_answered(call: ActiveCall) {
     }
 }
 
-/// What End meeting ends (boxed: a call is some kilobytes, `Nothing` none).
-enum EndMeeting {
-    /// The meeting we placed or joined: ended for everyone.
-    ForEveryone(Box<OutgoingCall>),
-    /// A call we answered: there is no End meeting for it, so it's hung up
-    /// rather than left going on behind a closed window (Codex on #1131).
-    HangUp(Box<ActiveCall>),
-    Nothing,
-}
-
-/// Take the call End meeting ends out of the slot, in Leave's order (the
-/// call we placed or joined first).
-fn end_meeting_takes(slot: &mut CallSlot) -> EndMeeting {
-    if let Some(call) = slot.outgoing.take() {
-        EndMeeting::ForEveryone(Box::new(call))
-    } else if let Some(call) = slot.active.take() {
-        EndMeeting::HangUp(Box::new(call))
-    } else {
-        EndMeeting::Nothing
-    }
-}
-
 /// Whether the call can have captions: OST runs them through the meeting's
 /// recorder for a meeting it joined (a room invited into a meeting has
 /// none), so a room remote offers Captions only then.
@@ -7107,6 +7088,9 @@ struct CallIds {
     /// The calls held for waiting ones (call waiting), and one merged
     /// from them a moment ago.
     held_waiting: Vec<String>,
+    /// The calls on hold (call waiting), by their queues
+    /// ([`call_pressed::Pressed`]).
+    held_calls: Vec<OpQueue>,
     /// The ringing call's group chat, when a group chat's call rings.
     ringing_group: Option<String>,
     /// The meeting's thread, when someone in a meeting calls you into it.
@@ -7129,6 +7113,9 @@ impl CallIds {
             held_waiting: call_waiting::held_ids(slot)
                 .into_iter()
                 .chain(slot.merged_away.as_ref().and_then(|m| m.call_id()))
+                .collect(),
+            held_calls: call_waiting::held_calls(slot)
+                .filter_map(|h| h.queue().cloned())
                 .collect(),
             ringing_group: slot
                 .ringing
@@ -7170,10 +7157,25 @@ fn publish_call_ids(ids: CallIds) {
         }
         *last = ids.clone();
     }
-    CALL.queue(move |mut call| {
-        call.as_mut().set_call_answered(ids.is_answered());
-        call.as_mut().rust_mut().call_ids = ids;
-    });
+    CALL.queue(move |call| show_call_ids(call, ids));
+}
+
+/// The calls' ids on the call's object (Qt thread).
+fn show_call_ids(mut call: Pin<&mut calling::qobject::CallBackend>, ids: CallIds) {
+    call.as_mut().set_call_answered(ids.is_answered());
+    call.as_mut().rust_mut().call_ids = ids;
+}
+
+/// The ids as the slot has them, for the window's change to another call
+/// to show in the same turn of the Qt thread ([`show_call_ids`]): a press
+/// finds the window and its ids at one call, never between two.
+fn call_ids_with_window(slot: &CallSlot) -> CallIds {
+    let ids = CallIds::of(slot);
+    last_call_ids()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone_from(&ids);
+    ids
 }
 
 /// Publish a call that is joining (not in the slot yet) as the placed
@@ -25280,6 +25282,7 @@ mod call_slot_tests {
     /// first as Leave takes it (Codex on #1131).
     #[tokio::test]
     async fn end_meeting_on_an_answered_call_hangs_it_up() {
+        use call_pressed::EndMeeting;
         use teams_cli::test_support::MockServer;
         let server = MockServer::start();
         server.sign_in();
@@ -25290,7 +25293,10 @@ mod call_slot_tests {
             active: Some(answered().with_leg_for_tests(leg)),
             ..Default::default()
         };
-        let EndMeeting::HangUp(call) = end_meeting_takes(&mut slot) else {
+        let end = |slot: &mut CallSlot| {
+            call_pressed::Pressed::now(&CallIds::of(slot)).take_ended(slot, |_| false)
+        };
+        let EndMeeting::HangUp(call) = end(&mut slot) else {
             panic!("End meeting didn't hang up the answered call");
         };
         assert!(
@@ -25301,17 +25307,14 @@ mod call_slot_tests {
         let ends = server.requests_to(leg);
         assert_eq!(ends.len(), 1, "no hang-up went out");
         assert_eq!(ends[0].method, "DELETE");
-        assert!(matches!(end_meeting_takes(&mut slot), EndMeeting::Nothing));
+        assert!(matches!(end(&mut slot), EndMeeting::Nothing));
         // A call we placed or joined comes first, as Leave takes it.
         let mut slot = CallSlot {
             active: Some(answered()),
             outgoing: Some(teams_cli::calling::outgoing::test_call::call()),
             ..Default::default()
         };
-        assert!(matches!(
-            end_meeting_takes(&mut slot),
-            EndMeeting::ForEveryone(_)
-        ));
+        assert!(matches!(end(&mut slot), EndMeeting::ForEveryone(_)));
         assert!(slot.outgoing.is_none() && slot.active.is_some());
         // Pressed on an answered call, End meeting leaves it as Leave does
         // (a held call comes back, the rest of Leave's work is done); only

@@ -1714,6 +1714,7 @@ pub mod qobject {
     impl cxx_qt::Constructor<()> for CallBackend {}
 }
 
+use super::call_pressed::{At, EndMeeting, Pressed};
 use super::camera_switch::Switched;
 use super::*;
 use crate::device_slot::DeviceSlot;
@@ -6952,16 +6953,27 @@ impl qobject::CallBackend {
     }
 
     pub fn leave_on_all_devices(self: Pin<&mut Self>) {
+        let pressed = Pressed::now(&self.rust().call_ids);
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            let request = {
+                let mut slot = call_slot().lock().await;
+                if pressed.at(&slot) == At::Gone {
+                    return;
+                }
+                pressed.placed(&mut slot).map(|call| {
+                    (
+                        call.call_id().to_string(),
+                        call.remove_my_other_devices_request(),
+                    )
+                })
+            };
             let mut asked = String::new();
-            if let Some(Err(e)) = outgoing_request(|call| {
-                asked = call.call_id().to_string();
-                call.remove_my_other_devices_request()
-            })
-            .await
-            {
-                tracing::warn!("leave on all devices: {}", short_error(&e));
+            if let Some((id, request)) = request {
+                asked = id;
+                if let Err(e) = request.await {
+                    tracing::warn!("leave on all devices: {}", short_error(&e));
+                }
             }
             // Then leave that call, as Teams does: held for a waiting call
             // taken meanwhile, it's left where it is; shown, as Leave. (An
@@ -6971,8 +6983,13 @@ impl qobject::CallBackend {
                 return;
             }
             let _ = qt.queue(move |this| {
-                let shown = this.rust().call_ids.placed.as_ref().map(|p| p.0.as_str());
-                if asked.is_empty() || shown == Some(asked.as_str()) {
+                let ids = &this.rust().call_ids;
+                let shown = if asked.is_empty() {
+                    pressed.is_windows(ids)
+                } else {
+                    ids.placed.as_ref().is_some_and(|p| p.0 == asked)
+                };
+                if shown {
                     this.hang_up();
                 }
             });
@@ -6983,6 +7000,8 @@ impl qobject::CallBackend {
         // (First: from here on nothing is answered in this call's place, and
         // no call placed for a transfer of it takes it.)
         let leaving = call_replacement::Leaving::begins();
+        // The call Leave is for, however the slot stands at its turn.
+        let pressed = Pressed::now(&self.rust().call_ids);
         call_transfer::call_off();
         self.as_mut().end_call_ui();
         // The call being placed as Leave is pressed: its cancel is taken
@@ -6992,41 +7011,52 @@ impl qobject::CallBackend {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let mut slot = call_slot().lock().await;
-            slot.superseded_untagged = false;
-            slot.replaced_peer = None;
-            slot.roster_legs.clear();
-            // Leaving ends a consult too.
-            slot.consult_state = Default::default();
-            slot.consult_tag = None;
-            if let Some(cancel) = slot.cancel_consult.take() {
-                let _ = cancel.send(());
+            let at = pressed.at(&slot);
+            if at.takes_shown() {
+                slot.superseded_untagged = false;
+                slot.replaced_peer = None;
+                slot.roster_legs.clear();
+                // Leaving ends a consult too.
+                slot.consult_state = Default::default();
+                slot.consult_tag = None;
+                if let Some(cancel) = slot.cancel_consult.take() {
+                    let _ = cancel.send(());
+                }
+                if let Some(consult) = slot.consult.take() {
+                    runtime().spawn(async move {
+                        if let Err(e) = consult.hang_up().await {
+                            tracing::warn!("consult hang up failed: {}", short_error(&e));
+                        }
+                    });
+                }
+                // Leaving from a breakout room: nothing goes back to the main
+                // meeting's kept conversation.
+                if let Some(kept) = slot.kept_main.take() {
+                    runtime().spawn(async move {
+                        if let Err(e) = kept.leave().await {
+                            tracing::warn!(
+                                "leaving the kept main conversation: {}",
+                                short_error(&e)
+                            );
+                        }
+                    });
+                }
             }
-            if let Some(consult) = slot.consult.take() {
-                runtime().spawn(async move {
-                    if let Err(e) = consult.hang_up().await {
-                        tracing::warn!("consult hang up failed: {}", short_error(&e));
-                    }
-                });
-            }
-            if let Some(earlier) = slot.moved_from.take() {
-                runtime().spawn(leave_moved_from(earlier));
-            }
-            if let Some((held, _, _)) = slot.held_main.take() {
-                runtime().spawn(leave_moved_from(held));
-            }
-            // Leaving the room while the main meeting's lobby holds us:
-            // that lobby is left too.
-            if let Some((waiting, _, _)) = slot.lobby_return.take() {
-                runtime().spawn(leave_moved_from(waiting));
-            }
-            // Leaving from a breakout room: nothing goes back to the main
-            // meeting's kept conversation.
-            if let Some(kept) = slot.kept_main.take() {
-                runtime().spawn(async move {
-                    if let Err(e) = kept.leave().await {
-                        tracing::warn!("leaving the kept main conversation: {}", short_error(&e));
-                    }
-                });
+            // The other half of a move between rooms (also of one that ended
+            // by itself; a call shown over one on hold has none:
+            // `switch_blocked`).
+            if at != At::Held {
+                if let Some(earlier) = slot.moved_from.take() {
+                    runtime().spawn(leave_moved_from(earlier));
+                }
+                if let Some((held, _, _)) = slot.held_main.take() {
+                    runtime().spawn(leave_moved_from(held));
+                }
+                // Leaving the room while the main meeting's lobby holds us:
+                // that lobby is left too.
+                if let Some((waiting, _, _)) = slot.lobby_return.take() {
+                    runtime().spawn(leave_moved_from(waiting));
+                }
             }
             // (Placed meanwhile, the send fails: it is hung up below.)
             if let Some(cancel) = placing
@@ -7037,36 +7067,8 @@ impl qobject::CallBackend {
             }
             // Leaving a call answered over another (call waiting): the
             // held one comes back.
-            let outgoing = slot.outgoing.take();
-            let active = if outgoing.is_none() {
-                slot.active.take()
-            } else {
-                None
-            };
-            // (A waiting group call's late callbacks are its own.)
-            if slot.waiting_held.is_some() {
-                slot.left_tags
-                    .extend(
-                        outgoing
-                            .as_ref()
-                            .map(|c| c.call_tag().to_string())
-                            .or_else(|| {
-                                active
-                                    .as_ref()
-                                    .and_then(|c| c.call_tag())
-                                    .map(str::to_string)
-                            }),
-                    );
-            }
-            if (outgoing.is_some() || active.is_some()) && call_waiting::restore(&qt, &mut slot) {
-                // The held call keeps the echo canceller.
-                if let Some(c) = &outgoing {
-                    c.supersede_media();
-                }
-                if let Some(c) = &active {
-                    c.supersede_media();
-                }
-            }
+            let (outgoing, active) =
+                pressed.take_left(&mut slot, |slot| call_waiting::restore(&qt, slot));
             drop(leaving);
             drop(slot);
             if let Some(call) = outgoing {
@@ -9233,18 +9235,16 @@ impl qobject::CallBackend {
             return;
         }
         let leaving = call_replacement::Leaving::begins();
+        // The meeting to end, however the slot stands at this press's turn:
+        // never one held behind it that is shown by then.
+        let pressed = Pressed::now(&self.rust().call_ids);
         call_transfer::call_off();
         self.as_mut().end_call_ui();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let mut slot = call_slot().lock().await;
             // A call held behind the meeting comes back, as after Leave.
-            let ending = match call_waiting::take_ended_meeting(&mut slot, |slot| {
-                call_waiting::restore(&qt, slot)
-            }) {
-                Some(call) => EndMeeting::ForEveryone(Box::new(call)),
-                None => end_meeting_takes(&mut slot),
-            };
+            let ending = pressed.take_ended(&mut slot, |slot| call_waiting::restore(&qt, slot));
             drop(leaving);
             drop(slot);
             match ending {
@@ -9253,7 +9253,13 @@ impl qobject::CallBackend {
                         tracing::warn!("end meeting failed: {}", short_error(&e));
                     }
                 }
-                // (The placed call went while this waited for the slot.)
+                // (Another call took its place while this waited for the
+                // slot.)
+                EndMeeting::Leave(call) => {
+                    if let Err(e) = call.hang_up().await {
+                        tracing::warn!("hang up failed: {}", short_error(&e));
+                    }
+                }
                 EndMeeting::HangUp(call) => hang_up_answered(*call).await,
                 EndMeeting::Nothing => {}
             }
