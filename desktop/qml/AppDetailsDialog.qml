@@ -71,6 +71,10 @@ Popup {
     readonly property var info: { const r = Backends.appHost.appDetailsJson ? JSON.parse(Backends.appHost.appDetailsJson) : null; return r && r.app === appId ? r : null }
     readonly property var d: info && info.details ? info.details : null
     readonly property var revs: { const r = Backends.appHost.appReviewsJson ? JSON.parse(Backends.appHost.appReviewsJson) : null; return r && r.app === appId ? r : null }
+    /// The best reviews, kept while they are asked for again: back from all
+    /// reviews the page has them, and See all, at once.
+    property var bestReviews: []
+    onRevsChanged: if (revs && revs.sort === "highest") bestReviews = revs.reviews || []
     readonly property var similar: { const r = Backends.appHost.appSimilarJson ? JSON.parse(Backends.appHost.appSimilarJson) : null; return r && r.app === appId ? (r.apps || []) : [] }
     readonly property string name: d ? d.name : ""
     /// The window's theme and appHostBackend (Main.qml's ids), named once
@@ -129,6 +133,7 @@ Popup {
     property bool storeBack: true
     function show(id, target) { history = []; addTo = target || null; storeBack = true; load(id); open() }
     function load(id) {
+        if (id !== appId) bestReviews = []
         appId = id; view = "main"; languagesOpen = false; rating = 0; justRequested = false; requestFailed = false; submitting = false; request = null; requestLoaded = false
         Backends.appHost.appDetailsLoad(id)
         Backends.appHost.appReviewsLoad(id, "highest", 2, false)
@@ -195,6 +200,26 @@ Popup {
     property alias sortMenuForTest_: sortMenu
 
     onClosed: { view = "main"; history = [] }
+
+    // The keyboard goes along when what it is on is hidden (Qt leaves it
+    // there): a view opened from a button starts on its Back, going back
+    // returns to that button, and a button that goes hands it to Close. The
+    // mouse takes no focus, and a view may take a field of its own.
+    property string viewWas: "main"
+    property var openedFrom: Object.create(null)
+    property ViewHeader head: null
+    onViewChanged: {
+        const from = viewWas, back = view === "main" || from === "report"
+        viewWas = view
+        if (!back) openedFrom[view] = contentItem.Window.activeFocusItem
+        Qt.callLater(root.takeKeyboardAlong, back ? openedFrom[from] || null : null)
+    }
+    function takeKeyboardAlong(to) {
+        const at = contentItem.Window.activeFocusItem
+        if (!opened || !at || at.visible || !isInside(contentItem, at)) return
+        const next = to && to.visible ? to : view !== "main" && head ? head.back : heroClose
+        next.forceActiveFocus(Qt.OtherFocusReason)
+    }
 
     function isInside(ancestor, item) {
         for (let p = item; p; p = p.parent) if (p === ancestor) return true
@@ -509,10 +534,12 @@ Popup {
     component ViewHeader: Rectangle {
         id: vh
         property string subtitle
+        readonly property Item back: vhBack
+        onVisibleChanged: if (visible) root.head = vh
         readonly property real tileX: Math.max(48, root.marginX)
         width: parent.width; height: 80
         color: "transparent"
-        IconButton { x: Math.max(12, vh.tileX - 42); y: 24; icon: "chevron-left-20"; tip: qsTr("Back"); onClicked: root.back() }
+        IconButton { id: vhBack; x: Math.max(12, vh.tileX - 42); y: 24; icon: "chevron-left-20"; tip: qsTr("Back"); onClicked: root.back() }
         AppTile { x: vh.tileX; y: 20; width: 40; height: 40; src: root.d ? root.d.icon : "" }
         Text { x: vh.tileX + 50; y: 21; width: Math.max(80, vhClose.x - x - 12); height: 22; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.name; font.family: root.ui.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.ui.text }
         Text { x: vh.tileX + 50; y: 43; width: Math.max(80, vhClose.x - x - 12); elide: Text.ElideRight; textFormat: Text.PlainText; text: vh.subtitle; font.family: root.ui.font; font.pixelSize: 12; color: root.ui.textStrong }
@@ -557,6 +584,7 @@ Popup {
                     width: mainFlick.width
                     height: moreLike.y + moreLike.height
                     readonly property bool canAdd: !!root.d && (!root.d.installed || root.offerOpen || !!root.addTo)
+                    onCanAddChanged: if (!canAdd) Qt.callLater(root.takeKeyboardAlong, null)
                     readonly property bool hasBack: root.history.length > 0 || (!!root.addTo && root.storeBack)
                     readonly property real heroX: root.marginX + (hasBack ? 32 : 0)
                     readonly property real statsX: Math.max(16, root.marginX - 16)
@@ -790,7 +818,7 @@ Popup {
                             id: rightCol
                             x: reviewsHead.width >= 720 ? 264 : 228; y: 82; width: Math.max(200, reviewsHead.width - x)
                             spacing: 20
-                            readonly property var list: root.revs && root.revs.sort === "highest" ? (root.revs.reviews || []) : []
+                            readonly property var list: root.bestReviews
                             Repeater {
                                 model: rightCol.list.slice(0, 2)
                                 ReviewItem { required property var modelData; width: rightCol.width; review: modelData }
