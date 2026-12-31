@@ -1654,6 +1654,9 @@ mod call_pressed;
 /// A transferred call that replaces one of ours.
 #[path = "call_replacement_logic.rs"]
 mod call_replacement;
+/// A call left while it is still being started.
+#[path = "call_starting_logic.rs"]
+mod call_starting;
 /// A transfer asked of us: when its call is placed and what becomes of it.
 #[path = "call_transfer_logic.rs"]
 mod call_transfer;
@@ -5876,15 +5879,29 @@ fn set_cancel_placing(tx: tokio::sync::oneshot::Sender<()>) -> u64 {
     id
 }
 
-/// A placement finished: forget its cancel, not a later placement's.
-fn clear_cancel_placing(id: u64) {
+/// A placement finished: forget its cancel, not a later placement's. False
+/// when its own was no longer kept: Leave took it, or a later placement's is
+/// in its place. Then its call isn't wanted, also when it came on too late
+/// to hear the cancel, and whoever finished it leaves it.
+fn clear_cancel_placing(id: u64) -> bool {
     let mut cancel = cancel_placing();
-    if cancel.as_ref().is_some_and(|(placing, _)| *placing == id) {
+    let kept = cancel.as_ref().is_some_and(|(placing, _)| *placing == id);
+    if kept {
         *cancel = None;
     }
+    kept
 }
 
-/// Take the cancel of the call being placed (Leave).
+/// Placement `id` tries again: `tx` is its cancel from here. False when its
+/// own was no longer kept (as in [`clear_cancel_placing`]): it doesn't.
+fn renew_cancel_placing(id: u64, tx: tokio::sync::oneshot::Sender<()>) -> bool {
+    let mut cancel = cancel_placing();
+    let kept = cancel.as_mut().filter(|(placing, _)| *placing == id);
+    kept.map(|(_, its)| *its = tx).is_some()
+}
+
+/// Take the cancel of the call being placed or answered (Leave). The task
+/// that kept it ends that call ([`call_starting::over`]).
 fn take_cancel_placing() -> Option<tokio::sync::oneshot::Sender<()>> {
     cancel_placing().take().map(|(_, tx)| tx)
 }
@@ -7010,7 +7027,7 @@ mod answering_tests {
         let taken = at("slot.answering = None;");
         assert!(looked < taken && taken < at("slot.active = Some(active);"));
         let left = answer.find("match stored {").unwrap();
-        assert!(answer[left..].contains("Err((active, asked)) => {"));
+        assert!(answer[left..].contains("Err((active, why)) => {"));
         assert!(!answer[block..left].contains("active.leave()"));
     }
 }
@@ -13208,12 +13225,16 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                     slot.left_calls.push(r.call_id().to_string());
                     slot.left_tags.push(r.call_tag().to_string());
                 }
-                drop(slot);
                 tracing::info!("let in from the main meeting's lobby; leaving the room");
                 if let Some(r) = room {
                     runtime().spawn(leave_moved_from(r));
                 }
                 let _ = qt.queue(move |mut this| {
+                    // Left meanwhile: its Leave, waiting for the slot, has
+                    // this call.
+                    if call_starting::window_over() {
+                        return;
+                    }
                     if let Some(link) = outgoing::MeetingLink::parse(&url.to_string()) {
                         this.as_mut().reset_meeting_view(&link, &url, &title, true);
                     }
@@ -13224,18 +13245,18 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 seed_roster(qt, &call);
                 let id = call.call_id().to_string();
                 // The window's mute and audio (the room's) as it goes into
-                // the slot, in the same lock (TASK-1131).
-                let view = {
-                    let mut slot = call_slot().lock().await;
-                    // Consent changes that came while it was in no slot.
-                    adopt_early_consent_placed(&mut slot, &mut call);
-                    as_window_shows(&call, false);
-                    let view = JoinedView::of(&call);
-                    window_shows_audio(call.audio_on());
-                    slot.outgoing = Some(call);
-                    view
-                };
+                // the slot, in the same lock (TASK-1131) the room left it in:
+                // a Leave finds one or the other.
+                adopt_early_consent_placed(&mut slot, &mut call);
+                as_window_shows(&call, false);
+                let view = JoinedView::of(&call);
+                window_shows_audio(call.audio_on());
+                slot.outgoing = Some(call);
+                drop(slot);
                 let _ = qt.queue(move |mut this| {
+                    if call_starting::window_over() {
+                        return;
+                    }
                     this.as_mut().show_joined(view, false);
                     this.as_mut().unmute_as_shown(id, true);
                     this.as_mut().breakout_returned();
@@ -14512,8 +14533,12 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             {
                 tracing::info!("the room ended; waiting in the main meeting's lobby");
                 slot.outgoing = None;
-                drop(slot);
                 let _ = qt.queue(move |mut this| {
+                    // Left meanwhile: its Leave, waiting for the slot, has
+                    // this call.
+                    if call_starting::window_over() {
+                        return;
+                    }
                     if let Some(link) = outgoing::MeetingLink::parse(&url.to_string()) {
                         this.as_mut().reset_meeting_view(&link, &url, &title, true);
                     }
@@ -14522,18 +14547,18 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 });
                 seed_roster(qt, &call);
                 // The window's mute and audio (the room's) as it goes into
-                // the slot, in the same lock (TASK-1131).
-                let view = {
-                    let mut slot = call_slot().lock().await;
-                    // Consent changes that came while it was in no slot.
-                    adopt_early_consent_placed(&mut slot, &mut call);
-                    as_window_shows(&call, false);
-                    let view = JoinedView::of(&call);
-                    window_shows_audio(call.audio_on());
-                    slot.outgoing = Some(call);
-                    view
-                };
+                // the slot, in the same lock (TASK-1131) the room left it in:
+                // a Leave finds one or the other.
+                adopt_early_consent_placed(&mut slot, &mut call);
+                as_window_shows(&call, false);
+                let view = JoinedView::of(&call);
+                window_shows_audio(call.audio_on());
+                slot.outgoing = Some(call);
+                drop(slot);
                 let _ = qt.queue(move |mut this| {
+                    if call_starting::window_over() {
+                        return;
+                    }
                     this.as_mut().show_joined(view, true);
                     this.as_mut().breakout_returned();
                 });
@@ -19344,12 +19369,25 @@ mod call_slot_tests {
         let first = set_cancel_placing(a);
         let second = set_cancel_placing(b);
         assert_ne!(first, second);
-        clear_cancel_placing(first);
+        assert!(!clear_cancel_placing(first), "a later call's is kept");
         let cancel = take_cancel_placing();
         assert!(cancel.is_some_and(|c| c.send(()).is_ok()));
         assert!(rb.try_recv().is_ok());
-        clear_cancel_placing(second);
+        assert!(!clear_cancel_placing(second), "Leave took it");
         assert!(take_cancel_placing().is_none());
+
+        // A second try keeps a cancel of its own, unless the first was taken.
+        let (a, _ra) = tokio::sync::oneshot::channel();
+        let (b, mut rb) = tokio::sync::oneshot::channel();
+        let (c, _rc) = tokio::sync::oneshot::channel();
+        let moved = set_cancel_placing(a);
+        assert!(renew_cancel_placing(moved, b));
+        let cancel = take_cancel_placing();
+        assert!(cancel.is_some_and(|c| c.send(()).is_ok()));
+        assert!(rb.try_recv().is_ok(), "the second try's");
+        assert!(!renew_cancel_placing(moved, c), "Leave took it");
+        assert!(cancel_placing().is_none());
+        assert!(!clear_cancel_placing(moved));
     }
 
     #[test]

@@ -2212,7 +2212,7 @@ mod tests {
     fn let_in_from_its_lobby_the_meeting_takes_its_kept_consent_first() {
         takes_its_kept_consent_first(
             include_str!("backend.rs"),
-            "let in from the main meeting's lobby; leaving the room",
+            "// The main meeting we're going back to, held in its lobby while we",
             "call",
             false,
         );
@@ -2223,7 +2223,7 @@ mod tests {
     fn the_room_ended_the_meeting_in_its_lobby_takes_its_kept_consent_first() {
         takes_its_kept_consent_first(
             include_str!("backend.rs"),
-            "the room ended; waiting in the main meeting's lobby",
+            "if let Some(id) = ended_id.clone() {",
             "call",
             false,
         );
