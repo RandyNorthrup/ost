@@ -3096,15 +3096,16 @@ async fn an_sdes_answer_takes_the_mute_handed_in() {
     accept_with_leg(&server);
     let peer = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let port = peer.local_addr().unwrap().port();
+    let pwd = uuid::Uuid::new_v4().simple().to_string();
     let offer = format!(
         "{}a=candidate:1 1 UDP 100 127.0.0.1 {port} typ host\r\n",
-        sdes_offer()
+        sdes_offer().replace("0123456789012345678901", &pwd)
     );
     tokio::spawn(async move {
         let mut buf = [0u8; 1500];
         while let Ok((n, from)) = peer.recv_from(&mut buf).await {
             if ice::is_stun_request(&buf[..n]) {
-                ice::answer_check(&peer, &buf[..n], from, "0123456789012345678901").await;
+                ice::answer_check(&peer, &buf[..n], from, &pwd).await;
             }
         }
     });
