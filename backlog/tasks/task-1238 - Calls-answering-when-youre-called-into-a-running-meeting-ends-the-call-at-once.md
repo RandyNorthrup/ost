@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-27T01:23:00Z'
-updated_date: '2026-12-31T03:04:00Z'
+updated_date: '2026-12-31T10:28:00Z'
 labels:
   - bug
   - calling
@@ -57,7 +57,7 @@ A meeting held for the answered one takes its attendance list along and brings i
 
 What the meeting toolbar and its menus offer on an answered meeting:
 - Over the answered call's own links now: Raise hand, Lower hand, reactions. So before already: captions, chat, People, invite, recording consent, screen and window share, camera, give and take control of a screen, mute, dial pad, joining what others share.
-- Not offered (they need a join's links): Controls and Meeting options, Meeting info, Notes, Copilot, Facilitator, Interpreter, breakout rooms, recording and transcription, the transcript pane, timer, RTT, Call me, starting or ending an event, Mute all, mute, spotlight, role, remove, attendee limits, lower hands, lock, the lobby's Admit and Deny, renaming, presenter modes, Whiteboard, PowerPoint Live, Excel Live, Annotate, Leave on all my devices, End meeting.
+- Not offered (they need a join's links): Controls and Meeting options, Meeting info, Notes, Copilot, Facilitator, Interpreter, breakout rooms, recording and transcription, the transcript pane, timer, RTT, Call me, starting or ending an event, Sign language mode (its role and signing events), Mute all, mute, spotlight, role, remove, attendee limits, lower hands, lock, the lobby's Admit and Deny, renaming, presenter modes, Whiteboard, PowerPoint Live, Excel Live, Annotate, Leave on all my devices, End meeting.
 
 A meeting that asks before it lets anyone in (enforceConsentToJoin, enableCaptcha): Teams reads both flags on any call, but its question is part of the pre-join only (calling-app: its dialogs open in the PreJoin, TransferPreJoin and CompanionSelection screens, and the answer goes out with that join). Its callee has no question in the call. So OST doesn't answer such an invitation: when the attach's answer, or an update while it rings, names a check, the invitation is declined, no media starts, and the meeting's Join page opens and asks. Closed there, nothing is joined.
 
@@ -65,5 +65,8 @@ That question can come at any time after the attach, so it is looked for while t
 
 The meeting's capability on an answered call (lock, attendee restrictions, sharing rules, reactions, presenter limits, hidden attendee names): from the attach's answer, then the updates kept while it rang and was answered, then its own, also while it is held. Copilot, Facilitator and renaming stay off, as they go over a join's links. Nobody of a meeting being joined or answered is listed (roster, chat members, suggestions, shared content) before it has said whether it hides attendee names.
 
+A recording's question that comes before the answered call is stored (while the invitation rings, or while the answer is out) shuts the mic its media starts with at once; an unmute can't open it until the call is here and its window asks.
+
 Left for AC #5: the lobby list of an answered call.
+Left for later: Sign language mode on an answered meeting. The published role (Signer or Interpreter, with its pairing) and the "is signing" events go over a join's links today; the answered call has a publishState link of its own (Raise hand uses it), so both can be sent over that, and the mode offered again.
 <!-- SECTION:NOTES:END -->

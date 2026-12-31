@@ -1285,7 +1285,9 @@ Window {
     // the meeting; the people your role signs with come first on the stage
     // (with video), get their tile icon and their People line. ----
     readonly property var a11y: { let v = window.syncedProps.callAccessibilitySettings; if (typeof v === "string") { try { v = JSON.parse(v) } catch (e) { v = null } } return v || ({}) }
-    readonly property bool signMode: a11y.accessibilityModeEnabledV2 === true
+    // (Not in a meeting that called us in: your role is published over a
+    // join's own links only, so nobody would hear of it, TASK-1238.)
+    readonly property bool signMode: a11y.accessibilityModeEnabledV2 === true && !answeredMeeting
     readonly property bool iSign: signMode && a11y.signLanguageModeSelection !== "INTERPRETER"
     readonly property bool iInterpret: signMode && a11y.signLanguageModeSelection === "INTERPRETER"
     readonly property var myInterpreters: Array.isArray(a11y.selectedDHHInterpreters) ? a11y.selectedDHHInterpreters : []

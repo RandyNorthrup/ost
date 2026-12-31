@@ -9527,6 +9527,14 @@ call.mute_flag().as_ref(),
                 show_consult_muted(&qt, &slot);
                 return;
             }
+            // And with that of a call being answered: its window asks once
+            // the call is here to take our Yes.
+            if !muted && slot.shut_answering_mic() {
+                tracing::info!("unmute held back: the answered call's recording asks for consent");
+                window_shows_muted(true);
+                let _ = qt.queue(|_| calling::set_call_muted_shown(true));
+                return;
+            }
             // The meeting muted us: unmuting asks it first; the mic opens
             // when the roster says it let us (on_call_event). During a move
             // the call being left still sends: it's set too (TASK-1131).

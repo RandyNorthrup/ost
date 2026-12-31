@@ -9,8 +9,9 @@ import "../qml" as Ost
 // A meeting that called us in, answered as a call (TASK-1238, Codex on
 // #1131): the window doesn't offer what goes over a join's own links only
 // (mute all, spotlight, roles, lowering hands, the attendees' limits, the
-// lock, the timer, End meeting, leaving on all devices), not to its
-// organizer either; the same meeting joined has them. The attendance list
+// lock, the timer, End meeting, leaving on all devices, Sign language mode's
+// published role), not to its organizer either; the same meeting joined has
+// them. The attendance list
 // is the window's own and stays. The real CallWindow with its backends'
 // stand-ins. Offscreen (tools/ci/qml-tests.sh).
 Item {
@@ -68,6 +69,22 @@ Item {
             verify(w.canMuteAll && w.presenterRole && w.timerCanView && w.canEndMeeting)
             compare(keys(w.moreItems), ["restrictMic", "restrictCamera", "lowerHands", "attendance", "stopSpotlights", "lock"])
             compare(keys(w.leaveItems), ["leave", "all", "end"])
+        }
+
+        // Sign language mode, on in Settings: your role is published over a
+        // join's links, so an answered meeting isn't shown in the mode.
+        function test_sign_language_mode_only_where_its_published() {
+            const published = () => callBackend.mockCalls.filter(c => c[0] === "setSignLanguageState").map(c => c[1])
+            window.syncedProps = { callAccessibilitySettings: { accessibilityModeEnabledV2: true, signLanguageModeSelection: "SIGNER" } }
+            for (const answered of [true, false]) {
+                callBackend.mockCalls = []
+                const w = meeting(answered)
+                compare(w.signMode, !answered)
+                compare(w.iSign, !answered)
+                w.syncSignState()
+                compare(published(), answered ? [] : ["dhhSigner"])
+            }
+            window.syncedProps = ({})
         }
 
         // A 1:1 call answered is no meeting: nothing changes in it.
