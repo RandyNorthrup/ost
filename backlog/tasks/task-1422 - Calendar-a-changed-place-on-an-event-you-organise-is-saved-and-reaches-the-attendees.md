@@ -7,6 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-31T03:38:00Z'
+updated_date: '2026-12-31T04:04:00Z'
 labels:
   - calendar
   - bug
@@ -33,3 +34,9 @@ It concerns a work account's own events and Teams meetings, when their place is 
 - [ ] #3 An update whose result doesn't show the change isn't reported as sent
 - [ ] #4 Every field an event update sends is listed as seen in Teams' own request, read back live, or neither; a field that is neither has a check or a task of its own
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-31, two rows of the field list settled by reading. Start and End without StartTimeZoneId and EndTimeZoneId: a series keeps its own zone when OST changes its time, also in another zone than the mailbox's (slot tz5, 2026-12-25, mailbox Pacific, two series in Eastern: after the change Graph still read Eastern Standard Time for the event and for its repeat), so its meetings follow that zone's clocks; a meeting after the change of the clocks was read back only for a new series (TASK-1004), not after an edit. IsAllDayEvent: in Teams' own request when an appointment is dragged (docs/spec/calendar.md, Moving an event); how OST sends an all-day event's days looks wrong for a series and has a task of its own.
+<!-- SECTION:NOTES:END -->
