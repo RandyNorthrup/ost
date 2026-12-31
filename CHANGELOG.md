@@ -22,6 +22,9 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   changed only once OST has read them.
 - Settings > Calls: the voicemail settings no longer show where your
   organization has turned voicemail off, as in Teams.
+- Settings > Calls: when you remove the last member of your call group, your
+  calls no longer go to the empty group. As in Teams, they go to voicemail
+  instead, or ring only you.
 
 ## [0.6.15] - 2026-12-31
 

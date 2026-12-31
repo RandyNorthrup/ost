@@ -91,7 +91,8 @@ pub(crate) fn settings_shown(before: &str, kind: &str, name: &str, value: &Value
         all["mt"]["voice"]["callRedirectionSettings"] = next;
     } else if kind == "mt" && name == "callGroup" {
         let cur = all["mt"]["voice"]["callRedirectionSettings"].clone();
-        if let Some(next) = call_group_change(&cur, value) {
+        let vm = all["mt"]["callingPolicy"]["allowVoicemail"].as_str() != Some("AlwaysDisabled");
+        if let Some(next) = call_group_change(&cur, value, vm) {
             all["mt"]["voice"]["callRedirectionSettings"] = next;
         }
     } else if kind == "mt" && name == "delegate" {

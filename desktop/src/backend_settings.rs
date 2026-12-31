@@ -698,9 +698,12 @@ impl qobject::SettingsBackend {
                 } else if kind == "mt" && name == "callGroup" {
                     let current: serde_json::Value =
                         serde_json::from_str(&before).unwrap_or_default();
+                    let vm = current["mt"]["callingPolicy"]["allowVoicemail"].as_str()
+                        != Some("AlwaysDisabled");
                     match call_group_change(
                         &current["mt"]["voice"]["callRedirectionSettings"],
                         &value,
+                        vm,
                     ) {
                         Some(body) => {
                             api::preferences::set_voice_setting(&client, "redirection", &body)

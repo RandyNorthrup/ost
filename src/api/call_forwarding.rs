@@ -347,6 +347,43 @@ pub fn call_group_remove(current: &Value, member: &str) -> Value {
     o
 }
 
+/// Whether the settings say that nobody is in the call group. Without a list
+/// of its members they don't.
+pub fn call_group_empty(o: &Value) -> bool {
+    o["callGroupDetails"]["targets"]
+        .as_array()
+        .is_some_and(Vec::is_empty)
+}
+
+/// What Teams makes of `changed` when it saves it with nobody in the call
+/// group (its save, useUpdateCallRedirectionSettingsMutation): the calls that
+/// would go there go to voicemail, or also ring nobody. `current` is what the
+/// change was made in: when that has no list of the members, `changed` has an
+/// empty one of ours ([`normalized`]), and all stays.
+pub fn without_empty_group(current: &Value, changed: Value, voicemail_allowed: bool) -> Value {
+    if !current["callGroupDetails"]["targets"].is_array() || !call_group_empty(&changed) {
+        return changed;
+    }
+    let mut o = changed;
+    if is(str_of(&o, "/callForwardingSettings/targetType"), "Group") {
+        let f = &o["callForwardingSettings"];
+        o = if f["isEnabled"] == true && is(f["forwardingType"].as_str(), "Immediate") {
+            forward_all(&o, "Voicemail", voicemail_allowed, None)
+        } else {
+            also_ring(&o, Some("DoNothing"), voicemail_allowed, None)
+        };
+    }
+    if is(str_of(&o, "/unansweredCallSettings/targetType"), "Group") {
+        let to = if voicemail_allowed {
+            "Voicemail"
+        } else {
+            "DoNothing"
+        };
+        o = unanswered(&o, Some(to), voicemail_allowed, None);
+    }
+    o
+}
+
 /// "Ring:" Everyone at once ("simultaneous") or In the order below
 /// ("inOrder").
 pub fn call_group_order(current: &Value, order: &str) -> Value {
@@ -391,6 +428,76 @@ mod tests {
             call_group_remove(&added, "8:orgid:b")["callGroupDetails"]["targets"],
             json!([])
         );
+    }
+
+    /// The call group's last member goes: no call is left going there. With
+    /// a member left, or nothing going to the group, all stays.
+    #[test]
+    fn nothing_goes_to_an_empty_call_group() {
+        let both = call_group_add(
+            &call_group_add(&json!({}), "8:orgid:a").unwrap(),
+            "8:orgid:b",
+        )
+        .unwrap();
+        // (What each part is: on, to whom.)
+        let parts = |o: &Value| {
+            ["callForwardingSettings", "unansweredCallSettings"].map(|p| {
+                let on = o[p]["isEnabled"] == true;
+                (on, o[p]["targetType"].as_str().unwrap().to_string())
+            })
+        };
+        let is = |on: bool, to: &str| (on, to.to_string());
+        for voicemail in [true, false] {
+            let every = forward_all(&both, "Group", voicemail, None);
+            let also = also_ring(&both, Some("Group"), voicemail, None);
+            let late = unanswered(&both, Some("Group"), voicemail, None);
+            let late_to = if voicemail {
+                is(true, "Voicemail")
+            } else {
+                is(false, "DoNothing")
+            };
+            let none = is(false, "DoNothing");
+            for (set, want) in [
+                (&every, [is(true, "Voicemail"), is(false, "Voicemail")]),
+                (&also, [none.clone(), is(true, "Voicemail")]),
+                (&late, [none, late_to]),
+            ] {
+                let one = call_group_remove(set, "8:orgid:a");
+                assert_eq!(without_empty_group(set, one.clone(), voicemail), one);
+                let empty = call_group_remove(&one, "8:orgid:b");
+                let saved = without_empty_group(&one, empty, voicemail);
+                assert_eq!(parts(&saved), want, "{voicemail} {set}");
+                assert_eq!(saved["callGroupDetails"]["targets"], json!([]));
+            }
+            let empty = call_group_remove(&json!({}), "8:orgid:a");
+            let person = forward_all(&empty, "SingleTarget", voicemail, Some("8:orgid:c"));
+            let same = without_empty_group(&empty, person.clone(), voicemail);
+            assert_eq!(same, person);
+        }
+    }
+
+    /// Settings that don't say who is in the call group: calls keep going
+    /// there, whatever else is changed.
+    #[test]
+    fn a_group_that_was_not_read_is_not_empty() {
+        let every = forward_all(&json!({}), "Group", true, None);
+        let mut late = also_ring(&json!({}), Some("MyDelegates"), true, None);
+        late["unansweredCallSettings"]["targetType"] = json!("Group");
+        let also = also_ring(&json!({}), Some("Group"), true, None);
+        for set in [every, also, late] {
+            for group in [Value::Null, json!({}), json!({ "targets": null })] {
+                let mut read = set.clone();
+                read["callGroupDetails"] = group;
+                assert!(!call_group_empty(&read));
+                for changed in [unanswered_delay(&read, 30), also_ring_delay(&read, 10)] {
+                    let saved = without_empty_group(&read, changed.clone(), true);
+                    assert_eq!(saved, changed, "{read}");
+                    for part in ["callForwardingSettings", "unansweredCallSettings"] {
+                        assert_eq!(saved[part]["targetType"], set[part]["targetType"]);
+                    }
+                }
+            }
+        }
     }
 
     #[test]
