@@ -253,6 +253,7 @@ fn main() {
         "qml/CameraSettingsDialog.qml",
         "qml/CallAlert.qml",
         "qml/RecordingConsent.qml",
+        "qml/RecordingConsentDialog.qml",
         "qml/BreakoutInviteAlert.qml",
         "qml/NoMicAlert.qml",
         "qml/ChatBubble.qml",

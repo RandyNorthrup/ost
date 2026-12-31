@@ -339,12 +339,46 @@ pub struct JoinAnswers {
     pub captcha: Option<Value>,
     /// The pre-meeting consent was accepted.
     pub consent: bool,
+    /// Our answer to being recorded, given before joining: agreed, not
+    /// agreed, or None when we weren't asked (TASK-1258).
+    pub recording: Option<bool>,
+}
+
+impl JoinAnswers {
+    /// The answers that go out as published states of ours, by their type.
+    fn state_types(&self) -> impl Iterator<Item = &'static str> {
+        let joining = self.consent.then_some("consentToJoin");
+        let recording = self.recording.map(super::recording_consent::answer_state);
+        joining.into_iter().chain(recording)
+    }
+
+    /// How many published states the join carries: what the call publishes
+    /// after it is numbered on from there.
+    pub fn state_count(&self) -> u64 {
+        self.state_types().count() as u64
+    }
+
+    /// Our published states (`{stateType, level: "user", content: {},
+    /// sequenceNumber}`), numbered from `first`.
+    fn published_states(&self, first: u64) -> Vec<Value> {
+        (first..)
+            .zip(self.state_types())
+            .map(|(number, state)| {
+                serde_json::json!({
+                    "stateType": state,
+                    "level": "user",
+                    "content": {},
+                    "sequenceNumber": number,
+                })
+            })
+            .collect()
+    }
 }
 
 /// Put the answers in a join request: the CAPTCHA in
-/// `conversationRequest.captchaContent`, the consent as a `consentToJoin`
-/// published state (`{stateType, level: "user", content: {},
-/// sequenceNumber}`), as Teams' createConversationRequest does.
+/// `conversationRequest.captchaContent`, the consents as published states
+/// (`consentToJoin`, and our answer to being recorded), numbered from
+/// `sequence`, as Teams' createConversationRequest does.
 pub fn apply_join_answers(payload: &mut Value, answers: &JoinAnswers, sequence: u64) {
     if let Some(c) = &answers.captcha
         && let Some(req) = payload
@@ -353,22 +387,18 @@ pub fn apply_join_answers(payload: &mut Value, answers: &JoinAnswers, sequence: 
     {
         req.insert("captchaContent".into(), c.clone());
     }
-    if answers.consent {
-        let state = serde_json::json!({
-            "stateType": "consentToJoin",
-            "level": "user",
-            "content": {},
-            "sequenceNumber": sequence,
-        });
-        match payload
-            .get_mut("publishedStates")
-            .and_then(Value::as_array_mut)
-        {
-            Some(list) => list.push(state),
-            None => {
-                if let Some(o) = payload.as_object_mut() {
-                    o.insert("publishedStates".into(), Value::Array(vec![state]));
-                }
+    let states = answers.published_states(sequence);
+    if states.is_empty() {
+        return;
+    }
+    match payload
+        .get_mut("publishedStates")
+        .and_then(Value::as_array_mut)
+    {
+        Some(list) => list.extend(states),
+        None => {
+            if let Some(o) = payload.as_object_mut() {
+                o.insert("publishedStates".into(), Value::Array(states));
             }
         }
     }
@@ -376,26 +406,18 @@ pub fn apply_join_answers(payload: &mut Value, answers: &JoinAnswers, sequence: 
 
 /// Put the answers in the preheated call's Join now (updateEndpointState):
 /// Teams sends the CAPTCHA as the request's `captchaContent` and the
-/// consent among its `publishedStates` (calling-pluginless uG).
+/// consents among its `publishedStates` (calling-pluginless uG).
 pub fn apply_endpoint_state_answers(payload: &mut Value, answers: &JoinAnswers, sequence: u64) {
     if let Some(c) = &answers.captcha
         && let Some(o) = payload.as_object_mut()
     {
         o.insert("captchaContent".into(), c.clone());
     }
-    if answers.consent {
-        let mut wrapped = serde_json::json!({ "conversationRequest": {} });
-        apply_join_answers(
-            &mut wrapped,
-            &JoinAnswers {
-                captcha: None,
-                consent: true,
-            },
-            sequence,
-        );
-        if let Some(o) = payload.as_object_mut() {
-            o.insert("publishedStates".into(), wrapped["publishedStates"].clone());
-        }
+    let states = answers.published_states(sequence);
+    if !states.is_empty()
+        && let Some(o) = payload.as_object_mut()
+    {
+        o.insert("publishedStates".into(), Value::Array(states));
     }
 }
 
@@ -568,6 +590,7 @@ mod tests {
         let answers = JoinAnswers {
             captcha: Some(captcha_answer(&ch, "abc")),
             consent: true,
+            recording: None,
         };
         let mut p = serde_json::json!({ "conversationRequest": { "subject": null } });
         apply_join_answers(&mut p, &answers, 3);
@@ -590,12 +613,64 @@ mod tests {
         let answers = JoinAnswers {
             captcha: Some(serde_json::json!({ "type": "HIP" })),
             consent: true,
+            recording: None,
         };
         let mut p = serde_json::json!({ "from": {}, "endpointState": {} });
         apply_endpoint_state_answers(&mut p, &answers, 2);
         assert_eq!(p["captchaContent"]["type"], "HIP");
         assert_eq!(p["publishedStates"][0]["stateType"], "consentToJoin");
         assert_eq!(p["publishedStates"][0]["sequenceNumber"], 2);
+    }
+
+    /// TASK-1258: our answer to being recorded goes with both joins, as
+    /// itself and beside the others, each state with its own number; never
+    /// asked, neither request says a word of it.
+    #[test]
+    fn a_join_carries_our_answer_to_being_recorded() {
+        let state = |kind: &str, number: u64| serde_json::json!({ "stateType": kind, "level": "user", "content": {}, "sequenceNumber": number });
+        let rows = [
+            (false, Some(true), vec![state("consentToRecording", 4)]),
+            (false, Some(false), vec![state("denyConsentToRecording", 4)]),
+            (
+                true,
+                Some(true),
+                vec![state("consentToJoin", 4), state("consentToRecording", 5)],
+            ),
+            (true, None, vec![state("consentToJoin", 4)]),
+            (false, None, vec![]),
+        ];
+        for (consent, recording, states) in rows {
+            let answers = JoinAnswers {
+                captcha: Some(serde_json::json!({ "type": "HIP" })),
+                consent,
+                recording,
+            };
+            let about = format!("{consent} {recording:?}");
+            assert_eq!(answers.state_count(), states.len() as u64, "{about}");
+            let said = (!states.is_empty()).then_some(Value::Array(states));
+            let mut fresh = serde_json::json!({ "conversationRequest": {} });
+            apply_join_answers(&mut fresh, &answers, 4);
+            assert_eq!(fresh.get("publishedStates"), said.as_ref(), "{about}");
+            assert_eq!(
+                fresh["conversationRequest"]["captchaContent"]["type"],
+                "HIP"
+            );
+            let mut preheated = serde_json::json!({ "from": {}, "endpointState": {} });
+            apply_endpoint_state_answers(&mut preheated, &answers, 4);
+            assert_eq!(preheated.get("publishedStates"), said.as_ref(), "{about}");
+            assert_eq!(preheated["captchaContent"]["type"], "HIP");
+        }
+        // States the request has already stay, ours after them.
+        let mut p = serde_json::json!({ "publishedStates": [state("raiseHands", 1)] });
+        let agreed = JoinAnswers {
+            recording: Some(true),
+            ..JoinAnswers::default()
+        };
+        apply_join_answers(&mut p, &agreed, 2);
+        assert_eq!(
+            p["publishedStates"],
+            serde_json::json!([state("raiseHands", 1), state("consentToRecording", 2)])
+        );
     }
 
     #[test]

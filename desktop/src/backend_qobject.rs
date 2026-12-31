@@ -86,6 +86,11 @@ impl qobject::Backend {
                 return;
             }
             tracing::info!(%mic, muted, "hfp: headset mute");
+            // OST's own mute zeroes the gain, which comes back here too:
+            // nobody muted then, whatever the call is by now (TASK-1258).
+            if muted && teams_cli::calling::hfp::zeroed_by_ost(&mic) {
+                return;
+            }
             CALL.queue(move |call| {
                 // Teams' mute from the device acts on a call only.
                 let state = call.call_state().to_string();

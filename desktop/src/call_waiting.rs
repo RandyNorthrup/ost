@@ -2319,14 +2319,14 @@ mod tests {
             "if calling::call_sharing() {\n                self.as_mut().toggle_share();",
             // (The mic as main shuts it since TASK-1157: always, as the
             // newest turn.)
-            "self.as_mut().mute_to(true);",
+            "self.as_mut().mute_to(true, false);",
         ] {
             assert!(flip.contains(stop), "{stop}");
         }
         // Each press asks while it stands: the mic, the camera, sharing.
         let mute_to = &calling[calling.find("    fn mute_to(").unwrap()..];
         assert!(mute_to.starts_with(
-            "    fn mute_to(mut self: Pin<&mut Self>, muted: bool) {\n        if !muted && calling::call_recording_consent_required() {\n            self.as_mut().ask_recording_consent(\"mic\");\n            return;"
+            "    fn mute_to(mut self: Pin<&mut Self>, muted: bool, pressed: bool) {\n        if !muted && calling::call_recording_consent_required() {\n            self.as_mut().ask_recording_consent(\"mic\");\n            return;"
         ));
         assert!(calling.contains("if on && calling::call_recording_consent_required() {"));
         // Nor does the meeting lifting its mute open a mic while it stands:
@@ -2358,8 +2358,12 @@ mod tests {
                 "\"camera\" if !calling::call_camera_on() => this.as_mut().toggle_camera()"
             )
         );
-        assert!(after.contains("\"mic\" if calling::call_muted() => this.as_mut().toggle_mute()"));
-        assert_eq!(after.matches("toggle_mute()").count(), 1);
+        assert!(
+            after
+                .contains("\"mic\" if calling::call_muted() => this.as_mut().mute_as_asked(false)")
+        );
+        assert_eq!(after.matches("mute_as_asked(").count(), 1);
+        assert_eq!(after.matches("toggle_mute()").count(), 0);
         assert_eq!(after.matches("start_share(").count(), 1);
     }
 
@@ -3001,12 +3005,13 @@ mod tests {
     // sends), the pre-join's preheated call.
     #[test]
     fn a_consent_change_reaches_its_call_when_another_is_shown() {
-        use super::super::{Preheat, consent_elsewhere};
+        use super::super::{Preheat, PrejoinRequest, consent_elsewhere};
         let _server = teams_cli::test_support::MockServer::start();
         let asks = recording_asks();
         let call = teams_cli::calling::outgoing::test_call::call;
         let own = call().call_tag().to_string();
         let preheat = |call: Option<OutgoingCall>| Preheat {
+            page: PrejoinRequest::default(),
             url: String::new(),
             tag: own.clone(),
             call,
@@ -3105,7 +3110,7 @@ mod tests {
         // The questions put once the lock is let go: only while the call
         // they were asked for is still shown.
         let calling = include_str!("backend_calling.rs");
-        let camera = &calling[calling.find("    pub fn toggle_camera(").unwrap()..];
+        let camera = &calling[calling.find("    fn turn_camera(").unwrap()..];
         let camera = &camera[..camera.find("\n    }\n").unwrap()];
         let ask = &camera[camera.find("CameraClick::Ask => {").unwrap()..];
         let ask = &ask[..ask.find("return;").unwrap()];
@@ -3370,11 +3375,11 @@ mod tests {
         super::super::consent_update(&mut slot, &recording_asks());
         assert!(consent_blocks(&slot));
         let calling = include_str!("backend_calling.rs");
-        let camera = &calling[calling.find("    pub fn toggle_camera(").unwrap()..];
+        let camera = &calling[calling.find("    fn turn_camera(").unwrap()..];
         let camera = &camera[..camera.find("\n    }\n").unwrap()];
         let check = camera
             .find("match camera_click(slot, on, expected.as_deref()) {")
-            .expect("toggle_camera doesn't check the call's consent under the lock");
+            .expect("turn_camera doesn't check the call's consent under the lock");
         assert!(
             camera
                 .find("let mut guard = call_slot().lock().await;")

@@ -486,6 +486,7 @@ async fn an_exit_withdraws_a_consult_and_a_transfer_being_placed() {
 /// The pre-join's call as it stands in the slot once it is placed.
 fn preheat(tag: &str, call: Option<OutgoingCall>) -> Preheat {
     Preheat {
+        page: PrejoinRequest::default(),
         url: String::new(),
         tag: tag.into(),
         call,

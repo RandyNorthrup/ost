@@ -243,7 +243,7 @@ Item {
         /// without its web page.)
         function test_the_apps_own_start_again_data() {
             const props = { GroupPictureDialog: { th: theme, app: appHost, chats: chatBackend }, TransferDialog: { look: theme } }
-            for (const n of ["DiscardEventDialog", "RingOthersDialog", "SignOutDialog"]) props[n] = { th: theme }
+            for (const n of ["DiscardEventDialog", "RecordingConsentDialog", "RingOthersDialog", "SignOutDialog"]) props[n] = { th: theme }
             return dialogs.map(n => ({ tag: n, props: props[n] || {} }))
         }
         readonly property var dialogs: [
@@ -264,7 +264,7 @@ Item {
             "OutlookNewCategory", "OutlookUploadTo", "PauseNotificationsDialog", "PersonalCloudPicker",
             "PersonalRefusedDialog", "PlaylistPicker", "PreMeetingConsentDialog", "PremiumDialog",
             "ProfileCard", "ProfilePictureDialog", "RecapShareDialog", "RecapTemplateEditor",
-            "RecapTemplateNameDialog", "RecordStartDialog", "RenameMyselfDialog", "ReportDialog",
+            "RecapTemplateNameDialog", "RecordingConsentDialog", "RecordStartDialog", "RenameMyselfDialog", "ReportDialog",
             "ReportUserDialog", "RingOthersDialog", "RoleChangeDialog", "SectionDialog",
             "ShareChannelDialog", "ShareContactDialog", "ShareFileDialog", "ShareForm",
             "ShareMeetingInviteDialog", "SignOutDialog", "TabAboutDialog", "TabConfigDialog",

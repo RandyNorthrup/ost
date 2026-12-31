@@ -148,6 +148,7 @@ fn phone_audio_is_decided_once() {
 /// A preheat being placed, as preheat_for_prejoin puts it in the slot.
 fn placing(tag: &str) -> Preheat {
     Preheat {
+        page: PrejoinRequest::default(),
         url: "https://teams.example/meet/1".into(),
         tag: tag.into(),
         call: None,

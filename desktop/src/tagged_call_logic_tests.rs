@@ -60,6 +60,7 @@ fn ringing() -> IncomingCall {
 
 fn preheat(call: Option<OutgoingCall>) -> Preheat {
     Preheat {
+        page: PrejoinRequest::default(),
         url: String::new(),
         tag: TAG.into(),
         call,

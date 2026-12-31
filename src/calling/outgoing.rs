@@ -80,6 +80,8 @@ pub struct OutgoingCall {
     hand: Option<String>,
     /// Our published Sign language mode state (sign_language_state).
     sign_state_id: Option<String>,
+    /// The number of our last published state, those of the join's own
+    /// request among them.
     state_seq: u64,
     /// The conversation's getAllParticipants link (who's already here).
     all_participants: Option<String>,
@@ -553,7 +555,9 @@ impl OutgoingCall {
         let n = seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         let mut body = preheat_join_body(&self.me.0, muted, n);
         if let Some(a) = answers {
-            super::join_checks::apply_endpoint_state_answers(&mut body, a, 1);
+            super::join_checks::apply_endpoint_state_answers(&mut body, a, self.state_seq + 1);
+            // What the call publishes from here on is numbered after them.
+            self.state_seq += a.state_count();
         }
         cc_post(
             &self.http,
@@ -6637,6 +6641,9 @@ struct TargetPlan {
     without_audio: bool,
     /// A meeting's join, preheated or not.
     meeting_join: bool,
+    /// How many of our published states the join carries (the pre-join's
+    /// answers): the call's own are numbered on from there.
+    states_sent: u64,
 }
 
 impl TargetPlan {
@@ -6674,6 +6681,10 @@ impl TargetPlan {
                 )
             ),
             meeting_join: matches!(target, Target::Meeting(..) | Target::MeetingPreheat(..)),
+            states_sent: match target {
+                Target::Meeting(_, how) => how.answers.map_or(0, |a| a.state_count()),
+                _ => 0,
+            },
         }
     }
 }
@@ -6918,6 +6929,8 @@ struct Placed<'a> {
     key: super::call_account::CallKey,
     meeting_media: bool,
     preheat: bool,
+    /// How many of our published states its join carried.
+    states_sent: u64,
     links: CallLinks,
     /// The callbacks the create or join request registered (TASK-0914).
     registered: serde_json::Value,
@@ -6937,6 +6950,7 @@ impl Placed<'_> {
             key,
             meeting_media,
             preheat,
+            states_sent,
             links,
             registered,
             leg,
@@ -7026,7 +7040,7 @@ impl Placed<'_> {
             state_links,
             hand: None,
             sign_state_id: None,
-            state_seq: 0,
+            state_seq: states_sent,
             all_participants,
             admit_links,
             remove_link,
@@ -7245,6 +7259,7 @@ async fn start_tagged(
         preheat,
         without_audio,
         meeting_join,
+        states_sent,
     } = TargetPlan::of(thread_id, &target, cfg!(feature = "video"));
     let surl = format!("{}/x{call_tag}/", surl.trim_end_matches('/'));
 
@@ -7616,6 +7631,7 @@ async fn start_tagged(
         key,
         meeting_media,
         preheat,
+        states_sent,
         links,
         registered: created.registered.clone(),
         leg,

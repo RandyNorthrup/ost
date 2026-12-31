@@ -7,7 +7,7 @@ use super::{CallSlot, Preheat, call_slot, calling, dispose_preheat, runtime};
 
 /// The current pre-join page, including a page that doesn't start a preheat.
 /// Advance on the Qt thread before resetting the page or spawning any work.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(super) struct PrejoinRequest(u64);
 
 static PREJOIN_REQUEST: AtomicU64 = AtomicU64::new(0);
@@ -71,6 +71,7 @@ mod tests {
         let (cancel, cancelled) = tokio::sync::oneshot::channel();
         (
             Preheat {
+                page: PrejoinRequest::default(),
                 url: String::new(),
                 tag: tag.into(),
                 call: None,

@@ -1034,6 +1034,41 @@ async fn a_meeting_is_joined_conversation_first_then_call_with_its_code() {
     assert!(server.requests_to(&leave).is_empty());
 }
 
+/// TASK-1258: a fresh join brings our answer to being recorded in both its
+/// requests, the conversation's and the call's, under the same numbers.
+#[tokio::test]
+async fn a_fresh_join_carries_our_answer_to_being_recorded() {
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    server.json(
+        "POST",
+        EPCONV,
+        201,
+        json!({ "conversationController": CONV }),
+    );
+    server.json("POST", CONV, 200, json!({ "conversationController": CONV }));
+    let how = MeetingJoinOptions {
+        answers: Some(super::super::join_checks::JoinAnswers {
+            captcha: None,
+            consent: true,
+            recording: Some(false),
+        }),
+        ..Default::default()
+    };
+    join_meeting(&http(), EPCONV, &params(), "v=0", "0", None, &how)
+        .await
+        .unwrap();
+    let state = |kind: &str, number: u64| json!({ "stateType": kind, "level": "user", "content": {}, "sequenceNumber": number });
+    let ours = json!([
+        state("consentToJoin", 1),
+        state("denyConsentToRecording", 2)
+    ]);
+    for url in [EPCONV, CONV] {
+        let sent = server.requests_to(url)[0].json();
+        assert_eq!(sent["publishedStates"], ours, "{url}");
+    }
+}
+
 #[tokio::test]
 async fn a_preheated_attendee_join_is_hidden_and_asks_to_attend() {
     let server = MockServer::start();

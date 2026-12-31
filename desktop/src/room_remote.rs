@@ -424,7 +424,10 @@ impl RoomCall for QtRoom {
             let video_allowed = crate::room_host::settings().video_allowed;
             let (layouts, shown) = room_layouts(sharing, &current);
             let state = RoomState {
-                muted: crate::backend::calling::call_muted()
+                // (With a mic about to open by itself a Mute still counts:
+                // TASK-1258.)
+                muted: (crate::backend::calling::call_muted()
+                    && !crate::backend::calling::agreed_mic_waits())
                     || !crate::backend::calling::call_has_audio(),
                 camera: crate::backend::calling::call_camera_on(),
                 captions: crate::backend::calling::call_captions_on(),

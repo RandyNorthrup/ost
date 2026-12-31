@@ -692,7 +692,9 @@ impl Buttons {
                     self.hook_protect(now);
                     leds.push((LED_MUTE, !muted));
                     actions.push(Action::SetMuted(!muted));
-                } else if (e.value == 1) != muted {
+                } else if e.value == 1 || muted {
+                    // (A mute is told also when the call is muted already: its
+                    // mic may be about to open by itself, TASK-1258.)
                     self.hook_protect(now);
                     actions.push(Action::SetMuted(e.value == 1));
                 }

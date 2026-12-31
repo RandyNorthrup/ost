@@ -611,7 +611,9 @@ Window {
     function syncHeadset() { callBackend.headsetState(!!preJoin && preJoin.visible, !(preJoin ? preJoin.micOn : true)) }
     Connections {
         target: callBackend
-        function onHeadsetPrejoinMute(muted) { if (window.preJoin && window.preJoin.visible) window.preJoin.micOn = !muted }
+        // (Told how it stands after it: an unmute may ask first and leave the
+        // mic off.)
+        function onHeadsetPrejoinMute(muted) { if (window.preJoin && window.preJoin.visible) { window.preJoin.switchMic(!muted); window.syncHeadset() } }
         function onHeadsetTeamsButton(what) {
             window.show(); window.raise(); window.requestActivate()
             if (what === "calls" || what === "voicemail") rail.current = "calls"
@@ -622,7 +624,8 @@ Window {
     Connections {
         target: callBackend
         function onCallStateChanged() { window.syncHeadset() }
-        function onCallMutedChanged() { window.syncHeadset() }
+        function onCallMutedChanged() { window.syncHeadset(); window.lobbyMicFollows() }
+        function onAgreedMicWaitsChanged() { window.syncHeadset(); window.lobbyMicFollows() }
         function onCallHeldChanged() { window.syncHeadset() }
         // Recording consent required in the lobby mutes the call; the
         // lobby's switch follows (TASK-1157).
@@ -1762,17 +1765,32 @@ Window {
         const step = window.calls.lobbyMic(p.joinUrl, !p.micOn)
         if (step === "taken") window.muteOnJoin = !p.micOn
         else if (step === "held") { lobbyMicTaking = true; p.micOn = false; lobbyMicTaking = false }
+        // (A headset hears what was asked, not what the call did before.)
+        syncHeadset()
     }
     /// Recording consent comes while the call waits in the lobby with the
     /// switch on: the backend mutes the call (show_recording_consent), and
     /// the switch of this call's lobby goes off with it, which isn't a
-    /// click; it is the join's mic too (TASK-1157).
+    /// click; it is the join's mic too (TASK-1157). Not while the agreement
+    /// given before joining is on its way (TASK-1258).
     function lobbyConsentMutes() {
         const p = preJoin
+        if (window.calls.agreedWaits) return
         if (!p || !p.visible || !p.lobby || !p.micOn || !window.calls.callRecordingConsentRequired) return
         if (!window.calls.isLobbyJoin(p.joinUrl)) return
         lobbyMicTaking = true; p.micOn = false; lobbyMicTaking = false
         window.muteOnJoin = true
+        p.micOffAsRecorded()
+    }
+    /// The lobby's mic switch shows the waiting call's mic when that changes
+    /// another way: a Yes to the recording's question opens it, a headset
+    /// mutes it (lobbyMicOn, TASK-1258). It isn't a click.
+    function lobbyMicFollows() {
+        const p = preJoin
+        if (!p || !p.visible || !p.lobby || !window.calls.isLobbyJoin(p.joinUrl)) return
+        const on = window.calls.lobbyMicOn()
+        if (p.micOn !== on) { lobbyMicTaking = true; p.micOn = on; lobbyMicTaking = false }
+        window.muteOnJoin = !on
     }
     function lobbyScreenTakesCall(p) {
         const j = JSON.parse(window.calls.lastJoinJson() || "{}")
@@ -1781,7 +1799,7 @@ Window {
             if (j.title) p.subject = j.title
         }
         lobbyMicTaking = true
-        p.micOn = !window.calls.callMuted
+        p.micOn = !window.calls.callMuted || window.calls.agreedMicWaits
         lobbyMicTaking = false
     }
     /// The pre-join shows Teams' Connecting state: the call window waits
@@ -1863,7 +1881,7 @@ Window {
             }
             if (callBackend.callState === "connected" && window.cameraOnJoin) {
                 window.cameraOnJoin = false
-                if (!callBackend.callCameraOn) callBackend.toggleCamera()
+                callBackend.cameraAsJoined()
             }
             if (callBackend.callState === "connected" && window.roomOnJoin) {
                 window.roomOnJoin = false

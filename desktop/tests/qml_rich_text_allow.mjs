@@ -221,7 +221,8 @@ export const RICH_TEXT_ALLOW = [
   { file: "RecapWindow.qml", id: "82ab686df1", why: "Copilot's Markdown through theme.safeMarkdown (no images, no HTML)" }, // win.th.safeMarkdown(win.summaryText)
   // RecordingConsent.qml
   { file: "RecordingConsent.qml", id: "9b9e997a62", why: "the notice's HTML is built in Rust (recording_consent::notice), which escapes the starters' names and the privacy link" }, // root.failure ? root.failure.text : root.th.linkCss(root.th.brandLink) + (root.info ? root.info.
-  { file: "RecordingConsent.qml", id: "ca70823dd2", why: "translations plus the privacy link, escaped with theme.esc" }, // root.th.linkCss(root.th.brandLink, true) + dlg.text
+  // RecordingConsentDialog.qml
+  { file: "RecordingConsentDialog.qml", id: "06397b5071", why: "translations plus the privacy link, escaped with theme.esc" }, // dlg.th.linkCss(dlg.th.brandLink, true) + dlg.text + " <a href=\"" + dlg.th.esc(dlg.privacyUrl) + "\">" + qsTr("Privacy
   // RenameMyselfDialog.qml
   { file: "RenameMyselfDialog.qml", id: "cb040d3057", why: "only OST's own strings: escaped translations and a fixed Microsoft link" },
   // ReportDialog.qml

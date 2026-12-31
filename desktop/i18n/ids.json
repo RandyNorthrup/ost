@@ -6400,6 +6400,8 @@
 ["We've asked everyone if they'll agree to be included.", "calling:k6yy1xzpn", "calling:k6yy1xzpn", []],
 ["We've deleted older messages due to your org's retention policy. %1", "", "messaging:k47a6t8gv", ["<0>"]],
 ["We've detected a room device.", "", "calling:k7lfh0jys", []],
+["We've muted your mic. If you unmute, your audio might be used to enable certain features.", "", "calling:k41ozff5n", []],
+["We've turned off your camera. If you turn it on, your video might be used to enable certain features.", "", "calling:kdgl4m5gf", []],
 ["Web cameras", "", "extensibility:kdfwadsl7", []],
 ["Webinar", "", "calendar:kx2g5fsb", []],
 ["Website", "", "extensibility:k6ii1eqxq", []],

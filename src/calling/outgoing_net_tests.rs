@@ -696,6 +696,53 @@ async fn joining_a_preheated_call_makes_us_visible_then_sends_our_metadata() {
     );
 }
 
+/// TASK-1258: Join now on the preheated call brings our answer to being
+/// recorded in the same request. The call counts it as ours only once the
+/// meeting shows it, and numbers what it publishes next after it.
+#[tokio::test]
+async fn a_preheated_join_carries_our_answer_to_being_recorded() {
+    use super::super::recording_consent::Consent;
+    let server = server();
+    let mut c = call();
+    c.preheated = true;
+    assert!(c.apply_recording_consent(&json!({ "meetingDetails": {
+        "recordingConsentDetails": {
+            "explicitRecordingConsentEnabled": true,
+            "consentActivelyRequired": true,
+        }
+    } })));
+    let answers = super::super::join_checks::JoinAnswers {
+        captcha: None,
+        consent: true,
+        recording: Some(true),
+    };
+    c.join_preheated_as_set(true, Some(&answers)).await.unwrap();
+    let sent = only(&server, &l("updateEndpointState")).json();
+    let state = |kind: &str, number: u64| json!({ "stateType": kind, "level": "user", "content": {}, "sequenceNumber": number });
+    assert_eq!(
+        sent["publishedStates"],
+        json!([state("consentToJoin", 1), state("consentToRecording", 2)])
+    );
+    assert_eq!(sent["endpointState"]["endpointStateSequenceNumber"], 1);
+    // Sent isn't counted: our agreement is still needed until the
+    // meeting's roster shows it as ours.
+    assert_eq!(c.recording_consent().1, Consent::None);
+    assert!(c.recording_consent_required());
+    let shown = |who: &str| {
+        json!({ "body": { "participants": { who: { "publishedStates": [
+        { "stateType": "consentToRecording" }
+    ] } } } })
+    };
+    assert!(!c.apply_recording_consent(&shown("8:orgid:someone-else")));
+    assert!(c.recording_consent_required());
+    assert!(c.apply_recording_consent(&shown(&me_mri())));
+    assert!(!c.recording_consent_required());
+
+    c.publish_recording_consent(false).await.unwrap();
+    let next = only(&server, &l("publishState")).json();
+    assert_eq!(next["publishedState"]["sequenceNumber"], 3);
+}
+
 #[tokio::test]
 async fn a_preheated_join_survives_a_failed_metadata_update_but_not_a_failed_state() {
     let server = server();

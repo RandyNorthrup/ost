@@ -73,6 +73,7 @@ async fn each_call_of_the_slot_is_told_once_wherever_it_is() {
     slot.waiting_held = Some(Held::for_tests(Some(answered()), None));
     slot.held_more = vec![Held::for_tests(None, Some(test_call::call()))];
     slot.preheat = Some(Preheat {
+        page: PrejoinRequest::default(),
         url: String::new(),
         tag: String::new(),
         call: Some(test_call::call()),

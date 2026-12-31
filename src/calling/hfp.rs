@@ -240,7 +240,7 @@ fn apply_app_mute(in_call: bool, muted: bool) {
 pub type GainHandler = Box<dyn Fn(String, bool) + Send>;
 
 #[cfg(all(feature = "audio", target_os = "linux"))]
-pub use watch::{bt_mics, set_gain_muted, start};
+pub use watch::{bt_mics, set_gain_muted, start, zeroed_by_ost};
 
 #[cfg(not(all(feature = "audio", target_os = "linux")))]
 pub fn bt_mics() -> Vec<String> {
@@ -249,6 +249,10 @@ pub fn bt_mics() -> Vec<String> {
 
 #[cfg(not(all(feature = "audio", target_os = "linux")))]
 pub fn set_gain_muted(_mic: &str, _muted: bool) {}
+#[cfg(not(all(feature = "audio", target_os = "linux")))]
+pub fn zeroed_by_ost(_mic: &str) -> bool {
+    false
+}
 
 #[cfg(not(all(feature = "audio", target_os = "linux")))]
 pub fn start(_on_gain: GainHandler) {}
@@ -300,6 +304,31 @@ mod watch {
             .iter()
             .map(|(_, m)| m.name.clone())
             .collect()
+    }
+
+    /// Whether `mic`'s gain is zero because OST set it so for its own mute.
+    pub fn zeroed_by_ost(mic: &str) -> bool {
+        MICS.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .any(|(_, m)| m.name == mic && m.saved.is_some())
+    }
+
+    /// `mic` as the watcher keeps it, `zeroed` for OST's mute or not; None:
+    /// it's gone.
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub(super) fn mic_for_tests(mic: &str, zeroed: Option<bool>) {
+        let mut mics = MICS.lock().unwrap_or_else(|e| e.into_inner());
+        mics.retain(|(_, m)| m.name != mic);
+        let Some(zeroed) = zeroed else { return };
+        let mic = Mic {
+            name: mic.to_string(),
+            volumes: vec![if zeroed { 0.0 } else { 0.8 }],
+            saved: zeroed.then(|| vec![0.8]),
+            ..Mic::default()
+        };
+        mics.push((u32::MAX, mic));
     }
 
     pub fn set_gain_muted(mic: &str, muted: bool) {
@@ -612,5 +641,20 @@ mod tests {
         assert_eq!(gain_mute_change(Some(false), true), Some(true));
         assert_eq!(gain_mute_change(Some(true), false), Some(false));
         assert_eq!(gain_mute_change(Some(false), false), None);
+    }
+
+    /// TASK-1258: a gain OST zeroed for its own mute is told from one the
+    /// headset zeroed.
+    #[cfg(all(feature = "audio", target_os = "linux"))]
+    #[test]
+    fn osts_own_zero_gain_is_known() {
+        use super::watch::mic_for_tests;
+        let mic = "hands-free of this test";
+        assert!(!zeroed_by_ost(mic), "no such headset");
+        mic_for_tests(mic, Some(false));
+        assert!(!zeroed_by_ost(mic));
+        mic_for_tests(mic, Some(true));
+        assert!(zeroed_by_ost(mic) && !zeroed_by_ost("another headset"));
+        mic_for_tests(mic, None);
     }
 }

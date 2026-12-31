@@ -351,6 +351,11 @@ impl Kept {
 /// answer (the error its publish fails with).
 pub const NO_CONSENT_LINK: &str = "This meeting doesn't take recording consent";
 
+/// The published state that says Yes (`agree`) or No.
+pub fn answer_state(agree: bool) -> &'static str {
+    if agree { CONSENT_STATE } else { DENY_STATE }
+}
+
 /// The publishState body for Yes (`agree`) or No.
 pub fn publish_body(from: &Value, agree: bool, seq: u64) -> Value {
     serde_json::json!({
@@ -358,7 +363,7 @@ pub fn publish_body(from: &Value, agree: bool, seq: u64) -> Value {
         "publishedState": {
             "content": {},
             "level": "user",
-            "stateType": if agree { CONSENT_STATE } else { DENY_STATE },
+            "stateType": answer_state(agree),
             "sequenceNumber": seq,
         },
     })

@@ -73,6 +73,91 @@ Window {
         win.cameraBlockedDetail = win.calls.cameraBlockedDetail()
         if (win.cameraBlocked) cameraCoachmark.open()
     }
+    /// The meeting needs our agreement to being recorded and we haven't
+    /// given it (TASK-1258): the mic and the camera go off, each with
+    /// Teams' note, and every way to turn one on asks first. The answer
+    /// waits here for Join now: nothing is sent before. In the lobby the
+    /// waiting call says whether it's needed, and the answer goes at once.
+    readonly property bool recordingNeeded: win.lobby ? win.calls.callRecordingConsentRequired : win.calls.prejoinRecordingAsks
+    /// (Not while the agreement given before joining is on its way: the
+    /// lobby's switches stay as they were chosen.)
+    readonly property bool recordingAsks: recordingNeeded && !(win.lobby && win.calls.agreedWaits)
+    readonly property string recordingMicText: qsTr("We've muted your mic. If you unmute, your audio might be used to enable certain features.")
+    readonly property string recordingCameraText: qsTr("We've turned off your camera. If you turn it on, your video might be used to enable certain features.")
+    /// They were on until the question turned them off: kept as your choice
+    /// for the next pre-join.
+    property bool micOffForConsent: false
+    property bool cameraOffForConsent: false
+    onRecordingAsksChanged: {
+        if (!recordingAsks) { recordingMicTip.close(); recordingCameraTip.close(); return }
+        if (micOn) micOffAsRecorded()
+        if (cameraOn) { cameraOn = false; cameraOffForConsent = true; recordingCameraTip.open() }
+    }
+    /// The question turns the mic off, with its note (Main.qml too, for the
+    /// call that waits in the lobby).
+    function micOffAsRecorded() {
+        micOn = false; micOffForConsent = true
+        autoMuteTip.hide(); recordingMicTip.open()
+    }
+    /// The mic or the camera turned on or off by you, whichever way.
+    function switchMic(on) {
+        if (on && recordingNeeded) { askRecording("mic"); return }
+        micOn = on; micOffForConsent = false
+        autoMuteTip.hide(); recordingMicTip.close()
+    }
+    function switchCamera(on) {
+        if (on && recordingNeeded) { askRecording("camera"); return }
+        cameraOn = on; cameraOffForConsent = false
+        recordingCameraTip.close()
+    }
+    /// The switch whose press asked ("mic", "camera"): a Yes turns it on.
+    property string recordingPressed: ""
+    function askRecording(what) {
+        // (Joining: the answer went with it. In the lobby: only for the
+        // call that waits there.)
+        if (connecting || (lobby && !win.calls.lobbyAsksRecording(win.joinUrl))) return
+        recordingPressed = what
+        recordingFailure = ""
+        recordingMicTip.close(); recordingCameraTip.close()
+        recordingDialog.open()
+    }
+    function recordingAnswered(agree) {
+        const what = recordingPressed
+        if (lobby) {
+            // The mic opens with a Yes and its switch follows the call; the
+            // camera's goes on once the meeting has our agreement (let in
+            // before that, the call's camera does). A Yes for the mic
+            // leaves the camera's be.
+            if (!agree || what === "camera") cameraOnceAgreed = agree
+            win.calls.recordingConsent(agree, !agree ? "" : what === "camera" ? "lobbyCamera" : "mic")
+            return
+        }
+        recordingPressed = ""
+        win.calls.answerPrejoinRecording(win.joinUrl, agree)
+        // (Not taken for this meeting: still asked, and off.)
+        if (!agree || recordingNeeded) return
+        if (what === "mic") switchMic(true); else if (what === "camera") switchCamera(true)
+    }
+    /// The lobby: a Yes for the camera is on its way.
+    property bool cameraOnceAgreed: false
+    onRecordingNeededChanged: {
+        if (recordingNeeded || !cameraOnceAgreed) return
+        cameraOnceAgreed = false
+        if (lobby) switchCamera(true)
+    }
+    /// The lobby: our answer didn't go. The note on the switch says so, in
+    /// the meeting's words for it (RecordingConsent.qml).
+    property string recordingFailure: ""
+    Connections {
+        target: win.calls
+        function onRecordingConsentFailed(agree, reason) {
+            if (!win.lobby || !win.visible) return
+            win.cameraOnceAgreed = false
+            win.recordingFailure = reason === "no-link" ? qsTr("This call can't take your answer, so your mic, camera and sharing stay off.")
+                                                        : qsTr("We couldn't process your request. Try again.")
+            if (win.recordingPressed === "camera") recordingCameraTip.open(); else recordingMicTip.open()
+        }
+    }
     /// You switched the mic here: Teams keeps the mic's state for the next
     /// pre-join only then (cachePrejoinSettings' wasMuteToggledByUser).
     property bool micToggled: false
@@ -108,7 +193,8 @@ Window {
         meetingType = ""; alertType = ""; presentCount = 0; meetingTheme = null
         joinChecks = ({}); consentGiven = false; captchaAnswered = false; captchaRequired = false; attendeeAfterChecks = false; consentRefused = false
         // (Another meeting's check dialogs don't stay open over this one.)
-        consentDialog.close(); captchaDialog.close()
+        consentDialog.close(); captchaDialog.close(); recordingDialog.close()
+        micOffForConsent = false; cameraOffForConsent = false; cameraOnceAgreed = false; recordingFailure = ""
         waitingForChecks = false; checksWait.stop()
         prejoinPeople = { present: 0, organizers: 0, lobby: 0, people: [] }
         micOn = win.settings.setting("prejoinMicState") !== "false"
@@ -413,8 +499,13 @@ Window {
     // Teams opens the pane when the first message arrives.
     onLobbyMessagesChanged: if (lobbyMessages.length > 0 && !lobbySeen) { lobbySeen = true; lobbyPaneOpen = true }
     property bool lobbySeen: false
-    // (Held in the lobby: no longer connecting.)
-    onLobbyChanged: if (!lobby) { lobbyPaneOpen = false; lobbySeen = false } else connecting = false
+    // (Held in the lobby: no longer connecting. The recording's question
+    // was the waiting call's: it goes as the lobby does, unanswered. A Yes
+    // for the camera still on its way is the call's own by now.)
+    onLobbyChanged: {
+        recordingDialog.close(); cameraOnceAgreed = false
+        if (!lobby) { lobbyPaneOpen = false; lobbySeen = false } else connecting = false
+    }
     property string lobbyChatOpen: ""
     Connections {
         target: callBackend
@@ -627,8 +718,9 @@ Window {
     /// The camera flyout's "More video settings": Settings ▸ Devices.
     signal moreVideoSettings()
 
-    // (Not while the branding note is open: Escape closes just the note.)
-    Shortcut { sequence: "Escape"; enabled: !brandNote.opened; onActivated: win.cancel() }
+    // (Not while the branding note or the recording's question is open:
+    // Escape closes just that.)
+    Shortcut { sequence: "Escape"; enabled: !brandNote.opened && !recordingDialog.visible; onActivated: win.cancel() }
     /// Join now.
     /// What the meeting asks before it lets us in (TASK-0625: the preheat's
     /// {captcha, consent, consentTitle, consentContent, otpIdentity}), and
@@ -711,6 +803,16 @@ Window {
         onAccepted: { win.consentGiven = true; win.calls.setPrejoinAnswers("", true); win.continueAfterChecks() }
         // (Declining or closing it leaves the pre-join as it was.)
     }
+    RecordingConsentDialog {
+        id: recordingDialog
+        th: win.th
+        onConfirmed: win.recordingAnswered(true)
+        onCancelled: win.recordingAnswered(false)
+        // (Closed without an answer: nothing is kept, and the switch stays
+        // off.)
+    }
+    function recordingDialogForTest(): RecordingConsentDialog { return recordingDialog }
+    function recordingTipsForTest() { return { mic: recordingMicTip.visible, camera: recordingCameraTip.visible } }
     CaptchaDialog {
         id: captchaDialog
         th: win.th
@@ -722,9 +824,10 @@ Window {
         if (win.awaitChecks(false)) return
         if (win.checksPending()) { win.attendeeAfterChecks = false; return }
         if (win.audio === "computer" || win.audio === "phone") settingsBackend.setSetting("prejoinAudio", win.audio)
-        // Teams caches the camera's state, and the mic's when you switched it.
-        win.settings.setSetting("prejoinVideoState", win.cameraOn ? "true" : "false")
-        if (win.micToggled) win.settings.setSetting("prejoinMicState", win.micOn ? "true" : "false")
+        // Teams caches the camera's state, and the mic's when you switched it
+        // (as you chose them, not as the recording's question left them).
+        win.settings.setSetting("prejoinVideoState", win.cameraOn || win.cameraOffForConsent ? "true" : "false")
+        if (win.micToggled) win.settings.setSetting("prejoinMicState", win.micOn || win.micOffForConsent ? "true" : "false")
         autoMuteTip.hide()
         win.effectsOpen = false
         // In another call, OST doesn't hold it to join (the join does
@@ -741,7 +844,9 @@ Window {
         // your camera stays the camera.
         const avatar = win.avatarsOffered && videoEffects.avatarCamera && !!videoEffects.avatarId
         if (videoEffects.avatarCamera && !videoEffects.avatarId) videoEffects.setAvatarCamera(false)
-        win.join(computer && win.micOn, computer, !win.videoPolicyOff && (win.cameraOn || avatar))
+        // (Nor does the avatar go as your video while the recording's
+        // question is open: the camera button in the meeting asks it.)
+        win.join(computer && win.micOn, computer, !win.videoPolicyOff && (win.cameraOn || (avatar && !win.recordingAsks)))
     }
     /// Preview as Attendee: Connecting too, until the call connects.
     function previewAsAttendee() {
@@ -750,7 +855,7 @@ Window {
         // manager stops either join.)
         if (win.awaitChecks(true)) return
         if (win.checksPending()) { win.attendeeAfterChecks = true; return }
-        win.settings.setSetting("prejoinVideoState", win.cameraOn ? "true" : "false")
+        win.settings.setSetting("prejoinVideoState", win.cameraOn || win.cameraOffForConsent ? "true" : "false")
         autoMuteTip.hide()
         win.effectsOpen = false
         // (In another call: as Join now.)
@@ -814,6 +919,8 @@ Window {
         if (!visible && (cameraOn || avatarPreview)) callBackend.setCameraPreview(false)
         else if (visible && cameraOn && !callBackend.setCameraPreview(true)) { cameraOn = false; win.cameraRefused() }
         if (!visible) cameraCoachmark.close()
+        // (Nor is the recording's question open the next time.)
+        if (!visible) { recordingDialog.close(); cameraOnceAgreed = false }
         // Bluetooth room discovery stops with the pre-join screen.
         if (!visible) callBackend.nearbyRooms(false)
     }
@@ -1437,15 +1544,19 @@ Window {
                     on: win.cameraOn
                     blocked: win.videoPolicyOff
                     usable: !win.videoPolicyOff
-                    onToggled: v => win.cameraOn = v
+                    onToggled: v => win.switchCamera(v)
+                    onHoveredChanged: if (hovered && win.recordingAsks && !win.videoPolicyOff) recordingCameraTip.open()
                     Accessible.name: qsTr("Camera")
                     // (Video turned off by your meeting policy: Teams' admin
                     // reason first; TASK-0642.)
-                    Accessible.description: win.videoPolicyOff ? win.videoAdminTip : win.cameraBlocked
+                    Accessible.description: win.videoPolicyOff ? win.videoAdminTip : win.recordingAsks ? win.recordingCameraText : win.cameraBlocked
+                    // Teams' note on the switch the recording's question
+                    // turned off (TASK-1258).
+                    QC.ToolTip { id: recordingCameraTip; delay: 0; timeout: 5000; text: win.recordingFailure || win.recordingCameraText }
                     // Teams' camera toggle without camera access: "Allow
                     // Teams to access your camera. Go to your privacy
                     // settings to allow it." (here naming the desktop's page).
-                    QC.ToolTip.visible: camToggle.hovered && (win.videoPolicyOff || (win.cameraBlocked !== "" && !cameraCoachmark.visible))
+                    QC.ToolTip.visible: camToggle.hovered && (win.videoPolicyOff || (win.cameraBlocked !== "" && !cameraCoachmark.visible && !win.recordingAsks))
                     QC.ToolTip.text: win.videoPolicyOff ? win.videoAdminTip : win.cameraBlocked
                     // Teams' device permission coachmark (PreJoinDevicePermissionCoachmark):
                     // a bold title and its close button, the text, and "Open
@@ -1775,8 +1886,19 @@ Window {
                     id: micToggle
                     anchors.right: parent.right; anchors.rightMargin: 18; y: win.compactLayout ? 78 : 76
                     on: win.micOn
-                    onToggled: v => { win.micOn = v; win.micToggled = true; autoMuteTip.hide() }
+                    onToggled: v => { win.micToggled = true; win.switchMic(v) }
+                    onHoveredChanged: if (hovered && win.recordingAsks) recordingMicTip.open()
                     Accessible.name: qsTr("Microphone")
+                    Accessible.description: win.recordingAsks ? win.recordingMicText : ""
+                    // Teams' note on the switch the recording's question
+                    // turned off (TASK-1258).
+                    QC.ToolTip {
+                        id: recordingMicTip
+                        parent: win.narrow ? narrowAudio.micToggle : micToggle
+                        delay: 0
+                        timeout: 5000
+                        text: win.recordingFailure || win.recordingMicText
+                    }
                     // Teams' auto-mute note on the mic switch
                     // (calling-pre-join-automute-tooltip).
                     QC.ToolTip {
@@ -2396,8 +2518,10 @@ Window {
                 id: narrowMicToggle
                 x: na.width / 2 - 65; y: 13
                 on: win.micOn
-                onToggled: v => { win.micOn = v; win.micToggled = true; autoMuteTip.hide() }
+                onToggled: v => { win.micToggled = true; win.switchMic(v) }
+                onHoveredChanged: if (hovered && win.recordingAsks) recordingMicTip.open()
                 Accessible.name: qsTr("Microphone")
+                Accessible.description: win.recordingAsks ? win.recordingMicText : ""
             }
             Rectangle { x: na.width / 2; y: 9; width: 1; height: 28; color: win.th.dividerSoft }
             Rectangle {
@@ -2720,7 +2844,7 @@ Window {
     AudioFlyout {
         id: deviceFlyout
         muted: !win.micOn
-        onToggleMute: win.micOn = !win.micOn
+        onToggleMute: win.switchMic(!win.micOn)
         onMoreAudioSettings: win.moreAudioSettings()
         onClosed: { win.devicesRev++; callBackend.audioTestMeter(false) }
     }

@@ -185,8 +185,8 @@ pub(crate) enum LobbyMic {
     /// click in the window does, with its checks.
     Set(bool),
     /// An unmute recording consent holds back (TASK-1157): the call stays
-    /// muted and the switch goes back off. The consent is asked in the
-    /// call's window, which the lobby doesn't have.
+    /// muted and the switch goes back off. The lobby's screen asks for the
+    /// consent before it gets here (TASK-1258).
     Held,
 }
 
@@ -212,6 +212,40 @@ pub(crate) fn lobby_mic_with_consent(
 /// the consent stopped being required (TASK-1157). Else as it was.
 pub(crate) fn lobby_ask_on_consent(asked: Option<bool>, in_lobby: bool) -> Option<bool> {
     if in_lobby { Some(true) } else { asked }
+}
+
+/// Whether the camera asked for in the lobby goes on as our agreement is
+/// through: it still `waits`, we're in the meeting by now (in the lobby its
+/// switch goes on instead) and it isn't `on` already.
+pub(crate) fn lobby_camera_opens(waits: bool, state: &str, on: bool) -> bool {
+    waits && state == "connected" && !on
+}
+
+/// Whether the screen of a call in `state` shows its mic on. The pre-join's
+/// screen stays until we're let in, and its switch is on while the mic
+/// agreed to there `waits` (TASK-1258); in the lobby it shows what was last
+/// `asked` of the call. The meeting's own window shows the call's mute.
+pub(crate) fn mic_shown_on(state: &str, muted: bool, asked: Option<bool>, waits: bool) -> bool {
+    match state {
+        "connected" => !muted,
+        "lobby" => waits || !asked.unwrap_or(muted),
+        _ => waits || !muted,
+    }
+}
+
+/// Whether a headset is told that the call is muted: as the screen shows it,
+/// but not while the mic agreed to in the pre-join `waits`. It hears the mic
+/// on from the join until that one is open, or doesn't open (TASK-1258). Its
+/// button is a mute meanwhile.
+pub(crate) fn headset_hears_muted(shown_on: bool, waits: bool) -> bool {
+    !shown_on && !waits
+}
+
+/// Whether a device's "muted" or "not muted" is done: a mute always, also
+/// with the mic shown off (it may be about to open by itself); an unmute
+/// only when the screen shows the mic off (TASK-1258).
+pub(crate) fn device_mute_counts(mute: bool, shown_on: bool) -> bool {
+    mute || !shown_on
 }
 
 /// Whether the switch's meeting `switch` is the call's: one of its keys
@@ -530,6 +564,67 @@ mod tests {
     }
     use serde_json::json;
 
+    /// TASK-1258: what the call's screen shows its mic as. While the mic
+    /// agreed to in the pre-join waits, the pre-join's switch is on (joining
+    /// and in the lobby), so a press there is a mute; the meeting's window
+    /// shows it off, so a press there is an unmute.
+    #[test]
+    fn a_press_turns_over_what_the_screen_shows() {
+        for state in ["calling", "connecting", "lobby"] {
+            assert!(mic_shown_on(state, true, None, true), "{state}");
+            assert!(!mic_shown_on(state, true, None, false), "{state}");
+            assert!(mic_shown_on(state, false, None, false), "{state}");
+        }
+        assert!(!mic_shown_on("connected", true, None, true));
+        assert!(mic_shown_on("connected", false, None, false));
+        // The lobby's switch shows what was asked last, before the call has
+        // done it; it's another call's nowhere else.
+        assert!(mic_shown_on("lobby", true, Some(false), false));
+        assert!(!mic_shown_on("lobby", false, Some(true), false));
+        assert!(mic_shown_on("lobby", true, Some(true), true));
+        for state in ["calling", "connected"] {
+            assert!(!mic_shown_on(state, true, Some(false), false), "{state}");
+            assert!(mic_shown_on(state, false, Some(true), false), "{state}");
+        }
+    }
+
+    /// TASK-1258: from the join to the open mic a headset hears one thing,
+    /// "not muted", whatever the window shows: told "muted" for a moment, a
+    /// hands-free one can keep its gain at zero.
+    #[test]
+    fn a_headset_hears_no_mute_until_the_agreed_mic_is_open() {
+        let hears = |(state, muted, asked, waits): (&str, bool, Option<bool>, bool)| {
+            headset_hears_muted(mic_shown_on(state, muted, asked, waits), waits)
+        };
+        for step in [
+            ("calling", true, None, true),
+            ("connecting", true, None, true),
+            ("lobby", true, None, true),
+            ("lobby", true, Some(true), true),
+            ("connected", true, Some(true), true),
+            // (Its agreement counts; the mic is on its way open.)
+            ("connected", true, Some(false), true),
+            ("connected", false, Some(false), true),
+            ("connected", false, Some(false), false),
+        ] {
+            assert!(!hears(step), "{step:?}");
+        }
+        // The wait over without it, or nothing agreed to: muted as shown.
+        for state in ["calling", "connecting", "lobby", "connected"] {
+            assert!(hears((state, true, None, false)), "{state}");
+        }
+        assert!(hears(("lobby", false, Some(true), false)));
+    }
+
+    /// TASK-1258: a device that says "muted" always counts; "not muted" only
+    /// where the screen shows the mic off (a waiting one goes on waiting).
+    #[test]
+    fn a_devices_mute_always_counts() {
+        assert!(device_mute_counts(true, true) && device_mute_counts(true, false));
+        assert!(device_mute_counts(false, false));
+        assert!(!device_mute_counts(false, true));
+    }
+
     #[test]
     fn placements_need_a_source_and_both_coordinates() {
         let tiles = [
@@ -751,7 +846,10 @@ mod tests {
         let block = &shows[shows
             .find("if required && !was {")
             .expect("the consent's mute")..];
-        assert!(block.contains("self.as_mut().mute_to(true);"), "{block}");
+        assert!(
+            block.contains("self.as_mut().mute_to(true, false);"),
+            "{block}"
+        );
         assert!(!block.contains("if !calling::call_muted()"), "{block}");
         assert!(
             block.contains("calling_logic::lobby_ask_on_consent(asked, in_lobby)")
@@ -825,13 +923,15 @@ mod tests {
         let start = calling.find("    pub fn lobby_mic(").unwrap();
         let body = &calling[start..];
         let body = &body[..body.find("\n    }\n").unwrap()];
-        assert!(body.contains("self.mute_to(m)"), "{body}");
+        assert!(body.contains("self.mute_to(m, true)"), "{body}");
         assert!(
             !body.contains("set_muted(") && !body.contains("JOIN_MUTED"),
             "{body}"
         );
         let toggle = &calling[calling.find("    pub fn toggle_mute(").unwrap()..];
-        assert!(toggle[..toggle.find("\n    }\n").unwrap()].contains("self.mute_to(muted)"));
+        assert!(toggle[..toggle.find("\n    }\n").unwrap()].contains("self.mute_as_asked(muted)"));
+        let asked = &calling[calling.find("    pub(super) fn mute_as_asked(").unwrap()..];
+        assert!(asked[..asked.find("\n    }\n").unwrap()].contains("self.mute_to(muted, true)"));
         let set_join = &calling[calling.find("    pub fn set_join_muted(").unwrap()..];
         let set_join = &set_join[..set_join.find("\n    }\n").unwrap()];
         assert!(!set_join.contains("mute_to") && !set_join.contains("toggle_mute"));

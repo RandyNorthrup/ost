@@ -2429,6 +2429,8 @@ impl CallSlot {
 /// it, and after a minute (ECS `preheatedCallTimeoutInMs`) Teams leaves
 /// it by itself (Join now then joins afresh).
 struct Preheat {
+    /// The pre-join page it's of.
+    page: PrejoinRequest,
     /// The meeting's join link.
     url: String,
     /// The call's callback tag: its events are the pre-join's, not a
@@ -4018,6 +4020,7 @@ pub(crate) fn set_prejoin_answers(a: Option<teams_cli::calling::join_checks::Joi
 pub(crate) fn clear_prejoin_answers() {
     *PREJOIN_ANSWERS.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *PREJOIN_CAPTCHA.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    prejoin_consent::close();
 }
 
 pub(crate) fn take_prejoin_answers() -> Option<teams_cli::calling::join_checks::JoinAnswers> {
@@ -4141,6 +4144,31 @@ fn as_window_shows(call: &outgoing::OutgoingCall, resume: bool) {
 /// slot's lock when the call is in the slot, failed or left (TASK-1131).
 static STARTING_MUTE: std::sync::Mutex<Option<std::sync::Weak<std::sync::atomic::AtomicBool>>> =
     std::sync::Mutex::new(None);
+
+/// The mute of the join being started whose meeting needs our agreement to
+/// being recorded (the pre-join knew it): the join starts muted, and a
+/// click unmutes nothing until its call is there and says that our
+/// agreement counts (TASK-1258).
+static STARTING_ASKS: std::sync::Mutex<Option<std::sync::Weak<std::sync::atomic::AtomicBool>>> =
+    std::sync::Mutex::new(None);
+
+/// The join that starts with `mute` asks ([`STARTING_ASKS`]).
+fn start_asks(mute: &std::sync::Arc<std::sync::atomic::AtomicBool>) {
+    *STARTING_ASKS.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some(std::sync::Arc::downgrade(mute));
+}
+
+/// Whether the call still starting is a join that asks.
+fn starting_asks() -> bool {
+    let asks = STARTING_ASKS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    starting_mute().is_some_and(|mute| {
+        asks.and_then(|asks| asks.upgrade())
+            .is_some_and(|asks| std::sync::Arc::ptr_eq(&asks, &mute))
+    })
+}
 
 fn begin_mute(start: bool) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
     let mute = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(start));
@@ -4513,6 +4541,49 @@ mod join_audio_tests {
         let gone = begin_mute(true);
         drop(gone);
         assert!(starting_mute().is_none());
+    }
+
+    // TASK-1258: a click unmutes nothing while the join on its way needs our
+    // agreement: the call isn't there to say that it counts. Any other
+    // start isn't held back, and the join's end ends it.
+    #[test]
+    fn a_click_unmutes_no_join_that_still_asks() {
+        let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+        let join = begin_mute(true);
+        assert!(!starting_asks());
+        start_asks(&join);
+        assert!(starting_asks());
+        let next = begin_mute(false);
+        assert!(!starting_asks(), "another start is held back");
+        end_start(&next);
+        let join = begin_mute(true);
+        start_asks(&join);
+        end_start(&join);
+        assert!(!starting_asks(), "it asks after its start is over");
+
+        // Asked with the slot held, before anything is opened or told; the
+        // window stays muted. A mute isn't held back.
+        let calling = include_str!("backend_calling.rs");
+        let mute_to = &calling[calling.find("    fn mute_to(").unwrap()..];
+        let mute_to = &mute_to[..mute_to.find("\n    }\n").unwrap()];
+        let gate = mute_to.find("if !muted && starting_asks() {").unwrap();
+        assert!(
+            mute_to
+                .find("let slot = call_slot().lock().await;")
+                .unwrap()
+                < gate
+        );
+        let held = &mute_to[gate..];
+        let held = &held[..held.find("return;").unwrap()];
+        assert!(held.contains("window_shows_muted(true);"));
+        assert!(held.contains("calling::set_call_muted_shown(true)"));
+        for opens in [
+            "let route = mute_route(",
+            "mute_answered(call, muted)",
+            "m.store(muted, Ordering::SeqCst);",
+        ] {
+            assert!(gate < mute_to.find(opens).unwrap(), "{opens} comes first");
+        }
     }
 
     // TASK-1131: a started call's store: its own flag is the one handed in
@@ -5388,6 +5459,8 @@ fn dispose_preheat(slot: &mut CallSlot, mut p: Preheat) {
 #[path = "prejoin_request.rs"]
 mod prejoin_request;
 use prejoin_request::PrejoinRequest;
+#[path = "prejoin_consent.rs"]
+mod prejoin_consent;
 
 /// The pre-join's details `now` with a meeting theme's fetched pictures
 /// (`pictured`), while they still show the meeting the pictures were
@@ -5484,6 +5557,7 @@ async fn preheat_for_prejoin(
     {
         let mut slot = call_slot().lock().await;
         let preheat = Preheat {
+            page: request,
             url,
             tag: tag.clone(),
             call: None,
@@ -5678,6 +5752,7 @@ async fn preheat_for_prejoin(
                             }
                             p.call = Some(call);
                         }
+                        tell_prejoin_consent(&qt, &slot, &tag);
                         expires = Some(prejoin_call_logic::leave_at(tokio::time::Instant::now()));
                     }
                     prejoin_call_logic::Answer::Withdrawn(call) => {
@@ -6405,6 +6480,40 @@ fn consent_elsewhere(slot: &mut CallSlot, tag: &str, v: &serde_json::Value) -> b
         return false;
     };
     placed_consent(call, v)
+}
+
+/// The pre-join is told whether its call (`tag`) needs our agreement to
+/// being recorded, as that call has it now (TASK-1258): queued while the
+/// slot is held, so the window hears the changes in the order the call took
+/// them. Any other call's changes aren't the pre-join's.
+fn tell_prejoin_consent(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    slot: &CallSlot,
+    tag: &str,
+) {
+    let Some((page, needed)) = prejoin_needs(slot, tag) else {
+        return;
+    };
+    page.queue(qt, move || {
+        let asks = prejoin_consent::note(page.id(), needed);
+        tracing::info!(needed, asks, "pre-join: recording consent");
+        calling::set_prejoin_recording_asks(asks);
+        if asks {
+            // The question links the organization's privacy statement.
+            CALL.queue(|this| this.ensure_call_privacy_url());
+        }
+    });
+}
+
+/// The pre-join page whose call has `tag`, and whether that call needs our
+/// agreement.
+fn prejoin_needs(slot: &CallSlot, tag: &str) -> Option<(PrejoinRequest, bool)> {
+    let preheat = slot
+        .preheat
+        .as_ref()
+        .filter(|p| p.tag.eq_ignore_ascii_case(tag))?;
+    let call = preheat.call.as_ref()?;
+    Some((preheat.page, call.recording_consent_required()))
 }
 
 /// The consult's recording asks for our agreement: its mic stays shut until
@@ -12508,6 +12617,13 @@ pub fn machine_lock_changed(locked: bool) {
         return;
     }
     CALL.queue(|mut this| {
+        // (Nor does what waits for our agreement open behind the lock. A mic
+        // that was just opening by itself may be open though the window
+        // still shows it muted: that's muted as by a press.)
+        if prejoin_consent::AGREED_MIC.stops() {
+            this.as_mut().mute_as_asked(true);
+        }
+        this.as_mut().nothing_opens_by_itself();
         if this.call_state().to_string() != "connected" {
             return;
         }
@@ -15489,6 +15605,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 tracing::info!(?state, "a late update changed the recording consent");
                 let _ = qt.queue(move |mut this| this.as_mut().show_recording_consent(state));
             }
+            if let Some(tag) = tag {
+                tell_prejoin_consent(qt, &slot, tag);
+            }
             return;
         }
     }
@@ -15501,6 +15620,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     {
         tracing::info!("recording consent changed on a call not shown");
         let slot = call_slot().lock().await;
+        tell_prejoin_consent(qt, &slot, tag);
         let consult = slot.consult_tag.as_deref();
         if consult.is_some_and(|t| t.eq_ignore_ascii_case(tag)) && consult_blocks(&slot) {
             show_consult_muted(qt, &slot);
@@ -16099,6 +16219,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 calling::set_call_can_share(can_share);
                 calling::set_call_event_json(QString::from(event.as_str()));
                 calling::set_call_state(QString::from("connected"));
+                // (What waits for our agreement to show: in the meeting now.)
+                this.as_mut().open_as_agreed();
             });
         }
     }
@@ -16221,7 +16343,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 // phone carries the meeting's audio.
                 if connected {
                     if !calling::call_muted() {
-                        this.as_mut().toggle_mute();
+                        this.as_mut().mute_as_asked(true);
                     }
                     this.as_mut().use_no_audio();
                 }

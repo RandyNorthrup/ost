@@ -116,6 +116,7 @@ fn a_calls_target_plans_its_media_its_members_and_its_join() {
             preheat: false,
             without_audio: false,
             meeting_join: true,
+            states_sent: 0,
         }
     );
     // Joined without audio, or preheated: held from its first frame.
@@ -125,6 +126,18 @@ fn a_calls_target_plans_its_media_its_members_and_its_join() {
     };
     let m = plan(&meeting.thread_id, &Target::Meeting(&meeting, quiet));
     assert!(m.without_audio && !m.preheat);
+    // The pre-join's answers go with the join as states of ours.
+    let answers = crate::calling::join_checks::JoinAnswers {
+        captcha: None,
+        consent: true,
+        recording: Some(true),
+    };
+    let answered = JoinHow {
+        answers: Some(&answers),
+        ..Default::default()
+    };
+    let m = plan(&meeting.thread_id, &Target::Meeting(&meeting, answered));
+    assert_eq!(m.states_sent, 2);
     let p = plan(&meeting.thread_id, &Target::MeetingPreheat(&meeting, TAG));
     assert!(p.preheat && p.meeting_join && p.joins_ongoing && !p.without_audio);
     assert_eq!(p.meeting_message_id.as_deref(), Some("0"));
@@ -440,6 +453,17 @@ fn answered_with(
     meeting_media: bool,
     preheat: bool,
 ) -> OutgoingCall {
+    answered_after(body, thread_id, acceptance, (meeting_media, preheat), 0)
+}
+
+/// [`answered_with`] for a join that carried `states_sent` states of ours.
+fn answered_after(
+    body: &str,
+    thread_id: &str,
+    acceptance: Acceptance,
+    (meeting_media, preheat): (bool, bool),
+    states_sent: u64,
+) -> OutgoingCall {
     let p = params(thread_id, "chain-1");
     Placed {
         response: body,
@@ -449,6 +473,7 @@ fn answered_with(
         key: crate::calling::call_account::CallKey::for_tests("skype"),
         meeting_media,
         preheat,
+        states_sent,
         links: CallLinks::read(body, true, None),
         registered: serde_json::Value::Null,
         leg: Default::default(),
@@ -469,6 +494,25 @@ fn acceptance() -> Acceptance {
         media_descriptions: Some(l("updateMediaDescriptions")),
         ..Default::default()
     }
+}
+
+/// TASK-1258: what a joined call publishes is numbered on from the states
+/// its join carried, so the meeting takes none for one it has seen.
+#[test]
+fn a_joined_call_numbers_its_states_after_the_joins() {
+    let joined = |states_sent: u64| {
+        let body = join_response().to_string();
+        answered_after(
+            &body,
+            "19:meeting_m@thread.v2",
+            acceptance(),
+            (true, false),
+            states_sent,
+        )
+        .state_seq
+    };
+    assert_eq!(joined(0), 0);
+    assert_eq!(joined(2), 2);
 }
 
 /// TASK-0901: the join answer's word on hiding names is kept with the
