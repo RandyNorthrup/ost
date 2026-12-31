@@ -281,7 +281,7 @@ Popup {
             }
         }
         FocusOutline { id: listRing }
-        FocusFollow { view: list.contentItem; margin: 0 }
+        FocusFollow { view: list.contentItem as Flickable; margin: 0 }
     }
     KeysRadioMenu {
         id: languageMenu
