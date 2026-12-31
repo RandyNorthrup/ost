@@ -1674,6 +1674,12 @@ pub async fn with_call_mute<F: std::future::Future>(mute: Arc<AtomicBool>, f: F)
     CALL_MUTE.scope(mute, f).await
 }
 
+/// The mute handed in for the call being started in this task
+/// ([`with_call_mute`]), if any.
+pub(super) fn call_mute() -> Option<Arc<AtomicBool>> {
+    CALL_MUTE.try_with(Arc::clone).ok()
+}
+
 impl LocalAudio {
     /// Bind the media socket and gather its candidates, as Teams does:
     /// host, server-reflexive (Teams' relay as the STUN server) and relay
@@ -1744,7 +1750,7 @@ impl LocalAudio {
             start_muted: false,
             start_held: false,
             start_no_audio: false,
-            mute: CALL_MUTE.try_with(Arc::clone).ok(),
+            mute: call_mute(),
         })
     }
 

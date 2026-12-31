@@ -53,7 +53,8 @@ impl MediaSession {
     /// Start a media session on a socket bound already (the port an
     /// answer named): ICE checks against the remote candidates (the best
     /// candidate if they fail), then the send and receive loops to the
-    /// verified address.
+    /// verified address. `muted` is the session's mute from its first
+    /// frame: whoever starts it can shut the mic while the checks run.
     pub async fn start_with_ice_on(
         socket: UdpSocket,
         remote_candidates: &[ice::IceCandidate],
@@ -61,6 +62,7 @@ impl MediaSession {
         remote_creds: &ice::IceCredentials,
         local_material: &srtp::SdesKeys,
         remote_material: &srtp::SdesKeys,
+        muted: Arc<AtomicBool>,
     ) -> Result<Self> {
         let local_addr = socket.local_addr()?;
         tracing::info!("Media session bound to {} for ICE checks", local_addr);
@@ -125,7 +127,6 @@ impl MediaSession {
         #[cfg(not(feature = "audio"))]
         let spk_tx: Option<std::sync::mpsc::SyncSender<Vec<i16>>> = None;
 
-        let muted = Arc::new(AtomicBool::new(false));
         let send_handle = {
             let socket = socket.clone();
             let srtp_ctx = srtp_ctx.clone();
