@@ -1103,8 +1103,8 @@ impl Text<'_> {
 
     /// `html` with each mention (`<span class="mention">` or
     /// `"mention-me"`, as the sanitizer writes them) whose text is one of
-    /// the hidden names (looks_alike) given the attendee label, unless it is
-    /// a permitted name just as it is written: a hidden "Zoë" stays hidden
+    /// the hidden names (looks_alike, may_be) given the attendee label, unless
+    /// it is a permitted name just as it is written: a hidden "Zoë" stays hidden
     /// beside a "Zoe" shown (TASK-0928).
     fn mentions(&self, html: &str) -> String {
         let mut out = String::with_capacity(html.len());
@@ -1120,7 +1120,10 @@ impl Text<'_> {
             let shown = decoded(inner);
             out.push_str(&rest[..open_end]);
             if !inner.contains('<')
-                && self.names.iter().any(|n| looks_alike(n, shown.trim()))
+                && self
+                    .names
+                    .iter()
+                    .any(|n| looks_alike(n, shown.trim()) && may_be(n, shown.trim()))
                 && !self.permitted.contains(&fold(shown.trim()))
             {
                 out.push_str(&html_escape(self.attendee));
@@ -1844,6 +1847,12 @@ fn across_html(
             if whole.as_ref().is_none_or(|w| *w == each_concat) {
                 for k in a..z {
                     let (mine, theirs) = pick(k);
+                    // (A mark it is read without: with its letter below. No
+                    // search from each one, a text can hold thousands in a
+                    // row; Codex.)
+                    if mine.is_empty() {
+                        continue;
+                    }
                     // (With the marks after it that it is read without: they
                     // go with it; TASK-0928.)
                     let end = (k + 1..z).find(|m| !pick(*m).0.is_empty()).unwrap_or(z);

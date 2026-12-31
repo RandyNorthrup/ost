@@ -182,8 +182,26 @@ fn a_name_of_one_accented_letter_is_taken_as_it_is_written() {
         ("E\u{301}", "E e é É", "E e Attendee Attendee"),
         ("Ø", "O o ø Ø", "O o Attendee Attendee"),
     ] {
-        assert_eq!(seen_both(&meeting(&[name], &[]), text), masked, "{name:?}");
+        let m = meeting(&[name], &[]);
+        assert_eq!(seen_both(&m, text), masked, "{name:?}");
+        // A mention of it too (Codex).
+        let mention = |c: &str| format!("<p>x<span class=\"mention\">{c}</span>y</p>");
+        for (c, shown) in text.split(' ').zip(masked.split(' ')) {
+            assert_eq!(seen(&m, &mention(c)), mention(shown), "{name:?} {c:?}");
+        }
     }
+}
+
+/// A letter with a hundred thousand marks is read once, not again from each
+/// mark (Codex): that took minutes here, this a moment.
+#[test]
+fn a_long_run_of_marks_is_read_once() {
+    let m = meeting(&["Zoë Lee"], &[]);
+    let marked = format!("e{}", "\u{301}".repeat(100_000));
+    let started = std::time::Instant::now();
+    let text = seen(&m, &format!("<p>{marked} Zoe Lee</p>"));
+    assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
+    assert!(text == format!("<p>{marked} Attendee</p>"));
 }
 
 /// Only whole words, however the accents beside them are written.
