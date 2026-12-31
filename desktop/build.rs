@@ -59,6 +59,7 @@ fn main() {
         "qml/CallInOneOnOne.qml",
         "qml/NewTeamJump.qml",
         "qml/NewChatFirstMessages.qml",
+        "qml/HeldMessages.qml",
         "qml/QuickMessageSender.qml",
         "qml/MeetNowTitle.qml",
         "qml/ComposeSend.qml",

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
-import "html_text.mjs" as HtmlText
 
 // A new chat's first message with a recorded clip (TASK-0953): it waits in
 // its chat's compose box until the clip is stored, then goes from that box.
@@ -27,7 +26,7 @@ import "html_text.mjs" as HtmlText
 QtObject {
     id: root
     // chatBackend: videoClipUpload(chat, path, thumb), sendWithClipTo(chat,
-    // clipJson, html, mediaJson, optionsJson), keepDraftOptions(chat,
+    // clipJson, html, mediaJson, optionsJson), sendNextAs(chat, id), keepDraftOptions(chat,
     // optionsJson), draftJson(chat), setDraft(chat, text),
     // videoClipUploaded(path, json), chatLeft(chat)
     required property var chats
@@ -40,7 +39,10 @@ QtObject {
     // Messages held for their chats while you're elsewhere, by chat id:
     // {send (a first message, sent once its clip is stored), clip, html,
     // media, quote, importance, scheduleAt, draft (its chat's draft as saved
-    // when you left, draftJson's form), account (userMri)}.
+    // when you left, draftJson's form), account (userMri), heldId (a first
+    // message's id in the held file, which its message takes when it goes:
+    // TASK-1083), inFile (held since OST closed: the held file names its
+    // clip still)}.
     property var held: ({})
 
     // A first message with a clip waits in `chat`'s box.
@@ -61,10 +63,13 @@ QtObject {
     // its draft are never touched, and sent once their clip is stored. One
     // that can't go (`back`: its clip wasn't stored, or its send was
     // refused) waits for its chat's box (`apartBack`, takeApart). {apart,
-    // text, back, ...} as held's.
+    // text, back, ...} as held's. If OST quits before, the held file has it
+    // (heldId, TASK-1083): never its chat's draft, so it's there once.
     readonly property string apartMark: ";apart="
     property int apartSeq: 0
     signal apartBack(string chat)
+    // `m`, held for `chat`, went from here (its pictures may still go up).
+    signal went(string chat, var m)
     function chatOfKey(key) { return String(key).split(root.apartMark)[0] }
     function apartKeys(chat) { return Object.keys(root.held).filter(k => root.held[k].apart && root.chatOfKey(k) === chat) }
     // `m` ({clip, text, html, media, importance}) held apart for `chat`.
@@ -72,7 +77,7 @@ QtObject {
         root.apartSeq += 1
         const key = chat + root.apartMark + root.apartSeq
         root.hold(key, { send: !back, apart: true, back: back, clip: clip, text: m.text, html: m.html, richExport: true, media: m.media,
-                         quote: null, importance: m.importance, scheduleAt: 0, account: String(root.renderer.userMri || "") })
+                         quote: null, importance: m.importance, scheduleAt: 0, account: String(root.renderer.userMri || ""), heldId: m.heldId || "" })
         return key
     }
     function sendApart(chat, m) {
@@ -83,6 +88,7 @@ QtObject {
     }
     // One for `chat`'s box, not sent by itself.
     function keepApart(chat, m) { root.holdApart(chat, m, m.clip, true) }
+    function hasBack(chat) { return root.apartKeys(chat).some(k => root.held[k].back) }
     // `chat`'s first message apart that couldn't go, for its box, or null.
     function takeApart(chat) {
         const key = root.apartKeys(chat).find(k => root.held[k].back)
@@ -95,22 +101,6 @@ QtObject {
     function isBack(key) {
         root.hold(key, Object.assign({}, root.heldFor(key), { back: true, send: false }))
         root.apartBack(root.chatOfKey(key))
-    }
-    // (OST quits before it went: its text ahead of its chat's draft, as in
-    // its box, for the next start.)
-    function intoDraft(key) {
-        const m = root.held[key], chat = root.chatOfKey(key)
-        if (!m.text.trim() || !root.signedInAs(m.account)) return
-        const kept = root.chats.draftJson(chat)
-        const d = kept ? JSON.parse(kept) : {}
-        // (A draft from another device has its formatting and pictures in
-        // editHtml and editMedia; a message that couldn't go is a whole
-        // document of Qt's, of which the body goes in. As returned_draft
-        // joins them, backend_chat.rs.)
-        const roamed = !!d.editHtml
-        const rich = roamed ? d.editHtml : String(d.html || "").replace(/^[\s\S]*?<body[^>]*>/i, "").replace(/<\/body>[\s\S]*$/i, "")
-        const own = rich || (d.text ? "<p>" + HtmlText.escape(d.text).replace(/\n/g, "<br>") + "</p>" : "")
-        root.chats.saveDraft(chat, [m.text, d.text].filter(t => !!t).join("\n"), m.html + own, JSON.stringify(m.media.concat((roamed ? d.editMedia : d.media) || [])))
     }
     // The account now: true when it's `account`, signed in.
     function signedInAs(account) { return !!root.renderer.signedIn && String(root.renderer.userMri || "") === account }
@@ -127,7 +117,7 @@ QtObject {
     // chat's box: one back there after its send was refused or its upload
     // failed, too. Only a first message waiting for its clip (`send`) goes
     // by itself once stored; any other is back in its box when you return.
-    function leaving(chat, box, quote) {
+    function leaving(chat, box, quote, heldId, inFile) {
         const clip = box.videoClip
         if (!chat || !clip) return false
         const send = root.waitingIn === chat
@@ -141,7 +131,8 @@ QtObject {
             // (RichText's export, as the box sends it: TASK-1020.)
             clip: clip, html: box.formattedText(), richExport: true, media: box.mediaInUse(),
             quote: quote || null, importance: box.importance || "", scheduleAt: box.scheduleAt || 0,
-            draft: root.chats.draftJson(chat) || "", account: String(root.renderer.userMri || "")
+            draft: root.chats.draftJson(chat) || "", account: String(root.renderer.userMri || ""),
+            heldId: send ? (heldId || "") : "", inFile: !!inFile
         })
         if (send) root.waitingIn = ""
         return true
@@ -186,11 +177,15 @@ QtObject {
     }
     // OST quits (its box's text already saved as its draft): the held
     // clips' recordings go, except a first message's you pressed Send on
-    // (its recording stays for the next start: TASK-0973); their text
-    // stays in their chats' drafts.
+    // (its recording stays for the next start: TASK-0973; it's in the held
+    // file, TASK-1083), one beside its box that couldn't go (there too) and
+    // one the held file names since the last start; their text stays in
+    // their chats' drafts, but for those beside a box.
     function discardAll() {
-        for (const chat in root.held) if (root.held[chat].apart) root.intoDraft(chat)
-        for (const chat in root.held) if (!root.held[chat].send) root.removeRecordings(root.held[chat].clip)
+        for (const chat in root.held) {
+            const m = root.held[chat]
+            if (!m.send && !m.inFile && !(m.apart && m.heldId)) root.removeRecordings(m.clip)
+        }
         root.held = ({})
         root.waitingIn = ""
     }
@@ -223,10 +218,14 @@ QtObject {
         const m = root.heldFor(chat)
         const c = Object.assign({}, m.clip, { uploading: false, id: r.id, url: r.url })
         const options = { quote: m.quote, importance: m.importance, scheduleAt: m.scheduleAt }
-        // (Only as the account that held it.)
+        // (Only as the account that held it; under its held id, so it's
+        // held no more once the outbox has it: TASK-1083.)
+        if (m.heldId) root.chats.sendNextAs(root.chatOfKey(chat), m.heldId)
         const sent = root.signedInAs(m.account) && root.chats.sendWithClipTo(root.chatOfKey(chat), JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" }), m.html, JSON.stringify(m.media), JSON.stringify(options))
+        if (m.heldId) root.chats.sendNextAs(root.chatOfKey(chat), "")
         // (Refused: held, its clip stored, for its box.)
         if (!sent) { root.hold(chat, Object.assign({}, m, { clip: c })); if (m.apart) root.isBack(chat); return }
+        root.went(root.chatOfKey(chat), Object.assign({}, m, { clip: c }))
         root.hold(chat, null)
         // (This message's own draft goes; a newer one from elsewhere stays.
         // One held apart has none: its key is no chat's.)

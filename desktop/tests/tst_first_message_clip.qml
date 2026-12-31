@@ -625,40 +625,22 @@ Item {
             renderer.userMri = "8:orgid:me"
             verify(renderer.removed.indexOf("/rec/f4.mp4") >= 0)
         }
-        // OST quits before it went: its text ahead of its chat's draft, for
-        // the next start; a draft that has only its text by that.
-        function test_apart_is_in_the_draft_when_ost_quits() {
+        // OST quits before it went: the held file has it for the next start
+        // (its heldId, TASK-1083), so its chat's draft is left as it is, and
+        // its recording stays, also of one that couldn't go.
+        function test_apart_leaves_the_draft_alone_when_ost_quits() {
             chats.setDraft(root.t2, "kept")
-            const d = Object.assign({}, chats.drafts); d[root.t3] = { text: "a < \"b\"\nc & d", html: "" }; chats.drafts = d
-            const m = n => ({ clip: { path: "/rec/f" + n + ".mp4", thumb: "" }, text: "first", html: "<p>first</p>", media: [{ src: "p" + n }], importance: "" })
-            first.sendApart(root.t2, m(1)); first.sendApart(root.t3, m(2)); first.sendApart(root.t1, m(3))
+            const before = JSON.stringify(chats.drafts)
+            const m = n => ({ clip: { path: "/rec/f" + n + ".mp4", thumb: "" }, text: "first", html: "<p>first</p>", media: [{ src: "p" + n }], importance: "", heldId: "n" + n })
+            first.sendApart(root.t2, m(1)); first.sendApart(root.t1, m(2))
+            first.keepApart(root.t2, m(3))
+            // (A clip alone, that its box had no room for: nothing holds it.)
+            first.keepApart(root.t2, Object.assign(m(4), { heldId: "" }))
+            compare(first.apartKeys(root.t2).map(k => first.held[k].heldId), ["n1", "n3", ""])
             first.discardAll()
-            compare([chats.drafts[root.t2].text, chats.drafts[root.t2].html, chats.drafts[root.t2].media.length], ["first\nkept", "<p>first</p><p>kept</p>", 1])
-            compare([chats.drafts[root.t3].text, chats.drafts[root.t3].html], ["first\na < \"b\"\nc & d", "<p>first</p><p>a &lt; &quot;b&quot;<br>c &amp; d</p>"])
-            compare([chats.drafts[root.t1].text, chats.drafts[root.t1].html], ["first", "<p>first</p>"])
+            compare(JSON.stringify(chats.drafts), before)
             compare(first.held, ({}))
-            compare(renderer.removed, [], "their recordings stay for the next start")
-        }
-        // The draft it goes ahead of keeps its formatting, mentions and
-        // pictures, whichever form it is kept in: another device's (as an
-        // edit's), the box's, or a message that couldn't go (Qt's document).
-        function test_quitting_keeps_the_drafts_own_form_data() {
-            const mention = "<p><b>bold</b> <a href=\"mention:0\">Bee</a> <img src=\"p9\"></p>", pic = [{ src: "p9" }]
-            const page = "<!DOCTYPE HTML><html><head><style type=\"text/css\">\np, li { white-space: pre-wrap; }\n</style></head><body style=\"font-size:14px;\">\n" + mention + "</body></html>"
-            return [
-                { tag: "another device's", draft: { text: "bold Bee", html: "", media: [], editHtml: mention, editMedia: pic }, html: mention },
-                { tag: "the box's", draft: { text: "bold Bee", html: mention, media: pic, editHtml: "", editMedia: [] }, html: mention },
-                { tag: "one that couldn't go", draft: { text: "bold Bee", html: page, media: pic, editHtml: "", editMedia: [], qtHtml: true }, html: "\n" + mention }
-            ]
-        }
-        function test_quitting_keeps_the_drafts_own_form(row) {
-            const d = Object.assign({}, chats.drafts); d[root.t2] = row.draft; chats.drafts = d
-            first.sendApart(root.t2, { clip: { path: "/rec/f1.mp4", thumb: "" }, text: "first", html: "<p>first</p>", media: [{ src: "p1" }], importance: "" })
-            first.discardAll()
-            const now = chats.drafts[root.t2]
-            compare(now.text, "first\nbold Bee")
-            compare(now.html, "<p>first</p>" + row.html)
-            compare(now.media, [{ src: "p1" }, { src: "p9" }])
+            compare(renderer.removed, ["/rec/f4.mp4"])
         }
         function test_a_removed_clip_waits_for_nothing() {
             conv.adopt(root.t2, "hi test2", root.clip())

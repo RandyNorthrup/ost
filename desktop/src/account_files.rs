@@ -129,7 +129,8 @@ pub(crate) fn named_in(files: &[PathBuf], p: &Path) -> bool {
     name.is_none_or(|n| state_text(files).is_none_or(|t| t.contains(n)))
 }
 
-/// Every profile's drafts and outbox in the state folder `state`.
+/// Every profile's drafts, outbox and held messages (TASK-1083) in the
+/// state folder `state`.
 fn all_profiles_state(state: &Path) -> Option<Vec<PathBuf>> {
     let entries = match std::fs::read_dir(state) {
         Ok(e) => e,
@@ -142,7 +143,8 @@ fn all_profiles_state(state: &Path) -> Option<Vec<PathBuf>> {
             .map(|e| e.path())
             .filter(|p| {
                 p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
-                    (n.starts_with("drafts") || n.starts_with("outbox")) && n.ends_with(".json")
+                    (n.starts_with("drafts") || n.starts_with("outbox") || n.starts_with("held"))
+                        && n.ends_with(".json")
                 })
             })
             .collect(),
@@ -1758,6 +1760,46 @@ mod tests {
         );
         assert!(pasted.join(PIC).exists());
         assert!(!state.join(CLEANUP_MARK).exists());
+        let _ = std::fs::remove_dir_all(&state);
+        let _ = std::fs::remove_dir_all(&cache);
+    }
+
+    /// A held message's recording (TASK-1083: its held file names it)
+    /// stays at start; a held file that can't be read deletes nothing.
+    #[test]
+    fn a_held_messages_recording_stays_and_an_unreadable_held_file_stops_the_sweep() {
+        let (state, cache) = (tmp("state-h"), tmp("cache-h"));
+        let root = cache.join("ost/accounts/first");
+        std::fs::create_dir_all(root.join("recordings")).unwrap();
+        old_file(&root.join("recordings/recording-1.mp4"), 30);
+        old_file(&root.join("recordings/recording-2.mp4"), 30);
+        let held = state.join("held.json");
+        std::fs::write(
+            &held,
+            r#"[{"id":"1","clip":{"path":"/x/recordings/recording-1.mp4"}}]"#,
+        )
+        .unwrap();
+        std::fs::write(state.join(CLEANUP_MARK), "0.6.3").unwrap();
+        let own = [
+            state.join("outbox.json"),
+            state.join("drafts.json"),
+            held.clone(),
+        ];
+        clean_up_at_start(&state, &own, &cache, &root, "0.6.3", None);
+        assert!(
+            root.join("recordings/recording-1.mp4").exists(),
+            "named by a held message"
+        );
+        assert!(!root.join("recordings/recording-2.mp4").exists());
+        // (A folder where the held file is: it can't be read.)
+        old_file(&root.join("recordings/recording-3.mp4"), 30);
+        std::fs::remove_file(&held).unwrap();
+        std::fs::create_dir(&held).unwrap();
+        clean_up_at_start(&state, &own, &cache, &root, "0.6.3", None);
+        assert!(root.join("recordings/recording-3.mp4").exists());
+        // The old shared folders' sweep reads every profile's held file too.
+        let all = all_profiles_state(&state).unwrap();
+        assert!(all.contains(&held), "{all:?}");
         let _ = std::fs::remove_dir_all(&state);
         let _ = std::fs::remove_dir_all(&cache);
     }

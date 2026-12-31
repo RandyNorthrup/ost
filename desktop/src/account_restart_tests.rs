@@ -1273,9 +1273,14 @@ fn every_way_a_message_leaves_its_box_goes_through_the_outbox_or_holds_the_resta
         }
     }
     // Every sender's name in backend_chat.rs is one of these (send_refusal
-    // only asks whether a send may go).
+    // only asks whether a send may go; send_next_as sends nothing: it sets
+    // the id a held message goes under, for the Send right after it in the
+    // same call, which is one of the ways above. The held message stays in
+    // its account's file until the outbox has it, or its files are posted:
+    // Conversation.heldWent, TASK-1083).
     let listed = |n: &str| {
         n == "send_refusal"
+            || n == "send_next_as"
             || held.contains(&n)
             || ways.iter().chain(more.iter()).any(|(w, _)| *w == n)
     };

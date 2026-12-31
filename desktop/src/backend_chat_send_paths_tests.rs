@@ -269,10 +269,10 @@ fn files_whose_pictures_cant_upload_come_back_whole() {
         quote: Some(quote()),
     };
     let d =
-        super::pictures_failed_files_draft("/tmp/a.txt\n cloud:{\"id\":\"x\"}\n\n", &text, "high");
+        super::pictures_failed_files_draft("/tmp/a.txt \ncloud:{\"id\":\"x\"}\n\n", &text, "high");
     assert_eq!(
         d["files"],
-        serde_json::json!(["/tmp/a.txt", "cloud:{\"id\":\"x\"}"])
+        serde_json::json!(["/tmp/a.txt ", "cloud:{\"id\":\"x\"}"])
     );
     assert_eq!(d["html"], BOX_HTML);
     assert_eq!(d["media"][0]["kind"], "pasted");

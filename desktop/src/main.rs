@@ -42,6 +42,7 @@ mod ffi;
 mod harness_config;
 #[cfg(any(test, feature = "test-harness"))]
 mod harness_hold;
+mod held;
 mod help_bundle;
 mod hfp_calls;
 mod ka_sandbox;

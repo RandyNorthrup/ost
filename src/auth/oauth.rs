@@ -1874,6 +1874,7 @@ mod logout_tests {
             "outbox.json",
             "event-forms.json",
             "drafts.json",
+            "held.json",
             "chat-requests.json",
             "user-actions.json",
             "outbox-test2.json",

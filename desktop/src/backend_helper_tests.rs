@@ -2010,6 +2010,8 @@ fn sign_out_removes_only_this_profiles_state_files() {
         "outbox-test2.json",
         "drafts-test2.json",
         "chat-requests-test2.json",
+        "held.json",
+        "held-test2.json",
         "desktop.json",
     ];
     for n in names {
@@ -2027,6 +2029,7 @@ fn sign_out_removes_only_this_profiles_state_files() {
             "chat-requests-test2.json",
             "desktop.json",
             "drafts-test2.json",
+            "held-test2.json",
             "outbox-test2.json"
         ]
     );
@@ -2123,6 +2126,81 @@ fn signing_out_with_a_draft_open_doesnt_write_drafts_again() {
         DraftsSaved::Written,
     );
     assert!(path.exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Signed out, the account's held messages (TASK-1083) are neither read nor
+/// written again: the window's last change after the file went (the queue
+/// emptied, a box leaving its chat) leaves none of their text behind.
+#[test]
+fn after_a_sign_out_no_held_message_is_written() {
+    let _turn = SEALED.lock().unwrap_or_else(|e| e.into_inner());
+    // (Dropped before the turn, a failed assert included: the seal left on
+    // would redden the tests after it.)
+    struct Unseal;
+    impl Drop for Unseal {
+        fn drop(&mut self) {
+            unseal_drafts(&mut None);
+        }
+    }
+    let _unseal = Unseal;
+    let dir = std::env::temp_dir().join(format!("ost-held-sealed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("held.json");
+    let item = r#"[{"id":"1","message":{"text":"not sent yet"}}]"#;
+    assert_eq!(held_json_at(&path, &[]), "[]");
+    assert!(set_held_at(&path, item));
+    assert!(held_json_at(&path, &[]).contains("not sent yet"));
+    // Sign out: the state files go, then the seal.
+    remove_state_files_in(&dir, None);
+    assert!(!path.exists(), "left by the sign-out");
+    let mut drafts = None;
+    seal_drafts(&mut drafts);
+    assert!(!set_held_at(&path, item), "kept after the sign-out");
+    assert!(!path.exists(), "written after the sign-out");
+    assert_eq!(held_json_at(&path, &[]), "[]");
+    // The next sign-in keeps its own again.
+    unseal_drafts(&mut drafts);
+    assert!(set_held_at(&path, item));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A held message's file whose path leads to another file by then (a link
+/// put in its place) counts as gone at the restart, and doesn't stand right
+/// before its upload when it's swapped later; the item keeps its name.
+#[test]
+fn a_held_messages_swapped_file_is_found_at_the_restart_and_at_its_upload() {
+    let _turn = seal_turn();
+    let dir = std::env::temp_dir().join(format!("ost-held-swapped-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let at = |f: &str| dir.join(f).to_string_lossy().into_owned();
+    for f in ["a.pdf", "b.pdf", "secret"] {
+        std::fs::write(dir.join(f), f).unwrap();
+    }
+    let swap = |f: &str| {
+        std::fs::remove_file(dir.join(f)).unwrap();
+        std::os::unix::fs::symlink(dir.join("secret"), dir.join(f)).unwrap();
+    };
+    let files = [at("a.pdf"), at("b.pdf")];
+    let path = dir.join("held.json");
+    let item = json!([{ "id": "held-swapped", "message": { "text": "hi", "files": files } }]);
+    assert!(set_held_at(&path, &item.to_string()));
+    swap("a.pdf");
+    // OST started again.
+    let read = held_json_at(&path, &[]);
+    assert!(read.contains("a.pdf"), "the item lost its file's name");
+    assert_eq!(held_files_missing("held-swapped", &files), [at("a.pdf")]);
+    // (As the box writes it on a change: a.pdf's own place isn't the new one.)
+    assert!(set_held_at(&path, &read));
+    assert!(!held_file_stands("held-swapped", &at("a.pdf")));
+    assert!(held_file_stands("held-swapped", &at("b.pdf")));
+    assert!(held_file_opened("held-swapped", &at("a.pdf")).is_err());
+    assert!(held_file_opened("held-swapped", &at("b.pdf")).is_ok());
+    swap("b.pdf");
+    assert!(!held_file_stands("held-swapped", &at("b.pdf")));
+    assert!(held_file_opened("held-swapped", &at("b.pdf")).is_err());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -2342,7 +2420,12 @@ fn another_accounts_kept_state_goes_at_sign_in_and_the_same_accounts_stays() {
     let a = AccountIdentity::work(a_oid, Some("t".into()), None, None);
     let b = AccountIdentity::work(b_oid, Some("t".into()), None, None);
     let keep = |dir: &std::path::Path| {
-        for n in ["outbox.json", "drafts.json", "chat-requests.json"] {
+        for n in [
+            "outbox.json",
+            "drafts.json",
+            "held.json",
+            "chat-requests.json",
+        ] {
             std::fs::write(
                 dir.join(n),
                 b"{\"19:x@thread.v2\":{\"text\":\"A's\",\"time\":1}}",
@@ -2363,6 +2446,7 @@ fn another_accounts_kept_state_goes_at_sign_in_and_the_same_accounts_stays() {
         "account.json",
         "chat-requests.json",
         "drafts.json",
+        "held.json",
         "outbox.json",
     ];
     // A signed in (state from before 0.6.1: no account recorded, A's queue).
@@ -2415,7 +2499,12 @@ fn another_accounts_kept_state_goes_at_sign_in_and_the_same_accounts_stays() {
     ));
     assert_eq!(
         kept(&dir),
-        ["chat-requests.json", "drafts.json", "outbox.json"],
+        [
+            "chat-requests.json",
+            "drafts.json",
+            "held.json",
+            "outbox.json"
+        ],
         "kept, unrecorded"
     );
     // A personal account: its queue under its Skype ID while this sign-in

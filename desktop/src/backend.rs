@@ -10875,6 +10875,7 @@ const PROFILE_STATE_STEMS: &[&str] = &[
     OUTBOX_STEM,
     crate::event_forms_kept::STEM,
     DRAFTS_STEM,
+    HELD_STEM,
     REQUESTS_STEM,
     USER_ACTIONS_STEM,
     ACCOUNT_STEM,
@@ -10973,10 +10974,12 @@ fn outbox() -> &'static std::sync::Arc<api::outbox::Outbox> {
     OUTBOX.get_or_init(open_outbox)
 }
 
-/// This profile's outbox; a sent message's file that one of its drafts
-/// still names stays.
+/// This profile's outbox; a sent message's file that one of its drafts or
+/// held messages (TASK-1083) still names stays.
 fn open_outbox() -> std::sync::Arc<api::outbox::Outbox> {
-    api::outbox::Outbox::open_keeping(state_file(OUTBOX_STEM), |p| state_names(&[DRAFTS_STEM], p))
+    api::outbox::Outbox::open_keeping(state_file(OUTBOX_STEM), |p| {
+        state_names(&[DRAFTS_STEM, HELD_STEM], p)
+    })
 }
 
 /// Whether one of this profile's state files (`stems`) names the file `p`
@@ -13030,7 +13033,9 @@ pub(crate) fn clean_up_account_files() -> Option<std::path::PathBuf> {
         return None;
     };
     let profile = teams_cli::config::profile();
-    let own = [OUTBOX_STEM, DRAFTS_STEM].map(|s| profile_state_path(&state, s, profile.as_deref()));
+    // (A held message's recording is named in its held file: kept.)
+    let own = [OUTBOX_STEM, DRAFTS_STEM, HELD_STEM]
+        .map(|s| profile_state_path(&state, s, profile.as_deref()));
     let downloads = download_dir();
     let moved = crate::account_files::clean_up_at_start(
         &state,
@@ -20185,6 +20190,79 @@ fn while_leaving(f: impl FnOnce()) {
 /// it) is told its options weren't kept, never left to lose them unsaid.
 fn sealed_options_kept() -> bool {
     LEAVING.load(Ordering::SeqCst)
+}
+
+/// The held file could be read as a list this sign-in (or wasn't there):
+/// false keeps an unreadable one as it is, never written over (`held`).
+static HELD_WRITABLE: AtomicBool = AtomicBool::new(true);
+
+/// Where the held messages' files led when they were held (`held::Leads`),
+/// this sign-in's.
+static HELD_LEADS: std::sync::Mutex<crate::held::Leads> =
+    std::sync::Mutex::new(crate::held::Leads::new());
+
+/// Of the held message `id`'s local `paths`, those no longer there or
+/// leading to another file now.
+fn held_files_missing(id: &str, paths: &[String]) -> Vec<String> {
+    let leads = HELD_LEADS.lock().unwrap_or_else(|e| e.into_inner());
+    crate::held::missing(&leads, id, paths)
+}
+
+/// Whether the held message `id`'s file `path` still leads where it did.
+fn held_file_stands(id: &str, path: &str) -> bool {
+    let leads = HELD_LEADS.lock().unwrap_or_else(|e| e.into_inner());
+    crate::held::stands(&leads, id, path)
+}
+
+/// That file, open for its upload, if it's still the one it was held with
+/// (`held::opened`).
+fn held_file_opened(id: &str, path: &str) -> anyhow::Result<std::fs::File> {
+    let leads = HELD_LEADS.lock().unwrap_or_else(|e| e.into_inner());
+    crate::held::opened(&leads, id, path)
+}
+
+/// Messages you pressed Send on that hadn't gone when OST closed
+/// (`held`, TASK-1083).
+const HELD_STEM: &str = "held";
+
+/// The account's held messages (TASK-1083), as a JSON list: read from its
+/// held file, without those the outbox already has under their id (handed
+/// over before a quit or a crash). "[]" for none, or while signed out.
+fn held_json() -> String {
+    state_file(HELD_STEM).map_or_else(
+        || "[]".into(),
+        |path| held_json_at(&path, &outbox().client_message_ids()),
+    )
+}
+
+/// `held_json` of the file at `path`; `sent`: the outbox's ids.
+fn held_json_at(path: &std::path::Path, sent: &[String]) -> String {
+    if DRAFTS_SEALED.load(Ordering::SeqCst) {
+        return "[]".into();
+    }
+    let items = crate::held::read_for_sign_in(path, sent, &HELD_WRITABLE);
+    *HELD_LEADS.lock().unwrap_or_else(|e| e.into_inner()) = crate::held::read_leads(&items);
+    serde_json::to_string(&items).unwrap_or_else(|_| "[]".into())
+}
+
+/// Keep `json` (a JSON list of held messages, each with an id) as the
+/// account's held file, whole; an empty list removes it. Nothing while
+/// signed out (the drafts' seal) or when this sign-in's file couldn't be
+/// read. Whether it was kept.
+fn set_held(json: &str) -> bool {
+    state_file(HELD_STEM).is_some_and(|path| set_held_at(&path, json))
+}
+
+/// `set_held` to the file at `path`.
+fn set_held_at(path: &std::path::Path, json: &str) -> bool {
+    if DRAFTS_SEALED.load(Ordering::SeqCst) {
+        return false;
+    }
+    let json = {
+        let mut leads = HELD_LEADS.lock().unwrap_or_else(|e| e.into_inner());
+        crate::held::with_leads(json, &mut leads)
+    };
+    crate::held::write_for_sign_in(path, &json, &HELD_WRITABLE)
 }
 
 /// App settings (theme and the like): $XDG_CONFIG_HOME/ost/desktop.json,

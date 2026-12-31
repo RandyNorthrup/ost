@@ -11,8 +11,9 @@
 use super::{
     FilesText, Returned, UPLOADED_LINE, box_beside_kept, current_upload, draft_row_name,
     file_line_names, file_stamp, files_back_draft, files_may_have_gone, files_not_sent_text,
-    is_reply_key, keep_returned_files, named_files, offer_ends, offer_starts, reply_channel,
-    returned_draft, returned_file_lines, returns_text, take_marker, take_returned_files_of,
+    is_local_line, is_reply_key, keep_returned_files, named_files, offer_ends, offer_starts,
+    reply_channel, returned_draft, returned_file_lines, returns_text, take_marker,
+    take_returned_files_of,
 };
 use serde_json::json;
 use std::collections::HashMap;
@@ -220,10 +221,12 @@ fn the_status_says_why_a_message_with_files_didnt_go() {
         files_not_sent_text(Returned::Box, false, true, &names, false, Some(&blank)),
         "Couldn't send the message with files. It's back in its box."
     );
-    // The send's own failure is what it's given.
+    // The send's own failure is what it's given; not when a file is gone,
+    // which is said instead.
     let src = include_str!("backend_chat.rs");
     assert!(
-        src.contains("files_not_sent_text(to, reply, in_drafts, &names, maybe_sent, Some(&e))"),
+        src.contains("let why = Some(&e).filter(|_| gone.is_empty());")
+            && src.contains("files_not_sent_text(to, reply, in_drafts, &names, maybe_sent, why)"),
         "the failed send passes its error"
     );
 }
@@ -426,16 +429,21 @@ fn files_are_shared_after_the_uploads_and_before_the_message() {
     let attach = body("    pub fn start_attach_upload(");
     assert!(attach.contains("api::files::upload_for_chat("));
     assert!(!attach.contains("share_with_chat("));
-    for (head, last) in [
-        ("    pub(super) fn send_files_in(", "message.send(&client"),
+    for (head, upload, last) in [
+        (
+            "    pub(super) fn send_files_in(",
+            "api::files::upload_opened_for_chat(",
+            "message.send(&client",
+        ),
         (
             "    pub fn edit_message_with(",
+            "api::files::upload_for_chat(",
             "api::messages::edit_message_with(",
         ),
     ] {
         let b = body(head);
         let order: Vec<usize> = [
-            "api::files::upload_for_chat(",
+            upload,
             "api::files::share_with_chat(",
             "api::cloud_attach::send_record_in(",
             last,
@@ -711,6 +719,8 @@ fn every_file_send_hands_a_failure_back() {
     // (Its post's fields and time with it: FilesWith::onto.)
     assert!(f.contains("with.onto(&mut back);"));
     assert!(f.contains("message.send(&client, files.clone(), &mut posted)"));
+    // Files that are gone are named, whatever else is said.
+    assert!(f.contains("message.with_gone_files(to, message.not_sent_words(to, said), &gone)"));
     // A changed file's upload isn't sent: its record only while current.
     assert!(f.contains("match current_upload(&v) {"));
     assert!(f.contains("files_may_have_gone(&e, posted)"));
@@ -1246,4 +1256,162 @@ fn the_main_boxs_leaving_doesnt_undo_a_post_kept_beside() {
         "the window's title too: {:?}",
         both.text
     );
+}
+
+// A held message's files that couldn't go (TASK-1083): the held messages
+// are told where its message is now, under its id, once it's back there; and
+// that they went when they did. (HeldMessages.qml's onHeldFilesBack.)
+#[test]
+fn a_held_messages_files_say_where_it_went() {
+    assert_eq!(
+        [
+            Returned::Box,
+            Returned::Kept,
+            Returned::File,
+            Returned::Nowhere
+        ]
+        .map(Returned::place),
+        ["box", "draft", "", ""]
+    );
+    let src = include_str!("backend_chat.rs");
+    let at = src.find("fn send_files_in(").unwrap();
+    let body = &src[at..at + src[at..].find("\n    }\n").unwrap()];
+    let back = body.find(".give_back_to(").expect("given back");
+    let told = body
+        .find("held_files_back(QString::from(id.as_str()), QString::from(to.place()))")
+        .expect("told where");
+    assert!(back < told, "told before it's back");
+    // Let go first: its pictures' files stay while its held file names them.
+    let went = body
+        .find("held_files_sent(QString::from(id.as_str()))")
+        .expect("told it went");
+    let removed = body
+        .find("Self::remove_uploaded_pictures(&pictures);")
+        .expect("its pictures' files go");
+    assert!(went < removed, "its pictures' files stay behind");
+}
+
+// A held message's file that leads elsewhere by then (a link put in its
+// place) is asked for right before it's read, of the open file that's read
+// then, and doesn't come back into the box as one to send again (what
+// held::stands and held::opened answer: held_tests.rs).
+#[test]
+fn a_held_messages_file_is_asked_for_right_before_its_upload() {
+    let src = include_str!("backend_chat.rs");
+    let at = src.find("fn send_files_in(").unwrap();
+    let body = &src[at..at + src[at..].find("\n    }\n").unwrap()];
+    let asked = body
+        .find("(Part::Local(_), None, Some(id)) => Some(held_file_opened(id, line)?),")
+        .expect("asked before its upload");
+    let read = body
+        .find("api::files::upload_opened_for_chat(&client, &chat_id, p, opened)")
+        .expect("the open file isn't what's uploaded");
+    assert!(asked < read, "read before it's asked for");
+    assert!(
+        !body[asked..read].contains(".await"),
+        "something is waited for between the check and the upload"
+    );
+    assert!(
+        !body.contains("api::files::upload_for_chat("),
+        "a file is read by its path"
+    );
+    assert!(
+        body.contains("(Part::Local(_), Some(f)) => stamp_of(f.metadata()),"),
+        "its size and time are the path's"
+    );
+    let left_out = body
+        .find("held_file_stands(id, l)")
+        .expect("left out of what comes back");
+    assert!(left_out < body.find("draft[\"files\"] = json!(lines);").unwrap());
+}
+
+// A file goes by its whole name, a space at its end included: every way out
+// of a box or a picker (Send, its pictures failed, an edit, a channel's and
+// OneDrive's upload) reads its lines with link_gate::file_lines.
+#[test]
+fn every_way_a_picked_file_goes_keeps_its_whole_name() {
+    let chat = include_str!("backend_chat.rs");
+    let files = include_str!("backend_files.rs");
+    for (src, head, end) in [
+        (chat, "fn send_files_in(", "\n    }\n"),
+        (chat, "fn pictures_failed_files_draft(", "\n}\n"),
+        (chat, "    pub fn edit_message_with(", "\n    }\n"),
+        (files, "    pub fn channel_files_change(", "\n    }\n"),
+        (files, "    pub fn upload_to(", "\n    }\n"),
+    ] {
+        let at = src.find(head).unwrap_or_else(|| panic!("{head}"));
+        let body = &src[at..at + src[at..].find(end).unwrap()];
+        assert!(body.contains("link_gate::file_lines("), "{head}");
+        assert!(!body.contains(".lines()"), "{head}");
+    }
+}
+
+// What comes back of a held message: its own files' lines are asked, a
+// cloud file's, an older file's and one uploaded already aren't paths.
+#[test]
+fn only_a_path_on_this_device_is_a_local_line() {
+    for l in ["/x/report ", "file:///x/a", "/x/cloud:a"] {
+        assert!(is_local_line(l), "{l}");
+    }
+    for l in ["cloud:{}", "reshare:{}", "uploaded:{}"] {
+        assert!(!is_local_line(l), "{l}");
+    }
+}
+
+// A held message with pictures (TASK-1083): they go up before it, and until
+// then its held item is its only copy on disk. So it's let go only once the
+// message has gone on (the outbox has it, or it's back in its box or draft),
+// both when the pictures are up and when they couldn't go, on each way out
+// of a chat's box: text, a clip, files.
+#[test]
+fn a_held_message_with_pictures_is_let_go_only_once_its_safe() {
+    let src = include_str!("backend_chat.rs");
+    let body = |head: &str| {
+        let at = src.find(head).unwrap_or_else(|| panic!("{head}"));
+        &src[at..at + src[at..].find("\n    }\n").unwrap()]
+    };
+    let in_turn = |body: &str, steps: &[&str]| {
+        let mut from = 0;
+        for s in steps {
+            from += body[from..].find(s).unwrap_or_else(|| panic!("{s}")) + s.len();
+        }
+    };
+    in_turn(
+        body("fn send_rich_as("),
+        &[
+            "crate::held::preset_for(&send.chat)",
+            ".upload_compose_pictures_or(",
+            ".send_rich_as(waiting, media);",
+            ".held_let_go(held, session);",
+            ".rich_failed(back);",
+            ".held_let_go(held_back, session);",
+        ],
+    );
+    let clip = src
+        .find("let held = crate::held::preset_for(&chat_id);")
+        .unwrap();
+    in_turn(
+        &src[clip..],
+        &[
+            ".upload_compose_pictures_or(",
+            ".send_clip(",
+            ".give_back_to(back);",
+            ".held_let_go(held, session);",
+            ".give_back_to(back);",
+            ".held_let_go(held_back, session);",
+        ],
+    );
+    // (With files, posting them lets it go: only pictures that couldn't go
+    // up do it here.)
+    let files = body("fn send_chat_files_html_as(");
+    in_turn(
+        files,
+        &[
+            "crate::held::preset_for(&chat)",
+            ".upload_compose_pictures_or(",
+            ".give_back_to(RichBack {",
+            ".held_let_go(held, session);",
+        ],
+    );
+    assert_eq!(files.matches(".held_let_go(").count(), 1);
 }

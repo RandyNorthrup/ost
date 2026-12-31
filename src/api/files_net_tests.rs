@@ -516,6 +516,63 @@ async fn a_refused_invite_stops_the_send_and_keeps_what_was_shared() {
     assert_eq!(channel[0]["fileInfo"]["shareUrl"], Value::Null);
 }
 
+// A file its sender has opened (a held message's, TASK-1083) is what goes
+// up, whole or in chunks, whatever its path leads to by then. Its size is
+// its own too; its name is the path's.
+#[tokio::test]
+async fn an_open_file_goes_up_whatever_its_path_leads_to_by_then() {
+    let dir = scratch("opened");
+    let secret = dir.join("secret");
+    std::fs::write(&secret, b"another file").unwrap();
+    let opened = |name: &str, data: &[u8]| {
+        let path = dir.join(name);
+        std::fs::write(&path, data).unwrap();
+        let file = std::fs::File::open(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(&secret, &path).unwrap();
+        (path, Some(file))
+    };
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let root = format!("{GRAPH}/me/drive/root:/");
+    let item = json!({ "id": "S1", "name": "S1" });
+    server.json("PUT", &root, 201, item.clone());
+    server.json("GET", &format!("{GRAPH}/me/drive/items/"), 200, item);
+    let chat = "19:opened-1@thread.v2";
+
+    let (path, file) = opened("small.txt", b"its own");
+    let rec = upload_opened_for_chat(&client, chat, &path, file)
+        .await
+        .unwrap();
+    let put = server.requests_to(&root);
+    assert!(put[0].path().ends_with("/small.txt:/content"));
+    assert_eq!(put[0].body, b"its own");
+    assert_eq!(rec["fileInfo"]["itemId"], "S1");
+
+    let upload = "https://contoso-my.sharepoint.com/personal/x/_api/v2.0/uploadSession/open";
+    server.json("POST", &root, 200, json!({ "uploadUrl": upload }));
+    server.on("PUT", upload, |_| Reply::json(201, json!({ "id": "S1" })));
+    let data = vec![7; CHUNK + 1];
+    let (path, file) = opened("large.bin", &data);
+    upload_opened_for_chat(&client, chat, &path, file)
+        .await
+        .unwrap();
+    let sent: Vec<u8> = server
+        .requests_to(upload)
+        .iter()
+        .flat_map(|r| r.body.clone())
+        .collect();
+    assert!(sent == data, "{} bytes went up", sent.len());
+
+    // (By its path alone, the file it leads to is read, as ever.)
+    let path = dir.join("small.txt");
+    upload_for_chat(&client, chat, &path).await.unwrap();
+    let put = server.requests_to(&root);
+    let last = put.iter().rfind(|r| r.method == "PUT").unwrap();
+    assert_eq!(last.body, b"another file");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[tokio::test]
 async fn upload_sessions_fail_clearly() {
     let dir = scratch("session-errors");

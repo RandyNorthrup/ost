@@ -390,6 +390,7 @@ Files OST keeps:
 | `$XDG_STATE_HOME/ost/drafts.json` | Unsent drafts, with their formatting (another account's profile: `drafts-<profile>.json`) |
 | `$XDG_STATE_HOME/ost/event-forms.json` | A webinar or town hall form that wasn't saved when a sign-in was refused, until the same account signs in again (another account's profile: `event-forms-<profile>.json`) |
 | `$XDG_STATE_HOME/ost/outbox.json` | Messages being sent, failed or queued offline (another account's profile: `outbox-<profile>.json`) |
+| `$XDG_STATE_HOME/ost/held.json` | New chat's messages you pressed Send on that hadn't gone yet, held after a restart until you send or delete them (another account's profile: `held-<profile>.json`) |
 | `$XDG_CACHE_HOME/ost/photos/` | Profile and team pictures (refreshed daily) |
 | `$XDG_DATA_HOME/OST/QtWebEngine/ost-apps[-<profile>]/` | The embedded pages' web storage (cookies, site data); removed on sign-out |
 | `$XDG_CACHE_HOME/ost/feedback/<time>/` | A report's screenshots and its details file (Report a problem), for you to review and attach |
