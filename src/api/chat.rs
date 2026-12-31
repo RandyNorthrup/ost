@@ -4846,6 +4846,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         limit
     );
     let listing = ListReading::start(client);
+    let read_marks = super::read_marks::changes();
     let resp = client.chat_get(&url).await?;
 
     let mut raw: serde_json::Value = resp
@@ -5191,6 +5192,17 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
             )
         }) {
             super::messages::remember_read_position(&id, p);
+        }
+        // (And whether it is read to its end: its open then writes no read
+        // position, TASK-1402.)
+        if let Some(c) = raw_convs.get(i) {
+            let property = |name: &str| c.pointer(name).and_then(|h| h.as_str());
+            let row = super::read_marks::Row {
+                horizon: property("/properties/consumptionhorizon"),
+                bookmark: property("/properties/consumptionHorizonBookmark"),
+                unread,
+            };
+            super::read_marks::row(&id, &row, read_marks);
         }
         // OST_DEBUG_UNREAD=1: each chat's read state and what decided it
         // (TASK-0707: comparing OST's unread chats with Teams').

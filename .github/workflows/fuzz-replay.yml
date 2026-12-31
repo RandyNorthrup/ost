@@ -88,6 +88,7 @@ on:
       - src/api/quick_access.rs
       - src/api/quick_views.rs
       - src/api/quiet_chats.rs
+      - src/api/read_marks.rs
       - src/api/reader_text.rs
       - src/api/recap_executive_summary_prompt.txt
       - src/api/recap_saved_template_prompt.txt
@@ -333,6 +334,7 @@ on:
       - src/api/quick_access.rs
       - src/api/quick_views.rs
       - src/api/quiet_chats.rs
+      - src/api/read_marks.rs
       - src/api/reader_text.rs
       - src/api/recap_executive_summary_prompt.txt
       - src/api/recap_saved_template_prompt.txt

@@ -1909,6 +1909,9 @@ impl qobject::Backend {
                 // list needs a read, TASK-0849.)
                 let changes = push.list_changes();
                 let horizons = push.conversation_horizons();
+                for (id, horizon, bookmark) in push.conversation_reads() {
+                    api::read_marks::pushed(&id, horizon.as_deref(), bookmark.as_deref());
+                }
                 // (What it says of each chat's messages: the open chat's are
                 // applied in place, TASK-0849.)
                 let events = push.chat_events();

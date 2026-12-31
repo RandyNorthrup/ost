@@ -551,13 +551,17 @@ pub async fn mark_unread(
         None => client_message_id,
     };
     let value = format!("{};{at_ms};{cmid}", arrival_ms - 1);
-    client
+    super::read_marks::changed(conv);
+    let sent = client
         .chat_request(
             reqwest::Method::PUT,
             &url,
             &serde_json::json!({ "consumptionHorizonBookmark": value }),
         )
-        .await?;
+        .await;
+    // (Once more: a chat list read meanwhile may be from before it.)
+    super::read_marks::changed(conv);
+    sent?;
     // (The chat opens with its line here, not at a position known before.)
     if let Ok(position) = u64::try_from(arrival_ms - 1) {
         super::messages::bookmark_read_position(conv, position);
