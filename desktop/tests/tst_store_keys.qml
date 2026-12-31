@@ -336,7 +336,8 @@ Item {
             let page = box
             while (page.contentY === undefined) page = page.parent
             before.forceActiveFocus()
-            const half = box.mapToItem(page.contentItem, 0, box.height / 2).y
+            // (A whole pixel, as Qt's Flickable goes to one on a press.)
+            const half = Math.round(box.mapToItem(page.contentItem, 0, box.height / 2).y)
             page.contentY = half
             mouseClick(box, 40, box.height - 4)
             onStop("Search agents and apps")
