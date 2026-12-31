@@ -2946,13 +2946,20 @@ fn a_woken_meeting_chat_is_shown_unmuted_and_listed_again() {
 /// loading in Qt's default profile, without the person's sign-in, and load
 /// again after. The recap window and an event's highlights both load that
 /// page by its address (Qt WebEngine only once a page shows, TASK-0492),
-/// neither has a web view of its own (TASK-1207).
+/// neither has a web view of its own (TASK-1207). On SharePoint the address
+/// also waits for OST's own sign-in there (issue #402).
 #[test]
 fn a_player_page_gets_its_profile_before_its_address() {
     let page: String = include_str!("../qml/PinnedPlayerWeb.qml")
         .split_whitespace()
         .collect();
-    assert!(page.contains("Component.onCompleted:{profile=view.webProfile.shared();ready=true}"));
+    assert!(page.contains(
+        "Component.onCompleted:{profile=view.webProfile.shared()sso=view.webProfile.ssoObject()openPlayer()}"
+    ));
+    assert!(page.contains(
+        "functionopenPlayer(){if(!SignInSso.waitsForSharePoint(view.sso,view.player))view.ready=true}"
+    ));
+    assert_eq!(page.matches("ready=true").count(), 1, "only there");
     assert!(page.contains("url:ready?player:\"\""));
     assert!(!page.contains("url:player"));
     for (name, qml) in [
