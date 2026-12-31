@@ -198,6 +198,74 @@ Item {
             compare(scheduled(form).options, {}, "set already")
         }
 
+        // A pick made while More options is on its way is newer than what
+        // was asked: it is set before the dialog opens, never lost to the
+        // earlier answer (Codex on #1281).
+        function test_a_pick_made_on_the_way_is_set_too_data() {
+            return [{ tag: "another being set", first: "Everyone" }, { tag: "the options being read", first: "" }]
+        }
+        function test_a_pick_made_on_the_way_is_set_too(d) {
+            const form = newForm(), dialog = part("meetingOptionsDialog"), lobby = part("lobbyBypassDropdown")
+            if (d.first) lobby.chosen(d.first)
+            mouseClick(part("moreOptionsLink"))
+            done("makeMeeting", { meeting: made, draft: sent("makeMeeting")[0].draft })
+            actions.clear()
+            lobby.chosen("Only organizers and co-organizers")
+            if (d.first) done("setEventOptions", values("Everyone", "Off", { applied: ["AutoAdmittedUsers"], unconfirmed: [] }))
+            else done("eventOptions", values("EveryoneInCompany", "Off"))
+            compare(lobby.value, "Only organizers and co-organizers", "the newer pick stays")
+            compare(JSON.stringify(sent("setEventOptions")), JSON.stringify([{ joinUrl: madeLink, changes: { AutoAdmittedUsers: "OrganizerOnly" } }]))
+            verify(!dialog.visible, "not with the value before it")
+            done("setEventOptions", values("OrganizerOnly", "Off", { applied: ["AutoAdmittedUsers"], unconfirmed: [] }))
+            tryCompare(dialog, "visible", true)
+            compare(sent("setEventOptions").length, 1, "once")
+            compare(dialog.value("AutoAdmittedUsers"), "OrganizerOnly")
+            closeDialog()
+            compare(scheduled(form).options, {}, "set already")
+        }
+        // The same with a Save on the way: the Save, and the one after its
+        // refusal, send the newer pick.
+        function test_a_newer_pick_goes_with_the_save() {
+            const form = newForm(), lobby = part("lobbyBypassDropdown")
+            lobby.chosen("Everyone")
+            mouseClick(part("moreOptionsLink"))
+            done("makeMeeting", { meeting: made, draft: sent("makeMeeting")[0].draft })
+            lobby.chosen("Only organizers and co-organizers")
+            compare(scheduled(form).options, { AutoAdmittedUsers: "OrganizerOnly" })
+            done("setEventOptions", values("Everyone", "Off", { applied: ["AutoAdmittedUsers"], unconfirmed: [] }))
+            done("schedule", { createRefused: true }, "400")
+            compare(lobby.value, "Only organizers and co-organizers")
+            compare(scheduled(form).options, { AutoAdmittedUsers: "OrganizerOnly" })
+        }
+        // The dialog's Apply is newer than a pick the meeting refused, and
+        // a pick made after it is newer than its answer.
+        function test_the_last_choice_counts_over_an_apply() {
+            const form = newForm(), dialog = part("meetingOptionsDialog"), record = part("recordAutoDropdown")
+            record.chosen("Record only")
+            mouseClick(part("moreOptionsLink"))
+            done("makeMeeting", { meeting: made, draft: sent("makeMeeting")[0].draft })
+            done("setEventOptions", values("Everyone", "Off", { applied: ["AutoRecordAndTranscribeMode"], unconfirmed: ["AutoRecordAndTranscribeMode"] }))
+            tryCompare(dialog, "visible", true)
+            dialog.change("AutoRecordAndTranscribeMode", "AutoTranscriptionOnly")
+            dialog.tryApply()
+            const answer = values("Everyone", "AutoTranscriptionOnly", { applied: ["AutoRecordAndTranscribeMode"], unconfirmed: [] })
+            done("setEventOptions", answer)
+            closeDialog()
+            compare(record.value, "Transcribe only")
+            compare(scheduled(form).options, {}, "the refused pick is not sent again")
+            done("schedule", { createRefused: true }, "400")
+            mouseClick(part("moreOptionsLink"))
+            done("eventOptions", values("Everyone", "AutoTranscriptionOnly"))
+            tryCompare(dialog, "visible", true)
+            dialog.change("AutoRecordAndTranscribeMode", "Off")
+            dialog.tryApply()
+            closeDialog()
+            record.chosen("Record and transcribe")
+            done("setEventOptions", values("Everyone", "Off", { applied: ["AutoRecordAndTranscribeMode"], unconfirmed: [] }))
+            compare(record.value, "Record and transcribe")
+            compare(scheduled(form).options, { AutoRecordAndTranscribeMode: "AutoRecordingAndTranscription" })
+        }
+
         // Another place for the meeting: its create makes a Teams meeting of
         // its own, so what was applied goes with the Save, and the values of
         // the meeting made here aren't said any more.
@@ -221,6 +289,57 @@ Item {
             const s = scheduled(form)
             compare(s.form.schedulingEvent, null, "not the meeting made here")
             compare(s.options, { AllowMeetingChat: "Disabled" })
+        }
+
+        // There the organization's default is offered again, and picking it
+        // takes the option applied before away (Codex on #1281).
+        function test_the_default_takes_an_applied_option_away_data() {
+            return [{ tag: "lobby", drop: "lobbyBypassDropdown", name: "AutoAdmittedUsers", value: "OrganizerOnly", label: "Only organizers and co-organizers" },
+                    { tag: "recording", drop: "recordAutoDropdown", name: "AutoRecordAndTranscribeMode", value: "AutoRecordingOnly", label: "Record only" }]
+        }
+        function test_the_default_takes_an_applied_option_away(d) {
+            const form = opened("EveryoneInCompany", "Off")
+            const dialog = part("meetingOptionsDialog"), drop = part(d.drop), lobby = d.tag === "lobby"
+            dialog.change(d.name, d.value)
+            dialog.change("AllowMeetingChat", "Disabled")
+            dialog.tryApply()
+            const r = values(lobby ? d.value : "EveryoneInCompany", lobby ? "Off" : d.value, { applied: [d.name, "AllowMeetingChat"], unconfirmed: [] })
+            r.options[2].currentValue = "Disabled"
+            done("setEventOptions", r)
+            closeDialog()
+            form.targetCalendar = "CAL2"
+            compare(drop.value, d.label, "what was applied goes along")
+            drop.chosen("Organization default")
+            compare(drop.value, "Organization default")
+            compare(scheduled(form).options, { AllowMeetingChat: "Disabled" }, "the other one stays")
+            done("schedule", { createRefused: true }, "400")
+            form.targetCalendar = ""
+            compare(drop.value, d.label, "the meeting made here has it")
+            compare(scheduled(form).options, {})
+        }
+
+        // A Save with no clear answer may have made an event. More options
+        // after it makes a meeting of its own, and the next Save is a new
+        // create that books it, so what was set on it is that event's
+        // (Codex on #1281; TASK-1213).
+        function test_after_a_save_with_no_clear_answer_the_next_books_it() {
+            const form = newForm(), dialog = part("meetingOptionsDialog")
+            const first = scheduled(form)
+            compare(first.form.schedulingEvent, null)
+            done("schedule", { renewTransactionId: true }, "This meeting may already have been scheduled.")
+            mouseClick(part("moreOptionsLink"))
+            done("makeMeeting", { meeting: made, draft: sent("makeMeeting")[0].draft })
+            done("eventOptions", values("EveryoneInCompany", "Off"))
+            tryCompare(dialog, "visible", true)
+            dialog.change("AutoAdmittedUsers", "OrganizerOnly")
+            dialog.tryApply()
+            done("setEventOptions", values("OrganizerOnly", "Off", { applied: ["AutoAdmittedUsers"], unconfirmed: [] }))
+            closeDialog()
+            const next = scheduled(form)
+            verify(first.form.transactionId.length > 0)
+            verify(next.form.transactionId.length > 0 && next.form.transactionId !== first.form.transactionId, "never the first one's event found again")
+            compare(next.form.schedulingEvent, made)
+            compare(next.options, {}, "set on that meeting already")
         }
 
         function test_an_event_without_teams_books_none() {

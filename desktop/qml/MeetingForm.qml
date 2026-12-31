@@ -281,7 +281,13 @@ Item {
     function pickOption(name, value) {
         const p = Object.assign({}, optionPicks)
         if (value) p[name] = value
-        else delete p[name]
+        else {
+            // (What was set on madeMeeting goes with another place's Save no
+            // more, either.)
+            const c = Object.assign({}, madeChoices)
+            delete c[name]; madeChoices = c
+            delete p[name]
+        }
         optionPicks = p
     }
     /// A work account's new Teams meeting, made when its More options first
@@ -329,23 +335,34 @@ Item {
         personalDraft++
     }
     function moreOptionsFailed() { backend.statusText = qsTr("We ran into a problem. Try again later.", "calendar:k5sog7tgz") }
+    /// The picks askMadeOptions sent last: one made since is newer.
+    property var picksAsked: ({})
     /// The pane's picks are set first, so the dialog shows the meeting's
     /// values and nothing else.
     function askMadeOptions() {
+        picksAsked = optionPicks
         if (Object.keys(optionPicks).length) calendarCall("setEventOptions", { joinUrl: madeLink, changes: optionPicks })
         else calendarCall("eventOptions", { joinUrl: madeLink })
     }
     /// The made meeting's options read or set: `applied` the names sent,
-    /// `refused` those of them the meeting didn't take (a pick stays one).
+    /// `refused` those of them the meeting didn't take. A pick goes when the
+    /// meeting has it: one refused, or made since, stays.
     function madeOptionsRead(byName, applied, refused) {
         const values = {}, choices = Object.assign({}, madeChoices), picks = Object.assign({}, optionPicks)
         for (const n in byName) values[n] = byName[n].currentValue
         for (const n of applied) {
             if (refused.indexOf(n) >= 0) continue
             choices[n] = values[n]
-            delete picks[n]
+            if (picks[n] === values[n]) delete picks[n]
         }
         madeValues = values; madeChoices = choices; optionPicks = picks
+    }
+    /// The dialog's Apply: its values take the place of the pane's picks.
+    function applyOptions(changes) {
+        const picks = Object.assign({}, optionPicks)
+        for (const n in changes) delete picks[n]
+        optionPicks = picks
+        calendarCall("setEventOptions", { joinUrl: optionsLink, changes: changes })
     }
     property bool dirty: false
     /// Calendar ▸ New ▸ Virtual appointment (Teams' template, measured
@@ -878,7 +895,7 @@ Item {
         editingId = ""; required = []; optional = []; showOptional = false; targetCalendar = ""; peopleKnown = true
         allDay = false; recurrence = null; location = ""; online = true; onlineExplicit = false
         channel = null; personalInvites = false; facilitator = false; personalMeeting = null; personalDraft++; personalOptionsPending = false
-        madeMeeting = null; madeValues = ({}); madeChoices = ({}); makingMeeting = false
+        madeMeeting = null; madeValues = ({}); madeChoices = ({}); picksAsked = ({}); makingMeeting = false
         // (New ▸ Channel meeting's own window mustn't carry into the next
         // form, a Virtual appointment's, Codex.)
         channelForm = false
@@ -6739,6 +6756,8 @@ Item {
             const byName = {}
             for (const o of r.options || []) byName[o.name] = o
             if (madeLink) madeOptionsRead(byName, r.applied || [], r.unconfirmed || [])
+            // (A pick made on the way is set first too, before the dialog.)
+            if (optionsWanted && madeLink && Object.keys(optionPicks).some(n => optionPicks[n] !== picksAsked[n])) return askMadeOptions()
             // (Applied: the names applied and confirmed are set now,
             // whatever the picks' answer said of them; one the answer
             // didn't confirm stays said. Each answer names what its own
@@ -6975,7 +6994,7 @@ Item {
         objectName: "meetingOptionsDialog"
         onApply: changes => {
             if (root.personalMeeting && !root.existing) root.calendarCall("setPersonalMeetingOptions", { meeting: root.personalMeeting, changes: changes, draft: root.personalDraft })
-            else root.calendarCall("setEventOptions", { joinUrl: root.optionsLink, changes: changes })
+            else root.applyOptions(changes)
         }
         onUpgrade: root.upgradeRequested()
     }
