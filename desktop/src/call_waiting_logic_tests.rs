@@ -171,6 +171,115 @@ fn a_decline_takes_the_call_it_was_for() {
     assert!(take_declined(&mut slot, Some(&a)).is_none(), "once");
 }
 
+/// A transferred call that replaces none of the calls here (the one it was
+/// for is over) rings beside the call that's up, as any second call does:
+/// one answered, placed or still ringing. That one isn't touched, neither
+/// as the transferred call rings nor once it's declined.
+#[test]
+fn a_transferred_call_rings_beside_the_call_that_is_up() {
+    use call_replacement::{Replacement, replacement};
+    let _serial = CANCEL_PLACING_TESTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let event = json!({
+        "callAgentPath": "call/replacement/",
+        "body": {
+            "callInvitation": { "callModalities": ["Audio"], "links": { "acceptance": "https://x" } },
+            "participants": { "from": { "id": "8:orgid:carol", "displayName": "Carol" } },
+            "debugContent": { "callId": "c" },
+        },
+    })
+    .to_string();
+    let transferred = || {
+        teams_cli::calling::incoming::replacement_invitation(&event).expect("a transferred call")
+    };
+    let answered = ActiveCall::invited_for_tests(json!({ "links": {} }), None);
+    let answered = CallSlot {
+        active: Some(answered.tagged_for_tests(Some("a1b2c3d4e5f6"))),
+        ..Default::default()
+    };
+    let placed = CallSlot {
+        outgoing: Some(teams_cli::calling::outgoing::test_call::call()),
+        ..Default::default()
+    };
+    let ringing = CallSlot {
+        ringing: Some(invite("a")),
+        ..Default::default()
+    };
+    // The calls the slot has, by tag: answered, placed, ringing, on hold.
+    let up = |slot: &CallSlot| {
+        (
+            slot.active
+                .as_ref()
+                .and_then(|c| c.call_tag().map(str::to_string)),
+            slot.outgoing.as_ref().map(|c| c.call_tag().to_string()),
+            slot.ringing.as_ref().and_then(|c| c.callback_tag()),
+            held_count(slot),
+        )
+    };
+    for mut slot in [answered, placed, ringing] {
+        let first = up(&slot);
+        let own = first.0.clone().or(first.1.clone()).or(first.2.clone());
+        assert!(own.is_some());
+        // (The consulted call it was for, left before.)
+        let does = replacement(&mut slot, &transferred(), Some("0f0f0f0f0f0f"), false);
+        assert!(matches!(does, Replacement::Rings), "{own:?}'s place taken");
+        // As `ring_incoming` does with it.
+        let (call, mut seen) = (transferred(), delivered::Delivered::default());
+        let key = delivered::call_key("8:orgid:me", call.call_id().as_deref(), &event);
+        let now = std::time::Instant::now();
+        let action = incoming_action(&mut slot, &call, key.as_deref(), &mut seen, now);
+        assert_eq!(action, Incoming::Waits, "not beside {own:?}");
+        slot.rings_now(&call);
+        slot.waiting = Some(call);
+        assert_eq!(up(&slot), first, "it rings, the first call changed");
+        // Declined on its toast.
+        let (call, rings) = take_clicked(&mut slot, "c").expect("the transferred call");
+        assert_eq!((call.call_id().as_deref(), rings), (Some("c"), false));
+        assert!(slot.waiting.is_none());
+        assert_eq!(up(&slot), first, "declined, the first call changed");
+        assert!(slot.is_left_call_event(call.callback_tag().as_deref()));
+        assert!(
+            !slot.is_left_call_event(own.as_deref()),
+            "the first call's events are lost"
+        );
+    }
+}
+
+/// Every call that rings goes through `ring_incoming`, a transferred one
+/// too, and that rings it over the call that's up, or in the window as the
+/// others do.
+#[test]
+fn a_transferred_call_rings_as_every_other_call() {
+    let backend = include_str!("backend.rs");
+    let rings = "ring_incoming(qt, call, announced).await;";
+    in_order(
+        body(backend, "\nasync fn on_call_event(", "\n}\n"),
+        &[
+            "Replacement::Rings => {",
+            rings,
+            "IncomingCall::parse(json)",
+            rings,
+        ],
+    );
+    in_order(
+        body(backend, "\nasync fn ring_incoming(", "\n}\n"),
+        &[
+            "call_slot().lock().await;",
+            "incoming_action(",
+            "Incoming::Waits => {",
+            "call_waiting::ring(qt, &mut slot, call);",
+            "return;",
+            "slot.rings_now(&call);",
+            "slot.ringing = Some(call);",
+            "drop(slot);",
+            "shown.show(qt);",
+            "call_waiting::attach_early(",
+            "call_waiting::ring_out(",
+        ],
+    );
+}
+
 /// `a` accepted and left while its answer was out, `b` still ringing beside
 /// it.
 fn a_left() -> CallSlot {
