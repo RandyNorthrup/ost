@@ -107,6 +107,7 @@ pub(crate) fn forget_account_caches() {
     // (In tests, this test's own: before the check below.)
     crate::api::activity::feed_read::forget();
     crate::api::user_props::forget();
+    crate::api::messages::forget_read_positions();
     // Tests sign in and out on many threads at once, and these caches
     // aren't per thread: only a test that asks for it clears them.
     #[cfg(any(test, feature = "test-support"))]

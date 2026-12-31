@@ -7850,8 +7850,24 @@ pub async fn conversation_state(
 /// own horizon until it opens a chat, so another device reading the chat
 /// meanwhile doesn't take its "Last read" line away (Teams desktop 26334,
 /// 278429 `y` / 982756 `_`; TASK-0770).
-static KNOWN_READ: std::sync::Mutex<Option<std::collections::HashMap<String, u64>>> =
+/// (Each with whose it is: a test's server's, user_props' `scope`.)
+static KNOWN_READ: std::sync::Mutex<Option<std::collections::HashMap<String, (u64, String)>>> =
     std::sync::Mutex::new(None);
+
+/// The signed-in account's read positions go (a sign-out, a new sign-in
+/// stored): the next one's "Last read" lines are where its own chat list
+/// and reads say.
+pub(crate) fn forget_read_positions() {
+    if let Some(known) = KNOWN_READ
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_mut()
+    {
+        // (In tests, this test's server's alone.)
+        let mine = super::user_props::scope();
+        known.retain(|_, (_, whose)| *whose != mine);
+    }
+}
 
 /// Note a read position for `chat_id` (kept only if it's later than the
 /// one known).
@@ -7860,8 +7876,8 @@ pub fn remember_read_position(chat_id: &str, position: u64) {
     let entry = known
         .get_or_insert_with(Default::default)
         .entry(chat_id.to_string())
-        .or_insert(position);
-    *entry = (*entry).max(position);
+        .or_insert_with(|| (position, super::user_props::scope()));
+    entry.0 = entry.0.max(position);
 }
 
 /// Note your own Mark as unread (its bookmark): the read position known
@@ -7872,7 +7888,7 @@ pub fn bookmark_read_position(chat_id: &str, position: u64) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get_or_insert_with(Default::default)
-        .insert(chat_id.to_string(), position);
+        .insert(chat_id.to_string(), (position, super::user_props::scope()));
 }
 
 /// The read position this run knew for `chat_id`, if any.
@@ -7881,7 +7897,7 @@ pub fn known_read_position(chat_id: &str) -> Option<u64> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
-        .and_then(|m| m.get(chat_id).copied())
+        .and_then(|m| m.get(chat_id).map(|(position, _)| *position))
 }
 
 /// The read position a chat opens with (its "Last read" line goes after

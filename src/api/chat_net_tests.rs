@@ -3111,3 +3111,60 @@ async fn the_chat_list_and_the_writes_say_what_is_read() {
         .unwrap_err();
     assert!(asked("19:rm-marked@thread.v2").is_some());
 }
+
+/// Two accounts of one run with a chat in common: the second one's "Last
+/// read" line is where its own chat list says, not where the first one had
+/// read to. A chat it hasn't listed has none yet.
+#[tokio::test]
+async fn the_last_read_line_starts_fresh_after_a_sign_out() {
+    use crate::api::messages::{known_read_position, opening_read_position};
+    use crate::auth::oauth::{forget_account_caches, sign_out_on_this_thread};
+    const SVC: &str = "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations";
+    const SHARED: &str = "19:lr-shared@thread.v2";
+    const FIRSTS: &str = "19:lr-first@thread.v2";
+    let _turn = chat_list_turn().await;
+    let server = MockServer::start();
+    let list = |rows: &[(&str, &str)]| {
+        let rows: Vec<_> = rows
+            .iter()
+            .map(|(id, horizon)| {
+                json!({ "id": id, "threadProperties": { "topic": "Plan" },
+                    "properties": { "consumptionhorizon": horizon },
+                    "lastMessage": { "id": "300", "messagetype": "Text", "content": "x",
+                        "from": "https://x/v1/users/ME/contacts/8:orgid:someone" } })
+            })
+            .collect();
+        Reply::json(200, json!({ "conversations": rows }))
+    };
+    server.sequence(
+        "GET",
+        &format!("{SVC}?view=mychats"),
+        vec![
+            list(&[(SHARED, "300;5000;c300"), (FIRSTS, "300;5000;c300")]),
+            list(&[(SHARED, "100;5000;c100")]),
+        ],
+    );
+    let first = server.sign_in();
+    list_chats_data(&first, 30).await.unwrap();
+    assert_eq!(known_read_position(SHARED), Some(300));
+    assert_eq!(known_read_position(FIRSTS), Some(300));
+
+    sign_out_on_this_thread();
+    forget_account_caches();
+    assert_eq!(known_read_position(SHARED), None);
+
+    let mut config = crate::test_support::signed_in_config();
+    config.set_identity(crate::identity::AccountIdentity::work(
+        "00000000-0000-0000-0000-0000000000b2",
+        config.tenant_id.clone(),
+        Some("Second User".into()),
+        Some("second.user@example.test".into()),
+    ));
+    let second = server.sign_in_with(config);
+    list_chats_data(&second, 30).await.unwrap();
+    assert_eq!(known_read_position(SHARED), Some(100));
+    assert_eq!(known_read_position(FIRSTS), None);
+    // (Read on to 200 elsewhere since: the line stays after 100.)
+    let opens_at = opening_read_position(Some(200), known_read_position(SHARED));
+    assert_eq!(opens_at, Some(100));
+}
