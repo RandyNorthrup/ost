@@ -43,11 +43,18 @@ QtObject {
                 log("avatars offered", !!avatarHost.app.url)
                 if (!avatarHost.app.url) { end("avatars aren't offered"); return }
                 if (!standIn || settingsBackend.setting("cameraDevice") !== standIn) { end("the camera in use isn't the stand-in"); return }
+                // (Meet now's answer reaches the pre-join through the calendar,
+                // which is made only when it's first needed.)
+                needCalendar()
                 calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: "OST avatar test" }))
                 break
             case 1:
                 if (!needPreJoin().visible && ++waited < 15) return
                 waited = 0
+                if (!needPreJoin().visible) { end("no pre-join"); return }
+                // (It opens with your camera as the last meeting left it; the
+                // avatar is your video only with the camera off.)
+                needPreJoin().cameraOn = false
                 needPreJoin().effectsOpen = true; needPreJoin().pickerTab = "avatars"
                 break
             case 2:
