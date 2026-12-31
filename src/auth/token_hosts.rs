@@ -666,12 +666,21 @@ mod tests {
     /// (TASK-1250).
     #[test]
     fn a_request_no_test_server_answers_fails_its_test() {
-        async fn ask_teams() {
+        // (Whether this build's backtraces name it at all: with line tables
+        // alone as debug info, a function with others inlined into it stands
+        // there without its path, and an async one without its name;
+        // TASK-1432.)
+        async fn ask_teams(named: std::sync::mpsc::Sender<bool>) {
+            let trace = std::backtrace::Backtrace::force_capture().to_string();
+            let mut functions = trace.lines().filter_map(|l| l.split_once(": "));
+            let here = |f: &str| f.starts_with("teams_cli::") && f.contains("::ask_teams");
+            named.send(functions.any(|(_, f)| here(f))).unwrap();
             let _ = http_client()
                 .get("https://chat.teams.invalid/v1/users/ME")
                 .send()
                 .await;
         }
+        let (tell, named) = std::sync::mpsc::channel();
         let failed = std::thread::Builder::new()
             .name("guard-probe".into())
             .spawn(|| {
@@ -679,7 +688,7 @@ mod tests {
                     .enable_all()
                     .build()
                     .unwrap()
-                    .block_on(ask_teams())
+                    .block_on(ask_teams(tell))
             })
             .unwrap()
             .join()
@@ -687,7 +696,11 @@ mod tests {
         let msg = failed.downcast_ref::<String>().cloned().unwrap_or_default();
         assert!(msg.contains("test `guard-probe`"), "{msg}");
         assert!(msg.contains("asked chat.teams.invalid"), "{msg}");
-        assert!(msg.contains("ask_teams"), "the function that asked: {msg}");
+        if named.recv().unwrap() {
+            assert!(msg.contains("ask_teams"), "the function that asked: {msg}");
+        } else {
+            eprintln!("this build's backtraces don't name `ask_teams`, so {msg}");
+        }
         assert!(
             msg.contains("token_hosts.rs"),
             "where the client was taken: {msg}"
