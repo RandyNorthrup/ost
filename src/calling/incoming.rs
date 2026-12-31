@@ -3190,6 +3190,9 @@ async fn answer_notification(
                             // ICE runs while we accept, as the peer only
                             // starts its checks once the call is accepted.
                             // Aborted if the accept below fails first.
+                            // Its mute counts from the first frame: the
+                            // checks can be through before we're accepted.
+                            let mute = sdes_start_mute(microphone_on);
                             audio_task = Some(AbortOnDrop::spawn(async move {
                                 MediaSession::start_with_ice_on(
                                     audio_socket,
@@ -3198,6 +3201,7 @@ async fn answer_notification(
                                     &remote_creds,
                                     &local,
                                     &remote,
+                                    mute,
                                 )
                                 .await
                             }));
@@ -3236,10 +3240,7 @@ async fn answer_notification(
 
     let audio = match audio_task {
         Some(task) => match task.await {
-            Ok(Ok(session)) => {
-                session.set_muted(!microphone_on);
-                Some(session)
-            }
+            Ok(Ok(session)) => Some(session),
             Ok(Err(e)) => {
                 audio_failed = Some(e);
                 None
@@ -3252,12 +3253,16 @@ async fn answer_notification(
         None => None,
     };
 
+    // Your mute as the media has it now (one shut while we answered stays).
+    let muted = audio
+        .as_ref()
+        .map_or(!microphone_on, MediaSession::is_muted);
     let call = ActiveCall {
         notification,
         call_leg: leg.url,
         keep_alive,
         audio,
-        sdes_mic: SdesMic::muted_at_start(!microphone_on),
+        sdes_mic: SdesMic::muted_at_start(muted),
         webrtc: None,
         video,
         started: Instant::now(),
@@ -3303,6 +3308,18 @@ fn sdes_answer(
         &[],
         &[],
     ))
+}
+
+/// The mute an SDES answer's media has from its first frame: the one
+/// handed in by whoever answers (`with_call_mute`), so what shuts it while
+/// the answer connects counts, else one of its own; shut when answered
+/// without the mic.
+fn sdes_start_mute(microphone_on: bool) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+    let mute = webrtc_audio::call_mute().unwrap_or_default();
+    if !microphone_on {
+        mute.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    mute
 }
 
 /// What a WebRTC answer sets its media's mute to once the media is up
