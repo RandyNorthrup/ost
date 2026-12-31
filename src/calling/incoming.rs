@@ -157,11 +157,22 @@ impl IncomingCall {
             .unwrap_or_else(|| crate::i18n::tr_id("Unknown caller", "calling:k7mbq3lf2"))
     }
 
-    /// The callback tag its attach (the video probe) would have given it
-    /// (TASK-0661): an invitation joined instead of answered leaves it, so
-    /// its late events aren't the joined call's.
+    /// The callback tag its attach (the video probe) and its answer give
+    /// it ([`invitation_tag`]), also when it names no call id. An
+    /// invitation joined instead of answered leaves it, so its late events
+    /// aren't the joined call's (TASK-0661).
     pub fn callback_tag(&self) -> Option<String> {
-        self.call_id().as_deref().and_then(call_tag_of)
+        match (&self.notification, &self.forked) {
+            (Some(n), _) => {
+                let links = n.call_invitation.as_ref().and_then(|i| i.links.as_ref());
+                invitation_tag(
+                    self.call_id().as_deref(),
+                    links.and_then(|l| l.acceptance.as_deref()),
+                )
+            }
+            (None, Some(v)) => forked_tag(v),
+            _ => None,
+        }
     }
 
     /// The caller's MRI (for example `8:orgid:<oid>`).
@@ -354,7 +365,7 @@ struct LocalParticipant {
     /// Our Trouter callback base, with this call's tag in it when it has
     /// one (`…/x<tag>/`): its events then carry it as `callTag`.
     trouter_surl: String,
-    /// This call's callback tag ([`call_tag_of`]), as a placed
+    /// This call's callback tag ([`invitation_tag`]), as a placed
     /// call's ([`super::outgoing::new_call_tag`]).
     call_tag: Option<String>,
 }
@@ -2936,7 +2947,7 @@ pub async fn answer_unless_left(
     };
     let me = Some(match call.forked.as_ref() {
         Some(v) => local_participant(Some(v), endpoint)?,
-        None => local_participant_for(None, call.call_id().as_deref(), endpoint)?,
+        None => local_participant_for(None, call.callback_tag(), endpoint)?,
     });
     let ringing = call.clone();
     let notification = match (call.notification, call.attached, &call.forked, &me) {
@@ -3610,23 +3621,21 @@ fn local_participant(
     endpoint: (String, String),
 ) -> Result<LocalParticipant> {
     let participant_id = forked.and_then(|v| str_at(v, "/callNotification/to/participantId"));
-    let call_id = forked.and_then(|v| str_at(v, "/debugContent/callId"));
-    local_participant_for(participant_id, call_id.as_deref(), endpoint)
+    local_participant_for(participant_id, forked.and_then(forked_tag), endpoint)
 }
 
 /// Our identity for a call by its assigned participant id (a new one when
-/// the invitation names none), its call id (its callback tag) and our
-/// Trouter `endpoint`.
+/// the invitation names none), its callback tag ([`invitation_tag`]) and
+/// our Trouter `endpoint`.
 fn local_participant_for(
     participant_id: Option<String>,
-    call_id: Option<&str>,
+    call_tag: Option<String>,
     endpoint: (String, String),
 ) -> Result<LocalParticipant> {
     let config = crate::config::Config::load()?;
     let mri = config.self_mri().context("Signed-in user has no MRI")?;
     let (trouter_surl, endpoint_id) = endpoint;
     let participant_id = participant_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let call_tag = call_id.and_then(call_tag_of);
     let trouter_surl = match &call_tag {
         Some(tag) => tagged_surl(&trouter_surl, tag),
         None => trouter_surl,
@@ -3644,10 +3653,28 @@ fn local_participant_for(
 /// An answered call's callback tag (TASK-0661): Teams' calling stack gives
 /// each call its own callbacks, so two calls with the same person (their
 /// Teams on two devices) are never mixed up; OST's placed calls have tags
-/// for that, and so does an answered one. Made from its call id, so the
-/// callbacks given as it's attached (the video probe) and as it's
-/// answered carry the same one; a forked call's and a non-forked one's
-/// alike.
+/// for that, and so does an answered one. Made from the invitation's call
+/// id, so the callbacks given as it's attached (the video probe) and as
+/// it's answered carry the same one; a forked call's and a non-forked
+/// one's alike. An invitation that names no call id has it made from
+/// `link`, the one it is attached or accepted by, which it can't be
+/// answered without: with no tag, what comes for the call while it's being
+/// answered could be nobody's (a recording that asks: Codex on #1139).
+fn invitation_tag(call_id: Option<&str>, link: Option<&str>) -> Option<String> {
+    call_id
+        .and_then(call_tag_of)
+        .or_else(|| link.and_then(call_tag_of))
+}
+
+/// [`invitation_tag`] of a forked call's push.
+fn forked_tag(v: &serde_json::Value) -> Option<String> {
+    invitation_tag(
+        str_at(v, "/debugContent/callId").as_deref(),
+        str_at(v, "/callNotification/links/attach").as_deref(),
+    )
+}
+
+/// The tag made from `id` (a call id or link); none from an empty one.
 fn call_tag_of(id: &str) -> Option<String> {
     let id = Some(id).filter(|i| !i.is_empty())?;
     // FNV-1a, 48 bits: 12 hex digits, as a placed call's tag.
@@ -4148,8 +4175,9 @@ mod tests {
     }
 
     /// An answered call's tag comes from its call id: the same for its
-    /// attach and its answer, another for another call, none without one
-    /// (TASK-0661); its callbacks go under it, as a placed call's.
+    /// attach and its answer, another for another call; from its link
+    /// without one (TASK-0661); its callbacks go under it, as a placed
+    /// call's.
     #[test]
     fn an_answered_calls_tag_is_its_call_ids() {
         let a = super::call_tag_of("0b7c2d6e-aaaa-4bbb-8ccc-0123456789ab").unwrap();
@@ -4164,6 +4192,20 @@ mod tests {
             super::call_tag_of("0b7c2d6e-aaaa-4bbb-8ccc-0123456789ac")
         );
         assert_eq!(super::call_tag_of(""), None);
+        // No call id, or an empty one: the invitation's link has it.
+        let link = "https://cc.example/attach/1";
+        for none in [None, Some("")] {
+            let tag = super::invitation_tag(none, Some(link));
+            assert_eq!(tag.as_ref().map(String::len), Some(12), "{none:?}");
+            assert_ne!(
+                tag,
+                super::invitation_tag(none, Some("https://cc.example/attach/2"))
+            );
+        }
+        assert_eq!(
+            super::invitation_tag(Some("0b7c2d6e-aaaa-4bbb-8ccc-0123456789ab"), Some(link)),
+            Some(a.clone())
+        );
         let surl = super::tagged_surl("https://trouter.example/v4/f/abc/", &a);
         assert_eq!(surl, format!("https://trouter.example/v4/f/abc/x{a}/"));
         assert!(

@@ -5248,7 +5248,9 @@ fn consent_event(
     let empty = slot.outgoing.is_none() && slot.active.is_none();
     // Another call's (one answered or joined while this one is still in
     // the slot, such as a transfer's replacement): kept for it, never
-    // taken by the call here.
+    // taken by the call here. One without a tag is no call's being set up:
+    // its callbacks carry its tag whether its invitation names a call id or
+    // not (IncomingCall::callback_tag).
     if empty || tag.as_deref().is_some_and(|t| !tag_owns(slot, t)) {
         if let Some(tag) = tag {
             tracing::info!("recording consent: kept for the call being set up");
@@ -5260,10 +5262,10 @@ fn consent_event(
 }
 
 /// Whether an event's callback tag `tag` is the call's in the slot (the
-/// placed call's, else the answered call's). An answered call without one
-/// (its invitation named no call id) gave the service callbacks without
-/// one, so an event with a tag is never its own: it's another call's, one
-/// being answered over it.
+/// placed call's, else the answered call's). An event with a tag is never
+/// that of an answered call without one: it's another call's, one being
+/// answered over it. (Every invitation gives a tag, so no answered call
+/// should be without.)
 fn tag_owns(slot: &CallSlot, tag: &str) -> bool {
     let own = match (slot.outgoing.as_ref(), slot.active.as_ref()) {
         (Some(c), _) => Some(c.call_tag()),

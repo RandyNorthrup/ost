@@ -816,9 +816,8 @@ pub(super) fn held_consent(held: &mut Held, v: &serde_json::Value) -> bool {
 /// what's returned. That a recording asks no more, or that we agreed, isn't
 /// taken from it. (One with a held call's id is that call's: `held_event`.)
 ///
-/// (A placed call's or meeting's own events always carry its tag. An
-/// answered call's do when its invitation gave it one, but for the roster
-/// of its attach, which OST puts in itself.)
+/// (Every call's own events carry its tag, but for the roster of an
+/// answered call's attach, which OST puts in itself.)
 ///
 /// [`asks_now`]: teams_cli::calling::recording_consent::asks_now
 pub(super) fn untagged_consent(
@@ -2569,8 +2568,9 @@ mod tests {
     // TASK-1200: a consent change tagged for another call (one answered
     // while this one is still in the slot, such as a transfer's
     // replacement) is kept for that call: the call here isn't gated by it,
-    // and the other takes it once stored. So it is when the call here has no
-    // tag: its own updates have none either. One without a tag is taken here.
+    // and the other takes it once stored. So it is when the call here was
+    // answered from an invitation without a call id: it has a tag of its own
+    // too. One without a tag is taken here.
     #[test]
     fn another_calls_consent_change_is_kept_for_it_not_taken_here() {
         // A in the slot (tag a1b2c3d4e5f6); B being answered (bbbbbbbbbbbb).
@@ -2611,17 +2611,18 @@ mod tests {
             ..Default::default()
         };
         assert!(super::super::consent_event(&mut slot, None, &json, &asks).is_some());
-        // No tag on the call here: B's is still B's. Taken here, B's mic and
-        // camera went on unasked, and this call was shut for a recording
-        // that isn't its own.
+        // The call here had no call id in its invitation: B's is still B's.
+        // Taken here, B's mic and camera went on unasked, and this call was
+        // shut for a recording that isn't its own.
+        let own = tag_without_an_id(1);
         let mut slot = CallSlot {
-            active: Some(invited(false).tagged_for_tests(None)),
+            active: Some(invited(false).tagged_for_tests(own.as_deref())),
             ..Default::default()
         };
         assert!(
             super::super::consent_event(&mut slot, Some("bbbbbbbbbbbb".into()), &json, &asks)
                 .is_none(),
-            "a call without a tag took another call's consent"
+            "a call without an id took another call's consent"
         );
         let a = slot.active.as_ref().unwrap();
         assert!(!a.recording_consent_required() && !a.mic_muted_for_tests());
@@ -2631,9 +2632,51 @@ mod tests {
             b.recording_consent_required(),
             "B never heard of its consent"
         );
-        // Its own have no tag: it's asked by them.
-        assert!(super::super::consent_event(&mut slot, None, &json, &asks).is_some());
+        // Its own have its tag: it's asked by them.
+        assert!(super::super::consent_event(&mut slot, own, &json, &asks).is_some());
         assert!(consent_blocks(&slot));
+        // (Were a call without a tag, no event with one would be its own.)
+        slot.active = Some(invited(false).tagged_for_tests(None));
+        assert!(!super::super::tag_owns(&slot, "bbbbbbbbbbbb"));
+    }
+
+    /// The callback tag of an invitation that names no call id, the `n`th of
+    /// them (by its link).
+    fn tag_without_an_id(n: u8) -> Option<String> {
+        let push = serde_json::json!({ "callNotification": { "links": {
+            "attach": format!("https://cc.example/attach/{n}") } } });
+        let call = IncomingCall::parse(&push.to_string()).expect("an invitation");
+        assert_eq!(call.call_id(), None);
+        call.callback_tag()
+    }
+
+    // TASK-1200: an invitation that names no call id has a tag too, from its
+    // link, so a recording that asks while it's being answered is kept for
+    // it and for no other such call (it was nobody's, and the call was
+    // stored unasked).
+    #[test]
+    fn what_asks_while_a_call_without_an_id_is_answered_is_kept_for_it() {
+        let (a, b) = (tag_without_an_id(1), tag_without_an_id(2));
+        assert!(a.is_some() && b.is_some(), "a call without a tag");
+        // With no call here, and with another one still in the slot.
+        for shown in [None, Some(invited(false))] {
+            let mut slot = CallSlot {
+                active: shown,
+                ..Default::default()
+            };
+            let asks = recording_asks();
+            super::super::consent_event(&mut slot, a.clone(), &asks.to_string(), &asks);
+            assert!(!consent_blocks(&slot), "the call here was asked for it");
+            let mut other = invited(false).tagged_for_tests(b.as_deref());
+            super::super::adopt_early_consent(&mut slot, &mut other);
+            assert!(!other.recording_consent_required(), "taken by another call");
+            let mut call = invited(false).tagged_for_tests(a.as_deref());
+            super::super::adopt_early_consent(&mut slot, &mut call);
+            assert!(
+                call.recording_consent_required(),
+                "the recording asks nobody"
+            );
+        }
     }
 
     // TASK-1200: a camera or share the window hears of only after the
