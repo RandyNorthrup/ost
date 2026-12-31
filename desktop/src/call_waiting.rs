@@ -1798,6 +1798,30 @@ fn shown_ui(r: &calling::CallRust) -> Ui {
     }
 }
 
+/// Whether the call shown has its audio on, and whether our camera, the dial
+/// pad and sharing work in it: as the call has it, the window's only with no
+/// call in the slot (TASK-1138).
+fn what_the_call_has(
+    slot: &CallSlot,
+    window: (bool, bool, bool, bool),
+) -> (bool, bool, bool, bool) {
+    match (slot.active.as_ref(), slot.outgoing.as_ref()) {
+        (Some(c), _) => (
+            c.audio_on(),
+            c.can_send_video(),
+            c.can_dtmf(),
+            c.can_share(),
+        ),
+        (None, Some(c)) => (
+            c.audio_on(),
+            c.can_send_video(),
+            c.can_dtmf(),
+            c.can_share(),
+        ),
+        _ => window,
+    }
+}
+
 /// Put the call shown on hold here (call waiting, or Resume of another
 /// held call): nothing of it is sent or played, our camera and screen
 /// stop, a meeting lets go of its videos, give/take control ends, its
@@ -1900,6 +1924,13 @@ fn hold_shown(
     if first && let Some(muted) = mic_muted {
         ui.muted = muted;
     }
+    // Its audio, camera, dial pad and sharing from the call too: one held just
+    // as it came on (Resume of another one then) never had its window say so,
+    // and would come back with its audio off.
+    (ui.has_audio, ui.can_video, ui.can_dtmf, ui.can_share) = what_the_call_has(
+        slot,
+        (ui.has_audio, ui.can_video, ui.can_dtmf, ui.can_share),
+    );
     if first {
         let saved = std::mem::take(&mut *interp().lock().unwrap_or_else(|e| e.into_inner()));
         ui.interp = Some((saved, teams_cli::calling::ai_interpreter::listening_state()));
@@ -2454,6 +2485,57 @@ mod tests {
             (false, false)
         );
         assert_eq!(back_as_the_call_is(None, (true, false)), (true, false));
+    }
+
+    // TASK-1138: a call held between its answer and its window's "connected"
+    // (Resume of another held call then) keeps its own audio, camera, dial
+    // pad and sharing for the way back, not what the window said while it
+    // connected: that would switch its audio off (`shown_again`).
+    #[test]
+    fn a_call_held_as_it_comes_on_keeps_what_it_has() {
+        // (No media in a test's call: it has none of the four.)
+        for (active, outgoing) in [
+            (
+                Some(ActiveCall::answered_for_tests(serde_json::json!({}))),
+                None,
+            ),
+            (None, Some(teams_cli::calling::outgoing::test_call::call())),
+        ] {
+            let slot = CallSlot {
+                active,
+                outgoing,
+                ..Default::default()
+            };
+            assert_eq!(
+                what_the_call_has(&slot, (true, true, true, true)),
+                (false, false, false, false),
+                "taken from the window, not from the call"
+            );
+        }
+        // With no call in the slot the window's stays.
+        assert_eq!(
+            what_the_call_has(&CallSlot::default(), (true, false, true, false)),
+            (true, false, true, false)
+        );
+        // Read as the call goes on hold, while it's still in the slot; the
+        // way back shows all four.
+        let source = include_str!("call_waiting.rs");
+        let body = |from: &str, to: &str| {
+            let b = &source[source.find(from).unwrap()..];
+            &b[..b.find(to).unwrap()]
+        };
+        assert!(body("\nfn hold_shown(", "\n}\n").contains(
+            "(ui.has_audio, ui.can_video, ui.can_dtmf, ui.can_share) = what_the_call_has("
+        ));
+        let back = body("    fn restore_held_call(", "\n    }\n");
+        for set in [
+            "calling::set_call_has_audio_shown(ui.has_audio);",
+            "calling::set_call_can_video(ui.can_video);",
+            "calling::set_call_can_dtmf(ui.can_dtmf);",
+            "calling::set_call_can_share(ui.can_share);",
+        ] {
+            assert!(back.contains(set), "{set}");
+        }
     }
 
     /// A meeting we were invited into whose recording consent is on: asked
