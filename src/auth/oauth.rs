@@ -484,7 +484,7 @@ impl Refreshes {
 /// The sign-in ([`sign_in`]) is numbered beside it, under the same lock:
 /// whatever ends a session ends its sign-in, but for a renewal of the same
 /// account's ([`Session::signed_in`]; TASK-1069).
-struct Session(std::sync::Mutex<Numbers>);
+pub(crate) struct Session(std::sync::Mutex<Numbers>);
 
 struct Numbers {
     session: u64,
@@ -571,7 +571,43 @@ impl Session {
     }
 }
 
+#[cfg(not(any(test, feature = "test-support")))]
 static SESSION: Session = Session::new();
+
+#[cfg(any(test, feature = "test-support"))]
+static SESSION: TestSession = TestSession(Session::new());
+
+/// [`SESSION`] where tests run: a test's sign-in has a session of its own
+/// ([`crate::test_support::MockServer::sign_in`]), as it has a
+/// configuration of its own. One that a test ends, or signs in anew, was
+/// every test's, and ended the work of the others beside it (TASK-1431).
+#[cfg(any(test, feature = "test-support"))]
+struct TestSession(Session);
+
+#[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(ost_coverage, coverage(off))]
+impl std::ops::Deref for TestSession {
+    type Target = Session;
+
+    fn deref(&self) -> &Session {
+        crate::config::test_config::session().unwrap_or(&self.0)
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(ost_coverage, coverage(off))]
+impl Session {
+    /// A test's own, which starts where the process's stands. (It lasts as
+    /// long as the process, as that one: a few bytes for each sign-in.)
+    pub(crate) fn of_a_test() -> &'static Session {
+        let now = SESSION.0.lock();
+        let (session, sign_in) = (now.session, now.sign_in);
+        Box::leak(Box::new(Session(std::sync::Mutex::new(Numbers {
+            session,
+            sign_in,
+        }))))
+    }
+}
 
 /// Which of a personal account's tokens to renew.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

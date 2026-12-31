@@ -4,8 +4,8 @@
 //! A refresh or sign-in when Azure AD throttles, can't be reached, or
 //! answers that the session has ended, against the local HTTPS test
 //! server: what is kept, what is named as missing, and what ends the
-//! sign-in. They share the refresh lock and sign-in session with
-//! oauth_net_tests, so they take its [`ONE_AT_A_TIME`] lock.
+//! sign-in. They share the refresh lock with oauth_net_tests, so
+//! they take its [`ONE_AT_A_TIME`] lock.
 
 use super::net_tests::{ONE_AT_A_TIME, WORK_TOKEN, token_endpoint};
 use super::*;
