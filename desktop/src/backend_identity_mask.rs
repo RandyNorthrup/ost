@@ -971,10 +971,10 @@ fn words<'a>(
     seen: &mut HashMap<char, char>,
 ) -> Vec<Word<'a>> {
     let mut words = Vec::with_capacity(names.len());
-    let held_ones = held_names(names, permitted, seen);
+    let held_ones = held_names(names, permitted);
     for name in names {
         let escaped = html_escape(name);
-        let held = !held_ones.is_empty() && held_ones.contains(&letters_of(name, seen));
+        let held = !held_ones.is_empty() && held_ones.contains(&read(name));
         let mut add = |written: &str| {
             words.push(Word {
                 name,
@@ -990,18 +990,21 @@ fn words<'a>(
     words
 }
 
+/// `name` as the full pass reads it ([`looks`]).
+fn read(name: &str) -> Vec<char> {
+    looks(name).chars().collect()
+}
+
 /// Those of `names` that a longer one, hidden or permitted, holds as a word
-/// of its own, as the plain pass reads them.
-fn held_names(
-    names: &[String],
-    permitted: &[String],
-    seen: &mut HashMap<char, char>,
-) -> HashSet<Vec<char>> {
-    let all: HashSet<Vec<char>> = names.iter().map(|n| letters_of(n, seen)).collect();
+/// of its own, as the full pass reads them ([`read`]): "Fíona" is in "Fiona
+/// Groß" and "Groß" in "Fiona Gross", which the plain pass, letter by letter,
+/// doesn't find in each other's spelling (Codex).
+fn held_names(names: &[String], permitted: &[String]) -> HashSet<Vec<char>> {
+    let all: HashSet<Vec<char>> = names.iter().map(|n| read(n)).collect();
     let lengths: std::collections::BTreeSet<usize> = all.iter().map(Vec::len).collect();
     let mut held = HashSet::new();
     for name in names.iter().chain(permitted) {
-        let long = letters_of(name, seen);
+        let long = read(name);
         let edge = |k: usize| {
             let part = |c: Option<&char>| c.is_some_and(|c| c.is_alphanumeric() && !unspaced(*c));
             !(k > 0 && part(long.get(k - 1)) && part(long.get(k)))

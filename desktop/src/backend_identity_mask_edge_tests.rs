@@ -198,6 +198,37 @@ fn a_name_that_begins_another_leaves_the_longer_one_whole() {
     }
 }
 
+/// The longer name goes whole also where only the full pass finds it, as an
+/// "ß" is written "ss", and the shorter one, which the plain pass finds
+/// without its accent, is one of its words (Codex).
+#[test]
+fn a_name_in_a_longer_one_spelled_otherwise_leaves_it_whole() {
+    for (short, long) in [
+        ("Fíona", "Fiona Groß"),
+        ("Fiona", "Fíona Gross"),
+        ("Groß", "Fiona Gross"),
+        ("Gross", "Fíona Groß"),
+    ] {
+        let m = meeting(&[short, long], &[]);
+        for text in ["Fiona Gross", "Fiona Groß", "Fíona Gross", "FÍONA GROSS"] {
+            assert_eq!(
+                seen_both(&m, &format!("Hi {text}!")),
+                "Hi Attendee!",
+                "{short} and {long}: {text:?}"
+            );
+        }
+        assert_eq!(
+            seen(&m, "<p>Hi <b>Fiona</b> Gross and Fiona Groß!</p>"),
+            "<p>Hi <b>Attendee</b> and Attendee!</p>"
+        );
+    }
+    let m = meeting(&["Fíona", "Fiona Groß"], &[]);
+    assert_eq!(
+        seen_both(&m, "Hi Fiona, not Gross"),
+        "Hi Attendee, not Gross"
+    );
+}
+
 /// A hidden "Nick" inside the shown name "Nick Moss" stays, also when that
 /// is written with a tag in it; "Nick" alone goes.
 #[test]
