@@ -137,7 +137,7 @@ test("a grid's own step, and Left for Right where the items run right to left", 
 });
 test("pictures of any size: Up and Down go to the one above or below the middle", () => {
     const t = (x, y, width, height) => ({ x, y, width, height });
-    const go = (s, key, i) => tileStep(Q["Key_" + key], i, s);
+    const go = (s, key, i, gap = 2) => tileStep(Q["Key_" + key], i, s, gap);
     // Rows of their own widths: 0 1 / 2 3 4 / 5
     const river = [t(0, 0, 60, 50), t(62, 0, 138, 50), t(0, 52, 40, 70), t(42, 52, 100, 70), t(144, 52, 56, 70), t(0, 124, 50, 60)];
     assert.equal(go(river, "Down", 0), 2);
@@ -157,4 +157,10 @@ test("pictures of any size: Up and Down go to the one above or below the middle"
     assert.equal(go(columns, "Down", 2), 2, "the last one is higher than its end");
     assert.equal(go(river, "Tab", 3), -1, "another key isn't the pictures'");
     assert.equal(go(river, "Down", -1), 0, "nowhere yet: the first");
+    // A middle over the space between two: a panorama, 1 2, a panorama
+    const between = [t(0, 0, 200, 50), t(0, 52, 99, 50), t(101, 52, 99, 50), t(0, 104, 200, 50)];
+    assert.equal(go(between, "Down", 0), 1, "the row below isn't passed over");
+    assert.equal(go(between, "Up", 3), 1, "nor the one above");
+    const wide = [t(0, 0, 104, 50), t(0, 70, 40, 50), t(60, 70, 140, 50), t(0, 140, 200, 50)];
+    assert.equal(go(wide, "Down", 0, 20), 2, "the nearer of the two");
 });
