@@ -18,7 +18,20 @@ video effects crate (`vfx/`). By taking part you agree to the
 For a larger change, open an issue or discussion first so the approach can
 be agreed before you write it.
 
-## Small tasks for newcomers
+## What to work on
+
+The [issues](https://github.com/RandyNorthrup/ost/issues) are the place to
+look, to ask and to offer help. Their labels say where a task stands:
+
+- **help wanted**: nobody is on it; comment before you start.
+- **in progress**: somebody is working on it; ask there first, so it isn't
+  done twice.
+- **check beside Teams**: it needs a look at the Teams desktop client on
+  Windows. If you have one, what you see there helps, without any code.
+- **blocked**: it waits for something outside this project; the issue says
+  for what.
+
+### Small tasks for newcomers
 
 Issues labelled
 [**good first issue**](https://github.com/RandyNorthrup/ost/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
@@ -234,12 +247,19 @@ request and in [docs/desktop.md](docs/desktop.md).
 
 ## Backlog
 
-Work is tracked as tasks in [backlog/tasks](backlog/tasks), managed with
-the [Backlog.md](https://github.com/MrLesk/Backlog.md) CLI
-(`backlog task list --plain`, `backlog task 42 --plain`). Each task has a
-description and acceptance criteria; add or update tasks with the CLI, not by
-editing the files. Reference the task (for example `TASK-0285`) in your
-commits and pull request.
+To find something to do or to offer help, use the
+[issues](https://github.com/RandyNorthrup/ost/issues)
+([above](#what-to-work-on)). One with a task's number in its title is made from
+the task's file in [backlog/tasks](backlog/tasks) and links to it. The file is
+the detailed log: what was measured, decided and built so far. The issue's
+text, ticks and labels follow it, so write what you find as a comment; the
+maintainer brings it into the task.
+
+The task files are managed with the
+[Backlog.md](https://github.com/MrLesk/Backlog.md) CLI
+(`backlog task list --plain`, `backlog task 42 --plain`), not by editing them.
+You don't have to change them for a pull request: name the task (for example
+`TASK-0285`) in your commits, and the issue in the pull request.
 
 ## Pull requests
 
@@ -251,6 +271,8 @@ commits and pull request.
   allowed licences, and the notices regenerated.
 - Describe what changed, why, and how you tested it; include screenshots for
   UI changes.
+- Name the issue: `Fixes #123` when the pull request finishes it, which closes
+  it at the merge, and `Part of #123` when something is left.
 - A change users will notice gets a changelog entry as a file of its own,
   `changelog.d/<pull request or task>.<added|changed|fixed|security|removed>.md`
   ([changelog.d](changelog.d/README.md)), not a line in CHANGELOG.md, whose
