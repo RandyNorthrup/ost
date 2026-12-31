@@ -54,6 +54,14 @@
   "lost": true
  },
  {
+  "name": "spaces between formatted words",
+  "sent": "<p><b>a</b> <i>b</i> <code>c</code> <code>d</code></p>",
+  "edit": "<p><b>a</b> <i>b</i> <code>c</code> <code>d</code></p>",
+  "box": "<p><b>a</b> <i>b</i> <span style=\"font-family:'ost-inline-code'\">c</span> <span style=\"font-family:'ost-inline-code'\">d</span></p>",
+  "out": "<p><b>a</b> <i>b</i> <code>c</code> <code>d</code></p>",
+  "lost": true
+ },
+ {
   "name": "line",
   "sent": "<p>a</p>\r\n<hr>\r\n<p>b</p>",
   "edit": "<p>a</p><hr><p>b</p>",

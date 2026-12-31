@@ -5521,7 +5521,7 @@ pub fn edit_form(
     }
     out.push_str(rest);
     (
-        between_tags_trimmed(&empty_lines_kept(&picture_gaps_dropped(&out, &gapped))),
+        between_blocks_trimmed(&empty_lines_kept(&picture_gaps_dropped(&out, &gapped))),
         media,
     )
 }
@@ -5635,17 +5635,29 @@ fn mentions_as_tokens(html: &str, mentions: &[(String, String)]) -> String {
     out
 }
 
-/// HTML without the line breaks and spaces between its tags (Qt's editor
-/// would keep them as a space, sent back as `<p> </p>`).
-fn between_tags_trimmed(html: &str) -> String {
+/// HTML without the line breaks and spaces next to a block's tags (Qt's
+/// editor would keep them as a space, sent back as `<p> </p>`). Between two
+/// parts of a line (a bold word and an italic one, two emoticons) the space
+/// is the message's own.
+fn between_blocks_trimmed(html: &str) -> String {
+    const IN_LINE: [&str; 11] = [
+        "a", "b", "code", "em", "i", "img", "s", "span", "strike", "strong", "u",
+    ];
+    let in_line = |tag: &str| {
+        let name = tag.trim_start_matches(['<', '/']);
+        let end = name.find(|c: char| !c.is_ascii_alphanumeric());
+        IN_LINE.contains(&&name[..end.unwrap_or(name.len())])
+    };
     let mut out = String::with_capacity(html.len());
     let mut rest = html;
     while let Some(i) = rest.find('>') {
-        out.push_str(&rest[..=i]);
+        let before = &rest[..=i];
+        out.push_str(before);
         rest = &rest[i + 1..];
-        let ws = rest.len() - rest.trim_start().len();
-        if rest[ws..].starts_with('<') {
-            rest = &rest[ws..];
+        let after = rest.trim_start();
+        let one_line = in_line(&before[before.rfind('<').unwrap_or(0)..]) && in_line(after);
+        if after.starts_with('<') && !one_line {
+            rest = after;
         }
     }
     out.push_str(rest);
@@ -11332,6 +11344,21 @@ mod tests {
         assert_eq!(
             r.organizer_tenant_id,
             "tttttttt-0000-0000-0000-000000000001"
+        );
+    }
+
+    #[test]
+    fn an_edit_keeps_the_space_between_two_words_and_drops_it_between_blocks() {
+        let form = |html: &str| edit_form(html, &[], &[]).0;
+        for kept in [
+            "<p><b>a</b> <i>b</i> <u>c</u> <s>d</s> <code>e</code> <a href=\"https://x.test/\">f</a></p>",
+            "<p><img src=\"ost-emoticon:smile\" alt=\"x\"> <img src=\"ost-emoticon:smile\" alt=\"x\"></p>",
+        ] {
+            assert_eq!(form(kept), kept);
+        }
+        assert_eq!(
+            form("<p>a</p>\r\n<ul>\r\n<li> <b>b</b> </li></ul>\r\n<p>c<br />\r\n<i>d</i></p>\n"),
+            "<p>a</p><ul><li><b>b</b></li></ul><p>c<br /><i>d</i></p>"
         );
     }
 
