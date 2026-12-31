@@ -567,6 +567,12 @@ Window {
     /// Its "Transfer to this device" led here (Teams' TransferPreJoin):
     /// Join now joins with the audio chosen, then our other devices leave.
     property bool transfer: false
+    /// Asked for a meeting again: a page open for it only comes to the
+    /// front, as it's set there.
+    function openOnce(url, subj) {
+        if (win.visible && win.joinUrl === url && !win.retryReason) { win.raise(); win.requestActivate() }
+        else win.openFor(url, subj, "", "")
+    }
     function openFor(url, subj, start, end) {
         meetNow = false; meetChannel = ""; meetRoot = ""; titleFromDetails = false; fromLink = false
         accountsDialog.close()
@@ -614,7 +620,10 @@ Window {
     // Teams' Join now: the state allows joining (not held in the lobby,
     // not already connecting), an audio choice is made (a room picked for
     // Room audio), and you're online.
-    readonly property bool canJoin: alertType !== "unsupportedLink" && !lobby && !connecting && online && (audio !== "room" || !!room)
+    readonly property bool canJoin: alertType !== "unsupportedLink" && !lobby && !connecting && online && (audio !== "room" || !!room) && !inOtherCall
+    /// In another call, which OST doesn't hold to join: Join waits until
+    /// it's over, and the alert bar says so.
+    readonly property bool inOtherCall: !connecting && !lobby && ["", "ended"].indexOf(calls.callState) < 0
     // Teams names the devices in use (the system's default by its own
     // name), as their pickers do.
     property int devicesRev: 0
@@ -697,7 +706,7 @@ Window {
     function retryChecks(reason) {
         win.connecting = false
         // (The refused call is over: its "ended" doesn't block the retry.)
-        if (win.calls.callState === "ended") win.calls.callState = ""
+        win.endedCallGoes()
         win.show(); win.raise(); win.requestActivate()
         if (reason === "captchaRequired") { win.captchaRequired = true; win.captchaAnswered = false }
         else if (reason !== "") { win.consentRefused = true; win.joinChecks = Object.assign({}, win.joinChecks, { consent: true }); win.consentGiven = false }
@@ -718,8 +727,12 @@ Window {
         calls: win.calls
         onSubmit: solution => { win.captchaAnswered = true; win.calls.setPrejoinAnswers(solution, win.consentGiven); win.continueAfterChecks() }
     }
+    /// The last call's end may still show: it's over, and neither the wait
+    /// for the meeting's checks nor the join stops at it.
+    function endedCallGoes() { if (win.calls.callState === "ended") win.calls.callState = "" }
     function joinNow() {
         if (!win.canJoin) return
+        win.endedCallGoes()
         if (win.awaitChecks(false)) return
         if (win.checksPending()) { win.attendeeAfterChecks = false; return }
         if (win.audio === "computer" || win.audio === "phone") settingsBackend.setSetting("prejoinAudio", win.audio)
@@ -728,12 +741,8 @@ Window {
         if (win.micToggled) win.settings.setSetting("prejoinMicState", win.micOn ? "true" : "false")
         autoMuteTip.hide()
         win.effectsOpen = false
-        // In another call, OST doesn't hold it to join (the join does
-        // nothing, as before): no Connecting, whose Cancel would hang that
-        // call up.
-        const otherCall = win.calls.callState !== ""
-        if (otherCall) win.close()
-        else { win.connecting = true; cancelButton.forceActiveFocus() }
+        win.connecting = true
+        cancelButton.forceActiveFocus()
         // Teams joins with the computer's audio only for Computer audio or a
         // connected room device; a tenant room brings its own (added once in
         // the meeting).
@@ -749,15 +758,14 @@ Window {
         if (!win.canJoin) return
         // (The meeting's checks first, then the preview: Teams' dialog
         // manager stops either join.)
+        win.endedCallGoes()
         if (win.awaitChecks(true)) return
         if (win.checksPending()) { win.attendeeAfterChecks = true; return }
         win.settings.setSetting("prejoinVideoState", win.cameraOn ? "true" : "false")
         autoMuteTip.hide()
         win.effectsOpen = false
-        // (In another call: as Join now.)
-        const otherCall = win.calls.callState !== ""
-        if (otherCall) win.close()
-        else { win.connecting = true; cancelButton.forceActiveFocus() }
+        win.connecting = true
+        cancelButton.forceActiveFocus()
         win.joinAsAttendee()
     }
     /// Cancel's stop is under way: the call state it ends doesn't finish
@@ -880,7 +888,7 @@ Window {
     // Teams Premium meetings).
     Rectangle {
         id: alertBar
-        visible: win.alertType !== "" && !win.lobby
+        visible: (win.inOtherCall || win.alertType !== "") && !win.lobby
         y: titleRow.height
         width: parent.width - win.sidePaneW
         height: visible ? Math.max(36, alertText.implicitHeight + 16) : 0
@@ -901,6 +909,7 @@ Window {
             font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
             color: theme.text
             text: {
+                if (win.inOtherCall) return theme.esc(qsTr("You're in another call. Leave it to join this meeting."))
                 switch (win.alertType) {
                 case "unsupportedLink": return theme.esc(qsTr("OST can’t join this meeting link. Ask the organizer for a new link."))
                 // (With its Learn more link: ECS
@@ -923,6 +932,7 @@ Window {
     }
     function alertBarForTest() { return alertBar }
     function cameraCoachmarkForTest() { return { visible: cameraCoachmark.visible, blocked: win.cameraBlocked, detail: win.cameraBlockedDetail, openSettings: win.settings.hasOsSettings("camera") } }
+    function alertForTest() { return { visible: alertBar.visible, text: alertText.text } }
     function autoMuteTipForTest() { return { visible: autoMuteTip.visible, text: autoMuteTip.text, parent: autoMuteTip.parent === micToggle ? "wide" : "narrow" } }
 
     // Teams free's account card, when a meeting link opened the pre-join
