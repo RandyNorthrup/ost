@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
+import "key_press.mjs" as KeyPress
 
 // Edit channel (Teams' edit-channel dialog, measured on winpc 2026-11-09):
 // 600 wide, padding 24, radius 8.
@@ -123,9 +124,11 @@ Popup {
         }
         HoverHandler { id: lcHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: dlg.layout = lc.key }
+        FocusRing { th: dlg.th; radius: 8 }
         Accessible.role: Accessible.RadioButton
         Accessible.checked: chosen
         Accessible.name: label
+        Accessible.onPressAction: dlg.layout = lc.key
     }
 
     contentItem: Column {
@@ -146,7 +149,16 @@ Popup {
             text: qsTr("This is the first-created channel in the team. It uses the team description, and it’s automatically shown for all members in their lists") + " <a href=\"https://go.microsoft.com/fwlink/?linkid=2275168\">" + qsTr("Learn about first-created channels") + "</a>"
             font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.text
             linkColor: dlg.th.brandForeground1
+            // (The link is the text's only one: the text is its stop.)
+            function learn() { Backends.core.openExternal("https://go.microsoft.com/fwlink/?linkid=2275168") }
             onLinkActivated: link => Backends.core.openExternal(link)
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) learn() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) learn() }
+            FocusRing { th: dlg.th; radius: 4 }
+            Accessible.role: Accessible.Link
+            Accessible.name: qsTr("Learn about first-created channels")
+            Accessible.onPressAction: learn()
         }
         Item { width: 1; height: 4 }
         Row {
@@ -156,25 +168,24 @@ Popup {
         }
         Item { width: 1; height: 3 }
         Rectangle {
+            id: nameBox
             width: parent.width; height: 32; radius: 4
             color: dlg.th.pick("#F5F5F5", "#1F1F1F", "#000000")
-            TextInput {
+            FieldLine {
                 id: nameField
+                th: dlg.th; box: nameBox
                 anchors.fill: parent; leftPadding: 12; rightPadding: 12
-                verticalAlignment: TextInput.AlignVCenter
+                label: qsTr("Channel name")
+                hint: qsTr("Letters, numbers, and spaces are allowed")
+                bad: !!dlg.nameError
                 text: dlg.name
+                // (General keeps its name: a text to read, as in Teams, no stop.)
                 readOnly: dlg.general
+                activeFocusOnTab: !dlg.general || nameField.activeFocus
                 maximumLength: 50
                 onTextEdited: dlg.name = text
-                font.family: dlg.th.font; font.pixelSize: 14
-                color: dlg.th.text
-                clip: true
-                Text { visible: !nameField.text; x: 12; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Letters, numbers, and spaces are allowed"); font: nameField.font; color: dlg.th.textTertiary }
-                Accessible.name: qsTr("Channel name")
-            }
-            Rectangle {
-                anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: nameField.activeFocus ? 2 : 0
-                color: dlg.nameError ? dlg.th.danger : dlg.th.brand
+                Keys.onReturnPressed: if (dlg.canSave) dlg.save()
+                Keys.onEnterPressed: if (dlg.canSave) dlg.save()
             }
         }
         Text {
@@ -193,18 +204,18 @@ Popup {
             Text { text: qsTr("Description"); font.family: dlg.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: dlg.th.text }
             Item { width: 1; height: 3 }
             Rectangle {
+                id: descBox
                 width: parent.width; height: Math.max(64, descField.contentHeight + 12); radius: 4
                 color: dlg.th.pick("#F5F5F5", "#1F1F1F", "#000000")
-                TextEdit {
+                FieldLines {
                     id: descField
+                    th: dlg.th; box: descBox
                     x: 12; y: 6; width: parent.width - 24
+                    label: qsTr("Description")
+                    hint: qsTr("Help others find the right channel by providing a description")
+                    bad: !!dlg.descriptionError
                     text: dlg.description
                     onTextChanged: if (text !== dlg.description) dlg.description = text
-                    wrapMode: TextEdit.Wrap
-                    font.family: dlg.th.font; font.pixelSize: 14
-                    color: dlg.th.text
-                    Text { visible: !descField.text; text: qsTr("Help others find the right channel by providing a description"); font: descField.font; color: dlg.th.textTertiary }
-                    Accessible.name: qsTr("Description")
                 }
             }
             Text {
@@ -218,10 +229,15 @@ Popup {
         Text { text: qsTr("Layout"); font.family: dlg.th.font; font.pixelSize: 12; font.weight: Font.Bold; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: dlg.th.text }
         Text { text: qsTr("Channel owners can change this at any time"); font.family: dlg.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: dlg.th.text }
         Item { width: 1; height: 10 }
-        Row {
+        RovingRow {
+            /// The chosen card: where Tab lands. The arrows choose.
+            selected: dlg.layout === "PostReply" ? postsCard : threadsCard
+            onSelectedChanged: current = selected
+            onCurrentChanged: if (current && current !== selected) dlg.layout = (current as LayoutCard).key
+            items: [threadsCard, postsCard]
             x: 2; spacing: 12
-            LayoutCard { key: "Conversational"; picture: "conversational"; label: qsTr("Threads"); hint: qsTr("Looks like chat with replies on the side in threads. Good for back-and-forth discussions."); isNew: true }
-            LayoutCard { key: "PostReply"; picture: "post-reply"; label: qsTr("Posts"); hint: qsTr("Posts reorder by most recent reply. Good for forums and announcements.") }
+            LayoutCard { id: threadsCard; key: "Conversational"; picture: "conversational"; label: qsTr("Threads"); hint: qsTr("Looks like chat with replies on the side in threads. Good for back-and-forth discussions."); isNew: true }
+            LayoutCard { id: postsCard; key: "PostReply"; picture: "post-reply"; label: qsTr("Posts"); hint: qsTr("Posts reorder by most recent reply. Good for forums and announcements.") }
         }
         Text {
             visible: !!dlg.failure
@@ -234,24 +250,23 @@ Popup {
         Row {
             anchors.right: parent.right
             spacing: 8
-            Rectangle {
-                id: hcFill2
+            KeyStop {
+                id: cancelStop
+                th: dlg.th; label: qsTr("Cancel")
                 width: 96; height: 31.3; radius: 4
-                color: cancelHover.hovered ? dlg.th.rowHover : dlg.th.surface
+                color: hovered ? dlg.th.rowHover : dlg.th.surface
                 border.color: dlg.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
-                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(hcFill2, dlg.th.text) }
-                HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: dlg.close() }
-                Accessible.role: Accessible.Button; Accessible.name: qsTr("Cancel")
+                onClicked: dlg.close()
+                Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: cancelStop.label; font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(cancelStop, dlg.th.text) }
             }
-            Rectangle {
-                id: hcFill3
+            KeyStop {
+                id: saveStop
+                th: dlg.th; label: qsTr("Save")
+                enabledState: dlg.canSave
                 width: 96; height: 31.3; radius: 4
-                color: !dlg.canSave ? dlg.th.pick("#F0F0F0", "#141414", "#000000") : saveHover.hovered ? dlg.th.brandHover : dlg.th.brandFill
-                Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(hcFill3, dlg.canSave ? "white" : dlg.th.disabled) }
-                HoverHandler { id: saveHover; cursorShape: dlg.canSave ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                TapHandler { enabled: dlg.canSave; onTapped: dlg.save() }
-                Accessible.role: Accessible.Button; Accessible.name: qsTr("Save")
+                color: !dlg.canSave ? dlg.th.pick("#F0F0F0", "#141414", "#000000") : hovered ? dlg.th.brandHover : dlg.th.brandFill
+                onClicked: dlg.save()
+                Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: saveStop.label; font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(saveStop, dlg.canSave ? "white" : dlg.th.disabled) }
             }
         }
     }
