@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-26T14:30:00Z'
-updated_date: '2026-12-28T03:41:00Z'
+updated_date: '2026-12-31T10:27:00Z'
 labels:
   - calls
 dependencies: []
@@ -44,5 +44,6 @@ Built so far (#1211): the hold of our camera, avatar and screen share on main, a
 
 - Hold also ends a share that is still starting. In a 1:1 call a share starts when the other side answers the re-offer; pressed before that, Hold left the capture waiting, the answer started it in the held call, and Resume sent the screen by itself (found by Codex in #1211, af957505c). An answer that comes afterwards starts nothing, and the call is told that we don't share.
 - Tests of that commit on main 1c6bd9828 with the port: teams-cli 5116 passed, ost-desktop 1614, ost-vfx 156, the command-line tests 10, none failed. Its five faults were red as predicted, no other test red. Two of the five tests read the source text, because the desktop tests have no call with media.
+- Releases: 0.6.10 to 0.6.13 have that share, which starts during the hold and goes out on Resume; 0.6.14 is the first without it (7344a8b21d). Up to 0.6.9 a hold didn't stop the camera or a share at all.
 - Not tried in a live call on main. Nothing is ticked: #1 and #4 also ask for share sound, which still has no test of its own; #2, #3 and #5 stay open for the reasons above.
 <!-- SECTION:NOTES:END -->
