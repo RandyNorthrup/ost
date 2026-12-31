@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-27T03:25:00Z'
-updated_date: '2026-12-28T09:49:00Z'
+updated_date: '2026-12-31T11:59:00Z'
 labels:
   - calendar
   - parity
@@ -28,6 +28,7 @@ Measured live on 2026-12-27 (Teams 26334, test account, Pacific): a new weekly s
 - [x] #3 Red drills for each case of #2, each failing the test it should
 - [ ] #4 Checked live against Teams on one weekly series with the default day and the Start moved, both read back through Graph
 - [x] #5 The changelog line tells people that a new weekly series' day now follows the Start date as in Teams
+- [ ] #6 An existing weekly series with one weekday follows a moved Start as Teams' form does; what Teams sends for it is measured first, then OST does the same, with tests
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -50,4 +51,8 @@ Not measured: a series that was there before with one weekday, edited to a Start
 Built on 2026-12-28 (the PR follows). A new weekly series with one weekday now takes the Start date's weekday, whoever chose the day; several weekdays stay. The rule is daysAfterMove in series_start.mjs, used by MeetingForm.qml when Start moves. A series that was there before and a channel meeting's repeat are left as they were: neither was measured. Monthly "On day N" followed Start already and has a test of its own now.
 Tests: tst_calendar_series_weekday.qml has one test for each measured case, with the rule as it is sent, and one for each thing that stays; series_start.test.mjs has the rule by itself. The 31 test files the change touches pass on Qt 6.10 and 6.11. Seven deliberate breaks, each with its prediction written first, failed exactly the tests named for them: the rule off, several days following, only the untouched day following, an existing series following, a channel meeting following, the moved series keeping its old day of the month, the only weekday clicked off.
 Still open: #4, OST's form live beside Teams.
+
+Built so far (#1648): #1, #2, #3 and #5. Open: #4, OST's form live beside Teams, and #6.
+
+For #6, read on 2026-12-31 (slot s1184, the form only, nothing saved): a series that was there before, weekly on Monday, with its Start moved to Friday Jan 8 becomes "Occurs every Friday"; the end stays. So an existing series with one weekday follows its Start too, as a new one does. OST leaves an existing series' weekday as it was. What Teams sends isn't measured.
 <!-- SECTION:NOTES:END -->
