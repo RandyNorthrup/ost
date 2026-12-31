@@ -262,11 +262,55 @@ Item {
             press(dialog().contentItem, "Yes")
             tryVerify(() => !dialog().visible)
             compare(sent().length, 3)
-            compare(sent()[2], [true, ""])
+            compare(sent()[2], [true, "lobbyCamera"])
             verify(!w.cameraOn, "not before our agreement counts")
             callBackend.callRecordingConsentRequired = false
             verify(w.cameraOn && !w.micOn)
             compare(answers(), [], "nothing for the pre-join's own call")
+        }
+
+        /// A press on `name` in the lobby, answered Yes; the meeting doesn't
+        /// have the answer yet.
+        function yes(name) {
+            press(w.contentItem, name)
+            tryVerify(() => dialog().opened)
+            press(dialog().contentItem, "Yes")
+            tryVerify(() => !dialog().visible)
+        }
+        /// Let in before the camera's Yes is through: the call has it as the
+        /// camera's, and it isn't taken back. A question still open then
+        /// goes, unanswered.
+        function test_let_in_before_the_cameras_yes_is_through() {
+            inLobby()
+            callBackend.callRecordingConsentRequired = true
+            yes("Camera")
+            compare(sent(), [[true, "lobbyCamera"]])
+            press(w.contentItem, "Microphone")
+            tryVerify(() => dialog().opened)
+            callBackend.callState = "connected"
+            w.lobby = false
+            tryVerify(() => !dialog().visible)
+            callBackend.callRecordingConsentRequired = false
+            compare(sent(), [[true, "lobbyCamera"]])
+            verify(!w.cameraOn, "the call's camera, not this page's")
+        }
+        /// A Yes to the mic's question meanwhile leaves the camera's be; a
+        /// No is for both.
+        function test_a_second_answer_in_the_lobby_data() {
+            return [{ tag: "yes", answer: "Yes", on: true, action: "mic" },
+                    { tag: "no", answer: "No. Reject to be recorded and transcribed.", on: false, action: "" }]
+        }
+        function test_a_second_answer_in_the_lobby(d) {
+            inLobby()
+            callBackend.callRecordingConsentRequired = true
+            yes("Camera")
+            press(w.contentItem, "Microphone")
+            tryVerify(() => dialog().opened)
+            press(dialog().contentItem, d.answer)
+            tryVerify(() => !dialog().visible)
+            compare(sent(), [[true, "lobbyCamera"], [d.on, d.action]])
+            callBackend.callRecordingConsentRequired = false
+            compare(w.cameraOn, d.on)
         }
 
         /// Our answer didn't go: the switch stays off, its note says so, and

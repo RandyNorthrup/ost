@@ -335,19 +335,21 @@ fn both_joins_start_shut_and_take_the_answer_along() {
 /// Any press on the mic or camera, a hold, an answer in the meeting, the
 /// call's end and a locked screen end the wait: nothing opens by itself
 /// after it. The recording's own mute doesn't. The audio turned off ends it
-/// for the mic alone (joined without audio, the camera is still chosen).
+/// for the mic alone (joined without audio, the camera is still chosen). A
+/// hold, the call's end and the lock end the lobby's camera with it.
 #[test]
 fn whatever_the_person_does_meanwhile_ends_the_wait() {
     let calling = include_str!("backend_calling.rs");
     let ends = "self.as_mut().end_agreed_join();";
-    for f in [
-        "    pub(super) fn mute_as_asked(",
-        "    pub fn toggle_camera(",
-        "    pub fn toggle_hold(",
-        "    pub fn lobby_mic(",
-        "    pub fn recording_consent(",
-        "    pub(super) fn end_call_ui(",
-        "    pub(super) fn reset_recording_consent(",
+    let all = "self.as_mut().nothing_opens_by_itself();";
+    for (f, ends) in [
+        ("    pub(super) fn mute_as_asked(", ends),
+        ("    pub fn toggle_camera(", ends),
+        ("    pub fn lobby_mic(", ends),
+        ("    pub fn recording_consent(", ends),
+        ("    pub fn toggle_hold(", all),
+        ("    pub(super) fn end_call_ui(", all),
+        ("    pub(super) fn reset_recording_consent(", all),
     ] {
         let f_body = body(calling, f, "\n    }\n");
         assert_eq!(f_body.matches(ends).count(), 1, "{f}");
@@ -365,7 +367,7 @@ fn whatever_the_person_does_meanwhile_ends_the_wait() {
     in_order(
         body(backend, "\npub fn machine_lock_changed(", "\n}\n"),
         &[
-            "this.as_mut().end_agreed_join();",
+            "this.as_mut().nothing_opens_by_itself();",
             "if this.call_state().to_string() != \"connected\" {",
         ],
     );
@@ -386,7 +388,7 @@ fn whatever_the_person_does_meanwhile_ends_the_wait() {
             "if opens {",
             "self.as_mut().mute_to(false, false);",
             "if camera && !calling::call_camera_on() {",
-            "self.as_mut().toggle_camera();",
+            "self.as_mut().turn_camera();",
         ],
     );
     // Read again with each change of the consent, and as the lobby lets us
@@ -484,7 +486,8 @@ fn the_mics_wait_lasts_until_it_is_open_or_held_back() {
         work,
         &[
             "let turn = MUTE_TURNS.fetch_add(1, Ordering::SeqCst) + 1;",
-            "let opens = (!muted && !pressed).then(|| AgreedMicOpens {",
+            "let opens = (!muted && !pressed).then(|| {",
+            "AgreedMicOpens {",
             "runtime().spawn(async move {",
             "let slot = call_slot().lock().await;",
             "if ask && !pressed {",
@@ -671,7 +674,7 @@ fn the_lobby_asks_for_its_own_call() {
             "if step != calling_logic::LobbyMic::NotThisCall {",
             "if muted {",
             "self.as_mut().agreed_mic_over();",
-            "} else {",
+            "} else if step != calling_logic::LobbyMic::AsIs {",
             "self.as_mut().end_agreed_join();",
         ],
     );
@@ -738,4 +741,296 @@ fn the_pre_join_is_told_as_its_call_changes() {
     );
     let clear = body(backend, "\npub(crate) fn clear_prejoin_answers(", "\n}\n");
     assert!(clear.contains("prejoin_consent::close();"));
+}
+
+/// The mic agreed to in the pre-join, opening by itself: mute_to's turns,
+/// its work, which waits for the slot, and what ends the wait on the
+/// window's thread, in the order a test runs them. What each handler does
+/// is read in the source, by its own test.
+struct Opening {
+    turns: AtomicU64,
+    mic: OpensByItself,
+    /// Its own turn.
+    turn: u64,
+    open: bool,
+}
+
+impl Opening {
+    /// Asked for, its work not run yet.
+    fn asked() -> Self {
+        let this = Self {
+            turns: AtomicU64::new(6),
+            mic: OpensByItself::none(),
+            turn: 7,
+            open: false,
+        };
+        assert_eq!(this.next(), 7);
+        this.mic.begins(7);
+        this
+    }
+
+    fn next(&self) -> u64 {
+        self.turns.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn stands(&self, turn: u64) -> bool {
+        super::super::mute_turn_stands(turn, self.turns.load(Ordering::SeqCst))
+    }
+
+    /// Its work has the slot.
+    fn works(&mut self) {
+        if self.stands(self.turn) && self.mic.may(self.turn) {
+            self.open = true;
+        }
+    }
+
+    /// A mute's work has it.
+    fn mutes(&mut self, turn: u64) {
+        if self.stands(turn) {
+            self.open = false;
+        }
+    }
+}
+
+/// A handler (`start` in `text`) and what it does there, in this order.
+fn does(text: &str, start: &str, end: &str, steps: &[&str]) {
+    in_order(body(text, start, end), steps);
+}
+
+const CALLING: &str = include_str!("backend_calling.rs");
+
+/// The screen locks while the mic is on its way open: shut behind the lock,
+/// whether its work comes after that or has just run, with the window still
+/// showing the call muted (Codex on #1294).
+#[test]
+fn a_lock_shuts_the_mic_that_is_opening_by_itself() {
+    for opened in [false, true] {
+        let mut o = Opening::asked();
+        if opened {
+            o.works();
+            assert!(o.open);
+        }
+        assert!(o.mic.stops(), "the lock wasn't told");
+        let mute = o.next();
+        o.works();
+        o.mutes(mute);
+        o.works();
+        assert!(!o.open, "open behind the lock, opened before it: {opened}");
+    }
+    does(
+        include_str!("backend.rs"),
+        "\npub fn machine_lock_changed(",
+        "\n}\n",
+        &[
+            "if prejoin_consent::AGREED_MIC.stops() {",
+            "this.as_mut().mute_as_asked(true);",
+            "this.as_mut().nothing_opens_by_itself();",
+            "!= \"connected\" {",
+        ],
+    );
+}
+
+/// Your own mute, whichever button: its turn is the newest, so it shuts what
+/// has opened and what comes late opens nothing.
+#[test]
+fn your_own_mute_shuts_the_mic_that_is_opening_by_itself() {
+    for opened in [false, true] {
+        let mut o = Opening::asked();
+        if opened {
+            o.works();
+        }
+        o.mic.stops();
+        let mute = o.next();
+        o.mutes(mute);
+        o.works();
+        assert!(!o.open, "open after your mute, opened before it: {opened}");
+    }
+    does(
+        CALLING,
+        "    pub(super) fn mute_as_asked(",
+        "\n    }\n",
+        &[
+            "self.as_mut().agreed_mic_over();",
+            "self.mute_to(muted, true);",
+        ],
+    );
+}
+
+/// What ends the wait without a mute of its own (`step` in `start`): only
+/// the work that comes late finds out, by itself. `ends` is what takes its
+/// way from it.
+fn ended_without_a_mute(start: &str, step: &str, ends: &str) {
+    let mut o = Opening::asked();
+    o.mic.stops();
+    o.works();
+    assert!(!o.open, "opened after its wait was ended");
+    let end = "\n    }\n";
+    does(CALLING, start, end, &[step]);
+    does(
+        CALLING,
+        ends,
+        end,
+        &["prejoin_consent::AGREED_MIC.stops();"],
+    );
+}
+
+/// By a hold, the call's end: the mic and the lobby's camera.
+fn ended_with_the_camera(start: &str) {
+    let all = "self.as_mut().nothing_opens_by_itself();";
+    ended_without_a_mute(start, all, "    pub(super) fn end_agreed_join(");
+    let steps = ["lobby_camera = false;", "self.end_agreed_join();"];
+    in_order(of("    pub(super) fn nothing_opens_by_itself("), &steps);
+}
+
+/// Hold: nothing opens during it, nor with Resume.
+#[test]
+fn a_hold_stops_the_mic_that_is_opening_by_itself() {
+    ended_with_the_camera("    pub fn toggle_hold(");
+}
+
+/// Leaving, by you or the other side, and the next call's start.
+#[test]
+fn leaving_stops_the_mic_that_is_opening_by_itself() {
+    for start in [
+        "    pub(super) fn end_call_ui(",
+        "    pub(super) fn reset_recording_consent(",
+    ] {
+        ended_with_the_camera(start);
+    }
+}
+
+const MIC_OVER: &str = "    fn agreed_mic_over(";
+
+/// The meeting mutes us: open again only by a press, which asks it.
+#[test]
+fn the_meetings_mute_stops_the_mic_that_is_opening_by_itself() {
+    let start = "    fn muted_by_meeting(";
+    ended_without_a_mute(start, "self.agreed_mic_over();", MIC_OVER);
+}
+
+/// Without the computer's audio.
+#[test]
+fn no_audio_stops_the_mic_that_is_opening_by_itself() {
+    let start = "    pub fn use_no_audio(";
+    ended_without_a_mute(start, "self.as_mut().agreed_mic_over();", MIC_OVER);
+}
+
+/// Nothing ended it: it opens. After that a lock finds nothing on its way
+/// (the window shows the mic on by then, which it mutes as always), and an
+/// older turn's end isn't a newer one's.
+#[test]
+fn a_mic_nobody_stopped_opens_and_its_way_is_over() {
+    let mut o = Opening::asked();
+    o.mic.is_over(3);
+    o.works();
+    assert!(o.open, "stopped by an older turn's end");
+    o.mic.is_over(o.turn);
+    assert!(!o.mic.stops(), "still on its way");
+    assert!(!o.mic.may(o.turn));
+    // Its turn is noted before the work waits for the slot, and looked at
+    // under the slot's lock before any mic is touched.
+    in_order(
+        of("    fn mute_to("),
+        &[
+            "let turn = MUTE_TURNS.fetch_add(1, Ordering::SeqCst) + 1;",
+            "prejoin_consent::AGREED_MIC.begins(turn);",
+            "let slot = call_slot().lock().await;",
+            "if !mute_turn_stands(turn, MUTE_TURNS.load(Ordering::SeqCst)) {",
+            "if opens.is_some() && !prejoin_consent::AGREED_MIC.may(turn) {",
+            "return;",
+            "let route = mute_route(",
+            "set_muted(",
+        ],
+    );
+    in_order(
+        of("    fn agreed_mic_tried("),
+        &[
+            "prejoin_consent::AGREED_MIC.is_over(turn);",
+            "if self.rust().agreed_join.is_some() {",
+        ],
+    );
+}
+
+/// The camera chosen in the pre-join, or asked for in the lobby, is no press:
+/// the mic chosen with it still opens. A press on the camera ends that.
+#[test]
+fn the_camera_that_was_chosen_leaves_the_mic_its_way() {
+    for start in [
+        "    fn agreed_join_step(",
+        "    pub fn camera_as_joined(",
+        "    fn lobby_camera_agreed(",
+    ] {
+        let f = of(start);
+        assert!(f.contains(".turn_camera();"), "{start}");
+        assert!(!f.contains("toggle_camera()"), "{start}");
+    }
+    let turn = of("    fn turn_camera(");
+    for ends in ["end_agreed_join", "nothing_opens_by_itself", "AGREED_MIC"] {
+        assert!(!turn.contains(ends), "{ends}");
+    }
+    in_order(
+        of("    pub fn toggle_camera("),
+        &["self.as_mut().end_agreed_join();", "self.turn_camera();"],
+    );
+}
+
+/// A Yes in the lobby to the camera's question holds for that press, also
+/// when we're let in before the meeting has our answer; still in the lobby,
+/// its switch goes on instead (PreJoin.qml). A lock, a hold, a No, an answer
+/// that didn't go or the camera's own turn meanwhile end it; a press that
+/// only asks again, or one on the mic, doesn't (Codex on #1294).
+#[test]
+fn the_lobbys_yes_for_the_camera_holds_once_were_let_in() {
+    let opens = super::super::calling_logic::lobby_camera_opens;
+    assert!(opens(true, "connected", false), "the Yes was lost");
+    assert!(!opens(true, "lobby", false), "the lobby's switch does that");
+    assert!(!opens(true, "ended", false));
+    assert!(
+        !opens(true, "connected", true),
+        "it's on: that turns it off"
+    );
+    assert!(!opens(false, "connected", false), "nothing asked for it");
+    in_order(
+        of("    pub fn recording_consent("),
+        &[
+            "let Some(asked) = consent_answer_call(",
+            "if !agree || action == \"lobbyCamera\" {",
+            "lobby_camera = agree;",
+            "runtime().spawn(async move {",
+            "Err(e) => {",
+            "if action == \"lobbyCamera\" {",
+            "lobby_camera = false;",
+            "recording_consent_failed(",
+            "if !shown(&this) {",
+            "return;",
+            "this.as_mut().show_recording_consent(state);",
+            "if !agree {",
+            "return;",
+            "\"lobbyCamera\" => this.as_mut().lobby_camera_agreed(),",
+        ],
+    );
+    in_order(
+        of("    fn lobby_camera_agreed("),
+        &[
+            "std::mem::take(&mut self.as_mut().rust_mut().lobby_camera);",
+            "calling_logic::lobby_camera_opens(waits, &state, calling::call_camera_on())",
+            "self.turn_camera();",
+        ],
+    );
+    in_order(
+        of("    fn turn_camera("),
+        &[
+            "self.as_mut().ask_recording_consent(\"camera\");",
+            "return;",
+            "self.as_mut().rust_mut().lobby_camera = false;",
+            "runtime().spawn(async move {",
+        ],
+    );
+    for mic in ["    pub(super) fn mute_as_asked(", "    fn mute_to("] {
+        let f = of(mic);
+        assert!(
+            !f.contains("lobby_camera") && !f.contains("nothing_opens"),
+            "{mic}"
+        );
+    }
 }

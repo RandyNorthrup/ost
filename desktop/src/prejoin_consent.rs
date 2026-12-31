@@ -274,6 +274,44 @@ impl AgreedJoin {
     }
 }
 
+/// The mic agreed to in the pre-join on its way open, by the turn of
+/// mute_to that opens it, until it's open or was held back. That work waits
+/// for the slot's lock, and whatever ends the wait meanwhile takes this
+/// away from it: it looks here, under the lock, before it opens the mic.
+pub(super) struct OpensByItself(AtomicU64);
+
+pub(super) static AGREED_MIC: OpensByItself = OpensByItself::none();
+
+impl OpensByItself {
+    /// (Turns count from 1.)
+    const fn none() -> Self {
+        Self(AtomicU64::new(0))
+    }
+
+    /// `turn` is to open it.
+    pub(super) fn begins(&self, turn: u64) {
+        self.0.store(turn, Ordering::SeqCst);
+    }
+
+    /// Whether `turn` still may.
+    pub(super) fn may(&self, turn: u64) -> bool {
+        self.0.load(Ordering::SeqCst) == turn
+    }
+
+    /// Nothing opens by itself any more. Whether something was about to: its
+    /// work may have opened the mic by now, before the window heard of it.
+    pub(super) fn stops(&self) -> bool {
+        self.0.swap(0, Ordering::SeqCst) != 0
+    }
+
+    /// `turn`'s work is done, whatever came of it.
+    pub(super) fn is_over(&self, turn: u64) {
+        let _ = self
+            .0
+            .compare_exchange(turn, 0, Ordering::SeqCst, Ordering::SeqCst);
+    }
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 #[path = "prejoin_consent_tests.rs"]

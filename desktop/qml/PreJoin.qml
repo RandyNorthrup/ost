@@ -125,9 +125,11 @@ Window {
         const what = recordingPressed
         if (lobby) {
             // The mic opens with a Yes and its switch follows the call; the
-            // camera's goes on once the meeting has our agreement.
-            cameraOnceAgreed = agree && what === "camera"
-            win.calls.recordingConsent(agree, agree && what === "mic" ? "mic" : "")
+            // camera's goes on once the meeting has our agreement (let in
+            // before that, the call's camera does). A Yes for the mic
+            // leaves the camera's be.
+            if (!agree || what === "camera") cameraOnceAgreed = agree
+            win.calls.recordingConsent(agree, !agree ? "" : what === "camera" ? "lobbyCamera" : "mic")
             return
         }
         recordingPressed = ""
@@ -498,7 +500,8 @@ Window {
     onLobbyMessagesChanged: if (lobbyMessages.length > 0 && !lobbySeen) { lobbySeen = true; lobbyPaneOpen = true }
     property bool lobbySeen: false
     // (Held in the lobby: no longer connecting. The recording's question
-    // was the waiting call's: it goes as the lobby does, unanswered.)
+    // was the waiting call's: it goes as the lobby does, unanswered. A Yes
+    // for the camera still on its way is the call's own by now.)
     onLobbyChanged: {
         recordingDialog.close(); cameraOnceAgreed = false
         if (!lobby) { lobbyPaneOpen = false; lobbySeen = false } else connecting = false

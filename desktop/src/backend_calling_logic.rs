@@ -214,6 +214,13 @@ pub(crate) fn lobby_ask_on_consent(asked: Option<bool>, in_lobby: bool) -> Optio
     if in_lobby { Some(true) } else { asked }
 }
 
+/// Whether the camera asked for in the lobby goes on as our agreement is
+/// through: it still `waits`, we're in the meeting by now (in the lobby its
+/// switch goes on instead) and it isn't `on` already.
+pub(crate) fn lobby_camera_opens(waits: bool, state: &str, on: bool) -> bool {
+    waits && state == "connected" && !on
+}
+
 /// Whether the screen of a call in `state` shows its mic on. The pre-join's
 /// screen stays until we're let in, and its switch is on while the mic
 /// agreed to there `waits` (TASK-1258); in the lobby it shows what was last

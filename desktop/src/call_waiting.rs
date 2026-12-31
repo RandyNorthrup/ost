@@ -3120,7 +3120,7 @@ mod tests {
         // The questions put once the lock is let go: only while the call
         // they were asked for is still shown.
         let calling = include_str!("backend_calling.rs");
-        let camera = &calling[calling.find("    pub fn toggle_camera(").unwrap()..];
+        let camera = &calling[calling.find("    fn turn_camera(").unwrap()..];
         let camera = &camera[..camera.find("\n    }\n").unwrap()];
         let ask = &camera[camera.find("CameraClick::Ask => {").unwrap()..];
         let ask = &ask[..ask.find("return;").unwrap()];
@@ -3385,11 +3385,11 @@ mod tests {
         super::super::consent_update(&mut slot, &recording_asks());
         assert!(consent_blocks(&slot));
         let calling = include_str!("backend_calling.rs");
-        let camera = &calling[calling.find("    pub fn toggle_camera(").unwrap()..];
+        let camera = &calling[calling.find("    fn turn_camera(").unwrap()..];
         let camera = &camera[..camera.find("\n    }\n").unwrap()];
         let check = camera
             .find("match camera_click(slot, on, expected.as_deref()) {")
-            .expect("toggle_camera doesn't check the call's consent under the lock");
+            .expect("turn_camera doesn't check the call's consent under the lock");
         assert!(
             camera
                 .find("let mut guard = call_slot().lock().await;")

@@ -12555,8 +12555,13 @@ pub fn machine_lock_changed(locked: bool) {
         return;
     }
     CALL.queue(|mut this| {
-        // (Nor does what waits for our agreement open behind the lock.)
-        this.as_mut().end_agreed_join();
+        // (Nor does what waits for our agreement open behind the lock. A mic
+        // that was just opening by itself may be open though the window
+        // still shows it muted: that's muted as by a press.)
+        if prejoin_consent::AGREED_MIC.stops() {
+            this.as_mut().mute_as_asked(true);
+        }
+        this.as_mut().nothing_opens_by_itself();
         if this.call_state().to_string() != "connected" {
             return;
         }

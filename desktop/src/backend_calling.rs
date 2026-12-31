@@ -1072,7 +1072,8 @@ pub mod qobject {
         #[qinvokable]
         fn toggle_mute(self: Pin<&mut CallBackend>);
         /// Answer Teams' recording consent prompt: Yes (`agree`) or No;
-        /// after Yes, `action` ("mic", "camera", "share") is done.
+        /// after Yes, `action` ("mic", "camera", "share") is done; the
+        /// lobby's "lobbyCamera" if we've been let in by then.
         #[qinvokable]
         fn recording_consent(self: Pin<&mut CallBackend>, agree: bool, action: &QString);
         /// Put the call on hold, or resume it.
@@ -3320,6 +3321,9 @@ pub struct CallRust {
     /// Joined with our agreement given in the pre-join: what waits until
     /// the meeting shows it (TASK-1258).
     pub(super) agreed_join: Option<prejoin_consent::AgreedJoin>,
+    /// A Yes given in the lobby for the camera is on its way: it holds for
+    /// that press, also once we're let in (TASK-1258).
+    pub(super) lobby_camera: bool,
     /// How wide each person's tile is drawn ({mri: px}), for the size of
     /// video to ask for.
     pub(super) video_widths: std::collections::HashMap<String, f64>,
@@ -7412,19 +7416,29 @@ call.mute_flag().as_ref(),
         self.as_mut().rust_mut().agreed_join = join;
     }
 
-    /// Nothing opens by itself any more: the person pressed the mic or the
-    /// camera, put the call on hold or locked the screen, or the call is
-    /// over.
+    /// Nothing agreed to in the pre-join opens by itself any more: the
+    /// person pressed the mic or the camera, put the call on hold or locked
+    /// the screen, or the call is over. A mic whose work only waits for the
+    /// call's slot stays shut too.
     pub(super) fn end_agreed_join(self: Pin<&mut Self>) {
+        prejoin_consent::AGREED_MIC.stops();
         // (The mic's own wait lasts until it's open: agreed_mic_tried.)
         if self.rust().agreed_join.is_some() || calling::agreed_mic_waits() {
             self.wait_as_agreed(None);
         }
     }
 
+    /// Nor does the camera agreed to in the lobby: a hold, a locked screen
+    /// or the call's end. (A press on the mic leaves that one be.)
+    pub(super) fn nothing_opens_by_itself(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().lobby_camera = false;
+        self.end_agreed_join();
+    }
+
     /// The call goes on without the computer's audio: its mic doesn't open
     /// by itself any more. A camera chosen in the pre-join still does.
     fn agreed_mic_over(mut self: Pin<&mut Self>) {
+        prejoin_consent::AGREED_MIC.stops();
         calling::set_agreed_mic_waits(false);
         if let Some(join) = self.as_mut().rust_mut().agreed_join.as_mut() {
             join.without_mic();
@@ -7500,7 +7514,7 @@ call.mute_flag().as_ref(),
                     self.as_mut().mute_to(false, false);
                 }
                 if camera && !calling::call_camera_on() {
-                    self.as_mut().toggle_camera();
+                    self.as_mut().turn_camera();
                 }
             }
             Step::Over => self.end_agreed_join(),
@@ -7510,6 +7524,7 @@ call.mute_flag().as_ref(),
     /// The mic agreed to in the pre-join is open, or was held back (by
     /// `turn` of mute_to): its wait is over.
     fn agreed_mic_tried(self: Pin<&mut Self>, turn: u64) {
+        prejoin_consent::AGREED_MIC.is_over(turn);
         // Another join's wait by now.
         if self.rust().agreed_join.is_some() {
             return;
@@ -7571,7 +7586,7 @@ call.mute_flag().as_ref(),
         if waits {
             self.open_as_agreed();
         } else {
-            self.toggle_camera();
+            self.turn_camera();
         }
     }
 
@@ -7594,7 +7609,7 @@ call.mute_flag().as_ref(),
     pub(super) fn reset_recording_consent(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().recording_consent = Default::default();
         self.as_mut().rust_mut().consent_question = None;
-        self.as_mut().end_agreed_join();
+        self.as_mut().nothing_opens_by_itself();
         self.as_mut().rust_mut().recording_names_asked.clear();
         calling::set_call_recording_consent_required(false);
         calling::set_call_recording_consent_enabled(false);
@@ -7613,6 +7628,11 @@ call.mute_flag().as_ref(),
             tracing::info!("recording consent: the call it was asked in isn't shown; not sent");
             return;
         };
+        // The camera asked for in the lobby waits for this answer, also once
+        // we're let in; a No since then is for it too (TASK-1258).
+        if !agree || action == "lobbyCamera" {
+            self.as_mut().rust_mut().lobby_camera = agree;
+        }
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let Some(result) = consent_answer_op(&asked, agree).await else {
@@ -7633,6 +7653,9 @@ call.mute_flag().as_ref(),
                     let reason = consent_failure_reason(&e);
                     let _ = qt.queue(move |mut this| {
                         if shown(&this) {
+                            if action == "lobbyCamera" {
+                                this.as_mut().rust_mut().lobby_camera = false;
+                            }
                             this.as_mut()
                                 .recording_consent_failed(agree, QString::from(reason))
                         }
@@ -7655,6 +7678,7 @@ call.mute_flag().as_ref(),
                 match action.as_str() {
                     "mic" if calling::call_muted() => this.as_mut().mute_as_asked(false),
                     "camera" if !calling::call_camera_on() => this.as_mut().toggle_camera(),
+                    "lobbyCamera" => this.as_mut().lobby_camera_agreed(),
                     a => {
                         if let Some(kind) = a.strip_prefix("share:") {
                             this.as_mut().start_share(&QString::from(kind));
@@ -7665,6 +7689,21 @@ call.mute_flag().as_ref(),
                 }
             });
         });
+    }
+
+    /// The meeting has our agreement to the camera asked for in the lobby.
+    /// Still there, the lobby's switch goes on with it (PreJoin.qml). Let in
+    /// before the answer was through, the camera does, unless something has
+    /// ended that since.
+    fn lobby_camera_agreed(mut self: Pin<&mut Self>) {
+        let waits = std::mem::take(&mut self.as_mut().rust_mut().lobby_camera);
+        let state = calling::call_state().to_string();
+        if calling_logic::lobby_camera_opens(waits, &state, calling::call_camera_on()) {
+            tracing::info!(
+                "recording consent: let in meanwhile; the camera asked for in the lobby goes on"
+            );
+            self.turn_camera();
+        }
     }
 
     pub fn meeting_action(self: Pin<&mut Self>, action: &QString) {
@@ -9223,6 +9262,13 @@ call.mute_flag().as_ref(),
 
     pub fn toggle_camera(mut self: Pin<&mut Self>) {
         self.as_mut().end_agreed_join();
+        self.turn_camera();
+    }
+
+    /// The camera's turn, a press's or the one of a camera chosen before we
+    /// were in the meeting: that one is no press, so the mic chosen with it
+    /// still opens (TASK-1258).
+    fn turn_camera(mut self: Pin<&mut Self>) {
         let on = !calling::call_camera_on();
         // Your meeting policy turned video off (Teams' isVideoAllowedByPolicy,
         // TASK-0642): no camera starts, whatever asks (a video call or
@@ -9232,9 +9278,11 @@ call.mute_flag().as_ref(),
             return;
         }
         if on && calling::call_recording_consent_required() {
+            // (A Yes from the lobby still on its way holds.)
             self.as_mut().ask_recording_consent("camera");
             return;
         }
+        self.as_mut().rust_mut().lobby_camera = false;
         let device = camera_device();
         let qt = self.qt_thread();
         let generation = call_generation();
@@ -9527,9 +9575,12 @@ call.mute_flag().as_ref(),
         self.as_mut().rust_mut().unmute_pending = None;
         let turn = MUTE_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
         // (Let go with every way out of the work below.)
-        let opens = (!muted && !pressed).then(|| AgreedMicOpens {
-            qt: qt.clone(),
-            turn,
+        let opens = (!muted && !pressed).then(|| {
+            prejoin_consent::AGREED_MIC.begins(turn);
+            AgreedMicOpens {
+                qt: qt.clone(),
+                turn,
+            }
         });
         runtime().spawn(async move {
             let slot = call_slot().lock().await;
@@ -9538,6 +9589,12 @@ call.mute_flag().as_ref(),
             // lobby's switch, quick on, off, on) sets what it asks itself,
             // so an older one that comes late does nothing (Codex on #979).
             if !mute_turn_stands(turn, MUTE_TURNS.load(Ordering::SeqCst)) {
+                return;
+            }
+            // Nobody pressed for this one, and its wait was ended while it
+            // waited here: a locked screen, a hold (Codex on #1294).
+            if opens.is_some() && !prejoin_consent::AGREED_MIC.may(turn) {
+                tracing::info!("the mic agreed to before joining stays off: its wait was ended");
                 return;
             }
             // Another call is in the slot by now: an unmute leaves its mic
@@ -9703,7 +9760,7 @@ call.mute_flag().as_ref(),
     }
 
     pub fn toggle_hold(mut self: Pin<&mut Self>) {
-        self.as_mut().end_agreed_join();
+        self.as_mut().nothing_opens_by_itself();
         let held = !calling::call_held();
         calling::set_call_held(held);
         // Resumed: a transfer that failed is behind it.
@@ -10969,7 +11026,7 @@ call.mute_flag().as_ref(),
     pub(super) fn end_call_ui(mut self: Pin<&mut Self>) {
         // An unmute still asked of the call that ended is over with it.
         self.as_mut().rust_mut().unmute_pending = None;
-        self.as_mut().end_agreed_join();
+        self.as_mut().nothing_opens_by_itself();
         teams_cli::calling::meeting_media::clear_control_role();
         // The call's meeting capability and compliance recorders end with
         // it (a compliance bot still recording when we left included).
@@ -11874,7 +11931,8 @@ call.mute_flag().as_ref(),
             // waits for the agreement given there.)
             if muted {
                 self.as_mut().agreed_mic_over();
-            } else {
+            } else if step != calling_logic::LobbyMic::AsIs {
+                // (On already, or on its way there: that goes on.)
                 self.as_mut().end_agreed_join();
             }
         }
