@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@finisher-agent'
 created_date: '2026-12-24T07:06:00Z'
-updated_date: '2026-12-31T06:21:00Z'
+updated_date: '2026-12-31T12:10:00Z'
 labels:
   - desktop
   - chat
@@ -138,4 +138,9 @@ Decided with the coordinator (2026-12-24, plan on 0.6.5's send paths): #1's line
 - Tests: a_held_file_not_known_where_it_led_is_never_taken (a real link in the folder's place, across three writes and restarts), and the read of one nobody noted. With the old rule back in stands the first goes red, with it back in opened both, and nothing else. All tests passed on Ubuntu 26.04 (1865 desktop, 156 ost-vfx, 5257 engine), and so did clippy with and without the desktop's test feature.
 
 - The whole suite ran before the last rewrite of a condition in held::missing, which does the same; the 81 held tests and clippy ran after it.
+
+2026-12-31, after Codex's security review of 1e2d7bd6d: Send trimmed each file's line, so "report " was looked for as "report". The held message doesn't have that path, and a path it doesn't have wasn't checked, so a link put there could have sent another of your files. Such a path is refused now, before the upload and when the files come back (held::led). Only the restore still takes one, the clip's recording, and asks no more than whether it's there. Every way a file leaves a box or a picker reads its lines with link_gate::file_lines, untrimmed, and a file:// address keeps a space at its end.
+- That also fixes an ordinary fault: a file whose name begins or ends with a space couldn't be sent or uploaded at all.
+- Tests: a_held_file_is_known_by_its_whole_name ("report " beside a real link "report") and four smaller ones. Red with the trim back, with the unchecked entry back, and with the address and Send's own trim back, nothing else each time. All tests passed on Ubuntu 26.04 (1869 desktop, 156 ost-vfx, 5257 engine), and so did clippy with and without the desktop's test feature.
+- Joined with main 7dd2c35a2a after that: 1975 desktop, 157 ost-vfx and 5328 engine tests passed, clippy both ways; one engine test was red, every_other_reader_of_the_stored_sign_in_says_why, over a file this task doesn't touch. With 17 neighbouring QML files 347 tests passed on Qt 6.11.2 and 6.10.2; all 921 Node tests passed.
 <!-- SECTION:NOTES:END -->
