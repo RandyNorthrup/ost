@@ -1029,7 +1029,7 @@ Item {
         // typed after it is plain text, not the mention's.
         const tokens = String(m.edit_html || "").replace(/<a href="(mention[^"]*)">/g, '<a href="$1" style="color:' + theme.brandForeground1 + '; text-decoration:none">')
             .replace(/(<a href="mention[^"]*"[^>]*>(?:(?!<\/a>)[\s\S])*<\/a>)(?=<\/p>|<br|<\/li>|<\/td>|$)/g, "$1" + root.afterPick)
-        setHtml(m.edit_html ? theme.messageHtml(tokens) : (m.html || escapeHtml(m.text || "")))
+        setHtml(m.edit_html ? theme.editBoxHtml(tokens) : (m.html || escapeHtml(m.text || "")))
         // An edit of this message that wasn't saved comes back, over the
         // message as it is now (edited elsewhere since or not: the person
         // decides at Done; TASK-1012).

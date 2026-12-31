@@ -62,6 +62,34 @@ export function rewriteTags(html, rewrite) {
     return String(html || "").replace(/<[^>]*>?/g, tag => rewrite(tag) || tag)
 }
 
+/// A message's HTML for the edit box, which Qt reads (TASK-1437). Qt keeps
+/// neither a code block nor inline code as such, so their text gets a font
+/// family of its own, "ost-code-<language>" and "ost-inline-code", which
+/// RichText's "imported" (richtext.cpp) makes the box's formats again. A line
+/// break in code becomes the line feed the box ends a line of code with. The
+/// line breaks Teams puts between two blocks go: Qt ends the block before,
+/// code too, with a space for each. An empty line goes between two code
+/// blocks with nothing between (the box would take them for one) and after a
+/// horizontal line that ends the message, a quote or a cell (Qt would drop
+/// it).
+export function forEditBox(html) {
+    let pre = false
+    return rewriteTags(html, tag => {
+        const m = /^<(\/?)(pre|code|br)\b/i.exec(tag)
+        if (!m) return tag
+        const name = m[2].toLowerCase(), end = m[1] !== ""
+        if (name === "pre") {
+            pre = !end
+            const lang = /\sclass="language-([A-Za-z0-9+#-]{1,32})"/.exec(tag)
+            return end ? "</span></pre>" : '<pre><span style="font-family:\'ost-code-' + (lang ? lang[1] : "plaintext") + '\'">'
+        }
+        if (name === "br") return pre ? "\n" : tag
+        if (end) return "</span>"
+        return pre ? "<span>" : '<span style="font-family:\'ost-inline-code\'">'
+    }).replace(/(^|<\/(?:p|h[1-3]|pre|ul|ol|li|blockquote|table|tbody|tr|td|th)>|<hr[^>]*>|<(?:ul|ol|blockquote|table|tbody|tr|td|th)\b[^>]*>)[ \t\r\n]+/gi, "$1")
+        .replace(/<\/pre>(?=<pre>)|<hr[^>]*>(?=<\/|$)/gi, "$&<p>&nbsp;</p>")
+}
+
 /// The HTML with `re` (a global pattern) replaced by `replacement` in its
 /// text runs only: never inside a tag or an entity.
 export function replaceInText(html, re, replacement) {

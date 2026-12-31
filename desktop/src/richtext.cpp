@@ -1041,6 +1041,20 @@ QString documentHtml(QTextDocument *doc)
     return out;
 }
 
+// Inline code comes in as text in the font family compose_blocks.rs and
+// html_text.mjs mark it with, and becomes the editor's own again.
+bool markedInlineCode(const QTextCharFormat &f)
+{
+    return f.fontFamilies().toStringList().contains(QStringLiteral("ost-inline-code"));
+}
+
+void makeInlineCode(QTextCharFormat &f)
+{
+    f.setProperty(InlineCode, true);
+    f.setFontFamilies({QString::fromLatin1(Mono)});
+    f.setBackground(Qt::white);
+}
+
 // A draft coming back: compose_blocks' JSON (teams-cli, read from this
 // file's own export) built into the document with the marks, list, table
 // and character formats the formatting bar gives them.
@@ -1068,10 +1082,8 @@ struct Importer
                     continue;
                 QTextCharFormat f = frag.charFormat();
                 bool changed = false;
-                if (f.fontFamilies().toStringList().contains(QStringLiteral("ost-inline-code"))) {
-                    f.setProperty(InlineCode, true);
-                    f.setFontFamilies({QString::fromLatin1(Mono)});
-                    f.setBackground(Qt::white);
+                if (markedInlineCode(f)) {
+                    makeInlineCode(f);
                     changed = true;
                 }
                 if (f.isAnchor()) {
@@ -1245,6 +1257,89 @@ bool markImportedQuotes(QTextCursor &c, QTextDocument *doc, int a, int b)
     return any;
 }
 
+// The language of the code block a line's text is marked for
+// (html_text.mjs's forEditBox), or a null string. A line with a picture has
+// none: a line of code is only text, and the picture would go.
+QString markedCode(const QTextBlock &blk, bool &picture)
+{
+    QString lang;
+    for (auto it = blk.begin(); !it.atEnd(); ++it) {
+        const QTextCharFormat f = it.fragment().charFormat();
+        picture = picture || f.isImageFormat();
+        for (const QString &family : f.fontFamilies().toStringList())
+            if (family.startsWith(u"ost-code-"))
+                lang = family.mid(9);
+    }
+    return lang;
+}
+
+// A message Qt's HTML import put in at a..b keeps a heading only as Qt's
+// own look, and a horizontal line and code not as the box's, which its
+// export goes by: an edited message went out with paragraphs for them
+// (TASK-1437). They become what the formatting bar makes. True if there was
+// a code block (its lines' margins are normalize()'s).
+bool markImportedFormats(QTextCursor &c, QTextDocument *doc, int a, int b)
+{
+    // The lines of one <pre>: a run of blocks that don't wrap, empty ones too.
+    QList<QTextBlock> pre;
+    QString lang;
+    bool picture = false, any = false;
+    auto endPre = [&]() {
+        for (const QTextBlock &line : std::as_const(pre)) {
+            if (lang.isNull() || picture)
+                break;
+            QTextBlockFormat bf;
+            bf.setProperty(CodeBlockP, true);
+            bf.setProperty(BlockLang, codeLanguage(lang));
+            QTextCharFormat mono;
+            mono.setFontFamilies({QString::fromLatin1(Mono)});
+            mono.setProperty(QTextFormat::FontPixelSize, 14);
+            c.setPosition(line.position());
+            c.setBlockFormat(bf);
+            c.setBlockCharFormat(mono);
+            c.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+            c.setCharFormat(mono);
+            any = true;
+        }
+        pre.clear();
+        lang = QString();
+        picture = false;
+    };
+    for (QTextBlock blk = doc->findBlock(a); blk.isValid() && blk.position() < b; blk = blk.next()) {
+        QTextBlockFormat bf = blk.blockFormat();
+        if (bf.nonBreakableLines()) {
+            const QString of = markedCode(blk, picture);
+            if (!of.isNull())
+                lang = of;
+            pre.append(blk);
+            continue;
+        }
+        endPre();
+        const int from = qMax(a, blk.position()), to = qMin(b, blk.position() + blk.length() - 1);
+        if (bf.hasProperty(QTextFormat::BlockTrailingHorizontalRulerWidth) && !bf.boolProperty(RuleBlock)) {
+            bf.setProperty(RuleBlock, true);
+            c.setPosition(blk.position());
+            c.setBlockFormat(bf);
+        } else if (const int level = bf.headingLevel(); level >= 1 && level <= 3 && from < to) {
+            c.setPosition(from);
+            c.setPosition(to, QTextCursor::KeepAnchor);
+            headingChars(doc, c, level);
+            eachRun(doc, from, to, [](QTextCharFormat &f) {
+                f.clearProperty(QTextFormat::FontSizeAdjustment);
+                return true;
+            });
+        }
+        eachRun(doc, from, to, [](QTextCharFormat &f) {
+            if (f.isImageFormat() || !markedInlineCode(f))
+                return false;
+            makeInlineCode(f);
+            return true;
+        });
+    }
+    endPre();
+    return any;
+}
+
 // HTML Qt's import just put in at a..b, as the box's own: its quotes the
 // box's (with the quote look's margins for Qt's 40 px; no position moves).
 // One undo takes this back with the import.
@@ -1252,7 +1347,8 @@ void fixImported(QTextDocument *doc, int a, int b)
 {
     QTextCursor c(doc);
     c.joinPreviousEditBlock();
-    if (markImportedQuotes(c, doc, a, b))
+    const bool quotes = markImportedQuotes(c, doc, a, b);
+    if (markImportedFormats(c, doc, a, b) || quotes)
         normalize(doc);
     c.endEditBlock();
 }

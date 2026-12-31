@@ -25,6 +25,9 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 - Settings > Calls: when you remove the last member of your call group, your
   calls no longer go to the empty group. As in Teams, they go to voicemail
   instead, or ring only you.
+- **Editing a message keeps its headings, code blocks, inline code and
+  horizontal lines.** Before, OST sent them back as plain paragraphs, even
+  when you had changed something else.
 
 ## [0.6.15] - 2026-12-31
 

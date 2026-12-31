@@ -1,0 +1,140 @@
+[
+ {
+  "name": "heading 1",
+  "sent": "<h1>Title</h1>\r\n<p>text</p>",
+  "edit": "<h1>Title</h1><p>text</p>",
+  "box": "<h1>Title</h1><p>text</p>",
+  "out": "<h1>Title</h1><p>text</p>",
+  "lost": true
+ },
+ {
+  "name": "headings 2 and 3",
+  "sent": "<h2>Two</h2>\r\n<h3>Three</h3>\r\n<p>text</p>",
+  "edit": "<h2>Two</h2><h3>Three</h3><p>text</p>",
+  "box": "<h2>Two</h2><h3>Three</h3><p>text</p>",
+  "out": "<h2>Two</h2><h3>Three</h3><p>text</p>",
+  "lost": true
+ },
+ {
+  "name": "heading in a cell",
+  "edit": "<p>a</p><table><tbody><tr><td><h2>Head</h2></td><td><p>x</p></td></tr></tbody></table>",
+  "box": "<p>a</p><table><tbody><tr><td><h2>Head</h2></td><td><p>x</p></td></tr></tbody></table>",
+  "out": "<p>a</p><table><tbody><tr><td><h2>Head</h2></td><td><p>x</p></td></tr></tbody></table><p>&nbsp;</p>",
+  "lost": true
+ },
+ {
+  "name": "code block",
+  "sent": "<p itemtype=\"http://schema.skype.com/CodeBlockEditor\" id=\"x_codeBlockEditor-1\">&nbsp;</p>\r\n<pre class=\"language-rust\" itemid=\"codeBlockEditor-1\"><code>fn main() {\n    let a = 1 &lt; 2;\n\n    b();\n}</code></pre>\r\n<p>after</p>",
+  "edit": "<pre class=\"language-rust\" data-ost-header=\"1\"><code>fn main() {\n    let a = 1 &lt; 2;\n\n    b();\n}</code></pre><p>after</p>",
+  "box": "<pre><span style=\"font-family:'ost-code-rust'\"><span>fn main() {\n    let a = 1 &lt; 2;\n\n    b();\n}</span></span></pre><p>after</p>",
+  "out": "<pre class=\"language-rust\"><code>fn main() {\n    let a = 1 &lt; 2;\n\n    b();\n}</code></pre><p>after</p>",
+  "lost": true
+ },
+ {
+  "name": "code block with Teams' line breaks",
+  "sent": "<pre class=\"language-csharp\"><code>a<br />    b<br /><br />c</code></pre>",
+  "edit": "<pre class=\"language-csharp\"><code>a<br />    b<br /><br />c</code></pre>",
+  "box": "<pre><span style=\"font-family:'ost-code-csharp'\"><span>a\n    b\n\nc</span></span></pre>",
+  "out": "<pre class=\"language-csharp\"><code>a\n    b\n\nc</code></pre>",
+  "lost": true
+ },
+ {
+  "name": "two code blocks",
+  "edit": "<pre class=\"language-rust\"><code>a</code></pre><pre class=\"language-python\"><code>b</code></pre>",
+  "box": "<pre><span style=\"font-family:'ost-code-rust'\"><span>a</span></span></pre><p>&nbsp;</p><pre><span style=\"font-family:'ost-code-python'\"><span>b</span></span></pre>",
+  "out": "<pre class=\"language-rust\"><code>a</code></pre><p>&nbsp;</p><pre class=\"language-python\"><code>b</code></pre>",
+  "lost": true
+ },
+ {
+  "name": "inline code",
+  "sent": "<p>set <code>x = 1</code> here</p>",
+  "edit": "<p>set <code>x = 1</code> here</p>",
+  "box": "<p>set <span style=\"font-family:'ost-inline-code'\">x = 1</span> here</p>",
+  "out": "<p>set <code>x = 1</code> here</p>",
+  "lost": true
+ },
+ {
+  "name": "line",
+  "sent": "<p>a</p>\r\n<hr>\r\n<p>b</p>",
+  "edit": "<p>a</p><hr><p>b</p>",
+  "box": "<p>a</p><hr><p>b</p>",
+  "out": "<p>a</p><hr><p>b</p>",
+  "lost": true
+ },
+ {
+  "name": "line at the end",
+  "edit": "<p>a</p><hr>",
+  "box": "<p>a</p><hr><p>&nbsp;</p>",
+  "out": "<p>a</p><hr><p>&nbsp;</p>",
+  "lost": true
+ },
+ {
+  "name": "all of them",
+  "edit": "<h1>T <code>c</code></h1><p>a <img src=\"file:///nonexistent/smile.png\" width=\"20\" height=\"20\"> <a href=\"mention:8:orgid:00000000-0000-0000-0000-0000000000a1#e0\">Ann</a>&nbsp;<a href=\"mention:8:orgid:00000000-0000-0000-0000-0000000000a1#e0\">Lee</a> <a href=\"https://example.com/?a=1&amp;b=2\">l</a></p><pre class=\"language-rust\" data-ost-header=\"1\"><code>x();\n    y();</code></pre><blockquote><p>q <img src=\"file:///nonexistent/smile.png\" width=\"20\" height=\"20\"></p></blockquote><hr><ul><li><a href=\"mention:8:orgid:00000000-0000-0000-0000-0000000000a1#e0\">Ann</a>&nbsp;<a href=\"mention:8:orgid:00000000-0000-0000-0000-0000000000a1#e0\">Lee</a> x</li></ul><p><img src=\"file:///nonexistent/a.png\" width=\"240\" height=\"135\"></p><p><img src=\"file:///nonexistent/card.svg\" width=\"20\" height=\"20\"><a href=\"mention-contact:8:orgid:00000000-0000-0000-0000-0000000000a1\">Bo Ek</a></p><p><b>b</b><i>i</i><u>u</u><s>s</s> <span style=\"background-color:#FFFF00\">m</span></p>",
+  "box": "<h1>T <span style=\"font-family:'ost-inline-code'\">c</span></h1><p>a <img src=\"file:///nonexistent/smile.png\" width=\"20\" height=\"20\"> <a href=\"mention:8:orgid:00000000-0000-0000-0000-0000000000a1#e0\">Ann</a>&nbsp;<a href=\"mention:8:orgid:00000000-0000-0000-0000-0000000000a1#e0\">Lee</a> <a href=\"https://example.com/?a=1&amp;b=2\">l</a></p><pre><span style=\"font-family:'ost-code-rust'\"><span>x();\n    y();</span></span></pre><blockquote><p>q <img src=\"file:///nonexistent/smile.png\" width=\"20\" height=\"20\"></p></blockquote><hr><ul><li><a href=\"mention:8:orgid:00000000-0000-0000-0000-0000000000a1#e0\">Ann</a>&nbsp;<a href=\"mention:8:orgid:00000000-0000-0000-0000-0000000000a1#e0\">Lee</a> x</li></ul><p><img src=\"file:///nonexistent/a.png\" width=\"240\" height=\"135\"></p><p><img src=\"file:///nonexistent/card.svg\" width=\"20\" height=\"20\"><a href=\"mention-contact:8:orgid:00000000-0000-0000-0000-0000000000a1\">Bo Ek</a></p><p><b>b</b><i>i</i><u>u</u><s>s</s> <span style=\"background-color:#FFFF00\">m</span></p>",
+  "out": "<h1>T <code>c</code></h1><p>a <img src=\"file:///nonexistent/smile.png\" width=\"20\" height=\"20\"> <a href=\"mention:8:orgid:00000000-0000-0000-0000-0000000000a1#e0\">Ann</a>&nbsp;<a href=\"mention:8:orgid:00000000-0000-0000-0000-0000000000a1#e0\">Lee</a> <a href=\"https://example.com/?a=1&amp;b=2\">l</a></p><pre class=\"language-rust\"><code>x();\n    y();</code></pre><blockquote><p>q <img src=\"file:///nonexistent/smile.png\" width=\"20\" height=\"20\"></p></blockquote><hr><ul><li><a href=\"mention:8:orgid:00000000-0000-0000-0000-0000000000a1#e0\">Ann</a>&nbsp;<a href=\"mention:8:orgid:00000000-0000-0000-0000-0000000000a1#e0\">Lee</a> x</li></ul><p><img src=\"file:///nonexistent/a.png\" width=\"240\" height=\"135\"></p><p><img src=\"file:///nonexistent/card.svg\" width=\"20\" height=\"20\"><a href=\"mention-contact:8:orgid:00000000-0000-0000-0000-0000000000a1\">Bo Ek</a></p><p><b>b</b><i>i</i><u>u</u><s>s</s> <span style=\"background-color:#FFFF00\">m</span></p>",
+  "lost": true
+ },
+ {
+  "name": "blocks as Teams writes them",
+  "sent": "<p>a</p>\r\n<p>b <b>c</b></p>\r\n<ul>\r\n<li>d</li><li>e</li></ul>\r\n<blockquote>\r\n<p>q</p>\r\n</blockquote>\r\n<p>f</p>",
+  "edit": "<p>a</p><p>b <b>c</b></p><ul><li>d</li><li>e</li></ul><blockquote><p>q</p></blockquote><p>f</p>",
+  "box": "<p>a</p><p>b <b>c</b></p><ul><li>d</li><li>e</li></ul><blockquote><p>q</p></blockquote><p>f</p>",
+  "out": "<p>a</p><p>b <b>c</b></p><ul><li>d</li><li>e</li></ul><blockquote><p>q</p></blockquote><p>f</p>",
+  "lost": true
+ },
+ {
+  "name": "picture",
+  "edit": "<p>see <img src=\"file:///nonexistent/a.png\" width=\"240\" height=\"135\"> this</p>",
+  "box": "<p>see <img src=\"file:///nonexistent/a.png\" width=\"240\" height=\"135\"> this</p>",
+  "out": "<p>see <img src=\"file:///nonexistent/a.png\" width=\"240\" height=\"135\"> this</p>"
+ },
+ {
+  "name": "picture alone",
+  "edit": "<img src=\"file:///nonexistent/a.png\" width=\"240\" height=\"135\">",
+  "box": "<img src=\"file:///nonexistent/a.png\" width=\"240\" height=\"135\">",
+  "out": "<p><img src=\"file:///nonexistent/a.png\" width=\"240\" height=\"135\"></p>"
+ },
+ {
+  "name": "emoji",
+  "edit": "<p>hi <img src=\"file:///nonexistent/smile.png\" width=\"20\" height=\"20\"></p>",
+  "box": "<p>hi <img src=\"file:///nonexistent/smile.png\" width=\"20\" height=\"20\"></p>",
+  "out": "<p>hi <img src=\"file:///nonexistent/smile.png\" width=\"20\" height=\"20\"></p>"
+ },
+ {
+  "name": "mention",
+  "edit": "<p>Hi <a href=\"mention:8:orgid:00000000-0000-0000-0000-0000000000a1#e0\">Ann</a>&nbsp;<a href=\"mention:8:orgid:00000000-0000-0000-0000-0000000000a1#e0\">Lee</a>&nbsp;there</p>",
+  "box": "<p>Hi <a href=\"mention:8:orgid:00000000-0000-0000-0000-0000000000a1#e0\">Ann</a>&nbsp;<a href=\"mention:8:orgid:00000000-0000-0000-0000-0000000000a1#e0\">Lee</a>&nbsp;there</p>",
+  "out": "<p>Hi <a href=\"mention:8:orgid:00000000-0000-0000-0000-0000000000a1#e0\">Ann</a>&nbsp;<a href=\"mention:8:orgid:00000000-0000-0000-0000-0000000000a1#e0\">Lee</a>&nbsp;there</p>"
+ },
+ {
+  "name": "contact card",
+  "edit": "<p><img src=\"file:///nonexistent/card.svg\" width=\"20\" height=\"20\"><a href=\"mention-contact:8:orgid:00000000-0000-0000-0000-0000000000a1\">Bo Ek</a></p><p>x</p>",
+  "box": "<p><img src=\"file:///nonexistent/card.svg\" width=\"20\" height=\"20\"><a href=\"mention-contact:8:orgid:00000000-0000-0000-0000-0000000000a1\">Bo Ek</a></p><p>x</p>",
+  "out": "<p><img src=\"file:///nonexistent/card.svg\" width=\"20\" height=\"20\"><a href=\"mention-contact:8:orgid:00000000-0000-0000-0000-0000000000a1\">Bo Ek</a></p><p>x</p>"
+ },
+ {
+  "name": "link",
+  "edit": "<p><a href=\"https://example.com/\">site</a> x</p>",
+  "box": "<p><a href=\"https://example.com/\">site</a> x</p>",
+  "out": "<p><a href=\"https://example.com/\">site</a> x</p>"
+ },
+ {
+  "name": "quote",
+  "edit": "<blockquote><p>q1</p><p>q2</p></blockquote><p>a</p>",
+  "box": "<blockquote><p>q1</p><p>q2</p></blockquote><p>a</p>",
+  "out": "<blockquote><p>q1</p><p>q2</p></blockquote><p>a</p>"
+ },
+ {
+  "name": "list",
+  "edit": "<ul><li>a</li><li>b</li></ul><p>x</p><ol><li>c</li></ol>",
+  "box": "<ul><li>a</li><li>b</li></ul><p>x</p><ol><li>c</li></ol>",
+  "out": "<ul><li>a</li><li>b</li></ul><p>x</p><ol><li>c</li></ol>"
+ },
+ {
+  "name": "text without a paragraph",
+  "edit": "a <b>b</b> c <img src=\"file:///nonexistent/a.png\" width=\"240\" height=\"135\">",
+  "box": "a <b>b</b> c <img src=\"file:///nonexistent/a.png\" width=\"240\" height=\"135\">",
+  "out": "<p>a <b>b</b> c <img src=\"file:///nonexistent/a.png\" width=\"240\" height=\"135\"></p>"
+ }
+]

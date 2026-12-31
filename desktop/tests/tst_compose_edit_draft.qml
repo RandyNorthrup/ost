@@ -169,6 +169,16 @@ Item {
             verify(rich.calls().some(c => c[0] === "importHtml" && c[1] === first.html))
         }
 
+        // The edit box gets a message with its headings, code and lines, not
+        // the form it is shown in (TASK-1437); what RichText makes of them
+        // is rich_text.rs's test.
+        function test_an_edit_opens_with_its_headings_code_and_lines() {
+            box.setMessage({ id: "1", edit_html: '<h2>Title</h2><p>set <code>x</code></p><hr><pre class="language-rust"><code>a</code></pre><p>end</p>' })
+            const html = box.editorHtml()
+            verify(/<h2[\s>]/.test(html), html)
+            verify(html.indexOf("ost-inline-code") > 0 && html.indexOf("ost-code-rust") > 0, html)
+            verify(/<hr[\s/>]/.test(html), html)
+        }
         function test_a_message_without_a_draft_opens_as_it_is() {
             box.setMessage(root.message("1797900000010", "as sent"))
             compare(chatBackend.asked, ["1797900000010"])
