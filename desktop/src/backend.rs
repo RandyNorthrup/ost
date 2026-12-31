@@ -1645,6 +1645,9 @@ pub struct BackendRust {
     thumbnail_fetching: HashSet<String>,
 }
 
+/// The call window's Notes, shared with the call they were made for.
+#[path = "call_notes_logic.rs"]
+mod call_notes;
 /// Which call a press in the window is for.
 #[path = "call_pressed_logic.rs"]
 mod call_pressed;
@@ -5888,17 +5891,14 @@ fn take_cancel_placing() -> Option<tokio::sync::oneshot::Sender<()>> {
 
 /// A scheduled meeting's notes we claimed through Teams' collab object
 /// service and are making: the meeting, who asked, the claim's secret and
-/// the service's region (kept in memory only, until committed).
+/// the service's region (kept in memory only, until committed:
+/// [`call_notes::Making`]).
 type NotesClaim = (
     api::meeting_notes::Meeting,
     api::meeting_notes::CollabCaller,
     String,
     String,
 );
-fn notes_claim() -> &'static tokio::sync::Mutex<Option<NotesClaim>> {
-    static CLAIM: OnceLock<tokio::sync::Mutex<Option<NotesClaim>>> = OnceLock::new();
-    CLAIM.get_or_init(Default::default)
-}
 
 /// The meeting artifacts service's region (Teams' regional `mcps`): the
 /// region of the events service the tenant was given, else "us".

@@ -1972,6 +1972,12 @@ pub(crate) fn prejoin_info_json() -> QString {
 pub(crate) fn set_prejoin_captcha_json(v: QString) {
     CALL.with(|o| o.set_prejoin_captcha_json(v));
 }
+/// The call the window shows, for a request that another object sends (on
+/// the Qt thread).
+pub(super) fn pressed() -> Pressed {
+    CALL.with(|o| Pressed::now(&o.rust().call_ids))
+        .unwrap_or_default()
+}
 pub(crate) fn set_call_notes_url(v: QString) {
     CALL.with(|o| o.set_call_notes_url(v));
 }

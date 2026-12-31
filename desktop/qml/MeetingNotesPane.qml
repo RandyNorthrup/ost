@@ -45,22 +45,35 @@ Rectangle {
     /// two panes never take each other's replies (one would otherwise make
     /// a second notes page).
     readonly property string rid: popped ? "w" : ""
-    /// A new request id of this pane's.
-    function nextId(prefix) { return prefix + rid + (++seq) }
+    /// A new request id of this pane's, and of no pane made before it (the
+    /// next call's window has a new one).
+    readonly property string born: "-" + Date.now().toString(36) + "."
+    function nextId(prefix) { return prefix + rid + born + (++seq) }
     function ours(id, prefix) { return id.indexOf(prefix + rid) === 0 && (rid !== "" || id.charAt(prefix.length) !== "w") }
     function note(e) { events = events.concat([e]); console.info("MEETINGNOTES", e) }
+    /// The request whose answer it waits for (no other is taken: it may be
+    /// the last call's), and the one that said to make the page.
+    property string asked: ""
+    property string making: ""
     function open() { if (state_ === "" || state_ === "error") resolve(false) }
     function resolve(force) {
         state_ = "resolving"; error = ""
         note("resolve" + (force ? " (force)" : ""))
-        backend.callNotesRequest("resolve", nextId("notes"), JSON.stringify({ force: force ? "1" : "" }))
+        asked = nextId("notes")
+        backend.callNotesRequest("resolve", asked, JSON.stringify({ force: force ? "1" : "" }))
+    }
+    /// The window turns to another call: these notes were the last one's.
+    function forget() {
+        asked = ""; making = ""
+        waitTimer.stop(); page.active = false
+        state_ = ""; error = ""; url = ""; title = ""; create = false
     }
     function show(u, how) { url = u; create = false; state_ = "ready"; note("show " + how); page.active = false; page.active = true }
     function stateForTest() { const p = page.item as LoopPage; return JSON.stringify({ state: root.state_, error: root.error, events: root.events, url: root.url.split("?")[0], page: p ? JSON.parse(p.stateForTest()) : null }) }
     Connections {
         target: backend
         function onCallNotesReply(id, json) {
-            if (!root.ours(id, "notes")) return
+            if (id === "" || id !== root.asked) return
             let v = {}
             try { v = JSON.parse(json) } catch (e) {}
             if (v.error) { root.error = v.error; root.state_ = "error"; root.note("error " + v.error); return }
@@ -68,7 +81,7 @@ Rectangle {
                 if (v.source === "made") { root.note("shared"); return }
                 root.show(v.url, v.source)
             } else if (v.waiting) { root.state_ = "waiting"; root.note("waiting"); waitTimer.restart() }
-            else if (v.create) { root.title = v.title || ""; root.create = true; root.url = ""; root.state_ = "creating"; root.note("create"); page.active = false; page.active = true }
+            else if (v.create) { root.making = v.for || ""; root.title = v.title || ""; root.create = true; root.url = ""; root.state_ = "creating"; root.note("create"); page.active = false; page.active = true }
         }
     }
     // Someone else made the notes: open them.
@@ -187,7 +200,8 @@ Rectangle {
             onCreated: u => {
                 root.url = u
                 root.note("created")
-                backend.callNotesRequest("made", root.nextId("notes"), JSON.stringify({ componentUrl: u, driveId: createdInfo.driveId || "", itemId: createdInfo.itemId || "" }))
+                root.asked = root.nextId("notes")
+                backend.callNotesRequest("made", root.asked, JSON.stringify({ for: root.making, componentUrl: u, driveId: createdInfo.driveId || "", itemId: createdInfo.itemId || "" }))
             }
             onFailed: m => { root.error = m; root.note("page error") }
             Component.onCompleted: root.note("page")

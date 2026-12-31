@@ -6092,6 +6092,10 @@ Window {
         // What was still to come of an answer.
         copilotAfterTranscript = false; openTranscriptWhenStarted = false; recorderFailure = ""
         recordingConsent.dropQuestions()
+        // The notes open here are the last call's.
+        closeNotesWindow()
+        if (side === "notes") side = ""
+        meetingNotesPane.forget()
     }
     /// What has popups here besides those declared right in this window
     /// (close_popups.mjs): two in items of their own, and the parts with

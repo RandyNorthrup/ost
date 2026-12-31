@@ -184,10 +184,15 @@ impl Pressed {
         queued_op_on(&queue, outgoing_by_queue, prepare).await
     }
 
+    /// What `read` says of the call pressed; None once that call is gone.
+    pub(super) async fn read<T>(&self, read: impl FnOnce(&OutgoingCall) -> T) -> Option<T> {
+        self.itself_placed(&mut *call_slot().lock().await)
+            .map(|call| read(call))
+    }
+
     /// The staged event of the call pressed; None once that call is gone.
     pub(super) async fn event(&self) -> Option<teams_cli::calling::live_event::LiveEvent> {
-        self.itself_placed(&mut *call_slot().lock().await)
-            .map(|call| call.event())
+        self.read(OutgoingCall::event).await
     }
 
     /// Take the call Leave leaves out of the slot: the one pressed, or what

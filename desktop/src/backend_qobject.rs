@@ -4561,6 +4561,8 @@ impl qobject::Backend {
         payload: &QString,
     ) {
         let (kind, id, payload) = (kind.to_string(), id.to_string(), payload.to_string());
+        // The call the notes are opened in.
+        let pressed = calling::pressed();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let p: serde_json::Value = serde_json::from_str(&payload).unwrap_or_default();
@@ -4570,11 +4572,10 @@ impl qobject::Backend {
                     "resolve" => {
                         NOTES_OPEN.store(true, Ordering::Relaxed);
                         // 1. A link the call already shares.
-                        let (shared, leader, ctx) = {
-                            let slot = call_slot().lock().await;
-                            let call = slot.outgoing.as_ref().context("Not in a call")?;
-                            (call.notes().resource_uri.clone(), call.notes().leader, call.notes_context())
-                        };
+                        let (shared, leader, ctx) = pressed
+                            .read(|call| (call.notes().resource_uri.clone(), call.notes().leader, call.notes_context()))
+                            .await
+                            .context("Not in a call")?;
                         if !shared.is_empty() {
                             return Ok(json!({ "url": shared, "source": "call" }));
                         }
@@ -4598,8 +4599,8 @@ impl qobject::Backend {
                                 match api::meeting_notes::reserve(&region, &m, &caller).await {
                                     Ok(r) if !r.location.is_empty() => return Ok(json!({ "url": r.location, "source": "collab" })),
                                     Ok(r) if r.is_leader => {
-                                        *notes_claim().lock().await = Some((m.clone(), caller, r.secret, region));
-                                        return Ok(json!({ "create": true, "title": m.meeting_title, "via": "collab" }));
+                                        let claim = (m.clone(), caller, r.secret, region);
+                                        return Ok(call_notes::make(&pressed, &m.meeting_title, Some(claim)));
                                     }
                                     Ok(r) => {
                                         tracing::info!(state = %r.state, "meeting notes: someone else is making them");
@@ -4618,25 +4619,26 @@ impl qobject::Backend {
                             // them (collabDetails.collabLeaders); you
                             // acknowledge when nobody is or you were picked,
                             // make them once elected, else wait for the link.
-                            let step = {
-                                let slot = call_slot().lock().await;
-                                let call = slot.outgoing.as_ref().context("Not in a call")?;
-                                let me = call.my_endpoint().0;
-                                let step = call.notes().meet_now_step(&me);
-                                tracing::info!(?step, leaders = ?call.notes().leaders, claimed = leader, "meeting notes: meet now");
-                                step
-                            };
+                            let step = pressed
+                                .read(|call| {
+                                    let step = call.notes().meet_now_step(&call.my_endpoint().0);
+                                    tracing::info!(?step, leaders = ?call.notes().leaders, claimed = leader, "meeting notes: meet now");
+                                    step
+                                })
+                                .await
+                                .context("Not in a call")?;
                             use teams_cli::calling::meeting_notes::MeetNowStep;
                             match step {
                                 MeetNowStep::Wait if s("force").is_empty() => return Ok(json!({ "waiting": true })),
-                                MeetNowStep::Make => return Ok(json!({ "create": true, "title": m.meeting_title })),
+                                MeetNowStep::Make => return Ok(call_notes::make(&pressed, &m.meeting_title, None)),
                                 _ => {}
                             }
-                            let claimed = outgoing_request(|call| call.publish_meeting_states_request(call.notes().claim(), "Meeting notes claim"))
+                            let claimed = pressed
+                                .request(|call| call.publish_meeting_states_request(call.notes().claim(), "Meeting notes claim"))
                                 .await
                                 .unwrap_or_else(|| Err(anyhow::anyhow!("Not in a call")));
                             match claimed {
-                                Ok(()) => return Ok(json!({ "create": true, "title": m.meeting_title })),
+                                Ok(()) => return Ok(call_notes::make(&pressed, &m.meeting_title, None)),
                                 Err(e) => tracing::info!("meeting notes claim: {}", short_error(&e)),
                             }
                         }
@@ -4650,32 +4652,14 @@ impl qobject::Backend {
                         }
                     }
                     "made" => {
+                        // (Made for the call that was told to, whatever the
+                        // window shows by now.)
+                        let making = call_notes::made(&s("for")).context("Not in a call")?;
+                        anyhow::ensure!(making.is_wanted().await, "Not in a call");
                         let client = TeamsClient::new().await?;
                         let link = api::meeting_notes::edit_link(&client, &s("driveId"), &s("itemId")).await?;
                         let uri = api::meeting_notes::shared_link(&link, &s("componentUrl"));
-                        // A scheduled meeting's notes: commit them to the
-                        // collab object (Teams' commitresource).
-                        if let Some((m, caller, secret, region)) = notes_claim().lock().await.take() {
-                            api::meeting_notes::commit(&region, &m, &caller, &secret, &uri).await?;
-                            tracing::info!("meeting notes: committed to the collab object");
-                            // As Teams: the call refreshes its collab
-                            // details, so every participant's meeting
-                            // details carry the notes.
-                            match outgoing_op(|call| call.update_meeting_settings_op(teams_cli::calling::meeting_notes::refresh_collab_details())).await {
-                                Some(Ok(())) => tracing::info!("meeting notes: collab details refresh sent"),
-                                Some(Err(e)) => tracing::warn!("meeting notes: collab details refresh: {}", short_error(&e)),
-                                None => {}
-                            }
-                            return Ok(json!({ "url": uri, "source": "made" }));
-                        }
-                        outgoing_request(|call| {
-                            // As Teams' compose container: no secret (OST_NOTES_SECRET=1
-                            // adds the call's id, as its leader-ack helper does).
-                            let secret = (std::env::var("OST_NOTES_SECRET").as_deref() == Ok("1")).then(|| call.call_id().to_string());
-                            call.publish_meeting_states_request(call.notes().share(&uri, secret.as_deref()), "Meeting notes link")
-                        })
-                        .await
-                        .context("Not in a call")??;
+                        making.share(&uri).await?;
                         Ok(json!({ "url": uri, "source": "made" }))
                     }
                     // More actions: See who has access needs the file's ids;
