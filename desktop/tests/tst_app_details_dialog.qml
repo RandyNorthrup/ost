@@ -160,6 +160,7 @@ Item {
             appHostBackend.appDetailsJson = ""
             appHostBackend.appReviewsJson = ""
             appHostBackend.appSimilarJson = ""
+            dialog.offerOpen = true
             top.width = 1000
             top.height = 800
         }
@@ -685,6 +686,75 @@ Item {
             verify(focused() === reason(0), "Tab lands on the chosen one")
             compare(dialog.reportReason, "OffensiveContent", "and chooses nothing")
         }
+        // The keyboard goes along with the page: one opened from a button starts
+        // on its Back, and going back returns to that button.
+        function test_a_page_opened_by_keyboard_starts_on_back_data() {
+            return [{ tag: "permissions", from: "View detailed permissions" }, { tag: "reviews", from: "See all reviews" }, { tag: "write", from: "Write a review" }]
+        }
+        function test_a_page_opened_by_keyboard_starts_on_back(data) {
+            openWith()
+            const from = byA11y(data.from)[0]
+            from.forceActiveFocus(Qt.TabFocusReason)
+            keyClick(Qt.Key_Return)
+            compare(dialog.view, data.tag)
+            tryVerify(() => focused().visible && focused().Accessible.name === "Back")
+            keyClick(Qt.Key_Return)
+            compare(dialog.view, "main")
+            tryVerify(() => focused() === from)
+        }
+        // Two pages deep, and back from there step by step.
+        function test_a_review_reported_by_keyboard_and_back() {
+            openWith()
+            const seeAll = byA11y("See all reviews")[0]
+            seeAll.forceActiveFocus(Qt.TabFocusReason)
+            keyClick(Qt.Key_Return)
+            appHostBackend.appReviewsJson = JSON.stringify({ app: "jira-1", sort: "recent", count: 1, more: false, reviews: [{ id: "r1", title: "Great workflow", rating: 5, author: "Pat", when: "2 days ago", content: "", developer_reply: "" }] })
+            tryVerify(() => focused().Accessible.name === "Back")
+            tryVerify(() => byA11y("Report review").length > 0)
+            const report = byA11y("Report review")[0]
+            report.forceActiveFocus(Qt.TabFocusReason)
+            keyClick(Qt.Key_Return)
+            compare(dialog.view, "report")
+            tryVerify(() => focused().visible && focused().Accessible.name === "Back")
+            keyClick(Qt.Key_Return)
+            compare(dialog.view, "reviews")
+            tryVerify(() => focused() === report)
+            // (The best reviews are asked for again; See all is there meanwhile.)
+            dialog.back()
+            compare(all(it => it.visible && it.text === "Be the first to write a review").length, 0)
+            tryVerify(() => focused() === seeAll)
+        }
+        // Added, the button goes: the keyboard is on Close, where a second
+        // Enter adds nothing twice.
+        function test_the_add_button_goes_under_the_keyboard() {
+            dialog.offerOpen = false
+            const d = openWith()
+            byName("hero-add").forceActiveFocus(Qt.TabFocusReason)
+            d.installed = true
+            appHostBackend.appDetailsJson = JSON.stringify({ app: d.id, details: d })
+            verify(!byName("hero-add").visible)
+            tryVerify(() => focused().visible && focused().Accessible.name === "Close")
+        }
+        // The mouse takes no focus, so there is none to take along; a page that
+        // takes a field of its own keeps it there.
+        function test_a_page_opened_by_mouse_or_with_a_field() {
+            openWith()
+            const at = focused()
+            const from = byA11y("See all reviews")[0]
+            dialog.revealFocused(from)
+            waitForRendering(top)
+            mouseClick(from)
+            compare(dialog.view, "reviews")
+            wait(50)
+            compare(focused(), at)
+            dialog.back()
+            dialog.openRequest()
+            const reason = focused()
+            verify(reason.visible && reason !== at)
+            wait(50)
+            compare(focused(), reason)
+        }
+
         function test_a_review_without_a_title() {
             const d = openWith()
             appHostBackend.appReviewsJson = JSON.stringify({ app: d.id, sort: "highest", count: 1, more: false,
