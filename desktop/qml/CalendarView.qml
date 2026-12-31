@@ -1516,23 +1516,26 @@ Item {
         }
         return out
     }
-    /// The all-day strip's bars: [{ev, c0, c1, row}].
+    /// The all-day strip's bars: [{ev, c0, c1, row, from, to}]; from and to
+    /// are the first and last day of an event that began before the days
+    /// shown or runs past them, else null.
     readonly property var stripBars: {
         const bars = []
         if (monthView) return bars
         const rows = []
         const list = shown.filter(inStrip).sort((a, b) => evStart(a) - evStart(b) || evEnd(b) - evEnd(a))
         for (const e of list) {
-            const s = evStart(e), en = evEnd(e)
+            const s = evStart(e), last = new Date(evEnd(e) - 1)
             // (Calendar days, not 24-hour ones: a DST week has a 23- or
             // 25-hour day.)
             // (Work week's days may skip some: the bar covers the shown
             // days it runs over.)
-            const c0 = colOfDay(s, true), c1 = colOfDay(new Date(en - 1), false)
+            const c0 = colOfDay(s, true), c1 = colOfDay(last, false)
             if (c0 < 0 || c1 < 0 || c0 > c1) continue
             let row = rows.findIndex(r => r < c0)
             if (row < 0) { row = rows.length; rows.push(c1) } else rows[row] = c1
-            bars.push({ ev: e, c0: c0, c1: c1, row: row })
+            bars.push({ ev: e, c0: c0, c1: c1, row: row,
+                from: midnight(s) < dayList[0] ? midnight(s) : null, to: midnight(last) > dayList[dayList.length - 1] ? midnight(last) : null })
         }
         return bars
     }
@@ -1737,8 +1740,23 @@ Item {
     /// 2:00 PM to 3:00 PM, Thursday, December 10, 2026, Busy, Private,
     /// Categorized as Red category" (Teams on the web, 2026-12-09).
     function tileName(e) {
+        return nameParts(e, [qsTr("%1 to %2").arg(theme.time(evStart(e))).arg(theme.time(evEnd(e))), longDay(evStart(e))])
+    }
+    /// The same for a bar of the all-day strip (Teams 26334, 2026-12-31):
+    /// "Offsite, all day event, Thursday, January 14, 2027 to Tuesday,
+    /// January 19, 2027, Free"; with times "Trip, 4:00 PM Friday, January
+    /// 15, 2027 to 10:00 AM Monday, January 18, 2027, Busy".
+    function barName(e) {
+        const s = evStart(e), en = evEnd(e), at = d => theme.time(d) + " " + longDay(d)
+        if (!e.is_all_day) return nameParts(e, [qsTr("%1 to %2").arg(at(s)).arg(at(en))])
+        const last = new Date(en - 1), days = sameDay(s, last) ? longDay(s) : qsTr("%1 to %2").arg(longDay(s)).arg(longDay(last))
+        return nameParts(e, [days], qsTr("%1, all day event").arg(e.subject || qsTr("Event")))
+    }
+    function longDay(d) { return theme.fmtDate(d, "dddd, MMMM d, yyyy") }
+    function monthDay(d) { return theme.fmtDate(d, "MMM d") }
+    function nameParts(e, when, title) {
         const shows = { free: qsTr("Free"), tentative: qsTr("Tentative"), busy: qsTr("Busy"), oof: qsTr("Out of office"), workingElsewhere: qsTr("Working elsewhere") }
-        const parts = [e.subject || qsTr("Event"), qsTr("%1 to %2").arg(theme.time(evStart(e))).arg(theme.time(evEnd(e))), theme.fmtDate(evStart(e), "dddd, MMMM d, yyyy")]
+        const parts = [title || e.subject || qsTr("Event")].concat(when)
         if (evIsMeeting(e) && e.organizer) parts.push(qsTr("By %1").arg(e.organizer))
         if (shows[e.show_as]) parts.push(shows[e.show_as])
         if (e.sensitivity === "private") parts.push(qsTr("Private"))
@@ -2840,42 +2858,55 @@ Item {
                     id: sb
                     required property var modelData
                     readonly property var ev: modelData.ev
-                    x: root.colX(modelData.c0) + 2.6
-                    width: root.colX(modelData.c1) + root.colW(modelData.c1) - 12 - x
+                    // 3 in from its first day's line, 12 clear of its last
+                    // day's end; one that runs past the days shown reaches
+                    // that end (Teams 26334, 2026-12-31).
+                    x: root.colX(modelData.c0) + 3
+                    width: root.colX(modelData.c1) + root.colW(modelData.c1) - (modelData.to ? 0 : 12) - x
                     y: root.splitHead + 56 + modelData.row * 21; height: 18
                     radius: 4
                     color: root.fillOf(ev)
                     ShowAsBar { ev: sb.ev; height: parent.height }
                     // Outlook's all-day item: the subject (10/600), then the
                     // location (not once ended) and a meeting's organizer
-                    // (10/400), 4 apart, centred; a canceled or declined
-                    // event only its subject.
+                    // (10/400), 4 apart, centred between 9 and 4 in, clipped
+                    // at the end; a canceled or declined event only its
+                    // subject.
                     readonly property var fields: CalLayout.tileFields(!!ev.location, root.evIsMeeting(ev), !!ev.organizer, root.isPast(ev), root.isCanceled(ev))
                     readonly property string details: [fields.location ? ev.location : "", fields.organizer ? ev.organizer : ""].filter(x => x).join(" ")
-                    Row {
-                        id: sbRow
-                        readonly property real room: sb.width - 18
-                        anchors.centerIn: parent
-                        spacing: 4
-                        Text {
-                            id: sbSubject
-                            width: Math.min(implicitWidth, sbRow.room)
-                            text: root.evTitle(sb.ev); elide: Text.ElideRight; textFormat: Text.PlainText
-                            font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: root.textOf(sb.ev)
-                        }
-                        Text {
-                            visible: !!text && sbRow.room - sbSubject.width - 4 > 0
-                            width: Math.min(implicitWidth, sbRow.room - sbSubject.width - 4)
-                            clip: true
-                            text: sb.details; textFormat: Text.PlainText
-                            font.family: theme.font; font.pixelSize: 10; color: root.textOf(sb.ev)
+                    // Begun before the days shown: "‹ Jan 14" first; running
+                    // past them: "Jan 19 ›" last. (OST's own: a bar too
+                    // narrow for them and 40 px of its title has only the
+                    // title.)
+                    readonly property real inner: width - 13
+                    readonly property bool dated: inner - (modelData.from ? sbFrom.implicitWidth : 0) - (modelData.to ? sbTo.implicitWidth : 0) >= 40
+                    BarDate { id: sbFrom; x: 9; day: sb.modelData.from; visible: !!day && sb.dated; ink: root.textOf(sb.ev) }
+                    BarDate { id: sbTo; x: sb.width - 4 - width; day: sb.modelData.to; ends: true; visible: !!day && sb.dated; ink: root.textOf(sb.ev) }
+                    Item {
+                        id: sbTitle
+                        x: 9 + (sbFrom.visible ? sbFrom.width : 0)
+                        width: Math.max(0, sb.inner - (sbFrom.visible ? sbFrom.width : 0) - (sbTo.visible ? sbTo.width : 0)); height: parent.height
+                        clip: true
+                        Row {
+                            x: Math.max(0, (sbTitle.width - width) / 2); anchors.verticalCenter: parent.verticalCenter
+                            spacing: 4
+                            Text {
+                                leftPadding: 2
+                                text: root.evTitle(sb.ev); textFormat: Text.PlainText
+                                font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: root.textOf(sb.ev)
+                            }
+                            Text {
+                                visible: !!text
+                                text: sb.details; textFormat: Text.PlainText
+                                font.family: theme.font; font.pixelSize: 10; color: root.textOf(sb.ev)
+                            }
                         }
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) root.prepareCard(sb.ev) }
                     TapHandler { onPressedChanged: if (pressed) root.prepareCard(sb.ev); onTapped: root.peek(sb.ev, sb) }
                     TapHandler { acceptedButtons: Qt.RightButton; onTapped: ep => tileMenu.openFor(sb.ev, sb, ep.position.x, ep.position.y) }
                     Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("%1, all day event").arg(ev.subject || qsTr("Event"))
+                    Accessible.name: root.barName(ev)
                 }
             }
             Rectangle { anchors.bottom: parent.bottom; width: root.gridWidth; height: root.stripRows ? 2 : 1; color: root.calLine }
@@ -2912,7 +2943,7 @@ Item {
                 e.accepted = true
             }
             Accessible.role: Accessible.Table
-            Accessible.name: root.selCol < 0 ? qsTr("calendar view") : qsTr("%1 to %2, %3").arg(theme.time(new Date(2000, 0, 1, 0, root.selStart))).arg(theme.time(new Date(2000, 0, 1, 0, root.selEnd))).arg(theme.fmtDate(root.dayAt(root.dayOfCol(root.selCol)), "dddd, MMMM d, yyyy"))
+            Accessible.name: root.selCol < 0 ? qsTr("calendar view") : qsTr("%1 to %2, %3").arg(theme.time(new Date(2000, 0, 1, 0, root.selStart))).arg(theme.time(new Date(2000, 0, 1, 0, root.selEnd))).arg(root.longDay(root.dayAt(root.dayOfCol(root.selCol))))
         }
         Flickable {
             id: grid
@@ -3032,9 +3063,9 @@ Item {
                     id: evTile
                     required property var modelData
                     readonly property var ev: modelData.ev
-                    readonly property real laneW: (root.colW(modelData.col) - 14.6 - 4 * (modelData.lanes - 1)) / modelData.lanes
+                    readonly property real laneW: (root.colW(modelData.col) - 15 - 4 * (modelData.lanes - 1)) / modelData.lanes
                     readonly property bool shortOne: height < 40
-                    x: root.colX(modelData.col) + 2.6 + modelData.lane * (laneW + 4)
+                    x: root.colX(modelData.col) + 3 + modelData.lane * (laneW + 4)
                     width: laneW
                     // (2 clear under the hour's line, 2 over the next: Teams 26334.)
                     y: modelData.s / 60 * root.hourHeight + 3
@@ -3284,7 +3315,26 @@ Item {
         }
     }
 
-    // How busy an event keeps you: a 4 px bar in the calendar colour (busy
+    // The day an all-day bar began or ends when the days shown don't hold it
+    // (Teams 26334, 2026-12-31): 11 px, 4 in, with a 12 px chevron outside
+    // and 4 clear after both, in the title's colour.
+    component BarDate: Row {
+        id: bd
+        property var day: null
+        property bool ends: false
+        property color ink
+        height: 18; rightPadding: 4
+        layoutDirection: ends ? Qt.RightToLeft : Qt.LeftToRight
+        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: bd.ends ? "chevron-right-12" : "chevron-left-12"; size: 12; color: bd.ink }
+        Text {
+            anchors.verticalCenter: parent.verticalCenter; leftPadding: 4
+            text: bd.day ? root.monthDay(bd.day) : ""; textFormat: Text.PlainText
+            font.family: theme.font; font.pixelSize: 11; color: bd.ink
+        }
+    }
+
+    // How busy an event keeps you: a 6 px bar in the calendar colour, its 1
+    // px edge the full colour (Teams 26334, 2026-12-31) (busy
     // solid; tentative and unanswered hatched with the day's colour; free
     // and canceled the day's colour with a calendar-colour edge). As the
     // hosted calendar draws them (its show-as styles, measured 2026-11-23):
@@ -3297,12 +3347,12 @@ Item {
         readonly property bool open: !!ev && (ev.show_as === "free" || root.isCanceled(ev))
         readonly property string pattern: !ev || open ? "" : ev.show_as === "oof" ? "away" : ev.show_as === "workingElsewhere" ? "elsewhere" : root.isTentative(ev) ? "tentative" : ""
         readonly property color barColor: root.barOf(ev)
-        width: 4
+        width: 6
         Rectangle {
             anchors.fill: parent; radius: 4
             visible: sab.pattern === ""
             color: sab.open ? root.calDay : sab.barColor
-            border.width: sab.open ? 1 : 0; border.color: sab.barColor
+            border.width: 1; border.color: sab.open ? sab.barColor : root.alpha(sab.barColor, 1)
         }
         Canvas {
             id: hatch
@@ -3428,7 +3478,7 @@ Item {
                     x: cell.today ? 4 : 8; y: 6; width: cell.today ? 22 : implicitWidth; height: cell.today ? 22 : 19
                     horizontalAlignment: cell.today ? Text.AlignHCenter : Text.AlignLeft; verticalAlignment: Text.AlignVCenter
                     textFormat: Text.PlainText
-                    text: cell.day.getDate() === 1 || cell.index === 0 ? theme.fmtDate(cell.day, "MMM d") : cell.day.getDate()
+                    text: cell.day.getDate() === 1 || cell.index === 0 ? root.monthDay(cell.day) : cell.day.getDate()
                     font.family: theme.font; font.pixelSize: 14; font.weight: cell.today ? Font.DemiBold : Font.Normal
                     color: theme.onFill(todayDot, cell.today ? theme.pick("#FFFFFF", "#242424", "#000000") : theme.textSecondary)
                 }

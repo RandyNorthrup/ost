@@ -475,6 +475,10 @@ QtObject {
     readonly property color textTertiary: pick("#707070", "#999999", "#FFFFFF")   // NeutralForeground4
     readonly property color disabled: pick("#BDBDBD", "#5C5C5C", "#3FF23F")
     readonly property color bgDisabled: pick("#F0F0F0", "#141414", "#000000")     // NeutralBackgroundDisabled
+    // The hosted calendar's event page keeps Dark's in High contrast
+    // (Teams 26334, 2026-12-31).
+    readonly property color hostedDisabled: pick("#BDBDBD", "#5C5C5C", "#5C5C5C")
+    readonly property color hostedBgDisabled: pick("#F0F0F0", "#141414", "#141414")
     readonly property color editorFilled: pick("#EBEBEB", "#1F1F1F", "#000000")   // Teams' status-note editor (CKEditor)
     readonly property color icon: pick("#424242", "#D6D6D6", "#FFFFFF")
     // High contrast: a white badge with black text (Teams, measured).

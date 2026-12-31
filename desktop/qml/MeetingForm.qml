@@ -2139,7 +2139,7 @@ Item {
         x: root.outlookPage ? 16 : 0
         width: root.outlookPage ? (root.windowed && root.paneOpen ? root.width - 32 : root.width - 16 - 68) : optionsPane.visible && root.paneOpen ? optionsPane.x : parent.width; height: personalNew ? 0 : root.outlookPage ? 40 : 41
         // Outlook's command bar: a white card, radius 8, padding 4 8; its
-        // buttons 31 tall (20 px glyph, 14 px #424242 label, a 12 px ▾).
+        // buttons 32 tall (20 px glyph, 14 px #424242 label, a 12 px ▾).
         // Outlook's command bar (Teams' event page, winpc 2026-11-24):
         // - your one-off event: Event | Series, Cancel, Share ▾,
         //   Duplicate | Busy ▾, Reminder ▾, Categories ▾, Private ▾ |
@@ -2152,7 +2152,7 @@ Item {
         //   Propose new time, More options ▾ | Delete, Share ▾, Duplicate
         //   | show as ▾, Reminder ▾, Categories ▾, Private ▾ | Apps |
         //   Print, … (Save as .ics);
-        // dividers 12.67 wide (a 16 px #D1D1D1 line), buttons 4 apart.
+        // dividers 13 wide (a 16 px #D1D1D1 line), buttons 4 apart.
         FluentSurface {
             visible: root.outlookPage
             anchors.fill: parent; depth: 4; radius: 8; color: root.pageCard; borderColor: "transparent"
@@ -2296,7 +2296,7 @@ Item {
                             onPicked: i => root.barCommand(i === 0 ? "owa:Forward" : "copy")
                         }
                     }
-                    OutlookBarButton { id: obDup; folded: obLeft.fold > 6; icon: "square-multiple-20"; accessible: qsTr("Duplicate event"); onClicked: root.barCommand("owa:Duplicate") }
+                    OutlookBarButton { id: obDup; folded: obLeft.fold > 6; icon: "copy-20"; accessible: qsTr("Duplicate event"); onClicked: root.barCommand("owa:Duplicate") }
                     ObSep { id: obSepA; folded: obLeft.fold > 7 }
                     // Busy ▾ (show as), Reminder ▾, Categories ▾, Private ▾:
                     // saved as they're picked, as Outlook does.
@@ -2394,7 +2394,7 @@ Item {
                             // as its submenu), then the "…"'s own.
                             readonly property var foldedItems: [
                                 { item: obShare, label: qsTr("Share"), icon: "arrow-forward-20", menu: obShareMenu },
-                                { item: obDup, label: qsTr("Duplicate event"), icon: "square-multiple-20", cmd: "owa:Duplicate" },
+                                { item: obDup, label: qsTr("Duplicate event"), icon: "copy-20", cmd: "owa:Duplicate" },
                                 { item: obShowAs, label: obShowAs.label, icon: "calendar-pattern-20", menu: obShowAsMenu },
                                 { item: obReminder, label: qsTr("Reminder"), icon: "clock-alarm-20", menu: obReminderMenu },
                                 { item: obCats, label: qsTr("Categories"), icon: "tag-20", menu: obCatsMenu },
@@ -4033,7 +4033,7 @@ Item {
                             visible: root.outlookRead
                             x: ofields.fieldEnd - 103.91; y: 4; width: 103.91; height: 32
                             FluentIcon { x: 6.67; anchors.verticalCenter: parent.verticalCenter; name: "shield-20"; size: 20; color: theme.text }
-                            Text { x: 32.67; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Sensitivity"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.disabled }
+                            Text { x: 32.67; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Sensitivity"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.hostedDisabled }
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("Sensitivity")
                         }
@@ -4203,7 +4203,7 @@ Item {
                             ToolTip.text: qsTr("If you accept or create another event during this time, Copilot will help resolve conflicts by rescheduling this event.")
                             ToolTip.delay: 600
                         }
-                        Text { id: conflictText; x: 116; height: 40; verticalAlignment: Text.AlignVCenter; text: qsTr("If conflicts arise, let Copilot reschedule this event."); font.family: theme.font; font.pixelSize: 14; color: parent.live ? theme.text : theme.disabled
+                        Text { id: conflictText; x: 116; height: 40; verticalAlignment: Text.AlignVCenter; text: qsTr("If conflicts arise, let Copilot reschedule this event."); font.family: theme.font; font.pixelSize: 14; color: parent.live ? theme.text : theme.hostedDisabled
                                TapHandler { enabled: rescheduleRow.live; onTapped: root.copilotReschedule = !root.copilotReschedule } }
                         KeyStop {
                             id: acceptable
@@ -4214,8 +4214,8 @@ Item {
                             Row {
                                 id: acceptableRow
                                 height: 40; spacing: 2
-                                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Acceptable times"); font.family: theme.font; font.pixelSize: 14; color: root.acceptableLive ? theme.brand : theme.disabled }
-                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-16"; size: 16; color: root.acceptableLive ? theme.textSecondary : theme.disabled }
+                                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Acceptable times"); font.family: theme.font; font.pixelSize: 14; color: root.acceptableLive ? theme.brand : theme.hostedDisabled }
+                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-16"; size: 16; color: root.acceptableLive ? theme.textSecondary : theme.hostedDisabled }
                             }
                             OutlookAcceptableTimes {
                                 id: acceptPop
@@ -4333,7 +4333,7 @@ Item {
                         readonly property bool live: root.outlookEdit && !teams
                         FluentIcon { x: 18; y: 10; name: "video-20"; size: 20; color: theme.textSecondary }
                         OutlookSwitch { x: 64; y: 10; on: parent.teams || root.online && root.outlookEdit; enabledState: parent.live; accessible: teamsLabel.text; onToggled: { root.online = !root.online; root.onlineExplicit = true; root.markDirty() } }
-                        Text { id: teamsLabel; x: 116; height: 40; verticalAlignment: Text.AlignVCenter; text: qsTr("Microsoft Teams meeting"); font.family: theme.font; font.pixelSize: 14; color: parent.live ? theme.text : theme.disabled }
+                        Text { id: teamsLabel; x: 116; height: 40; verticalAlignment: Text.AlignVCenter; text: qsTr("Microsoft Teams meeting"); font.family: theme.font; font.pixelSize: 14; color: parent.live ? theme.text : theme.hostedDisabled }
                         FluentIcon {
                             id: facIcon
                             visible: root.outlookEdit && parent.teams && root.copilot
@@ -7298,7 +7298,8 @@ Item {
     }
     // Outlook's switch: 40 x 20, a 0.67 #616161 edge off (#E0E0E0 when
     // greyed) with the 14 px knob at the left; on: brand with a white knob
-    // at the right (greyed: #F0F0F0 with a #BDBDBD knob).
+    // at the right (greyed: #F0F0F0 with a #BDBDBD knob; #141414 and #5C5C5C
+    // in Dark and High contrast).
     component OutlookSwitch: Rectangle {
         id: osw
         readonly property Theme th: theme
@@ -7307,13 +7308,13 @@ Item {
         property string accessible
         signal toggled()
         width: 40; height: 20; radius: 10
-        color: osw.on ? (osw.enabledState ? osw.th.checkedFill : osw.th.pick("#F0F0F0", "#3D3D3D", "#000000")) : "transparent"
+        color: osw.on ? (osw.enabledState ? osw.th.checkedFill : osw.th.hostedBgDisabled) : "transparent"
         border.width: osw.on ? 0 : 0.67
-        border.color: osw.enabledState ? osw.th.textSecondary : osw.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+        border.color: osw.enabledState ? osw.th.textSecondary : osw.th.pick("#E0E0E0", "#3D3D3D", "#3D3D3D")
         Rectangle {
             x: osw.on ? 23 : 3; anchors.verticalCenter: parent.verticalCenter
             width: 14; height: 14; radius: 7
-            color: !osw.enabledState ? osw.th.disabled : osw.on ? osw.th.onFill(osw, "white") : osw.th.textSecondary
+            color: !osw.enabledState ? osw.th.hostedDisabled : osw.on ? osw.th.onFill(osw, "white") : osw.th.textSecondary
         }
         HoverHandler { enabled: osw.enabledState; cursorShape: Qt.PointingHandCursor }
         // ReleaseWithinBounds: the click is the switch's alone, not also its
@@ -8008,13 +8009,13 @@ Item {
     // Outlook's command bar button: 31 tall, padding 0 7, a 20 px glyph,
     // a 14 px label (600 for Send, Join, Chat), a 12 px ▾; Send brand,
     // Join and Chat outlined.
-    // Outlook's command bar button (Fluent ToolbarButton, 31.33 tall,
+    // Outlook's command bar button (Fluent ToolbarButton, 32 tall,
     // radius 4): an icon-only one is 32 wide (6, the 20 px glyph, 6); else
-    // 6.67, the glyph, 4, the 14 px #424242 label, then 4 and the 12 px ▾
-    // and 4.67, or 6.67. Join, Chat and Send: 12.67, the glyph, 6,
-    // the label 14/600, 12.67 (Join and Chat outlined #D1D1D1, Send brand).
-    // Event | Series are radio buttons (the picked one #EBEBEB with a 0.67
-    // #616161 edge).
+    // 7, the glyph, 6, the 14 px #424242 label, then 4 and the 12 px ▾ and
+    // 5, or 7 (Teams 26334 at 100 %, 2026-12-31). Join, Chat and Send: 13,
+    // the glyph, 6, the label 14/600, 13 (Join and Chat outlined #D1D1D1,
+    // Send brand). Event | Series are radio buttons (the picked one #EBEBEB
+    // with a 1 px #616161 edge).
     component OutlookBarButton: Rectangle {
         id: obb
         readonly property Theme th: theme
@@ -8026,12 +8027,12 @@ Item {
         // (Its plain glyph colour, the chevron's too.)
         // (High contrast as Dark: Teams 26334's hosted page keeps Dark's
         // #D6D6D6 labels, #666666 outlines and #ADADAD pressed outline.)
-        readonly property color plainColor: enabledState ? obb.th.pick("#424242", "#D6D6D6", "#D6D6D6") : obb.th.disabled
+        readonly property color plainColor: enabledState ? obb.th.pick("#424242", "#D6D6D6", "#D6D6D6") : obb.th.hostedDisabled
         // (The Event / Series toggle's icons are NeutralForeground1, pressed
         // or not: #242424, #FFFFFF in Dark and High contrast; Teams 26304,
         // cal30b 2026-12-17.)
         property color iconColor: radio ? obb.th.pick("#242424", "#FFFFFF", "#FFFFFF") : primary ? "white" : plainColor
-        readonly property color labelColor: primary ? "white" : !enabledState ? obb.th.disabled : strong || (radio && checked) ? obb.th.text : plainColor
+        readonly property color labelColor: primary ? "white" : !enabledState ? obb.th.hostedDisabled : strong || (radio && checked) ? obb.th.text : plainColor
         property string label
         property string accessible: ""
         property bool chevron: false
@@ -8046,33 +8047,32 @@ Item {
         // its width, so folding can't change what decides it.)
         readonly property real labelW: obb.label ? obbText.implicitWidth : 0
         readonly property bool big: outlined || primary
-        width: big ? 12.67 + 20 + 6 + labelW + 12.67
-            : !label && !chevron ? 32
-            : 6.67 + 20 + (label ? 4 + labelW : 0) + (chevron ? 4 + 12 + 4.67 : 6.67)
-        height: 31.33; radius: 4
+        readonly property real pad: big ? 13 : !label && !chevron ? 6 : 7
+        width: pad + 20 + (label ? 6 + labelW : 0) + (chevron ? 4 + 12 + 5 : pad)
+        height: 32; radius: 4
         color: primary ? (obbh.hovered ? obb.th.brandHover : obb.th.brandFill)
             // (Dark and High contrast: Teams 26334's #333333 pressed toggle and
             // #292929 outlined buttons, TASK-0812.)
             : radio && checked ? obb.th.pick("#EBEBEB", "#333333", "#333333")
             : outlined ? (obbh.hovered ? obb.th.rowHover : obb.th.pick(obb.th.surface, "#292929", "#292929"))
             : obbh.hovered && enabledState ? obb.th.rowHover : "transparent"
-        border.width: outlined || (radio && checked) ? 0.67 : 0
+        border.width: outlined || (radio && checked) ? 1 : 0
         border.color: radio ? obb.th.pick("#616161", "#ADADAD", "#ADADAD") : obb.th.pick("#D1D1D1", "#666666", "#666666")
         FluentIcon {
-            x: obb.big ? 12.67 : !obb.label && !obb.chevron ? 6 : 6.67; anchors.verticalCenter: parent.verticalCenter
+            x: obb.pad; anchors.verticalCenter: parent.verticalCenter
             name: obb.icon; size: 20; color: obb.th.onFill(obb, obb.iconColor)
         }
         Text {
             id: obbText
             visible: !!obb.label
-            x: obb.big ? 12.67 + 20 + 6 : 6.67 + 20 + 4; anchors.verticalCenter: parent.verticalCenter
+            x: obb.pad + 20 + 6; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: obb.label; font.family: obb.th.font; font.pixelSize: 14; font.weight: obb.strong ? Font.DemiBold : Font.Normal
             color: obb.th.onFill(obb, obb.labelColor)
         }
         FluentIcon {
             visible: obb.chevron
-            x: obb.width - 4.67 - 12; y: 10.33
+            x: obb.width - 5 - 12; y: 11
             name: "chevron-down-12"; size: 12; color: obb.th.onFill(obb, obb.plainColor)
         }
         HoverHandler { id: obbh; enabled: obb.enabledState; cursorShape: Qt.PointingHandCursor }
@@ -8094,13 +8094,13 @@ Item {
         Accessible.checkable: obb.radio
         Accessible.checked: obb.checked
     }
-    // A command bar divider: 12.67 between its neighbours (4 + 4.67 + 4),
-    // a 0.67 x 16 #D1D1D1 line.
+    // A command bar divider: 13 between its neighbours (4 + 5 + 4), a 1 x 16
+    // #D1D1D1 line.
     component ObSep: Item {
         property bool shown: true
         property bool folded: false
         visible: shown && !folded
-        width: 4.67; height: 31.33
+        width: 5; height: 32
         // 1 px, as Teams 26334's (#666666 in Dark and High contrast) and the formatting bar's
         // FmtSep: 0.67 fell between pixel centres and drew nothing.
         Rectangle { x: 2; anchors.verticalCenter: parent.verticalCenter; width: 1; height: 16; color: theme.pick("#D1D1D1", "#666666", "#666666") }
