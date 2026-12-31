@@ -352,7 +352,10 @@ integration flows in [`tools/coverage/flows`](../../tools/coverage/flows).
   message, draft, answered chat request, timelines and file listings go
   before anything reads them, at a start, a device-code sign-in and a
   sign-in on Microsoft's page, and stay when the same account signs in
-  again.
+  again;
+  and a `KeyTyper` (`desktop/src/key_typer.rs`, TASK-0657.25) in the app's
+  window: what it types, selects, hovers and clicks arrives as from a
+  keyboard and a mouse, and text with a NUL isn't typed.
 
 ## Left out of the measurement
 
@@ -397,7 +400,6 @@ summary, and the branch job does the same for branches. Quote both.
 | `desktop/src/lock_watch.rs` | 38 | The machine's lock state from logind on the system bus (`LockedHint`, suspend and resume). |
 | `desktop/src/room_ble.rs` | 170 | Room audio's Bluetooth discovery and a Teams Rooms device's beacon: BlueZ (org.bluez on the system bus) asked for its objects, discovery started and stopped on the adapter, and the beacon registered as an LE advertisement. Left out under the hardware and system-bus rule, with the coordinator's approval (TASK-0657, 2026-12-10): 344 lines, 211 of them not covered, before its decisions moved out. Those decisions (who wants a scan and when the scan task starts or stops, the rooms and phones heard and for how long, BlueZ's adapters, their power, a device's signal and manufacturer data, the beacon's data) are in `room_ble_logic.rs`, measured and unit-tested. |
 | `desktop/src/window_tool.rs` | 57 | The `WindowTool` QML item: asks the compositor (through Qt's native window) whether its window is shown and places it in a layer-shell layer, and reads its window's pixels for the hover, border and transparency checks (TASK-0877; their tests run the C++ side). |
-| `desktop/src/key_typer.rs` | 20 | The `KeyTyper` QML item: sends real key, drag and hover events into its own window. |
 | `src/calling/call_test.rs` | 1,169 | The Test call: a real call to Microsoft's echo service (live Trouter session and media relays). Its parsing is tested; those parsers (the endpoint URL, a call's end and refusal, the payloads and frames) are to move to a measured file (TASK-0657.14's re-check, 2026-12-26). |
 | `src/calling/camera.rs` | 644 | V4L2 camera capture and the camera list. |
 | `src/calling/camera_controls.rs` | 296 | V4L2 camera controls (zoom, pan, exposure ioctls). |
