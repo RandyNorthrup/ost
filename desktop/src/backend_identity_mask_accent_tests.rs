@@ -181,6 +181,8 @@ fn a_name_of_one_accented_letter_is_taken_as_it_is_written() {
         ("É", "E e é É e\u{301}", "E e Attendee Attendee Attendee"),
         ("E\u{301}", "E e é É", "E e Attendee Attendee"),
         ("Ø", "O o ø Ø", "O o Attendee Attendee"),
+        ("Ð", "D d ð Ð", "D d Attendee Attendee"),
+        ("ð", "D d ð Ð", "D d Attendee Attendee"),
     ] {
         let m = meeting(&[name], &[]);
         assert_eq!(seen_both(&m, text), masked, "{name:?}");
