@@ -56,7 +56,13 @@ Checked live on 2026-12-28 09:53-09:58 UTC (OST on testpc2 with this branch's bu
 - Save booked that same meeting (its link is the event's, 0 invited), and the event's options read afterwards were the ones set before Save.
 - A form left after More options put nothing in the calendar.
 What a form left like that leaves behind: a meeting nobody was invited to and no calendar shows. OST doesn't delete it, as Teams doesn't (docs/spec/calendar.md, "Meeting options before Send").
-Tests: tst_new_meeting_more_options.qml (15) and tst_new_meeting_options.qml, new_meeting_options.test.mjs, a Rust test for a failed answer. Eleven deliberate breaks for #2 and #3 and three for #1 each failed the tests named for them.
+After Codex's review of #1281 (2026-12-31):
+- A pick in the pane made while an earlier one is still being set is set too, before the dialog opens, and goes with the Save; before, the earlier answer took it away.
+- "Organization default", offered again for a channel or another calendar, takes away what had been applied.
+- The dialog's Apply takes the place of the pane's pick for that option.
+- A Save with no clear answer, then More options: the next Save is a new create that books the meeting made then, with a TransactionId of its own, so nothing had to change; a test holds it.
+Four deliberate breaks of these each failed the tests named before the run.
+Tests: tst_new_meeting_more_options.qml (19) and tst_new_meeting_options.qml, new_meeting_options.test.mjs, a Rust test for a failed answer. Eleven deliberate breaks for #2 and #3 and three for #1 each failed the tests named for them.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
