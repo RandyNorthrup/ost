@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-19T15:42:00Z'
-updated_date: '2026-12-28T06:10:00Z'
+updated_date: '2026-12-31T12:51:00Z'
 labels:
   - performance
   - 0.6.1
@@ -70,4 +70,6 @@ Live 2026-12-28 05:48-05:58 UTC on testpc2 (#1240 at 345b57c63, debug builds, os
 Why cold was no better than main: in all four starts of that evening the push service's report of lost pushes came 1.3 to 1.8 s after the start's chat list read, so nothing kept of a thread counted and each cold open read it. #1240 now has the list read once more for that report; to be counted live again.
 
 What a cold open then still sends, 5: what changed in the messages since the kept copy (the delta), the conversation, the read horizons, the saved marks (rcmetadata), and the write of where you have read to. Teams sends the read horizons alone: it opens from its own store, which its pushes and its sync at the start keep whole for every chat, opened or not. So #4 stays open: no higher than Teams would need the conversation and the saved marks of every chat kept up to date by pushes and one sync, and the delta left out where the start's sync names no change.
+
+Built so far (#1240): #2 in tests (its live legs ran on #824's code, 2026-12-24), and #3: the kept timelines follow the kept chat list when a renewal is refused, set aside for 15 minutes for the same account. Of #4 the counting (backend_open_kept_tests.rs and the flow chat_load). Open: #1, since a group chat's open still reads its thread once, for its tabs, meeting and picture, until it has been watched live whether the service tells of a change to them, and #4's comparison with Teams.
 <!-- SECTION:NOTES:END -->

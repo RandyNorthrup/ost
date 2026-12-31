@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-21T04:53:00Z'
-updated_date: '2026-12-31T10:27:00Z'
+updated_date: '2026-12-31T10:31:00Z'
 labels:
   - performance
   - chat
@@ -43,4 +43,6 @@ Collection 2026-12-25: this file was only on compose-backlog-1221 and comes to m
 2026-12-28, live on testpc2 (#1240 at 345b57c63, see TASK-0917's note of that day): warm opens 2 requests each against 4 on main; cold opens 6 each on both (the first 7, with the drafts), because the start's report of lost pushes left no kept thread to count. #1240 now has the list read once more for that report. #4 stays open: fewer than main on cold opens is to be measured with that, and OST sends more than Teams, which reads the read horizons alone.
 
 2026-12-31 (#1240): until it has been watched live whether a changed tab, meeting or group picture moves the row's thread version or sends a push, those three are read again for every open, by one read of the thread beside the messages (thread_read::UNTOLD names them); pins and the layout come as kept. So a warm open of a group chat sends 3 requests, main 4. #1 stays open until a part is shown to be told of and leaves that list; #4 and #5 wait for the same live look.
+
+Built so far (#1240): #3, and #2, in tests, but for a scheduled message made in another client. The list of drafts and scheduled messages is read once in a run and again after a push that names the drafts, lost pushes, a draft written here, a scheduled message coming due, or an hour. That push hasn't been watched live: if Teams sends none, a message scheduled on another device shows up to an hour late, where main read the list at every open. Watched in the same live look as #4; without a push the list is to be read again sooner. Open: #1, that part of #2, #4 and #5.
 <!-- SECTION:NOTES:END -->
