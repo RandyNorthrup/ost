@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-23T18:58:00Z'
-updated_date: '2026-12-28T12:19:00Z'
+updated_date: '2026-12-31T01:20:00Z'
 labels:
   - calendar
 dependencies: []
@@ -62,6 +62,8 @@ Decision (coordinator, 2026-12-25 12:2x UTC): for a this-and-following edit with
 - One more check in this_and_following_from_january_28_moved_to_february_4_sends_11_meetings: the fields the count is told from (originalStart, originalStartTimeZone) and the people kept (organizer, attendees) are asked for. Red when originalStart isn't, at that check and nowhere else. The title-only drill was run again, red as before.
 - Cloud run on Ubuntu 26.04, 2026-12-27, on #1117's branch: 1288 desktop and 4775 engine tests passed, clippy both ways.
 - Built so far: #1 and #2 whole; open is one live save read back through Graph.
+
+Live save with OST, 2026-12-28 15:31-15:35 UTC (finisher; test-harness build of main 761bd0da87, before a later change to how a series' zone is found; OST Test 2's own calendar, nobody invited). A monthly series on the fourth Thursday, 12 times from 2026-12-24. The meeting of January 28 opened for this and all following events, its Start moved to February 4: the form said "Occurs every month on First Thursday @ 1:00 PM, 11 times" before saving. Read back through Graph: the new series is on the first Thursday from 2027-02-04, numbered, 11 times; the old one ends with 2026-12-24; 12 meetings in all (December 24, then February 4 to December 2). Both series were deleted afterwards and read back as gone. Not tried live: only the title changed, and a move that leaves no meeting.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -71,5 +73,5 @@ What Teams sends for "this and all following events" of a numbered series is mea
 
 Tests: calendar_moved_start_tests.rs, calendar_count_left_tests.rs and tst_calendar_kept_words.qml, each seen red with its fault put back.
 
-Not tried: a live save with OST, read back through Graph. What Exchange makes of the count is known only from Teams' own saves. A fault found there becomes a task of its own.
+Live, on a test account's calendar (2026-12-28): with the Start of the second of 12 monthly meetings moved, Exchange has one old and 11 new meetings, 12 in all, as the form said. Not tried live: only the title changed, and a move that leaves no meeting.
 <!-- SECTION:FINAL_SUMMARY:END -->
