@@ -5236,10 +5236,19 @@ fn consent_event(
     teams_cli::calling::recording_consent::Details,
     teams_cli::calling::recording_consent::Consent,
 )> {
+    // Without a tag: what of it is the call here's (with another on hold it
+    // could be that one's).
+    let shown;
+    let v = if tag.is_none() {
+        shown = call_waiting::untagged_consent(slot, v)?;
+        &shown
+    } else {
+        v
+    };
     let empty = slot.outgoing.is_none() && slot.active.is_none();
     // Another call's (one answered or joined while this one is still in
     // the slot, such as a transfer's replacement): kept for it, never
-    // taken by the call here. One without a tag is taken here, as before.
+    // taken by the call here.
     if empty || tag.as_deref().is_some_and(|t| !tag_owns(slot, t)) {
         if let Some(tag) = tag {
             tracing::info!("recording consent: kept for the call being set up");

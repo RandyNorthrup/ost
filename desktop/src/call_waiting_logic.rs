@@ -170,8 +170,6 @@ pub(super) struct Owner {
     pub(super) call_id: Option<String>,
     /// An answered call's other side (`8:orgid:…`).
     pub(super) answered_peer: Option<String>,
-    /// A placed call or meeting (its recording consent).
-    pub(super) placed: bool,
 }
 
 /// Whether a signaling event is the held call's. The one owner check for
@@ -180,15 +178,12 @@ pub(super) struct Owner {
 ///   (never the call shown's, nor anyone else's);
 /// - untagged, a call id decides alone: the held call's;
 /// - untagged with neither, only for a held answered 1:1 call: its end
-///   sent by its other side, or a roster update naming only them;
-/// - and a meeting's recording consent with neither, when the call shown
-///   (a 1:1 call answered) has none of its own.
-pub(super) fn owns(
-    o: &Owner,
-    v: &serde_json::Value,
-    tag: Option<&str>,
-    shown_placed: bool,
-) -> bool {
+///   sent by its other side, or a roster update naming only them.
+///
+/// A recording consent with neither is not the held call's alone: the call
+/// shown, an answered one too, would stay open and unasked. See
+/// [`super::untagged_consent`].
+pub(super) fn owns(o: &Owner, v: &serde_json::Value, tag: Option<&str>) -> bool {
     if let Some(t) = tag {
         return o.tag.as_deref() == Some(t);
     }
@@ -212,7 +207,7 @@ pub(super) fn owns(
                     .all(|p| p.id.to_ascii_lowercase().ends_with(&oid));
         }
     }
-    o.placed && !shown_placed && is_consent_event(&json)
+    false
 }
 
 /// A meeting's recording consent, or our answer to it.

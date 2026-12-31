@@ -719,12 +719,7 @@ impl MergedAway {
 /// Whether an event is the end of a held call's old leg, shortly after
 /// Merge Calls took it into the call shown (only its end: the roster of
 /// the merged call names its person too).
-fn merged_leg_ended(
-    slot: &mut CallSlot,
-    json: &str,
-    tag: Option<&str>,
-    shown_placed: bool,
-) -> bool {
+fn merged_leg_ended(slot: &mut CallSlot, json: &str, tag: Option<&str>) -> bool {
     let Some(m) = slot.merged_away.as_ref() else {
         return false;
     };
@@ -738,7 +733,7 @@ fn merged_leg_ended(
     let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
         return false;
     };
-    if owns(&m.owner, &v, tag, shown_placed) {
+    if owns(&m.owner, &v, tag) {
         return true;
     }
     // Live (2026-12-10): its conversation ends with no tag, call id or
@@ -757,11 +752,11 @@ fn merged_leg_ended(
 ///   (never the call shown's, nor anyone else's);
 /// - untagged, a call id decides alone: the held call's;
 /// - untagged with neither, only for a held answered 1:1 call: its end
-///   sent by its other side, or a roster update naming only them;
-/// - and a meeting's recording consent with neither, when the call shown
-///   (a 1:1 call answered) has none of its own.
-fn held_owns(held: &Held, v: &serde_json::Value, tag: Option<&str>, shown_placed: bool) -> bool {
-    owns(&held.owner(), v, tag, shown_placed)
+///   sent by its other side, or a roster update naming only them.
+///
+/// (A recording consent with neither: [`untagged_consent`].)
+fn held_owns(held: &Held, v: &serde_json::Value, tag: Option<&str>) -> bool {
+    owns(&held.owner(), v, tag)
 }
 
 impl Held {
@@ -774,7 +769,6 @@ impl Held {
                 .as_ref()
                 .map(|_| self.ui.peer_id.to_string())
                 .filter(|p| !p.is_empty()),
-            placed: self.outgoing.is_some(),
         }
     }
 }
@@ -812,6 +806,51 @@ pub(super) fn held_consent(held: &mut Held, v: &serde_json::Value) -> bool {
     changed
 }
 
+/// What the call shown takes of a recording consent update that carries no
+/// callback tag: all of it when it names that call's id, or no id while
+/// nothing is on hold. Any other could be the held call's or the one shown's
+/// (the service may name an id we don't know our call by), and is never left
+/// to one alone: the call shown would stay open and unasked. Only its
+/// question counts then, for every call it could be of ([`asks_now`]): the
+/// held ones take it here (muted, and Resume asks), the call shown takes
+/// what's returned. That a recording asks no more, or that we agreed, isn't
+/// taken from it. (One with a held call's id is that call's: `held_event`.)
+///
+/// (A placed call's or meeting's own events always carry its tag. An
+/// answered call's do when its invitation gave it one, but for the roster
+/// of its attach, which OST puts in itself.)
+///
+/// [`asks_now`]: teams_cli::calling::recording_consent::asks_now
+pub(super) fn untagged_consent(
+    slot: &mut CallSlot,
+    v: &serde_json::Value,
+) -> Option<serde_json::Value> {
+    let shown = match (slot.outgoing.as_ref(), slot.active.as_ref()) {
+        (Some(c), _) => Some(c.call_id().to_string()),
+        (None, Some(c)) => c.call_id(),
+        (None, None) => None,
+    };
+    let its_own = match event_call_id(v) {
+        Some(of) => shown.is_some_and(|id| of.eq_ignore_ascii_case(&id)),
+        None => held_count(slot) == 0,
+    };
+    if its_own {
+        return Some(v.clone());
+    }
+    let asks = teams_cli::calling::recording_consent::asks_now(v)?;
+    tracing::info!(
+        "recording consent: asked, not saying in which call; every one it could be asks"
+    );
+    for held in slot
+        .waiting_held
+        .iter_mut()
+        .chain(slot.held_more.iter_mut())
+    {
+        held_consent(held, &asks);
+    }
+    Some(asks)
+}
+
 /// The recording consent of the call in the slot (the placed or joined
 /// call's, else the answered call's: TASK-1200), as the window shows it.
 pub(super) fn shown_consent(
@@ -846,8 +885,7 @@ pub(super) fn shown_consent(
 pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
     let mut guard = call_slot().lock().await;
     let slot = &mut *guard;
-    let shown_placed = slot.outgoing.is_some();
-    if merged_leg_ended(slot, json, tag, shown_placed) {
+    if merged_leg_ended(slot, json, tag) {
         tracing::info!("call waiting: the merged call's old leg ended");
         return true;
     }
@@ -862,14 +900,10 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
     let at = if slot
         .waiting_held
         .as_ref()
-        .is_some_and(|h| held_owns(h, &v, tag, shown_placed))
+        .is_some_and(|h| held_owns(h, &v, tag))
     {
         None
-    } else if let Some(i) = slot
-        .held_more
-        .iter()
-        .rposition(|h| held_owns(h, &v, tag, shown_placed))
-    {
+    } else if let Some(i) = slot.held_more.iter().rposition(|h| held_owns(h, &v, tag)) {
         Some(i)
     } else {
         return false;
@@ -2225,6 +2259,152 @@ mod tests {
         );
     }
 
+    /// A call on hold whose recording consent is `c`'s.
+    fn held_asks(held: &Held) -> bool {
+        held.active.as_ref().map_or_else(
+            || held.outgoing.as_ref().unwrap().recording_consent_required(),
+            ActiveCall::recording_consent_required,
+        )
+    }
+
+    /// An update that names no call, as the push channel gives it, handled
+    /// as on_call_event does: the held call's if it says so, else the
+    /// consent the window is told.
+    fn untagged(slot: &mut CallSlot, body: serde_json::Value) -> Option<bool> {
+        let v = json!({ "callAgentPath": "conversation/conversationUpdate/", "body": body });
+        assert!(
+            held_calls(slot).all(|h| !held_owns(h, &v, None)),
+            "the held call took it, and the one shown never heard of it"
+        );
+        super::super::consent_event(slot, None, &v.to_string(), &v).map(|(d, c)| d.required(c))
+    }
+
+    /// The slot with `shown` and one call on hold.
+    fn beside(shown: ActiveCall, held: Held) -> CallSlot {
+        CallSlot {
+            active: Some(shown),
+            waiting_held: Some(held),
+            ..Default::default()
+        }
+    }
+
+    // An answered call shown while a meeting is on hold: an update that
+    // names no call went to the held meeting, whose recording it was taken
+    // for. The answered call's mic stayed open, and nobody was asked.
+    #[test]
+    fn a_recording_that_names_no_call_asks_in_the_call_shown_and_the_held_one() {
+        let _server = teams_cli::test_support::MockServer::start();
+        let meeting = teams_cli::calling::outgoing::test_call::call();
+        let mut slot = beside(invited(false), Held::for_tests(None, Some(meeting)));
+        slot.held_more = vec![Held::for_tests(Some(invited(false)), None)];
+        assert_eq!(untagged(&mut slot, recording_asks()), Some(true));
+        let shown = slot.active.as_ref().unwrap();
+        assert!(shown.recording_consent_required());
+        assert!(shown.mic_muted_for_tests(), "the mic stayed open");
+        assert_eq!(held_count(&slot), 2);
+        for held in held_calls(&slot) {
+            assert!(held_asks(held), "Resume wouldn't ask");
+            assert!(held.ui.muted, "brought back unmuted");
+        }
+    }
+
+    // The same with a meeting shown and an answered call on hold.
+    #[test]
+    fn a_recording_that_names_no_call_asks_in_a_held_answered_call_too() {
+        let _server = teams_cli::test_support::MockServer::start();
+        let mut slot = CallSlot {
+            outgoing: Some(teams_cli::calling::outgoing::test_call::call()),
+            waiting_held: Some(Held::for_tests(Some(invited(false)), None)),
+            ..Default::default()
+        };
+        assert_eq!(untagged(&mut slot, recording_asks()), Some(true));
+        assert!(consent_blocks(&slot));
+        let held = slot.waiting_held.as_ref().unwrap();
+        assert!(held_asks(held) && held.ui.muted);
+        assert!(held.active.as_ref().unwrap().mic_muted_for_tests());
+    }
+
+    // Whose recording ended can't be told: both go on asking.
+    #[test]
+    fn a_recordings_end_that_names_no_call_opens_neither() {
+        let mut slot = beside(invited(true), Held::for_tests(Some(invited(true)), None));
+        let ended = json!({ "meetingDetails": { "recordingConsentDetails": {
+            "explicitRecordingConsentEnabled": true,
+            "consentActivelyRequired": false,
+        } } });
+        assert_eq!(untagged(&mut slot, ended.clone()), None);
+        assert!(consent_blocks(&slot), "another call's end opened this one");
+        assert!(held_asks(slot.waiting_held.as_ref().unwrap()));
+        // With no call on hold it's the call shown's, all of it.
+        slot.waiting_held = None;
+        assert_eq!(untagged(&mut slot, ended), Some(false));
+        assert!(!consent_blocks(&slot));
+    }
+
+    // Nor whose question we agreed to: neither counts as agreed.
+    #[test]
+    fn an_agreement_that_names_no_call_counts_in_neither() {
+        let mut slot = beside(invited(true), Held::for_tests(Some(invited(true)), None));
+        let agreed = json!({ "participants": { "8:orgid:me": {
+            "publishedStates": [{ "stateType": "consentToRecording" }] } } });
+        assert_eq!(untagged(&mut slot, agreed.clone()), None);
+        assert!(consent_blocks(&slot), "agreed in a call never asked in");
+        assert!(held_asks(slot.waiting_held.as_ref().unwrap()));
+        slot.waiting_held = None;
+        assert_eq!(untagged(&mut slot, agreed), Some(false));
+    }
+
+    // Without a tag, only its own id gives the call shown an update whole.
+    // One with an id nobody here knows may still be its own: its question is
+    // put, in a held call too; its end, or an agreement, opens nothing.
+    #[test]
+    fn an_untagged_consent_with_an_unknown_call_id_only_asks() {
+        use teams_cli::calling::outgoing::test_call;
+        let _server = teams_cli::test_support::MockServer::start();
+        let of = |id: &str, asks: bool| {
+            json!({ "debugContent": { "callId": id }, "meetingDetails": {
+                "recordingConsentDetails": {
+                    "explicitRecordingConsentEnabled": true,
+                    "consentActivelyRequired": asks,
+                } } })
+        };
+        let me = test_call::me_mri();
+        let agreed = json!({ "debugContent": { "callId": "another" }, "participants": {
+            me: { "publishedStates": [{ "stateType": "consentToRecording" }] },
+        } });
+        for held in [false, true] {
+            let mut slot = CallSlot {
+                outgoing: Some(test_call::call()),
+                waiting_held: held.then(|| Held::for_tests(Some(invited(false)), None)),
+                ..Default::default()
+            };
+            let own = test_call::CALL_ID;
+            assert_eq!(untagged(&mut slot, of(own, true)), Some(true));
+            assert_eq!(untagged(&mut slot, of(own, false)), Some(false));
+            if let Some(held) = &slot.waiting_held {
+                assert!(!held_asks(held), "the call shown's went to the held one");
+            }
+            assert_eq!(
+                untagged(&mut slot, of("another", true)),
+                Some(true),
+                "a question with an unknown id was dropped"
+            );
+            assert_eq!(untagged(&mut slot, of("another", false)), None);
+            assert_eq!(untagged(&mut slot, agreed.clone()), None);
+            assert!(consent_blocks(&slot), "opened by an unknown call's news");
+            if let Some(held) = &slot.waiting_held {
+                assert!(held_asks(held) && held.ui.muted, "Resume wouldn't ask");
+            }
+        }
+        // An answered call shown, known by no id: muted and asked too.
+        let mut slot = CallSlot {
+            active: Some(invited(false)),
+            ..Default::default()
+        };
+        assert_eq!(untagged(&mut slot, of("another", true)), Some(true));
+        assert!(slot.active.as_ref().unwrap().mic_muted_for_tests());
+    }
+
     // TASK-1200, as Teams' mixin has it for every call kind (the call's own
     // data, no call type): an answered 1:1 call without consent data keeps
     // its mic usable and no prompt is drawn; one with it is gated AND
@@ -2957,12 +3137,7 @@ mod tests {
             .to_string()
         };
         let mut slot = CallSlot::default();
-        assert!(!merged_leg_ended(
-            &mut slot,
-            &end("8:orgid:aaa"),
-            None,
-            false
-        ));
+        assert!(!merged_leg_ended(&mut slot, &end("8:orgid:aaa"), None));
         slot.merged_away = Some(MergedAway {
             owner: Owner {
                 call_id: Some("held-call".into()),
@@ -2972,14 +3147,9 @@ mod tests {
             me: Some("8:orgid:me".into()),
             at: std::time::Instant::now(),
         });
-        assert!(merged_leg_ended(
-            &mut slot,
-            &end("8:orgid:aaa"),
-            None,
-            false
-        ));
+        assert!(merged_leg_ended(&mut slot, &end("8:orgid:aaa"), None));
         assert!(
-            !merged_leg_ended(&mut slot, &end("8:orgid:bbb"), None, false),
+            !merged_leg_ended(&mut slot, &end("8:orgid:bbb"), None),
             "the merged call's own end (its other side hung up)"
         );
         // Live: its conversation's end, then its call/end, with no sender.
@@ -2994,32 +3164,24 @@ mod tests {
             "body": {"callEnd": {"code": 0, "subCode": 5003, "sender": null}, "debugContent": null}
         })
         .to_string();
-        assert!(merged_leg_ended(&mut slot, &conversation_end, None, false));
-        assert!(merged_leg_ended(&mut slot, &call_end, None, false));
+        assert!(merged_leg_ended(&mut slot, &conversation_end, None));
+        assert!(merged_leg_ended(&mut slot, &call_end, None));
         assert!(
-            merged_leg_ended(&mut slot, &end("8:orgid:ME"), None, false),
+            merged_leg_ended(&mut slot, &end("8:orgid:ME"), None),
             "our leaving it"
         );
         assert!(
-            !merged_leg_ended(&mut slot, &call_end, Some("tag-of-another"), false),
+            !merged_leg_ended(&mut slot, &call_end, Some("tag-of-another")),
             "a tagged end is its tag's"
         );
         let roster = serde_json::json!({"participants": {"8:orgid:aaa": {}}}).to_string();
-        assert!(
-            !merged_leg_ended(&mut slot, &roster, None, false),
-            "only its end"
-        );
+        assert!(!merged_leg_ended(&mut slot, &roster, None), "only its end");
         if let Some(m) = slot.merged_away.as_mut()
             && let Some(at) = std::time::Instant::now().checked_sub(MERGED_LEG_ENDS * 2)
         {
             m.at = at;
         }
-        assert!(!merged_leg_ended(
-            &mut slot,
-            &end("8:orgid:aaa"),
-            None,
-            false
-        ));
+        assert!(!merged_leg_ended(&mut slot, &end("8:orgid:aaa"), None));
         assert!(slot.merged_away.is_none(), "forgotten once past");
     }
 

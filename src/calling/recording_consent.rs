@@ -129,6 +129,20 @@ pub fn details(json: &Value) -> Option<Details> {
     apply(&mut d, json).then_some(d)
 }
 
+/// What counts of an update that could be any of several calls': only that
+/// a recording asks for our agreement now, as an update for each of them.
+/// Never that it asks no more, nor that we agreed: that may be another
+/// call's. None when it doesn't ask.
+pub fn asks_now(json: &Value) -> Option<Value> {
+    let d = details(json)?;
+    (d.enabled && d.actively_required).then(|| {
+        serde_json::json!({ "meetingDetails": { "recordingConsentDetails": {
+            "explicitRecordingConsentEnabled": true,
+            "consentActivelyRequired": true,
+        } } })
+    })
+}
+
 fn consent_of_states(states: &Value) -> Option<Consent> {
     let states = states.as_array()?;
     let has = |t: &str| {
@@ -399,6 +413,29 @@ mod tests {
             .map(|s| serde_json::json!({ "stateType": s }))
             .collect();
         serde_json::json!({ "body": { "participants": { ME: { "publishedStates": states } } } })
+    }
+
+    // An update that could be several calls' asks each of them, and does
+    // nothing else: it neither ends a question nor counts as our agreement.
+    #[test]
+    fn an_update_of_an_unknown_call_can_only_ask() {
+        let mut both = asks(true);
+        both["body"] = ours(&[CONSENT_STATE])["body"].clone();
+        both["meetingDetails"]["meetingCapability"] = serde_json::json!({ "isRecapEnabled": true });
+        for v in [asks(true), both] {
+            let asked = asks_now(&v).expect("it asks");
+            let mut s = Standing::default();
+            assert!(s.apply(&asked, ME));
+            assert!(s.required(), "taken as agreed: {v}");
+            assert!(!s.details.recap, "more than the question was taken");
+        }
+        let off = serde_json::json!({ "meetingDetails": { "recordingConsentDetails": {
+            "explicitRecordingConsentEnabled": false,
+            "consentActivelyRequired": true,
+        } } });
+        for v in [asks(false), off, ours(&[CONSENT_STATE]), Value::Null] {
+            assert_eq!(asks_now(&v), None, "{v}");
+        }
     }
 
     // TASK-1200: one consent state for placed and answered calls, as
