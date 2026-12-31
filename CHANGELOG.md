@@ -10,6 +10,58 @@ until a release assembles them here
 
 ## [Unreleased]
 
+## [0.6.10] - 2026-12-27
+
+A security and bug-fix release. A call you put on hold no longer goes on
+sending your camera or your screen, and the other side of a call can no
+longer make OST use a lot of processor time or memory. Everyone on 0.6.9
+or earlier should upgrade.
+
+Known issue: the AppImage and tarball carry Ubuntu 26.04's OpenSSL 3.5.5
+for systems without OpenSSL 3 of their own. CVE-2026-120664 no longer
+affects OST's calls (see below), but it still affects the check of a
+server's certificate when OST loads a few pictures from Microsoft's
+servers: someone who controls the network in between can make OST use
+processor time, and the connection is then refused. Ubuntu has no fixed
+package for CVE-2026-95690 (low severity) either; a call's other side can
+now use it for much less memory than before. On systems with their own
+OpenSSL 3, OST uses that one.
+
+- **A call on hold sends nothing of your camera or screen.** In 0.6.9 and
+  earlier, Hold silenced your microphone only: your camera (or avatar) and
+  a screen you shared went on being sent to the other side. Hold now stops
+  both the moment you press it, as Teams does: your share ends, and your
+  camera comes back with Resume if it was on. If the hold is refused,
+  everything goes on as before. The same goes for a call held because you
+  took another one or asked someone first, and for a meeting you left for
+  its breakout room; there, the camera stays off until you turn it on
+  again (TASK-1220).
+- **The other side of a call can no longer slow OST down or fill its
+  memory.** Live text, live transcript lines and the call's data channel
+  now have limits: 2,000 characters a line and 100 lines of live text,
+  4,000 characters a transcript line, 200 lines of them in a call between
+  two people, and 16 streams. The window takes in new text once a frame
+  instead of with every letter (TASK-1086).
+- **In calls, OST no longer checks a certificate chain it never used**
+  (CVE-2026-120664): a call is secured by the fingerprint its setup
+  carries, but OpenSSL also built and checked the chain the other side
+  sent, which could be made to take up to a minute of processor time. The
+  other side's certificates may take 32 KB at most (TASK-1086).
+- Security: on some systems, another program on the same computer could
+  cut OST off from the desktop's message bus with one message
+  (RUSTSEC-2026-0724, zbus 6.9.0).
+- OST no longer stays stuck at start without a window when the system's
+  sound devices don't answer in the first seconds, for example while
+  the sound service is still starting or devices change: it waits up to
+  8 seconds, then starts once more by itself, and tells you if sound
+  still isn't ready. Links and windows you open from another app in
+  that moment are opened after the restart, and a restart into another
+  account stays one (TASK-1202).
+- Drafts: a draft still on its way to your other devices when another
+  account signs in is no longer sent, changed or deleted with the new
+  account's sign-in, and a drafts list read for the account before isn't
+  taken in for the new one (TASK-1153).
+
 ## [0.6.9] - 2026-12-26
 
 A bug-fix release. A meeting that called you in, or a call OST answered
