@@ -509,7 +509,29 @@ pub async fn set_voice_setting(
     let mt = client.middle_tier_url().context("No middle-tier address")?;
     let token = super::directory::middle_tier_token().await?;
     let me = client.self_mri().context("No user id")?;
-    let (path, body) = match which {
+    let path = match which {
+        "redirection" => "callredirectionsettings",
+        "voicemail" => "voicemailsettings",
+        "ringtone" => "ringtonesettings",
+        _ => anyhow::bail!("Not a calls setting: {which}"),
+    };
+    let resp = client
+        .http()
+        .post(format!("{mt}/beta/usersettings/{me}/{path}"))
+        .bearer_auth(token)
+        .json(&voice_setting_body(which, body))
+        .send()
+        .await
+        .context("Calls setting save")?;
+    if !resp.status().is_success() {
+        anyhow::bail!("HTTP {} saving {which}", resp.status().as_u16());
+    }
+    Ok(())
+}
+
+/// What [`set_voice_setting`] writes, and so what a read has after it.
+pub fn voice_setting_body(which: &str, body: &serde_json::Value) -> serde_json::Value {
+    match which {
         "redirection" => {
             let mut all = body.clone();
             for part in ["callForwardingSettings", "unansweredCallSettings"] {
@@ -520,7 +542,7 @@ pub async fn set_voice_setting(
                     part.remove("targetType");
                 }
             }
-            ("callredirectionsettings", all)
+            all
         }
         "voicemail" => {
             let mut all = serde_json::json!({
@@ -535,25 +557,12 @@ pub async fn set_voice_setting(
                     all[k] = v.clone();
                 }
             }
-            ("voicemailsettings", all)
+            all
         }
         // Teams' ringtones (`{assignments: {ringToneAssignments: [{type,
         // value}]}}`; Ring, the default, isn't listed).
-        "ringtone" => ("ringtonesettings", body.clone()),
-        _ => anyhow::bail!("Not a calls setting: {which}"),
-    };
-    let resp = client
-        .http()
-        .post(format!("{mt}/beta/usersettings/{me}/{path}"))
-        .bearer_auth(token)
-        .json(&body)
-        .send()
-        .await
-        .context("Calls setting save")?;
-    if !resp.status().is_success() {
-        anyhow::bail!("HTTP {} saving {which}", resp.status().as_u16());
+        _ => body.clone(),
     }
-    Ok(())
 }
 
 /// Teams' calling policy as Settings ▸ Calls and the Calls app use it (the

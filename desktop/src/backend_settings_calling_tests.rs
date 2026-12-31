@@ -77,7 +77,11 @@ fn service(now: &Value) -> Service {
 impl Service {
     /// The reads answer with `now`.
     fn reads(&self) {
-        let now = self.now.clone();
+        self.reads_of(self.now.clone());
+    }
+
+    /// The reads answer with `now`, whatever is saved.
+    fn reads_of(&self, now: Arc<Mutex<Value>>) {
         self.answer_reads(move || {
             let now = now.lock().unwrap();
             [
@@ -498,16 +502,7 @@ async fn the_change_after_the_first_ever_is_saved_too() {
         let first = s.change(&at_first, name, first);
         first.save(&s.client).await.unwrap();
     }
-    s.answer_reads(move || {
-        [
-            Reply::json(200, json!({ "callRedirectionSettings": none["voice"] })),
-            Reply::json(
-                200,
-                json!({ "voiceAdminSettings": { "value": none["admin"] } }),
-            ),
-            Reply::json(200, none["page"].clone()),
-        ]
-    });
+    s.reads_of(Arc::new(Mutex::new(none)));
     let shown = shown(&s.now());
     for (name, _, second) in &changes {
         let second = s.change(&shown, name, second).save(&s.client).await;
@@ -523,6 +518,82 @@ async fn the_change_after_the_first_ever_is_saved_too() {
         now["voice"]["callGroupDetails"]["targets"],
         json!(["8:orgid:a", "8:orgid:b"])
     );
+}
+
+/// Three changes right after each other, and the third one's read has only
+/// the first: as the service has it, not as the change made it, with or
+/// without the empty values. All three are saved.
+#[tokio::test]
+async fn a_read_with_only_the_first_of_two_saves_undoes_nothing() {
+    let (none, at_first) = none_saved();
+    let add = json!({ "op": "add", "member": "8:orgid:a" });
+    let cases = [
+        (
+            [
+                ("voicemail", json!({ "vmUseOof": true })),
+                ("voicemail", json!({ "vmAudioLang": "de-DE" })),
+                ("voicemail", json!({ "vmEnabled": false })),
+            ],
+            [
+                ("/admin/electedSettings/vmUseOof", json!(true)),
+                ("/admin/electedSettings/vmAudioLang", json!("de-DE")),
+                ("/admin/electedSettings/vmEnabled", json!(false)),
+            ],
+        ),
+        (
+            [
+                (
+                    "forwarding",
+                    json!({ "op": "unansweredDelay", "seconds": 30 }),
+                ),
+                ("callGroup", add),
+                ("callGroup", json!({ "op": "order", "order": "inOrder" })),
+            ],
+            [
+                ("/voice/unansweredCallSettings/delaySeconds", json!(30)),
+                ("/voice/callGroupDetails/targets", json!(["8:orgid:a"])),
+                ("/voice/callGroupDetails/callOrder", json!("inOrder")),
+            ],
+        ),
+        (
+            [
+                ("attendant", json!({ "enableScreeningNotification": true })),
+                ("attendant", json!({ "defaultLanguage": "fr-FR" })),
+                ("attendant", json!({ "isEnabled": false })),
+            ],
+            [
+                (
+                    "/admin/personalAttendantSettings/enableScreeningNotification",
+                    json!(true),
+                ),
+                (
+                    "/admin/personalAttendantSettings/defaultLanguage",
+                    json!("fr-FR"),
+                ),
+                ("/admin/personalAttendantSettings/isEnabled", json!(false)),
+            ],
+        ),
+    ];
+    for ((changes, want), bare) in cases.iter().flat_map(|c| [(c, false), (c, true)]) {
+        let s = service(&none);
+        s.reads_of(Arc::new(Mutex::new(none.clone())));
+        let mut saved: Vec<Value> = Vec::new();
+        for (name, value) in changes {
+            if saved.len() == 2 {
+                let mut first = saved[0].clone();
+                if bare {
+                    without_empty(&mut first);
+                }
+                s.reads_of(Arc::new(Mutex::new(first)));
+            }
+            let change = s.change(&at_first, name, value);
+            change.save(&s.client).await.unwrap();
+            saved.push(s.now());
+        }
+        for (at, value) in want {
+            assert_eq!(s.now().pointer(at), Some(value), "{at}, bare: {bare}");
+        }
+    }
 }
 
 /// What another device changed right after a save here is a change, not a

@@ -81,6 +81,22 @@ impl Whole {
         *self.path().iter().fold(all, |v, k| &mut v[*k]) = now;
     }
 
+    /// `v` as a save writes it, without its empty values. Two answers, or a
+    /// save and an answer, are compared as this: the service gives a save
+    /// back as it was written, with an empty value for every voicemail
+    /// setting there is, say.
+    fn written(self, v: &Value) -> Value {
+        let mut body = match self {
+            Self::Forwarding => preferences::voice_setting_body("redirection", v),
+            Self::Voicemail => preferences::voice_setting_body("voicemail", v),
+            Self::Ringtones | Self::Delegates => v.clone(),
+            Self::Attendant => cd::attendant_body(v),
+            Self::Bookings => cd::bookings_update_body(v),
+        };
+        without_empty(&mut body);
+        body
+    }
+
     /// The line its changes wait in. (The booking page's address is among
     /// the attendant's settings.)
     fn line(self) -> &'static str {
@@ -182,6 +198,18 @@ fn with_hours(saved: &Value, hours: &Value, day: &Value) -> Value {
     saved
 }
 
+/// Takes the nulls out of `v`'s objects.
+fn without_empty(v: &mut Value) {
+    match v {
+        Value::Object(all) => {
+            all.retain(|_, v| !v.is_null());
+            all.values_mut().for_each(without_empty);
+        }
+        Value::Array(all) => all.iter_mut().for_each(without_empty),
+        _ => {}
+    }
+}
+
 fn empty(v: &Value) -> bool {
     v.is_null() || *v == json!({})
 }
@@ -196,7 +224,8 @@ struct Save {
     whole: Whole,
     sign_in: u64,
     at: Instant,
-    /// What the read before it had, and those of the saves before it.
+    /// What the read before it had, and those of the saves before it, each
+    /// as [`Whole::written`] has it.
     over: Vec<Value>,
     now: Value,
 }
@@ -317,9 +346,10 @@ impl Change {
 
     /// What was saved here a moment ago, when `read` is from before it.
     fn saved_since(&self, read: &Value) -> Option<Value> {
+        let read = self.whole.written(read);
         (self.saves.lately().iter())
             .find(|s| s.whole == self.whole && s.sign_in == self.sign_in)
-            .filter(|s| s.now != *read && s.over.contains(read))
+            .filter(|s| self.whole.written(&s.now) != read && s.over.contains(&read))
             .map(|s| s.now.clone())
     }
 
@@ -391,7 +421,7 @@ impl Change {
                 over = last.over;
             }
         }
-        over.push(now);
+        over.push(self.whole.written(&now));
         saves.push(Save {
             whole: self.whole,
             sign_in: self.sign_in,
