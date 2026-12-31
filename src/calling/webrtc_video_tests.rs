@@ -1105,6 +1105,52 @@ fn a_meetings_camera_is_sent_as_it_comes() {
     }
 }
 
+/// A camera picture too busy for its rate even at the encoder's coarsest
+/// (snow, 640x360 at 150 kbit/s and 15 fps: about twice that) is sent a size
+/// smaller after a few seconds, though the bitrate alone suits 640x360.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_busy_camera_picture_goes_out_a_size_smaller() {
+    let cfg = SendConfig {
+        fps: 15,
+        kbps: 150,
+        estimated_kbps: 150,
+        preview: None,
+        ..CAMERA
+    };
+    let mut tx = start_sender_with(cfg, 0xF112, SendControl::for_call(true));
+    let mut depack = Depacketizer::default();
+    let mut dec = super::super::codec::H264Decoder::new().unwrap();
+    let mut seed = 0x1194_u64;
+    let (mut unit, mut sizes) = (Vec::new(), Vec::new());
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(20) && sizes.len() < 2 {
+        let data = super::super::codec::h264_tests::snow_of(640, 360, &mut seed);
+        tx.frames
+            .as_ref()
+            .unwrap()
+            .send(super::super::camera::YuvFrame {
+                width: 640,
+                height: 360,
+                data,
+            })
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(66));
+        while let Ok(p) = tx.out.try_recv() {
+            let last = p[1] & 0x80 != 0;
+            unit.push(p);
+            if last
+                && let Some((w, h, _)) = decode(&mut depack, &mut dec, &std::mem::take(&mut unit))
+                && sizes.last() != Some(&(w, h))
+            {
+                sizes.push((w, h));
+            }
+        }
+    }
+    tx.finish();
+    assert_eq!(sizes, [(640, 360), (480, 270)]);
+}
+
 /// When a filling sender sends its last picture again: one and a half
 /// frames after the camera's, then a frame apart, never past FILL_FOR.
 #[test]
