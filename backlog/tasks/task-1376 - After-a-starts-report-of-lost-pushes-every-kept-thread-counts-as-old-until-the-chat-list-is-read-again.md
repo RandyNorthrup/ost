@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-28T02:43:00Z'
-updated_date: '2026-12-28T06:30:00Z'
+updated_date: '2026-12-31T10:31:00Z'
 labels:
   - performance
   - chat
@@ -38,4 +38,6 @@ Built in #1240, not merged yet.
 #2, decided: the list is read once more after such a report. It costs one request in a start and saves one in the first open of every chat that didn't change. One read for a burst of reports, none while Teams has asked OST to wait, and the settings aren't read with it. The same after a break in the middle of a run.
 
 #3, in #1240: the flow start-fresh counts two reads of the chat list in a start; chat_load counts them too, and that an open after the second read takes the thread as kept.
+
+Built so far (#1240): the second read, #3's first half counted by start-fresh. Since 2026-12-31 an open of a group chat reads its thread once whatever is kept (TASK-0935's note of that day), so for now the second read saves no request in an open; the pins and the layout come from the kept thread sooner. #3's second half stays open until that read goes.
 <!-- SECTION:NOTES:END -->
