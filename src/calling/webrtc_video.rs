@@ -1145,7 +1145,7 @@ pub fn frame_stats(
         " | border bg {:.1}%",
         border_bg as f64 * 100.0 / border.max(1) as f64
     );
-    if x1 >= x0 && y1 >= y0 {
+    if x1 >= x0 {
         let _ = write!(
             s,
             " | person box x {:.2}..{:.2} y {:.2}..{:.2}",
@@ -1536,7 +1536,7 @@ pub fn wants_keyframe(rtcp: &[u8], ours: u32) -> bool {
     while i + 12 <= rtcp.len() {
         let (fmt, pt) = (rtcp[i] & 0x1f, rtcp[i + 1]);
         let len = (u16::from_be_bytes([rtcp[i + 2], rtcp[i + 3]]) as usize + 1) * 4;
-        if len < 4 || i + len > rtcp.len() {
+        if i + len > rtcp.len() {
             break;
         }
         let media = u32::from_be_bytes([rtcp[i + 8], rtcp[i + 9], rtcp[i + 10], rtcp[i + 11]]);
@@ -2670,7 +2670,7 @@ fn scale_plane(src: &[u8], w: usize, h: usize, nw: usize, nh: usize, out: &mut V
     let dst = &mut out[start..];
     let mut halved;
     let (mut src, mut w, mut h) = (src, w, h);
-    while w >= 2 * nw && h >= 2 * nh && w >= 2 && h >= 2 {
+    while w >= 2 * nw && h >= 2 * nh {
         if w == 2 * nw && h == 2 * nh {
             halve_into(src, w, dst, nw);
             return;
@@ -4327,7 +4327,7 @@ fn send_loop_with(
             }
         }
         let since_logged = env.now().saturating_duration_since(logged);
-        if since_logged >= LOG_EVERY && stats.frames > 0 {
+        if since_logged >= LOG_EVERY {
             let ms = |d: std::time::Duration, n: u32| {
                 format!("{:.1}", d.as_secs_f64() * 1000.0 / n.max(1) as f64)
             };
