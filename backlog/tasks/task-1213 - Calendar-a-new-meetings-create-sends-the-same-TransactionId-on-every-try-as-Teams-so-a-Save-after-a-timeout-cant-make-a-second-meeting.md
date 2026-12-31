@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-26T12:49:00Z'
-updated_date: '2026-12-28T12:06:00Z'
+updated_date: '2026-12-31T01:38:00Z'
 labels:
   - calendar
   - reliability
@@ -29,7 +29,7 @@ A gateway's 502 or 504 and a connection cut after the request was sent belong he
 - [ ] #2 The service's ErrorDuplicateTransactionId is taken as made. A work account's own meeting is read back and only what changed since the first Save is sent (an update, and a patch for categories, reminder and Private); then the form closes and the meeting is shown. Where it can't be read back or changed that way (a personal account, a channel meeting, not found, a failed read, the Teams meeting switch changed), the form stays open and says the meeting may already have been scheduled.
 - [x] #3 Graph's create into another of your calendars carries Graph's transactionId by the same rule
 - [ ] #4 A create that timed out, was cut off after sending or got a gateway's 502 or 504 shows Teams' words, as a refusal does; a test sends the same form twice against a mock that answers the second with ErrorDuplicateTransactionId and finds one meeting.
-- [ ] #5 A create with no clear answer (a timeout, a connection cut after sending, a 408, 502 or 504, another 5xx but a 503 without the service's own error code) says "This meeting may already have been scheduled. Check your calendar before you try again." and the form stays open, on the middle tier's path (own and channel meetings) and Graph's; a failure before the create was sent, and the service's own no, keep Teams' words.
+- [x] #5 A create with no clear answer (a timeout, a connection cut after sending, a 408, 502 or 504, another 5xx but a 503 without the service's own error code) says "This meeting may already have been scheduled. Check your calendar before you try again." and the form stays open, on the middle tier's path (own and channel meetings) and Graph's; a failure before the create was sent, and the service's own no, keep Teams' words.
 <!-- AC:END -->
 
 ## Implementation Notes
