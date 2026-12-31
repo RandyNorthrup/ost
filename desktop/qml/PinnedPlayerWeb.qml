@@ -4,6 +4,7 @@
 import QtQuick
 import QtWebEngine
 import "pinned_nav.mjs" as PinnedNav
+import "sign_in_sso.mjs" as SignInSso
 
 // A recording's player page (a recap's, an event's highlights), kept on its
 // own site: a link off it opens in the browser (pinned_nav.mjs). Loaded by
@@ -18,9 +19,21 @@ WebEngineView {
     required property var backend
     // The page only once the shared profile is set (as RenewWeb's): an
     // address bound from the start would begin loading in Qt's default
-    // profile, without the person's sign-in, and load again after.
+    // profile, without the person's sign-in, and load again after. A player
+    // on SharePoint also waits while OST is signing the profile in to it
+    // (issue #402; sign_in_sso.mjs).
     property bool ready: false
-    Component.onCompleted: { profile = view.webProfile.shared(); ready = true }
+    property var sso: null
+    function openPlayer() { if (!SignInSso.waitsForSharePoint(view.sso, view.player)) view.ready = true }
+    Component.onCompleted: {
+        profile = view.webProfile.shared()
+        sso = view.webProfile.ssoObject()
+        openPlayer()
+    }
+    Connections {
+        target: view.ready ? null : view.sso
+        function onSharePointPendingChanged() { view.openPlayer() }
+    }
     url: ready ? player : ""
     settings.javascriptCanOpenWindows: false
     settings.localContentCanAccessRemoteUrls: false

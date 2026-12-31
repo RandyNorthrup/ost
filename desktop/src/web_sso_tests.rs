@@ -406,7 +406,7 @@ async fn a_refused_sign_ins_tokens_sign_no_page_in() {
     };
     let begun = AtomicUsize::new(0);
     let look = |s: &mut Shared, signed_in: bool| {
-        follow_sharepoint(
+        let did = follow_sharepoint(
             s,
             signed_in,
             || Some(UPN.to_owned()),
@@ -415,22 +415,28 @@ async fn a_refused_sign_ins_tokens_sign_no_page_in() {
                 tokio::spawn(std::future::pending::<()>()).abort_handle()
             },
         );
-        (begun.load(Ordering::SeqCst), s.sharepoint.is_some())
+        let begun = begun.load(Ordering::SeqCst);
+        (begun, s.sharepoint.is_some(), pages_wait(did))
     };
-    assert_eq!(look(&mut s, true), (1, true));
-    assert_eq!(look(&mut s, true), (1, true), "the same account: kept");
+    // (Last: whether a SharePoint page that opens now waits; None: as before.)
+    assert_eq!(look(&mut s, true), (1, true, Some(true)));
+    assert_eq!(
+        look(&mut s, true),
+        (1, true, None),
+        "the same account: kept, and no page waits again for its next fetch"
+    );
     // Refused: signed_out(), then the sign-in page's prepare().
     s.signed_in = false;
     stop_sharepoint(&mut s);
     assert_eq!(
         look(&mut s, false),
-        (1, false),
+        (1, false, None),
         "signed out: nothing starts"
     );
     assert!(!s.signed_in);
-    assert_eq!(look(&mut s, true), (2, true), "signed in again");
+    assert_eq!(look(&mut s, true), (2, true, Some(true)), "signed in again");
     // (Said to be signed out without signed_out(): it stops too.)
-    assert_eq!(look(&mut s, false), (2, false));
+    assert_eq!(look(&mut s, false), (2, false, Some(false)));
 
     // What the pages say, and signing one page in asks the same.
     let main = include_str!("../qml/Main.qml");
@@ -458,6 +464,68 @@ fn an_older_sharepoint_cookie_is_let_go() {
     assert!(check < body.find("ost_websso_set_site_cookie(").unwrap());
     // (Its declaration and this one call.)
     assert_eq!(src.matches("ost_websso_set_site_cookie(").count(), 2);
+}
+
+/// The pages waiting for the first fetch are let go when it takes longer than
+/// their wait, once, and the fetch goes on; one that's over in time, or that
+/// fails, calls nothing.
+#[tokio::test(start_paused = true)]
+async fn a_slow_fetch_lets_the_pages_go_and_goes_on() {
+    let begun = tokio::time::Instant::now();
+    let slow = async {
+        tokio::time::sleep(PAGE_WAIT * 3).await;
+        "its cookies"
+    };
+    let mut let_go = Vec::new();
+    let got = let_go_after(PAGE_WAIT, slow, || let_go.push(begun.elapsed())).await;
+    assert_eq!(got, "its cookies");
+    assert_eq!(let_go.len(), 1);
+    assert!(let_go[0] >= PAGE_WAIT && let_go[0] < PAGE_WAIT * 2);
+    assert!(begun.elapsed() >= PAGE_WAIT * 3, "the fetch went on");
+
+    let quick = async {
+        tokio::time::sleep(PAGE_WAIT / 2).await;
+        Err::<(), _>("refused")
+    };
+    let got = let_go_after(PAGE_WAIT, quick, || let_go.clear()).await;
+    assert_eq!(got, Err("refused"));
+    assert_eq!(let_go.len(), 1);
+}
+
+/// The pages are let go after the cookies are set (both queued to the UI
+/// thread, in this order), whatever the fetch brought, and only by the
+/// refresher that is still the current one. Signing out lets them go too.
+#[test]
+fn the_waiting_pages_load_after_the_cookies_are_set() {
+    let src = include_str!("web_sso.rs");
+    let at = src.find("async fn sharepoint(").unwrap();
+    let body = &src[at..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    let let_go = body.find("this.set_share_point_pending(false)").unwrap();
+    let current = body
+        .find("if SHAREPOINT_GENERATION.load(Ordering::SeqCst) == generation {")
+        .unwrap();
+    assert!(current < let_go);
+    let set = body.find("set_site_cookie(&c, generation);").unwrap();
+    let after = body.find("if pages_load().is_err() {").unwrap();
+    assert!(set < after);
+    assert!(after < body.find("tokio::time::sleep(").unwrap());
+
+    for (start, says) in [
+        ("    fn prepare(mut self:", "self.hold_share_point(did);"),
+        (
+            "    unsafe fn attach(\n        self:",
+            "self.hold_share_point(did);",
+        ),
+        (
+            "    fn signed_out(self: Pin<&mut Self>) {",
+            "self.hold_share_point(SharePoint::Stop);",
+        ),
+    ] {
+        let body = &src[src.find(start).expect(start)..];
+        let body = &body[..body.find("\n    }\n").unwrap()];
+        assert!(body.contains(says), "{start}");
+    }
 }
 
 /// The cookie stays in the store until its own expiry, never past

@@ -7,6 +7,7 @@ import QtQuick.Window
 import QtQuick.Controls.Basic
 import QtWebChannel
 import com.ost.desktop
+import "sign_in_sso.mjs" as SignInSso
 
 // A web app Teams embeds (Whiteboard, Clipchamp, Help), shown in place as
 // Teams shows it: the app's header (Teams' entity header when the app's id
@@ -96,7 +97,7 @@ Item {
     /// visible and drawn, and its next frame showed again).
     function refreshFrame() { web.runJavaScript("document.body.style.opacity = '0.999'; setTimeout(() => document.body.style.opacity = '', 200)") }
     /// Reload the page (Teams' Reload tab): a hosted app is framed again.
-    function reload() { markMedia(); if (root.teamsHost) root.startHost(); else whenMediaReady(() => web.reload()) }
+    function reload() { markMedia(); if (root.teamsHost) root.startHost(); else whenPageReady(() => web.reload()) }
     // The app's Media permission is on: its pages may ask for a camera
     // (src/media_gate.js refuses video requests otherwise, before Chromium
     // opens any camera device). This view's own script opens the gate in its
@@ -105,27 +106,36 @@ Item {
     // turned on in App permissions holds from the next load. The script
     // runs in every frame of the view and opens the gate only in those on
     // the app's own pages (its valid domains; Q25), so the app's definition
-    // is read before the view's page loads (whenMediaReady).
+    // is read before the view's page loads (whenPageReady).
     function markMedia() {
         if (!web) return
         web.setMediaScript(root.appId && Backends.appHost.appPermission(root.appId, "media") ? Backends.appHost.mediaAllowScript(root.appId) : "")
     }
-    /// Run `load` once the view's media script can name the app's pages:
-    /// at once, or when the app's definition has been read (or failed).
-    property var mediaWaiting: null
-    function whenMediaReady(load) {
-        if (root.appId && Backends.appHost.appPermission(root.appId, "media") && !Backends.appHost.appFactsReady(root.appId)) {
-            root.mediaWaiting = load
-            return
-        }
-        root.mediaWaiting = null
+    /// Run `load` once the page can load: at once, or when the app's
+    /// definition has been read (or failed), so that the view's media script
+    /// can name the app's pages, and, for a SharePoint page, when OST's own
+    /// sign-in for it is in (issue #402; sign_in_sso.mjs). The last one asked
+    /// for loads, once.
+    property var loadWaiting: null
+    // The web profile's WebSso, while a SharePoint page waits for it.
+    property var siteSso: null
+    function whenPageReady(load) {
+        const facts = root.appId && Backends.appHost.appPermission(root.appId, "media") && !Backends.appHost.appFactsReady(root.appId)
+        const sso = webAppsProfile.ssoObject()
+        root.siteSso = SignInSso.waitsForSharePoint(sso, root.teamsHost ? root.hostUrl || root.hostAddress : root.home) ? sso : null
+        root.loadWaiting = facts || root.siteSso ? load : null
+        if (root.loadWaiting) return
         markMedia()
         load()
     }
     Connections {
         target: Backends.appHost
-        enabled: root.mediaWaiting !== null
-        function onAppFactsVersionChanged() { if (root.mediaWaiting) root.whenMediaReady(root.mediaWaiting) }
+        enabled: root.loadWaiting !== null
+        function onAppFactsVersionChanged() { if (root.loadWaiting) root.whenPageReady(root.loadWaiting) }
+    }
+    Connections {
+        target: root.siteSso
+        function onSharePointPendingChanged() { if (root.loadWaiting) root.whenPageReady(root.loadWaiting) }
     }
 
     // ---- Teams' app host (TeamsJS), docs/spec/app-host.md --------------
@@ -327,7 +337,7 @@ Item {
         root.hostLoading = true
         // (A new page: it opts in to caching afresh.)
         root.hostCacheable = false; root.hostCacheState = ""; unloadTimer.stop()
-        whenMediaReady(() => web.loadHtml(Backends.appHost.appHostPage(root.appName), "https://teams.cloud.microsoft/"))
+        whenPageReady(() => web.loadHtml(Backends.appHost.appHostPage(root.appName), "https://teams.cloud.microsoft/"))
     }
     /// The TeamsJS context the frame was given (its keys and the values
     /// that name no one), for comparing with Teams'.
@@ -734,7 +744,7 @@ Item {
         markMedia()
         if (root.frameScript) web.addScript("ost-app-frame", root.frameScript)
         if (root.asksBeforeClose) web.watchKeys()
-        if (!root.teamsHost) whenMediaReady(() => web.url = root.home)
+        if (!root.teamsHost) whenPageReady(() => web.url = root.home)
         ready = true
         if (root.pendingCtx) { var ctx = root.pendingCtx; root.pendingCtx = null; root.loadHostPage(ctx) }
     }
@@ -771,7 +781,7 @@ Item {
         if (x) { x.onreadystatechange = null; x.abort() }
     }
     // Another page for the same view (a different channel's Page).
-    onHomeChanged: if (ready) { if (root.teamsHost) { if (root.channelJs && !root.homeTemplate) root.startHost() } else whenMediaReady(() => web.url = root.home) }
+    onHomeChanged: if (ready) { if (root.teamsHost) { if (root.channelJs && !root.homeTemplate) root.startHost() } else whenPageReady(() => web.url = root.home) }
     onHomeTemplateChanged: if (ready && root.teamsHost && root.channelJs) root.startHost()
 
     // A channel's Page, as Teams heads it: the Loop page's icon and name
