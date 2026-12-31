@@ -160,9 +160,8 @@ fn what_is_too_old_or_never_sent_is_not_resent() {
 }
 
 /// A NACK's lookups take a few steps each, not a search of the whole
-/// history: 1,000 NACKs of 512 numbers never sent, against a full history,
-/// take well under a second (searching all 600 kept packets for each took
-/// seconds: a peer could keep a core busy with them).
+/// history (searching all 600 kept packets for each of 512 numbers never
+/// sent was 300,000 steps a NACK: a peer could keep a core busy with them).
 #[test]
 fn nacks_for_numbers_never_sent_cost_a_few_steps_each() {
     let r = resender();
@@ -172,16 +171,24 @@ fn nacks_for_numbers_never_sent_cost_a_few_steps_each() {
         r.record(&packet(i.wrapping_add(65_300), 100), t0);
     }
     let never: Vec<u16> = (30_000..30_512).collect();
-    let t = Instant::now();
-    for _ in 0..1_000 {
+    take_find_steps();
+    for _ in 0..10 {
         r.ask(&never);
         assert!(r.take(t0, RESEND_GAP).is_empty());
     }
-    assert!(t.elapsed() < Duration::from_secs(1), "{:?}", t.elapsed());
-    assert_eq!(r.counts().missing, 512_000);
-    // Those it has are still found, on both sides of the wrap.
+    let lookups = 10 * never.len();
+    let steps = take_find_steps();
+    // About 12 each: the first number, then a search by halves (a scan is
+    // 600). One alone would be a search that isn't counted.
+    let each = steps / lookups;
+    assert!((2..=20).contains(&each), "{each} steps a number");
+    assert_eq!(r.counts().missing, lookups as u64);
+    // Those it has are still found, on both sides of the wrap, in a few steps each.
+    take_find_steps();
     r.ask(&[65_300, 65_535, 0, 363]);
     assert_eq!(osns(&r.take(t0, RESEND_GAP)), vec![65_300, 65_535, 0, 363]);
+    let steps = take_find_steps();
+    assert!(steps <= 4 * 20, "{steps} steps for 4 numbers");
 }
 
 #[test]
