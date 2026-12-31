@@ -359,17 +359,23 @@ async fn without_a_read_nothing_is_written() {
     );
 }
 
+/// The service with none saved yet, and what Settings shows of it.
+fn none_saved() -> (Value, Value) {
+    let mut none = before();
+    none["voice"] = Value::Null;
+    none["admin"] = json!({ "ringtoneSettings": null, "electedSettings": null, "personalAttendantSettings": null });
+    let mut shown = shown(&none);
+    // (As the load has it: api::preferences::voicemail_settings_of.)
+    shown["mt"]["vm"] = json!({});
+    (none, shown)
+}
+
 /// None saved yet, as Settings read it too: the change goes with Teams'
 /// defaults.
 #[tokio::test]
 async fn the_first_change_ever_is_saved() {
-    let mut none = before();
-    none["voice"] = Value::Null;
-    none["admin"] = json!({ "ringtoneSettings": null, "electedSettings": null, "personalAttendantSettings": null });
+    let (none, shown) = none_saved();
     let s = service(&none);
-    let mut shown = shown(&none);
-    // (As the load has it: api::preferences::voicemail_settings_of.)
-    shown["mt"]["vm"] = json!({});
     for name in ["forwarding", "ringtone", "voicemail", "attendant"] {
         let (_, value, ..) = (changes().into_iter()).find(|(n, ..)| *n == name).unwrap();
         s.change(&shown, name, &value)
@@ -471,6 +477,52 @@ async fn a_read_behind_our_own_save_undoes_nothing() {
         let asked = s.server.requests_to(&settings_url("voicesettings")).len() - asked;
         assert_eq!(asked, if behind == 1 { 2 } else { 3 });
     }
+}
+
+/// The first ever saved a moment ago, and the reads still say none is: the
+/// next change goes on from the saved one.
+#[tokio::test]
+async fn the_change_after_the_first_ever_is_saved_too() {
+    let (none, at_first) = none_saved();
+    let s = service(&none);
+    let add = |member: &str| json!({ "op": "add", "member": member });
+    let changes = [
+        (
+            "voicemail",
+            json!({ "vmUseOof": true }),
+            json!({ "vmEnabled": false }),
+        ),
+        ("callGroup", add("8:orgid:a"), add("8:orgid:b")),
+    ];
+    for (name, first, _) in &changes {
+        let first = s.change(&at_first, name, first);
+        first.save(&s.client).await.unwrap();
+    }
+    s.answer_reads(move || {
+        [
+            Reply::json(200, json!({ "callRedirectionSettings": none["voice"] })),
+            Reply::json(
+                200,
+                json!({ "voiceAdminSettings": { "value": none["admin"] } }),
+            ),
+            Reply::json(200, none["page"].clone()),
+        ]
+    });
+    let shown = shown(&s.now());
+    for (name, _, second) in &changes {
+        let second = s.change(&shown, name, second).save(&s.client).await;
+        assert!(second.is_ok(), "{name}: {second:?}");
+    }
+    let now = s.now();
+    let voicemail = &now["admin"]["electedSettings"];
+    assert_eq!(
+        (&voicemail["vmUseOof"], &voicemail["vmEnabled"]),
+        (&json!(true), &json!(false))
+    );
+    assert_eq!(
+        now["voice"]["callGroupDetails"]["targets"],
+        json!(["8:orgid:a", "8:orgid:b"])
+    );
 }
 
 /// What another device changed right after a save here is a change, not a
