@@ -176,9 +176,92 @@ struct State {
     routes: Mutex<Vec<Route>>,
     requests: Mutex<Vec<(std::time::Instant, Request)>>,
     sockets: Mutex<Vec<(String, SocketHandler)>>,
+    /// Outlook's confirmed `UpdateCalendarEvent`, until the event is read again.
+    updated: Mutex<Option<serde_json::Value>>,
+    /// The fields such an update leaves out ([`MockServer::leaves_out`]).
+    left_out: Mutex<Vec<String>>,
+}
+
+/// Graph's `event` with an `UpdateCalendarEvent`'s changes in it, but for
+/// the fields in `left_out`: the values as sent, not as Outlook would write
+/// them (a time keeps its offset).
+fn with_update(event: &mut serde_json::Value, update: &serde_json::Value, left_out: &[String]) {
+    for u in update["Body"]["ItemChange"]["Updates"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        let field = u["Path"]["FieldURI"].as_str().unwrap_or_default();
+        if left_out.iter().any(|f| f == field) {
+            continue;
+        }
+        let v = &u["Item"][field];
+        let people = |kind: &str| {
+            let kept = event["attendees"].as_array().into_iter().flatten();
+            let kept = kept.filter(|a| a["type"].as_str() != Some(kind)).cloned();
+            let sent = v.as_array().into_iter().flatten().map(|m| {
+                serde_json::json!({ "type": kind, "emailAddress": {
+                    "address": m["Mailbox"]["EmailAddress"], "name": m["Mailbox"]["Name"] } })
+            });
+            serde_json::Value::Array(kept.chain(sent).collect())
+        };
+        match field {
+            "Subject" => event["subject"] = v.clone(),
+            "Start" => event["start"]["dateTime"] = v.clone(),
+            "End" => event["end"]["dateTime"] = v.clone(),
+            "IsAllDayEvent" => event["isAllDay"] = v.clone(),
+            "LegacyFreeBusyStatus" => event["showAs"] = u["Item"]["FreeBusyType"].clone(),
+            "Locations" => {
+                let names = v.as_array().into_iter().flatten();
+                let names: Vec<&str> = names.filter_map(|l| l["DisplayName"].as_str()).collect();
+                event["location"]["displayName"] = names.join("; ").into();
+            }
+            "RequiredAttendees" => event["attendees"] = people("required"),
+            "OptionalAttendees" => event["attendees"] = people("optional"),
+            "Resources" => event["attendees"] = people("resource"),
+            _ => {}
+        }
+    }
 }
 
 impl State {
+    /// `reply` to `req` as from a service that keeps what it confirmed: an
+    /// event read right after its `UpdateCalendarEvent` has the changes
+    /// (TASK-1422), once, so a test's own answers stand for the next save.
+    fn as_updated(&self, req: &Request, reply: Reply) -> Reply {
+        if req.method == "POST" && req.url.contains("action=UpdateCalendarEvent") {
+            let sent = match req.header("x-owa-urlpostdata") {
+                Some(d) => crate::text::percent_decode_strict(d)
+                    .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()),
+                None => serde_json::from_slice(&req.body).ok(),
+            };
+            let said = String::from_utf8_lossy(&reply.body).into_owned();
+            let confirmed = reply.status == 200
+                && (said.contains("\"NoError\"") || said.contains("\"Success\""));
+            // (This and all following events: the app doesn't read those again.)
+            *self.updated.lock().unwrap() =
+                sent.filter(|s| confirmed && s["Body"]["EventScope"] != 2);
+            return reply;
+        }
+        if req.method != "GET" || !req.path().starts_with("/v1.0/me/events/") {
+            return reply;
+        }
+        let (Some(update), Ok(mut event)) = (
+            self.updated.lock().unwrap().take(),
+            serde_json::from_slice::<serde_json::Value>(&reply.body),
+        ) else {
+            return reply;
+        };
+        if !event.is_object() {
+            return reply;
+        }
+        with_update(&mut event, &update, &self.left_out.lock().unwrap());
+        Reply {
+            body: event.to_string().into_bytes(),
+            ..reply
+        }
+    }
+
     fn got(&self, req: Request) {
         let mut requests = self.requests.lock().unwrap();
         requests.push((std::time::Instant::now(), req));
@@ -194,10 +277,11 @@ impl State {
             .rev()
             .find(|r| r.method == req.method && req.url.starts_with(&r.prefix))
             .map(|r| r.handler.clone());
-        match handler {
+        let reply = match handler {
             Some(h) => h(req),
             None => Reply::text(404, &format!("no mock for {} {}", req.method, req.url)),
-        }
+        };
+        self.as_updated(req, reply)
     }
 }
 
@@ -445,6 +529,13 @@ impl MockServer {
             *n += 1;
             reply
         })
+    }
+
+    /// Outlook's `UpdateCalendarEvent` confirms these fields from now on and
+    /// leaves them as they were, as it does with a plain `Location`.
+    pub fn leaves_out(&self, fields: &[&str]) -> &Self {
+        *self.state.left_out.lock().unwrap() = fields.iter().map(|f| f.to_string()).collect();
+        self
     }
 
     /// Every request received so far, oldest first.
