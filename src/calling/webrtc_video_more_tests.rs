@@ -180,6 +180,25 @@ fn a_fragmented_unit_past_the_limit_is_reported_as_a_loss() {
     assert_eq!(d.push(&pkt(22, 180, true, &[0x41, 0x98])), Output::Lost);
 }
 
+/// A picture that ends inside its only unit, a fragmented one (FU-A), is
+/// reported as a loss when the next picture begins, though no packet is
+/// missing; and its pieces don't go into that next picture (TASK-1163).
+#[test]
+fn a_picture_left_inside_a_fragmented_unit_is_reported_as_a_loss() {
+    let key = [0x65, 0x88];
+    let whole = Output::AccessUnit(vec![0, 0, 0, 1, 0x65, 0x88], true);
+    let start = [0x7c, 0x81, 0x98, 1];
+    // The next picture: a slice of its own, or the end of a fragmented unit.
+    for next in [&[0x41, 0x98][..], &[0x7c, 0x41, 2]] {
+        let mut d = Depacketizer::default();
+        assert_eq!(d.push(&pkt(0, 90, true, &key)), whole);
+        assert_eq!(d.push(&pkt(1, 180, false, &start)), Output::Pending);
+        assert_eq!(d.push(&pkt(2, 270, true, next)), Output::Lost, "{next:?}");
+        // The next keyframe ends the wait.
+        assert_eq!(d.push(&pkt(3, 360, true, &key)), whole);
+    }
+}
+
 /// A picture that fits `MAX_ACCESS_UNIT` to the byte — across single NAL
 /// units, a fragmented unit (FU-A), or both — is handed on whole and
 /// unchanged, while one byte more is reported as a loss (TASK-1163).

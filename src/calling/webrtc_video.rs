@@ -341,9 +341,9 @@ impl Depacketizer {
         }
         self.last_seq = Some(p.seq);
         // A new timestamp starts a new picture; whatever was pending is
-        // incomplete.
+        // incomplete, a fragmented unit without its end too.
         if self.timestamp.is_some_and(|t| t != p.timestamp) {
-            lost |= !self.au.is_empty();
+            lost |= !self.au.is_empty() || self.fu.is_some();
             self.cut = false;
         }
         if lost {
