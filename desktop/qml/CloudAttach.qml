@@ -118,9 +118,7 @@ Item {
         const back = cards.map(c => {
             if (c.loading) return Object.assign({}, c, { seq: ++ca.seq })
             if (!c.linking) return c
-            const o = Object.assign({}, c, { linking: false })
-            delete o.link
-            return o
+            return Object.assign({}, c, { linking: false, link: undefined })
         })
         pending = back
         for (const c of back) if (c.loading) read(c)
