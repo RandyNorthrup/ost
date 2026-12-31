@@ -90,6 +90,8 @@ Window {
         id: menus
         readonly property bool open: giveMenu.visible || layoutMenu.visible || moreMenu.visible
     }
+    /// (close_popups.mjs)
+    readonly property var morePopups: [giveMenu, layoutMenu, moreMenu]
     HoverHandler { id: hoverAll }
     function openLayoutMenuForTest() { layoutMenu.open() }
     function closeMenusForTest() { layoutMenu.close() }

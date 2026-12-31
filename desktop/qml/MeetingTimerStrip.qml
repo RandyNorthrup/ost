@@ -48,6 +48,8 @@ Rectangle {
     signal announce(string text)
     signal timeUp()
     readonly property var popupForTest: popover
+    /// (close_popups.mjs)
+    readonly property var morePopups: [switcherMenu, agendaRow]
     function openControls() { if (!viewOnly) popover.open() }
     function closeControls() { popover.close() }
 

@@ -9,6 +9,7 @@ import com.ost.desktop
 import "raised_hands.mjs" as RaisedHands
 import "meeting_stage.mjs" as Stage
 import "call_bar.mjs" as CallBar
+import "close_popups.mjs" as ClosePopups
 
 // A 1:1 call, laid out as the Teams call screen (light theme, measured
 // from the Teams client at 1x): a 60 px meeting bar with the timer on the
@@ -1604,7 +1605,10 @@ Window {
         // Call waiting went back to the held call: the pane and private
         // chats were the other call's.
         // (The popped-out Notes are the other call's: they close too.)
-        function onCallSwitched() { win.closeLeaveAsks(); win.side = ""; win.closeAllPrivateTabs(); win.pendingPrivateChat = null; win.closeNotesWindow() }
+        function onCallSwitched() { win.closeCallAsks(); win.side = ""; win.closeAllPrivateTabs(); win.pendingPrivateChat = null; win.closeNotesWindow() }
+        // A transfer put another call in this one's place, the window
+        // staying as it is.
+        function onCallPeerIdChanged() { if (win.state === "connected") win.closeCallAsks() }
     }
     function privateTabMessages(threadId) {
         const all = chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : {}
@@ -1690,8 +1694,13 @@ Window {
         running: win.visible && win.state === "connected"
         onTriggered: win.seconds = Math.floor((Date.now() - win.connectedAt) / 1000)
     }
+    property string lastState: ""
     onStateChanged: {
-        if (state !== "connected") closeLeaveAsks()
+        // (A waiting call accepted, a room entered or left, the end: the call
+        // shown isn't the one they were opened in.)
+        if (lastState === "connected" || state === "ended" || state === "") closeCallAsks()
+        else if (state !== "connected") closeLeaveAsks()
+        lastState = state
         if (state === "connected") nsiAlways = callBackend.nsiAlwaysShown()
         // Resuming a held meeting carries on its time (nextConnectedAt); a
         // call that replaced the one we were in (a transfer, a merge, a
@@ -6069,9 +6078,27 @@ Window {
         }
     }
     ConfirmDialog { id: endAsk; onConfirmed: win.endMeeting() }
-    /// The Leave menu and its questions are about the call they were opened
-    /// in: they close as the window turns to another one or the call ends,
-    /// so their answer never ends the next call.
+    /// Every question, picker and menu of this window is about the call it
+    /// was opened in: they close as the window turns to another one or the
+    /// call ends, so an answer never reaches the next call (its people muted,
+    /// it locked, its rooms gone). tst_call_window_asks_close.qml looks
+    /// through the whole window and finds one that is missing.
+    function closeCallAsks() {
+        ClosePopups.closePopups({ resources: win.contentItem.resources, morePopups: win.morePopups })
+        // (Those that are no popups; the hand's alert would lower it.)
+        phoneDialog.close()
+        copilotAsk.visible = false; joinedInRoom.visible = false; handAlert.visible = false
+        lowerHandWait.stop(); lowerHandClose.stop(); lowerHandAlert.visible = false; lowerHandAsked = false
+        // What was still to come of an answer.
+        copilotAfterTranscript = false; openTranscriptWhenStarted = false; recorderFailure = ""
+        recordingConsent.dropQuestions()
+    }
+    /// What has popups here besides those declared right in this window
+    /// (close_popups.mjs): two in items of their own, and the parts with
+    /// theirs.
+    readonly property var morePopups: [interpCard, leaveConfirm, timerStrip, peoplePane, roomsPane, roomRemotePane, meetingNotesPane, sharingBarLoader.item]
+    /// The Leave menu and its questions, which a call still connecting has
+    /// too.
     function closeLeaveAsks() { leaveMenu.close(); leaveConfirm.close(); endAsk.close(); restartEventAsk.close() }
     // Teams' Restart event confirmation (Mu with actionType restartEvent).
     ConfirmDialog {
@@ -6111,6 +6138,9 @@ Window {
     Window {
         id: heldWindow
         visible: !!win.heldMeeting
+        // (Its rooms' menus go with it; while it shows, they are its own
+        // meeting's, whatever call is in the other window.)
+        onVisibleChanged: if (!visible) ClosePopups.closePopups({ morePopups: [heldRooms] })
         title: win.heldMeeting ? win.heldMeeting.title : ""
         width: win.width; height: win.height
         x: win.x + 40; y: win.y + 40
@@ -6184,6 +6214,7 @@ Window {
             }
         }
         BreakoutRoomsPane {
+            id: heldRooms
             visible: heldWindow.roomsShown
             x: parent.width - 360; y: heldBar.height; width: 360; height: parent.height - y
             rooms: win.breakoutRooms
