@@ -278,6 +278,32 @@ impl ChatPush {
             .collect()
     }
 
+    /// Each conversation update in the push: its conversation, and the read
+    /// horizon and the "Mark as unread" bookmark it carries
+    /// (`api::read_marks`).
+    pub fn conversation_reads(&self) -> Vec<(String, Option<String>, Option<String>)> {
+        self.events
+            .iter()
+            .filter(|ev| {
+                ev.get("resourceType")
+                    .and_then(Value::as_str)
+                    .is_some_and(|t| t.eq_ignore_ascii_case("ConversationUpdate"))
+            })
+            .filter_map(|ev| {
+                let property = |name: &str| {
+                    ev.pointer(&format!("/resource/properties/{name}"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                };
+                Some((
+                    event_conversation_id(ev)?,
+                    property("consumptionhorizon"),
+                    property("consumptionHorizonBookmark"),
+                ))
+            })
+            .collect()
+    }
+
     /// The read horizon each conversation update in the push carries
     /// (`properties.consumptionhorizon`, "{id};{time};{clientMessageId}"),
     /// for telling a client's own read's echo from another client's change
@@ -1521,6 +1547,36 @@ mod tests {
         assert!(
             conversation_ids(r#"{"resourceType":"UserPresence","resource":{"id":"x"}}"#).is_empty()
         );
+    }
+
+    /// TASK-1402: a chat's properties as a push carries them: a read, "Mark
+    /// as unread" on another device, a mute that says neither.
+    #[test]
+    fn a_push_says_what_a_chat_is_read_to() {
+        let update = |properties: &str| {
+            format!(
+                r#"{{"resourceType":"ConversationUpdate","resource":{{"id":"19:r@thread.v2","properties":{properties}}}}}"#
+            )
+        };
+        let of = |properties: &str| {
+            let mut reads = ChatPush::parse(&update(properties)).conversation_reads();
+            assert_eq!(reads.len(), 1);
+            let (id, horizon, bookmark) = reads.remove(0);
+            assert_eq!(id, "19:r@thread.v2");
+            (horizon, bookmark)
+        };
+        let some = |s: &str| Some(s.to_string());
+        assert_eq!(
+            of(r#"{"consumptionhorizon":"1;2;3"}"#),
+            (some("1;2;3"), None)
+        );
+        assert_eq!(
+            of(r#"{"consumptionhorizon":"1;2;3","consumptionHorizonBookmark":"0;4;3"}"#),
+            (some("1;2;3"), some("0;4;3"))
+        );
+        assert_eq!(of(r#"{"alerts":"false"}"#), (None, None));
+        let message = r#"{"resourceType":"NewMessage","resource":{"id":"1","conversationLink":"https://x/v1/users/ME/conversations/19:r@thread.v2"}}"#;
+        assert!(ChatPush::parse(message).conversation_reads().is_empty());
     }
 
     /// TASK-0849: what an open chat applies from a push in place (Teams

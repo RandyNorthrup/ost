@@ -7217,12 +7217,13 @@ pub async fn mark_read(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or_default();
-    let body = serde_json::json!({
-        "consumptionhorizon": format!("{last_message_id};{now};{last_client_message_id}")
-    });
+    let horizon = format!("{last_message_id};{now};{last_client_message_id}");
+    let writing = super::read_marks::writing(chat_id, &horizon);
+    let body = serde_json::json!({ "consumptionhorizon": horizon });
     client
         .chat_request(reqwest::Method::PUT, &url, &body)
         .await?;
+    super::read_marks::wrote(chat_id, writing);
     if let Ok(id) = last_message_id.parse::<u64>() {
         remember_read_position(chat_id, id);
     }

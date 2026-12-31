@@ -3058,3 +3058,56 @@ async fn a_quick_message_throttled_or_without_a_network_is_an_error() {
         .unwrap_err();
     assert!(!format!("{e:#}").contains("HTTP "), "{e:#}");
 }
+
+/// Where a chat is read to (read_marks, TASK-1402), through the chat list, a
+/// read, a refused read and "Mark as unread", as the service is asked for
+/// them.
+#[tokio::test]
+async fn the_chat_list_and_the_writes_say_what_is_read() {
+    use crate::api::{messages::mark_read, msgactions::mark_unread, read_marks::to_write};
+    const SVC: &str = "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations";
+    let _turn = chat_list_turn().await;
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let row = |id: &str, horizon: &str, bookmark: &str| {
+        json!({ "id": id, "threadProperties": { "topic": "Plan" },
+            "properties": { "consumptionhorizon": horizon, "consumptionHorizonBookmark": bookmark },
+            "lastMessage": { "id": "100", "messagetype": "Text", "content": "x",
+                "from": "https://x/v1/users/ME/contacts/8:orgid:someone" } })
+    };
+    let list = json!({ "conversations": [
+        row("19:rm-read@thread.v2", "100;5000;c100", ""),
+        row("19:rm-behind@thread.v2", "99;5000;c99", ""),
+        row("19:rm-marked@thread.v2", "100;5000;c100", "99;6000;c100"),
+    ]});
+    server.json("GET", &format!("{SVC}?view=mychats"), 200, list);
+    let asked = |chat: &str| to_write(chat, &("100".to_string(), "c100".to_string()), true);
+    assert!(asked("19:rm-read@thread.v2").is_some(), "before the list");
+    list_chats_data(&client, 30).await.unwrap();
+    assert_eq!(asked("19:rm-read@thread.v2"), None);
+    assert!(asked("19:rm-behind@thread.v2").is_some());
+    assert!(asked("19:rm-marked@thread.v2").is_some());
+
+    let status = std::sync::Arc::new(std::sync::atomic::AtomicU16::new(200));
+    let answer = status.clone();
+    server.on("PUT", SVC, move |_| {
+        Reply::json(answer.load(std::sync::atomic::Ordering::SeqCst), json!({}))
+    });
+    for chat in ["19:rm-behind@thread.v2", "19:rm-marked@thread.v2"] {
+        mark_read(&client, chat, "100", "c100").await.unwrap();
+        assert_eq!(asked(chat), None, "{chat}");
+    }
+    mark_unread(&client, "19:rm-read@thread.v2", 100, "c100", 7000)
+        .await
+        .unwrap();
+    assert!(asked("19:rm-read@thread.v2").is_some());
+    status.store(400, std::sync::atomic::Ordering::SeqCst);
+    mark_read(&client, "19:rm-behind@thread.v2", "100", "c100")
+        .await
+        .unwrap_err();
+    assert!(asked("19:rm-behind@thread.v2").is_some());
+    mark_unread(&client, "19:rm-marked@thread.v2", 100, "c100", 7000)
+        .await
+        .unwrap_err();
+    assert!(asked("19:rm-marked@thread.v2").is_some());
+}

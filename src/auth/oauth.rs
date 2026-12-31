@@ -100,7 +100,8 @@ fn forget_session_tokens() {
 
 /// What the API kept of the account in memory, process-wide: Teams free's
 /// picture cookie, the licence details, the chat syncs' state, your apps
-/// for link previews, your properties and the Activity feed's newest page
+/// for link previews, your properties, the Activity feed's newest page and
+/// where your chats are read to
 /// (they'd be another account's after a sign-in).
 pub(crate) fn forget_account_caches() {
     // (In tests, this test's own: before the check below.)
@@ -116,6 +117,7 @@ pub(crate) fn forget_account_caches() {
     crate::api::ecs::forget_fetched_license();
     crate::api::chat_sync::forget();
     crate::api::link_unfurl::forget_entitlements();
+    crate::api::read_marks::forget();
 }
 
 #[cfg(any(test, feature = "test-support"))]

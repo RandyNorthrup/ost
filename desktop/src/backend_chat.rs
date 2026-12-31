@@ -10094,7 +10094,8 @@ impl qobject::ChatBackend {
         if !served {
             read_at_open().lock().unwrap().remove(&chat_id.to_string());
         }
-        // Opening a chat marks it read again, even after Mark as unread.
+        // Opening a chat marks it read again, even after Mark as unread
+        // (mark_current_read, unless its row says that it is).
         self.as_mut()
             .rust_mut()
             .marked_read
@@ -14151,6 +14152,13 @@ impl qobject::ChatBackend {
         if !self.as_mut().rust_mut().marked_read.take(&chat_id, &last.0) {
             return;
         }
+        // (Read to its end already, and the service has it so: nothing to
+        // write, as Teams; TASK-1402.)
+        let current = self.row_now(&chat_id).is_current();
+        let Some(last) = api::read_marks::to_write(&chat_id, &last, current) else {
+            tracing::info!("read up to the newest message already");
+            return;
+        };
         // (Its echo, the conversation update pushed back, reads nothing.)
         note_own_read(&chat_id, Some(&last.0));
         runtime().spawn(async move {

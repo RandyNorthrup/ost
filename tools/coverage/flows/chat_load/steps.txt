@@ -69,6 +69,11 @@ sleep 1
 push 20 push-lost.json
 wait 45 chat list read again: pushes may have been lost reads=2
 sleep 3
+# (Marked as unread, so that opening it writes where it is read to: the list's
+# rows say that all three are read to their end, and an open then writes
+# nothing, as Teams; TASK-1402.)
+rc js chatBackend.setChatUnread("19:flowopena@thread.v2", true)
+sleep 1
 rc js chatBackend.selectChat("19:flowopena@thread.v2", "Flow open a")
 expect 20 !chatBackend.messagesLoading && JSON.parse(chatBackend.messagesJson || "[]").map(m => m.text).join() + JSON.parse(chatBackend.chatMembersJson || "[]").length == "Flow check: open a2"
 sleep 1
@@ -78,7 +83,8 @@ requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/1
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:flowopena@thread.v2/messages? == 1
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowopena%40thread.v2? == 5
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowopena%40thread.v2/consumptionhorizons == 4
-requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopena%40thread.v2? == 3
+# (One of them for its newest message, to mark it as unread from.)
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopena%40thread.v2? == 4
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopena%40thread.v2/rcmetadata == 3
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopenb%40thread.v2/messages? == 1
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:flowopenb@thread.v2/messages? == 1
@@ -94,3 +100,10 @@ requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/1
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopenc%40thread.v2/rcmetadata == 2
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/drafts == 3
 requests GET https://teams.microsoft.com/api/mt/amer/beta/users/11111111-2222-3333-4444-555555555555/mergedProfilePicturev2? == 3
+# (An open before the list is read again after a start's lost pushes writes it
+# once more: at most one in each run.)
+requests PUT https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopena%40thread.v2/properties?name=consumptionHorizonBookmark == 1
+requests PUT https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopena%40thread.v2/properties?name=consumptionhorizon >= 1
+requests PUT https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopena%40thread.v2/properties?name=consumptionhorizon <= 3
+requests PUT https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopenb%40thread.v2/properties?name=consumptionhorizon <= 2
+requests PUT https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopenc%40thread.v2/properties?name=consumptionhorizon <= 1
