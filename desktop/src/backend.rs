@@ -1645,7 +1645,7 @@ pub struct BackendRust {
     thumbnail_fetching: HashSet<String>,
 }
 
-/// Which call a press of Leave or End meeting is for.
+/// Which call a press in the window is for.
 #[path = "call_pressed_logic.rs"]
 mod call_pressed;
 /// A transferred call that replaces one of ours.
@@ -1675,6 +1675,9 @@ mod meeting_ring;
 mod other_device;
 #[path = "presenting.rs"]
 mod presenting;
+/// What the window asks of a meeting's recorder.
+#[path = "recorder_press_logic.rs"]
+mod recorder_press;
 /// The silent sign-in renewal's lines in the default log (TASK-0838).
 #[path = "renewal_log.rs"]
 mod renewal_log;
@@ -4830,86 +4833,22 @@ pub(crate) async fn call_has_captions() -> bool {
 // audio brings it in: Teams Rooms runs captions there as any participant
 // does, through the meeting's recorder and our endpoint metadata).
 
-/// The meeting's recorder is in the call.
-async fn captions_has_recorder() -> bool {
-    let slot = call_slot().lock().await;
-    match (&slot.outgoing, &slot.active) {
-        (Some(c), _) => c.has_recorder(),
-        (None, Some(a)) => a.has_recorder(),
-        _ => false,
-    }
-}
-
-/// The meeting a recorder command describes (title, calendar id).
-async fn captions_meeting_info() -> (String, String) {
-    let slot = call_slot().lock().await;
-    match (&slot.outgoing, &slot.active) {
-        (Some(c), _) => c
-            .meeting_info()
-            .map(|i| (i.title, i.ical_uid))
-            .unwrap_or_default(),
-        (None, Some(a)) => {
-            let m = a.recorder_meeting();
-            (m.title, m.ical_uid)
-        }
-        _ => Default::default(),
-    }
-}
-
-/// Send the meeting's recorder a command.
-async fn captions_command(
-    command: teams_cli::calling::recorder::Command,
-    meeting: &teams_cli::calling::recorder::Meeting,
-) -> anyhow::Result<()> {
-    let auth = if call_slot().lock().await.outgoing.is_none() {
-        Some(CallAuth::load().await?)
-    } else {
-        None
-    };
+/// Stop ringing someone we invited, in the call it was pressed in: one we
+/// placed or joined, or answered.
+async fn cancel_invite(
+    pressed: &call_pressed::Pressed,
+    id: &str,
+    name: &str,
+) -> Option<anyhow::Result<()>> {
+    let auth = pressed.answered_auth().await;
     let request = {
-        let slot = call_slot().lock().await;
-        match (&slot.outgoing, &slot.active, &auth) {
-            (Some(c), _, _) => c.recorder_command_request(command, meeting),
-            (None, Some(a), Some(auth)) => a.recorder_command_request(auth, command, meeting),
-            _ => anyhow::bail!("Not in a meeting"),
-        }
-    };
-    request.await
-}
-
-/// Invite the meeting's recorder.
-async fn captions_add_recorder(
-    meeting: &teams_cli::calling::recorder::Meeting,
-) -> anyhow::Result<()> {
-    let auth = if call_slot().lock().await.outgoing.is_none() {
-        Some(CallAuth::load().await?)
-    } else {
-        None
-    };
-    let request = {
-        let slot = call_slot().lock().await;
-        match (&slot.outgoing, &slot.active, &auth) {
-            (Some(c), _, _) => c.add_recorder_request(meeting),
-            (None, Some(a), Some(auth)) => a.add_recorder_request(auth, meeting),
-            _ => anyhow::bail!("Not in a meeting"),
-        }
-    };
-    request.await
-}
-
-/// Stop ringing someone we invited, on whichever call they were invited
-/// into: the call we placed or joined, else the one we answered.
-async fn cancel_invite(id: &str, name: &str) -> Option<anyhow::Result<()>> {
-    let auth = answered_call_auth().await;
-    let request = {
-        let slot = call_slot().lock().await;
-        match (&slot.outgoing, &slot.active) {
-            (Some(c), _) => c.remove_request(id, name),
-            (None, Some(a)) => match loaded_auth(&auth) {
+        let mut slot = call_slot().lock().await;
+        match pressed.itself(&mut slot)? {
+            MediaCall::Placed(c) => c.remove_request(id, name),
+            MediaCall::Answered(a) => match loaded_auth(&auth) {
                 Ok(auth) => a.remove_request(auth, id, name),
                 Err(e) => return Some(Err(e)),
             },
-            _ => return None,
         }
     };
     Some(request.await)
@@ -5693,19 +5632,6 @@ async fn consent_answer_op(
         },
     )
     .await
-}
-
-/// A queued operation on the meeting `call_id` only (the next step of
-/// something begun in it, or what the window shows done already), prepared
-/// in its queue wherever it is by its turn: shown, or held for a waiting
-/// call taken meanwhile. Never another meeting shown in its place; None
-/// once it's gone.
-async fn outgoing_op_in<T: 'static>(
-    call_id: &str,
-    prepare: impl FnOnce(&mut OutgoingCall) -> Op<OutgoingCall, T>,
-) -> Option<anyhow::Result<T>> {
-    let queue = meeting_queue(&*call_slot().lock().await, call_id)?;
-    queued_op_on(&queue, outgoing_by_queue, prepare).await
 }
 
 /// The queue of the meeting `call_id`, shown or held for a waiting call.
@@ -12845,24 +12771,6 @@ fn call_event_source_ids(json: &str, path: &str) -> Option<Vec<i64>> {
             .map(|a| a.iter().filter_map(serde_json::Value::as_i64).collect())
             .unwrap_or_default()
     })
-}
-
-/// Make sure the meeting's recorder is in the call, inviting it as Teams
-/// does when it isn't, and wait (up to 20 s) for the roster to list it with
-/// its command URL.
-async fn ensure_recorder(meeting: &teams_cli::calling::recorder::Meeting) -> anyhow::Result<()> {
-    if captions_has_recorder().await {
-        return Ok(());
-    }
-    captions_add_recorder(meeting).await?;
-    for _ in 0..80 {
-        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-        if captions_has_recorder().await {
-            tracing::info!("the meeting's recorder joined");
-            return Ok(());
-        }
-    }
-    anyhow::bail!("The meeting's recorder didn't join")
 }
 
 /// A call event's callback tag (`callTag`), if it has one.

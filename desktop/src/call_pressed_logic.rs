@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
-//! Which call a press of Leave or End meeting is for: the one the window
+//! Which call a press in the window is for (Leave, End meeting, and what the
+//! window asks of its meeting: mute all, lock, admit): the one it
 //! showed then. The press waits for the call slot, and by its turn that
 //! call may have ended by itself and one held behind it be shown in its
 //! place (its End would end another meeting for everyone), or it may be on
@@ -114,6 +115,79 @@ impl Pressed {
             (At::Held, Some(call)) => outgoing_by_queue(slot, call),
             _ => None,
         }
+    }
+
+    /// The call pressed itself: shown, on hold for a waiting call, or the
+    /// main meeting held while we're in one of its rooms. What the window
+    /// asks of its call goes to this one or to nobody, never to what took
+    /// its place, nor to the same meeting joined again.
+    pub(super) fn itself<'a>(&self, slot: &'a mut CallSlot) -> Option<MediaCall<'a>> {
+        let at = self.at(slot);
+        let Some(call) = &self.call else {
+            // (It was being joined at the press.)
+            let joined = slot.outgoing.as_mut().filter(|_| at == At::Shown);
+            return joined.map(MediaCall::Placed);
+        };
+        let main = slot.held_main.as_ref().map(|(c, _, _)| c.queue());
+        let there = matches!(at, At::Shown | At::Held) || main.is_some_and(|q| q.same(call));
+        there.then(|| media_by_queue(slot, call)).flatten()
+    }
+
+    /// The call pressed, as the calls under way are told apart.
+    pub(super) fn queue(&self) -> Option<&OpQueue> {
+        self.call.as_ref()
+    }
+
+    /// The auth of the call pressed when it's one we answered, loaded before
+    /// the slot is locked for a request.
+    /// None for a placed or joined call, which signs its own.
+    pub(super) async fn answered_auth(&self) -> Option<anyhow::Result<CallAuth>> {
+        let answered = match self.itself(&mut *call_slot().lock().await)? {
+            MediaCall::Answered(_) => true,
+            MediaCall::Placed(_) => false,
+        };
+        if !answered {
+            return None;
+        }
+        Some(CallAuth::load().await)
+    }
+
+    /// [`Self::itself`], when it's one we placed or joined.
+    fn itself_placed<'a>(&self, slot: &'a mut CallSlot) -> Option<&'a mut OutgoingCall> {
+        match self.itself(slot)? {
+            MediaCall::Placed(call) => Some(call),
+            MediaCall::Answered(_) => None,
+        }
+    }
+
+    /// Send a request of the call pressed, prepared under the slot's lock
+    /// and sent once it's let go; None once that call is gone.
+    pub(super) async fn request<T>(
+        &self,
+        prepare: impl FnOnce(&mut OutgoingCall) -> Request<T>,
+    ) -> Option<anyhow::Result<T>> {
+        let request = self
+            .itself_placed(&mut *call_slot().lock().await)
+            .map(prepare)?;
+        Some(request.await)
+    }
+
+    /// An operation in the queue of the call pressed; None once that call is
+    /// gone.
+    pub(super) async fn op<T: 'static>(
+        &self,
+        prepare: impl FnOnce(&mut OutgoingCall) -> Op<OutgoingCall, T>,
+    ) -> Option<anyhow::Result<T>> {
+        let queue = self
+            .itself_placed(&mut *call_slot().lock().await)
+            .map(|call| call.queue().clone())?;
+        queued_op_on(&queue, outgoing_by_queue, prepare).await
+    }
+
+    /// The staged event of the call pressed; None once that call is gone.
+    pub(super) async fn event(&self) -> Option<teams_cli::calling::live_event::LiveEvent> {
+        self.itself_placed(&mut *call_slot().lock().await)
+            .map(|call| call.event())
     }
 
     /// Take the call Leave leaves out of the slot: the one pressed, or what
