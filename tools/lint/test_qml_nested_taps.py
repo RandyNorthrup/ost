@@ -832,6 +832,48 @@ class ExemptionsAndBaseline(unittest.TestCase):
         finally:
             qnt.BASELINE = keep
 
+    def lost(self, files):
+        tree = qk.Tree({f"desktop/qml/{name}.qml": src for name, src in files.items()})
+        return [(os.path.basename(p), line) for p, line, _detail in qnt.lost_taps(tree)]
+
+    def test_an_exclusive_tap_on_a_text_itself_loses_its_click(self):
+        tap = "TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: act() }"
+        found = {
+            "Text": f"Text {{\n    {tap}\n}}\n",
+            "a Label": f"Label {{\n    {tap}\n}}\n",
+            "another policy": f"Text {{\n    {tap.replace('ReleaseW', 'W')}\n}}\n",
+            "a component made from a Text": f"Item {{ component Link: Text {{\n    {tap}\n}} }}\n",
+        }
+        for name, body in found.items():
+            with self.subTest(name):
+                self.assertEqual(self.lost({"A": "import QtQuick\n" + body}), [("A.qml", 3)])
+        with self.subTest("an instance of a Text in another file"):
+            files = {"Link": "import QtQuick\nText {}\n", "A": f"import QtQuick\nLink {{\n    {tap}\n}}\n"}
+            self.assertEqual(self.lost(files), [("A.qml", 3)])
+        with self.subTest("a reusable TapHandler"):
+            files = {"Tap": f"import QtQuick\n{tap}\n", "A": "import QtQuick\nText {\n    Tap {}\n}\n"}
+            self.assertEqual(self.lost(files), [("A.qml", 3)])
+
+    def test_a_tap_that_a_text_does_not_lose(self):
+        tap = "TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: act() }"
+        kept = {
+            "on an Item over the words": f"Text {{ Item {{ anchors.fill: parent; {tap} }} }}",
+            "the default policy": "Text { TapHandler { onTapped: act() } }",
+            "the right button": f"Text {{ {tap.replace('onT', 'acceptedButtons: Qt.RightButton; onT')} }}",
+            "on a Rectangle": f"Rectangle {{ {tap} Text {{}} }}",
+            "nothing on a tap": f"Text {{ {tap.replace('act()', '{}')} }}",
+        }
+        for name, body in kept.items():
+            with self.subTest(name):
+                self.assertEqual(self.lost({"A": f"import QtQuick\n{body}\n"}), [])
+
+    def test_main_fails_on_a_lost_tap_whatever_the_baseline(self):
+        src = "import QtQuick\nText { TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: act() } }\n"
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(qnt.main([], tree=qk.Tree({"desktop/qml/A.qml": src})), 1)
+        self.assertIn("desktop/qml/A.qml:2: Text's own TapHandler loses its click", out.getvalue())
+
     def test_red_drill_hero_card_button_without_release_within_bounds_fails(self):
         # AC #5: re-adding a default-policy inner TapHandler to a fixed place
         # (HeroCard.qml's button) makes the check fail against the baseline.

@@ -181,7 +181,7 @@ Rectangle {
             font.family: root.th.font; font.pixelSize: 12; font.underline: descHover.hovered
             color: descHover.hovered ? root.th.pick("#4F52B2", "#7F85F5", "#FFFF00") : root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
             HoverHandler { id: descHover; enabled: !!root.description && !root.linking; cursorShape: Qt.PointingHandCursor }
-            TapHandler { enabled: !!root.description && !root.linking; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.linkSettingsRequested() }
+            Item { anchors.fill: parent; TapHandler { enabled: !!root.description && !root.linking; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.linkSettingsRequested() } }
             Accessible.role: Accessible.Button
             Accessible.name: text
         }
