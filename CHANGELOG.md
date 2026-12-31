@@ -13,6 +13,10 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   guests. If you discarded an event with a file, open it and look whether
   the file is still there. A file that is gone or has changed since you
   picked it stops the save and is named.
+- Settings > Calls: call forwarding can be changed only once OST has read your
+  settings. Before, a choice made in the first seconds after the start, or
+  while they couldn't be read, could empty your call group and reset where
+  your calls are forwarded.
 
 ## [0.6.15] - 2026-12-31
 

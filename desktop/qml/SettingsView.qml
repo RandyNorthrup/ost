@@ -105,8 +105,8 @@ Rectangle {
             delegates: fwd.ev && fwd.pol.allowDelegation === true && work,
             forwardAll: fwd.controls && work,
             alsoRing: fwd.controls && !fwd.immediate && work,
-            unanswered: ((fwd.controls && (!fwd.immediate || fwd.cf.targetType === "MyDelegates")) || (!fwd.ev && !calls.forwardAll)) && work,
-            ringDelay: ((fwd.controls && fwd.unType !== "DoNothing" && (!fwd.immediate || fwd.cf.targetType === "MyDelegates")) || (!fwd.ev && !calls.forwardAll && calls.toVoicemail)) && work,
+            unanswered: ((fwd.controls && (!fwd.immediate || fwd.cf.targetType === "MyDelegates")) || (fwd.plain && !calls.forwardAll)) && work,
+            ringDelay: ((fwd.controls && fwd.unType !== "DoNothing" && (!fwd.immediate || fwd.cf.targetType === "MyDelegates")) || (fwd.plain && !calls.forwardAll && calls.toVoicemail)) && work,
             moreRingtones: fwd.ev && work,
             // Display ▸ Position on the screen and Size: where OST draws its
             // own banners.
@@ -341,6 +341,12 @@ Rectangle {
         color: theme.textSecondary
     }
 
+    // In place of calling settings that weren't read (`calls`' unread).
+    component UnreadLine: RecognitionSmall {
+        width: parent ? parent.width - 28 : 0
+        textFormat: Text.PlainText
+        font.pixelSize: 14; lineHeight: 20
+    }
     component RecognitionCard: Rectangle {
         id: rc
         property string icon
@@ -4079,6 +4085,15 @@ Rectangle {
                 readonly property bool toVoicemail: pending ? pending.unansweredToVoicemail : (redir.unansweredCallSettings || {}).isEnabled !== false
                 readonly property int delay: pending ? pending.delay : ((redir.unansweredCallSettings || {}).delaySeconds || 20)
                 function save(fa, vm, d) { root.setMt("redirection", { forwardAll: fa, unansweredToVoicemail: vm, delay: d }) }
+                // The service saves these settings as one whole, made from
+                // what was read. Not read (yet, or the read failed), they
+                // aren't offered: a save would put defaults over the rest.
+                readonly property bool known: {
+                    const r = (root.mt.voice || {}).callRedirectionSettings
+                    return r !== undefined && (r === null || Object.keys(r).length > 0) && typeof fwd.pol.ev === "boolean"
+                }
+                /// Shown in place of what wasn't read.
+                readonly property string unread: root.synced.loaded === true || root.sb.settingsError ? qsTr("Something went wrong. Try again later.") : qsTr("Loading…")
                 // Teams' voicemail settings (the voice admin settings'
                 // electedSettings), with each change shown at once.
                 readonly property var vm: Object.assign({ vmUseOof: false, vmUseAutoRepliesForOof: false, vmCallAnswerRule: "", vmAudioLang: "", vmDefaultGreetingPromptOverwrite: "", vmDefaultOofGreetingPromptOverwrite: "", vmTransferTarget: null }, root.mt.vm || {})
@@ -4241,6 +4256,7 @@ Rectangle {
                 visible: root.page === "calls" && !root.subPage
                 icon: "call-forward-20"; title: qsTr("Call handling and forwarding")
                 bottomPad: 21.4
+                UnreadLine { visible: !calls.known; text: calls.unread }
                 // Teams Phone (Enterprise Voice) users get Teams 26304's call
                 // handling (settings-app Fg / Po / also-ring; api::
                 // call_forwarding): Forward all my calls with where to, else
@@ -4272,7 +4288,9 @@ Rectangle {
                     readonly property bool ev: pol.ev === true
                     // With Intelligent call delegation on, Teams shows its
                     // notice in place of the forwarding choices.
-                    readonly property bool controls: ev && !pa.on
+                    readonly property bool controls: ev && calls.known && !pa.on
+                    // The two choices of an account without Teams Phone.
+                    readonly property bool plain: calls.known && !ev
                     readonly property var r: (root.mt.voice || {}).callRedirectionSettings || {}
                     readonly property var cf: r.callForwardingSettings || {}
                     readonly property var un: r.unansweredCallSettings || {}
@@ -4406,26 +4424,26 @@ Rectangle {
                     onPicked: i => fwd.change({ op: "unansweredDelay", seconds: secs[i] })
                 }
                 SettingsParts.SwitchRow {
-                    visible: !fwd.ev
+                    visible: fwd.plain
                     label: qsTr("Forward all calls to voicemail")
                     on: calls.forwardAll
                     onToggled: v => calls.save(v, calls.toVoicemail, calls.delay)
                 }
-                SettingsParts.Divider { visible: !fwd.ev && !calls.forwardAll }
-                SettingsParts.SubHeading { visible: !fwd.ev && !calls.forwardAll; text: qsTr("When you can't answer a call"); gapAbove: 15.6 }
-                SettingsParts.Gap { visible: !fwd.ev && !calls.forwardAll; size: 10 }
+                SettingsParts.Divider { visible: fwd.plain && !calls.forwardAll }
+                SettingsParts.SubHeading { visible: fwd.plain && !calls.forwardAll; text: qsTr("When you can't answer a call"); gapAbove: 15.6 }
+                SettingsParts.Gap { visible: fwd.plain && !calls.forwardAll; size: 10 }
                 OutlineDropdown {
-                    visible: !fwd.ev && !calls.forwardAll
+                    visible: fwd.plain && !calls.forwardAll
                     width: 293.3; height: 30
                     options: [{ label: qsTr("Do not redirect calls") }, { label: qsTr("Redirect to voicemail") }]
                     current: calls.toVoicemail ? 1 : 0
                     accessibleName: qsTr("When you can't answer a call")
                     onPicked: i => calls.save(false, i === 1, calls.delay)
                 }
-                SettingsParts.SubHeading { visible: !fwd.ev && !calls.forwardAll && calls.toVoicemail; text: qsTr("Ring for this many seconds before redirecting"); gapAbove: 15.7 }
-                SettingsParts.Gap { visible: !fwd.ev && !calls.forwardAll && calls.toVoicemail; size: 10 }
+                SettingsParts.SubHeading { visible: fwd.plain && !calls.forwardAll && calls.toVoicemail; text: qsTr("Ring for this many seconds before redirecting"); gapAbove: 15.7 }
+                SettingsParts.Gap { visible: fwd.plain && !calls.forwardAll && calls.toVoicemail; size: 10 }
                 OutlineDropdown {
-                    visible: !fwd.ev && !calls.forwardAll && calls.toVoicemail
+                    visible: fwd.plain && !calls.forwardAll && calls.toVoicemail
                     width: 293.3; height: 30
                     readonly property var secs: [5, 10, 15, 20, 30, 40, 50, 60]
                     options: secs.map(n => ({ label: n === 20 ? qsTr("20 seconds (default)") : qsTr("%1 seconds").arg(n) }))
