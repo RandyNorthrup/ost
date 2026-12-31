@@ -1566,9 +1566,9 @@ The chosen layout is saved through `updateUserExperiencePreferences{stageSetting
   - The remote tile is inset 5 px from the window's sides and bottom and from the bar (1063 × 571 at 5, 97). It is transparent over the call screen and carries Teams' soft radial glows at alpha .1, for example `radial-gradient(at 16% 22%, rgba(138, 202, 255, 0.1) 0px, transparent 77%)`, then black at .1 and others.
   - Your tile (`myself-video`, 241 × 133, bottom right, 10 px from the edges) is #1F1F1F with three glows at .1: rgba(209, 79, 77, .1), rgba(120, 196, 187, .1) and rgba(0, 0, 0, .1).
   - Every glow colour read is in Teams' dark camera-off palette (CallWindow's `tileBackground`).
-- Light, at the same time: `calling-screen-background` is flat rgb(245, 245, 245) (#F5F5F5), with glows at alpha .08 on both tiles; your tile is rgb(245, 245, 245). It has not been read a second time yet.
-- High contrast: not read here; OST keeps it black.
-- OST: in Dark, the 1:1 stage is `callBackground` (#1F1F1F), flat, with the remote tile's glows (TileGlow, the camera-off palette of MeetingTile). Your tile, in the call window and in the compact view, is #1F1F1F with its own glows. Light keeps its soft linear gradient until the second reading; High contrast is unchanged.
+- Light, at the same time: `calling-screen-background` is flat rgb(245, 245, 245) (#F5F5F5), with glows at alpha .08 on both tiles; your tile is rgb(245, 245, 245). The same on two other PCs in a held 1:1 (2026-12-29 03:49 UTC); its title bar is rgb(235, 235, 235), its bar white, "On hold" rgb(36, 36, 36).
+- High contrast (2026-12-29): black everywhere, "On hold" white, no glow visible.
+- OST: the 1:1 stage is `callBackground` (#F5F5F5, Dark #1F1F1F, High contrast black), flat, with the remote tile's glows in Light and Dark (TileGlow, the camera-off palette of MeetingTile). Your tile, in the call window and in the compact view, is the same with its own glows.
 
 ### 8.3 Reactions (React menu `mw`, 414673; items 402023; overlay 385168/776505)
 - Shown only when `enableMeetingReactions`, **not P2P**, not broadcast or overflow streaming, and meeting option `allowMeetingReactions` (or policy). Hidden in immersive events.
