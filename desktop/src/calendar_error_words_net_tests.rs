@@ -87,8 +87,8 @@ fn outlook_no(code: &str) -> Reply {
 
 /// Outlook's own no to an answer (RespondToCalendarEvent): its class and
 /// code in the answer's Body, as owa_action reads a refused action (the
-/// answer to an RSVP has no ResponseMessages list to read, and no capture
-/// of a refused one was made).
+/// answer to an RSVP has no ResponseMessages list to read; a refused one
+/// had its code and text there, live 2026-12-31).
 fn outlook_answer_no(code: &str) -> Reply {
     Reply::json(
         200,
@@ -242,6 +242,144 @@ async fn an_answer_to_a_meeting_cancelled_since_says_teams_cancelled_sentence() 
         &e,
         CANCELLED,
         None,
+    );
+}
+
+/// The refusals Microsoft really gave an answer to a meeting cancelled since
+/// the calendar was read (live 2026-12-31, Accept and Tentative as a guest):
+/// its general code from both, first Teams' calendar service.
+fn refused_in_general(server: &MockServer) {
+    server.on("PUT", &format!("{MT}/v2.0/me/calendars/events/"), |_| {
+        Reply::json(
+            400,
+            json!({"errorCode": "ErrorInvalidRequest", "message": "Failed to execute Office365 backend request RespondCalendarEventRequest_User. Request Method: POST, Response Status Code: BadRequest, Response Error Code: ErrorInvalidRequest, Response Error Message: Your request can't be completed. You can't respond to a meeting that's been canceled."}),
+        )
+    });
+    server.on(
+        "POST",
+        &format!("{OWA}?action=RespondToCalendarEvent"),
+        |_| {
+            Reply::json(
+                200,
+                json!({"Body": {"ResponseClass": "Error", "ResponseCode": "ErrorInvalidRequest",
+                    "MessageText": "The request is invalid., Your request can't be completed. You can't respond to a meeting that's been canceled."}}),
+            )
+        },
+    );
+}
+
+/// That general refusal says "This event has been canceled." only when the
+/// meeting, read once more, is cancelled; else, and when the read fails, the
+/// answer's own sentence stays, whatever Microsoft's text says. (Decline
+/// wasn't tried live.)
+#[tokio::test]
+async fn a_general_refusal_of_an_answer_goes_by_the_meeting_itself() {
+    let ev = RsvpTarget {
+        id: "AAkA-b_c".into(),
+        ical_uid: "040000008200E00074C5B7101A82E008".into(),
+        event_type: "singleInstance".into(),
+        start_utc: "2026-12-01T18:00:00Z".into(),
+    };
+    let one = format!("{GRAPH}/me/events/AAkA-b_c?$select=isCancelled");
+    for response in ["Accept", "Tentative", "Decline"] {
+        let args = json!({"response": response, "subject": "Plan"});
+        let own = refused_words("respond", &args);
+        assert_ne!(own, CANCELLED);
+        for (status, read, want) in [
+            (200, json!({"isCancelled": true}), CANCELLED),
+            (200, json!({"isCancelled": false}), own.as_str()),
+            (200, json!({}), own.as_str()),
+            (
+                404,
+                json!({"error": {"code": "ErrorItemNotFound"}}),
+                own.as_str(),
+            ),
+            (500, json!({}), own.as_str()),
+        ] {
+            let server = MockServer::start();
+            let client = web(&server);
+            refused_in_general(&server);
+            server.json("GET", &one, status, read.clone());
+            let e = cal::respond(&client, &ev, response, true, "")
+                .await
+                .unwrap_err();
+            let what = format!("{response}, read {status} {read}");
+            shown("respond", &args, &e, want, None);
+            assert_eq!(cal::meeting_cancelled(&e), want == CANCELLED, "{what}");
+            assert_eq!(server.requests_to(&one).len(), 1, "one read: {what}");
+        }
+    }
+
+    // Signed in with a device code: Teams' calendar service alone answers.
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    refused_in_general(&server);
+    server.json("GET", &one, 200, json!({"isCancelled": true}));
+    let e = cal::respond(&client, &ev, "Accept", true, "")
+        .await
+        .unwrap_err();
+    shown(
+        "respond",
+        &json!({"response": "Accept"}),
+        &e,
+        CANCELLED,
+        None,
+    );
+
+    // A personal account's event is read where its calendar is.
+    let server = MockServer::start();
+    let client = personal(&server);
+    refused_in_general(&server);
+    server.json(
+        "GET",
+        &format!("{MT}/v2.0/me/calendars/events/O1"),
+        200,
+        json!({"value": {"isCancelled": true}}),
+    );
+    let ev = RsvpTarget {
+        id: "O1".into(),
+        ..Default::default()
+    };
+    let e = cal::respond(&client, &ev, "Decline", true, "")
+        .await
+        .unwrap_err();
+    shown(
+        "respond",
+        &json!({"response": "Decline"}),
+        &e,
+        CANCELLED,
+        None,
+    );
+}
+
+/// Another refusal isn't looked into: no read of the meeting.
+#[tokio::test]
+async fn another_refusal_of_an_answer_reads_nothing_more() {
+    let server = MockServer::start();
+    let client = web(&server);
+    server.on("PUT", &format!("{MT}/v2.0/me/calendars/events/"), |_| {
+        Reply::text(400, r#"{"errorCode":"ErrorInvalidRequest"}"#)
+    });
+    server.on(
+        "POST",
+        &format!("{OWA}?action=RespondToCalendarEvent"),
+        |_| outlook_answer_no("ErrorAccessDenied"),
+    );
+    let ev = RsvpTarget {
+        id: "AAkA-b_c".into(),
+        ical_uid: "040000008200E00074C5B7101A82E008".into(),
+        event_type: "singleInstance".into(),
+        start_utc: "2026-12-01T18:00:00Z".into(),
+    };
+    let e = cal::respond(&client, &ev, "Accept", true, "")
+        .await
+        .unwrap_err();
+    assert!(!cal::meeting_cancelled(&e));
+    assert!(
+        server
+            .requests_to(&format!("{GRAPH}/me/events/"))
+            .is_empty()
     );
 }
 

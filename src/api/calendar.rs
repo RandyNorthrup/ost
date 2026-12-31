@@ -2596,7 +2596,51 @@ pub async fn respond(
     send_response: bool,
     note: &str,
 ) -> Result<()> {
-    respond_with_time(client, ev, response, send_response, note, None).await
+    let Err(err) = respond_with_time(client, ev, response, send_response, note, None).await else {
+        return Ok(());
+    };
+    // (Read live 2026-12-31, Accept and Tentative: an answer to a meeting
+    // cancelled since the calendar was read gets Microsoft's general code,
+    // from Teams' calendar service and from Outlook. The meeting itself
+    // says whether that is why, never Microsoft's sentence.)
+    if refusal_code(&err).as_deref() == Some("ErrorInvalidRequest")
+        && is_cancelled_now(client, ev).await
+    {
+        return Err(err.context(MeetingCancelled));
+    }
+    Err(err)
+}
+
+/// On an answer Microsoft refused because its meeting is cancelled
+/// ([`respond`]): the calendar shown is older than that.
+#[derive(Debug)]
+pub struct MeetingCancelled;
+
+impl std::fmt::Display for MeetingCancelled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the meeting has been cancelled")
+    }
+}
+
+/// Whether an answer was refused for that ([`MeetingCancelled`]).
+pub fn meeting_cancelled(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<MeetingCancelled>().is_some()
+}
+
+/// Whether the event is cancelled, read now; a read that fails says no.
+async fn is_cancelled_now(client: &TeamsClient, ev: &RsvpTarget) -> bool {
+    let read = async {
+        if client.is_personal() {
+            return personal_event(client, &ev.id).await;
+        }
+        let path = format!("/me/events/{}?$select=isCancelled", event_path_id(&ev.id)?);
+        let r = client
+            .graph_get_with(&path, &[("Prefer", "IdType=\"ImmutableId\"")])
+            .await?;
+        Ok(r.json::<serde_json::Value>().await?)
+    };
+    read.await
+        .is_ok_and(|v| v["isCancelled"].as_bool() == Some(true))
 }
 
 /// An event's people, its organizer and attendees ({organizer, attendees}
@@ -5777,6 +5821,21 @@ pub fn error_code(body: &str) -> Option<String> {
     [&v["errorCode"], &v["error"]["code"]]
         .into_iter()
         .find_map(|c| c.as_str().filter(|c| !c.is_empty()).map(str::to_string))
+}
+
+/// The error code of a refused write: the service's answer's (an
+/// HttpError's body), or Outlook's ResponseCode of an answered no
+/// (TASK-1214).
+pub fn refusal_code(e: &anyhow::Error) -> Option<String> {
+    e.chain().find_map(|c| {
+        c.downcast_ref::<crate::api::client::HttpError>()
+            .and_then(|h| error_code(&h.body))
+            .or_else(|| {
+                c.downcast_ref::<OutlookRefused>()
+                    .map(|o| o.code.clone())
+                    .filter(|c| !c.is_empty())
+            })
+    })
 }
 
 /// Teams' Virtual appointment template (Calendar ▸ New ▸ Virtual
