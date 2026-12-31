@@ -175,3 +175,29 @@ fn a_host_left_out_is_tried_again_sooner_too() {
     assert_eq!(failed_after(3, 0), 0);
     assert_eq!(failed_after(u32::MAX, 2), u32::MAX);
 }
+
+/// The tenant's hosts are asked at once: one that takes long keeps no other's
+/// cookie waiting, and one that fails is only counted.
+#[tokio::test(start_paused = true)]
+async fn a_slow_host_keeps_no_other_hosts_cookie_waiting() {
+    let begun = tokio::time::Instant::now();
+    let hosts = ["slow", "refuses", "quick"].map(|h| format!("{h}.sharepoint.com"));
+    let fetch = |host: String| async move {
+        let slow = host.starts_with("slow");
+        tokio::time::sleep(Duration::from_secs(if slow { 25 } else { 1 })).await;
+        anyhow::ensure!(!host.starts_with("refuses"), "refused");
+        parse_set_cookie("SPOIDCRL=abc; path=/", &host).ok_or_else(|| anyhow::anyhow!("none"))
+    };
+    let mut came = Vec::new();
+    let missing = hosts_cookies(hosts.to_vec(), fetch, |c| {
+        came.push((c.host, begun.elapsed().as_secs()));
+    })
+    .await
+    .unwrap();
+    assert_eq!(missing, 1);
+    let at = |host: &str, s| (format!("{host}.sharepoint.com"), s);
+    assert_eq!(came, [at("quick", 1), at("slow", 25)]);
+
+    let none = hosts_cookies(vec![hosts[1].clone()], fetch, |_| unreachable!()).await;
+    assert!(none.is_err(), "no host signed in is an error");
+}

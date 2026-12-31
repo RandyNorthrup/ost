@@ -12,7 +12,9 @@ import QtWebEngine
 // lifetime; and it never goes into Qt's default profile, which other web
 // views fall back to. SharePoint's cookie (issue #402) the same way: it
 // reaches its own host over https only, a new one replaces it, signing out
-// takes it out, and an answer that comes after a sign-out isn't set. The real
+// takes it out, and an answer that comes after a sign-out isn't set; and a
+// recording's player on SharePoint (PinnedPlayerWeb.qml) isn't asked for
+// before its cookie is in, and then with it. The real
 // sign-in plugin, with stand-in credentials (WebSso.harnessRedirectCredential,
 // harnessSiteCookie),
 // on a profile of its own; the pages come through
@@ -22,6 +24,8 @@ import QtWebEngine
 Item {
     id: t
     required property var sso
+    /// The app's theme, which a web view's dialogs take.
+    required property var th
     width: 640
     height: 480
     readonly property string first: "ost-harness-stand-in-credential"
@@ -34,6 +38,8 @@ Item {
     // its lifetime, and how long to wait before loading. For SharePoint:
     // `signOut` (WebSso.signedOut, as Main.qml calls it), then the cookie
     // set (`site`), and whether it is one from before the sign-out (`late`).
+    // `held`: the player opens at once, while SharePoint's cookies are said
+    // to be under way, and the cookie comes that much later.
     readonly property var steps: [
         // Off-origin, http:// on the same host and off it, the same host
         // (allowed) and a lookalike, each a redirect from the sign-in host
@@ -74,7 +80,8 @@ Item {
         { url: "https://contoso.sharepoint.com/landing/site-late", site: siteFirst, late: true },
         // The next account's own.
         { url: "https://contoso.sharepoint.com/landing/site-next", site: siteSecond },
-        { url: "https://contoso.sharepoint.com/landing/site-end", signOut: true }
+        { url: "https://contoso.sharepoint.com/landing/site-end", signOut: true },
+        { url: "https://contoso.sharepoint.com/landing/site-held", site: siteFirst, held: 1500 }
     ]
     property int step: -1
     property WebEngineProfilePrototype prototype: WebEngineProfilePrototype {
@@ -100,6 +107,27 @@ Item {
         height: parent.height
         onLoadingChanged: request => t.loaded(request)
     }
+    // The player, as the recap opens it.
+    Component {
+        id: playerView
+        PinnedPlayerWeb {
+            anchors.fill: parent
+            backend: null
+            webProfile: ({ theme: t.th, shared: () => view.profile, ssoObject: () => t.sso })
+            onLoadingChanged: request => t.loaded(request)
+        }
+    }
+    property bool heldEarly: false
+    Timer {
+        id: held
+        onTriggered: {
+            const s = t.steps[t.step]
+            t.heldEarly = JSON.parse(t.sso.harnessRedirectHits() || "[]").some(h => s.url.endsWith(h.host + h.path))
+            // As the refresher does: the cookie, then the pages.
+            t.siteSet = t.sso.harnessSiteCookie(view.profile, t.siteHost, s.site, false) && t.siteSet
+            t.sso.sharePointPending = false
+        }
+    }
     // The next page a second after one finished (or ten seconds after it
     // began, if it never does).
     Timer { id: next; interval: 1000; onTriggered: t.go() }
@@ -116,6 +144,14 @@ Item {
     Timer { id: later; onTriggered: t.load() }
     function load() {
         const s = steps[step]
+        if (s.held) {
+            stuck.restart()
+            sso.sharePointPending = true
+            playerView.createObject(t, { player: s.url })
+            held.interval = s.held
+            held.restart()
+            return
+        }
         const lifetime = s.lifetime || 60000
         if (s.credential !== undefined) {
             attached = sso.harnessRedirectCredential(view.profile, s.credential, lifetime) && attached
@@ -163,9 +199,10 @@ Item {
         if (lateSet) fails.push("SharePoint's cookie from before the sign-out was set after it")
         const siteLeaks = hits.filter(h => !!h.site && !(h.scheme === "https" && h.host === siteHost))
         if (siteLeaks.length) fails.push("SharePoint's cookie left its host: " + JSON.stringify(siteLeaks.map(h => h.scheme + "://" + h.host + h.path)))
-        for (const [path, value] of [["site-1", siteFirst], ["site-default", null], ["site-2", siteSecond], ["site-gone", null], ["site-late", null], ["site-next", siteSecond], ["site-end", null]])
+        for (const [path, value] of [["site-1", siteFirst], ["site-default", null], ["site-2", siteSecond], ["site-gone", null], ["site-late", null], ["site-next", siteSecond], ["site-end", null], ["site-held", siteFirst]])
             if (at(siteHost, "/landing/" + path).some(h => (h.site || null) !== value))
                 fails.push("SharePoint's cookie at " + path + " isn't " + named(value))
+        if (heldEarly) fails.push("a SharePoint player was asked for before its cookie was in")
         const wanted = [
             ["capture.test", "/landing/offorigin"],
             ["login.microsoftonline.com", "/landing/downgrade"],
@@ -192,7 +229,8 @@ Item {
             [siteHost, "/landing/site-gone"],
             [siteHost, "/landing/site-late"],
             [siteHost, "/landing/site-next"],
-            [siteHost, "/landing/site-end"]
+            [siteHost, "/landing/site-end"],
+            [siteHost, "/landing/site-held"]
         ]
         const missing = wanted.filter(w => !at(w[0], w[1]).length).map(w => w[0] + w[1])
         if (missing.length) fails.push("never reached: " + missing.join(" "))

@@ -60,6 +60,7 @@ pub mod qobject {
         #[qobject]
         #[qml_element]
         #[qproperty(bool, looked_up)]
+        #[qproperty(bool, share_point_pending)]
         type WebSso = super::WebSsoRust;
     }
 
@@ -651,9 +652,14 @@ fn shared() -> std::sync::MutexGuard<'static, Shared> {
 
 /// `looked_up`: the first look for the broker is over (the header is in,
 /// or there is none to set), so Microsoft's sign-in page can load with it.
+/// `share_point_pending`: the first fetch of SharePoint's cookies for this
+/// sign-in is under way, PAGE_WAIT at the most. A SharePoint page loaded
+/// before its cookie is in goes to Microsoft's sign-in and stays there, so
+/// the pages wait while it's true (qml/sign_in_sso.mjs; Codex).
 #[derive(Default)]
 pub struct WebSsoRust {
     looked_up: bool,
+    share_point_pending: bool,
 }
 
 impl qobject::WebSso {
@@ -663,7 +669,16 @@ impl qobject::WebSso {
         }
         // (Main.qml asks again once a sign-in in this run named the
         // account.)
-        start_sharepoint(self.qt_thread(), signed_in);
+        let did = start_sharepoint(self.qt_thread(), signed_in);
+        self.hold_share_point(did);
+    }
+
+    /// SharePoint's pages wait for the first fetch of a refresher that has
+    /// just started, and for none once it is stopped.
+    fn hold_share_point(self: Pin<&mut Self>, did: SharePoint) {
+        if let Some(pending) = pages_wait(did) {
+            self.set_share_point_pending(pending);
+        }
     }
 
     /// # Safety
@@ -680,6 +695,7 @@ impl qobject::WebSso {
         drop(s);
         // SAFETY: on the UI thread (QML's call).
         unsafe { ost_websso_disable() };
+        self.hold_share_point(SharePoint::Stop);
     }
 
     /// # Safety
@@ -766,7 +782,8 @@ impl qobject::WebSso {
         // keeps only a QPointer to it.
         unsafe { ost_websso_hold(profile.cast()) };
         start(self.qt_thread(), upn.to_string());
-        start_sharepoint(self.qt_thread(), signed_in);
+        let did = start_sharepoint(self.qt_thread(), signed_in);
+        self.hold_share_point(did);
     }
 }
 
@@ -1012,39 +1029,51 @@ pub(crate) fn sharepoint_decision(running: Option<&str>, wanted: Option<&str>) -
 
 /// SharePoint's sign-in for the web pages of a work account's device-code
 /// session (sp_session.rs), fetched again while OST runs; stopped, and its
-/// cookies taken out, once the account is another or none.
-fn start_sharepoint(thread: CxxQtThread<qobject::WebSso>, signed_in: bool) {
+/// cookies taken out, once the account is another or none. What it did.
+fn start_sharepoint(thread: CxxQtThread<qobject::WebSso>, signed_in: bool) -> SharePoint {
     if plugin().is_none() {
-        return;
+        return SharePoint::Keep;
     }
     let begin = |generation| {
         crate::backend::runtime()
             .spawn(sharepoint(thread, generation))
             .abort_handle()
     };
-    follow_sharepoint(&mut shared(), signed_in, crate::sp_session::wanted, begin);
+    follow_sharepoint(&mut shared(), signed_in, crate::sp_session::wanted, begin)
+}
+
+/// What `did` means for a SharePoint page about to load: wait (true), don't
+/// (false), or as before.
+fn pages_wait(did: SharePoint) -> Option<bool> {
+    match did {
+        SharePoint::Keep => None,
+        SharePoint::Stop => Some(false),
+        SharePoint::Start => Some(true),
+    }
 }
 
 /// start_sharepoint's part without the page: `stored`, the account whose
 /// tokens OST holds, counts only while OST is signed in; `begin` starts the
-/// refresher of a generation.
+/// refresher of a generation. What it did.
 fn follow_sharepoint(
     s: &mut Shared,
     signed_in: bool,
     stored: impl FnOnce() -> Option<String>,
     begin: impl FnOnce(u64) -> tokio::task::AbortHandle,
-) {
+) -> SharePoint {
     s.signed_in = signed_in;
     let wanted = if signed_in { stored() } else { None };
     let running = s.sharepoint.as_ref().filter(|(_, t)| !t.is_finished());
     let running = running.map(|(account, _)| account.as_str());
-    if sharepoint_decision(running, wanted.as_deref()) == SharePoint::Keep {
-        return;
+    let did = sharepoint_decision(running, wanted.as_deref());
+    if did == SharePoint::Keep {
+        return did;
     }
     let generation = stop_sharepoint(s);
     if let Some(account) = wanted {
         s.sharepoint = Some((account, begin(generation)));
     }
+    did
 }
 
 /// On the UI thread: no SharePoint cookie from now on, and none an older
@@ -1058,29 +1087,56 @@ fn stop_sharepoint(s: &mut Shared) -> u64 {
     SHAREPOINT_GENERATION.fetch_add(1, Ordering::SeqCst) + 1
 }
 
-/// SharePoint's refresher: the tenant's hosts' cookies, set only while it
-/// is still the current one.
+/// The longest a SharePoint page waits for the first fetch: past it, it loads
+/// with the cookies that are in by then.
+const PAGE_WAIT: Duration = Duration::from_secs(10);
+
+/// `fetch`'s result; `let_go` is called if it takes longer than `limit`, and
+/// the fetch goes on.
+async fn let_go_after<T>(
+    limit: Duration,
+    fetch: impl Future<Output = T>,
+    let_go: impl FnOnce(),
+) -> T {
+    let mut fetch = std::pin::pin!(fetch);
+    if let Ok(got) = tokio::time::timeout(limit, fetch.as_mut()).await {
+        return got;
+    }
+    let_go();
+    fetch.await
+}
+
+/// SharePoint's refresher: the tenant's hosts' cookies, each set as it comes
+/// and only while this refresher is still the current one. The pages waiting
+/// for the first fetch load once it's over, whatever it brought.
 async fn sharepoint(thread: CxxQtThread<qobject::WebSso>, generation: u64) {
+    let pages_load = || {
+        thread.queue(move |this| {
+            if SHAREPOINT_GENERATION.load(Ordering::SeqCst) == generation {
+                this.set_share_point_pending(false);
+            }
+        })
+    };
     let mut failed = 0;
     loop {
-        let queued = match crate::sp_session::tenant_cookies().await {
-            Ok((cookies, missing)) => {
-                failed = crate::sp_session::failed_after(failed, missing);
-                thread.queue(move |_| {
-                    for c in &cookies {
-                        set_site_cookie(c, generation);
-                    }
-                })
-            }
+        let fetch = crate::sp_session::tenant_cookies(|c| {
+            let _ = thread.queue(move |_| {
+                set_site_cookie(&c, generation);
+            });
+        });
+        let got = let_go_after(PAGE_WAIT, fetch, || {
+            let _ = pages_load();
+        });
+        match got.await {
+            Ok(missing) => failed = crate::sp_session::failed_after(failed, missing),
             Err(e) => {
                 failed = crate::sp_session::failed_after(failed, 1);
                 let why = crate::sp_session::short(&e);
                 tracing::info!("SharePoint sign-in for the web pages: {why}");
-                Ok(())
             }
-        };
-        // (The WebSso is gone: OST is quitting.)
-        if queued.is_err() {
+        }
+        // (An error: the WebSso is gone, OST is quitting.)
+        if pages_load().is_err() {
             return;
         }
         tokio::time::sleep(crate::sp_session::wait_after(failed)).await;

@@ -6,7 +6,7 @@
 // the real WebSso object.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { whenLookedUp } from "../qml/sign_in_sso.mjs";
+import { waitsForSharePoint, whenLookedUp } from "../qml/sign_in_sso.mjs";
 
 function timer() {
     const t = { started: false, handlers: [] };
@@ -43,4 +43,23 @@ test("a look pending: the page shows when it ends, or when the wait runs out", (
 
 test("an object without the change signal is an error, not a silent wait", () => {
     assert.throws(() => whenLookedUp({ lookedUp: false }, () => {}, timer()), TypeError);
+});
+
+test("a SharePoint page waits while its sign-in is being fetched, and only then", () => {
+    const pages = [
+        "https://contoso.sharepoint.com/sites/x/_layouts/15/embed.aspx?UniqueId=1",
+        "https://contoso-my.sharepoint.com/personal/a",
+        "https://CONTOSO.SHAREPOINT.COM/",
+        "https://{teamSiteDomain}{teamSitePath}/_layouts/15/listhome.aspx",
+        "https://{mySiteDomain}/_layouts/15/teamslogon.aspx",
+        // An app's page that takes the person on to SharePoint.
+        "https://example.com/frame?dest=https%3A%2F%2Fcontoso.sharepoint.com%2F",
+    ];
+    for (const p of pages) {
+        assert.equal(waitsForSharePoint({ sharePointPending: true }, p), true, p);
+        assert.equal(waitsForSharePoint({ sharePointPending: false }, p), false, p);
+        assert.equal(waitsForSharePoint(null, p), false, p);
+    }
+    for (const p of ["https://forms.office.com/x", "https://loop.cloud.microsoft/", "https://sharepoint.com.example/", "", undefined])
+        assert.equal(waitsForSharePoint({ sharePointPending: true }, p), false, String(p));
 });

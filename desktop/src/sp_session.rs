@@ -215,22 +215,45 @@ pub(crate) fn short(e: &anyhow::Error) -> String {
     format!("{e:#}").chars().take(160).collect()
 }
 
-/// The tenant's SharePoint hosts' cookies, and how many hosts have none: a
-/// host whose sign-in fails is left out (logged by host only). An error when
-/// none is signed in.
-pub(crate) async fn tenant_cookies() -> anyhow::Result<(Vec<SpCookie>, usize)> {
-    let (mut cookies, mut missing) = (Vec::new(), 0);
-    for host in tenant_hosts().await? {
-        match host_cookie(&host).await {
-            Ok(c) => cookies.push(c),
+/// The tenant's SharePoint hosts' cookies, each given to `each` as it comes,
+/// and how many hosts have none: a host whose sign-in fails is left out
+/// (logged by host only). An error when none is signed in.
+pub(crate) async fn tenant_cookies(each: impl FnMut(SpCookie)) -> anyhow::Result<usize> {
+    let hosts = tenant_hosts().await?;
+    hosts_cookies(hosts, |h| async move { host_cookie(&h).await }, each).await
+}
+
+/// tenant_cookies for `hosts`, all fetched at once: a slow host keeps no
+/// other's cookie waiting.
+async fn hosts_cookies<F>(
+    hosts: Vec<String>,
+    fetch: impl Fn(String) -> F,
+    mut each: impl FnMut(SpCookie),
+) -> anyhow::Result<usize>
+where
+    F: Future<Output = anyhow::Result<SpCookie>>,
+{
+    use futures::StreamExt;
+    let one = |host: String| {
+        let got = fetch(host.clone());
+        async move { (host, got.await) }
+    };
+    let mut fetches: futures::stream::FuturesUnordered<_> = hosts.into_iter().map(one).collect();
+    let (mut signed_in, mut missing) = (0, 0);
+    while let Some((host, got)) = fetches.next().await {
+        match got {
+            Ok(c) => {
+                signed_in += 1;
+                each(c);
+            }
             Err(e) => {
                 missing += 1;
                 tracing::info!(host = %host, "SharePoint sign-in failed: {}", short(&e));
             }
         }
     }
-    anyhow::ensure!(!cookies.is_empty(), "no SharePoint host signed in");
-    Ok((cookies, missing))
+    anyhow::ensure!(signed_in > 0, "no SharePoint host signed in");
+    Ok(missing)
 }
 
 #[cfg(test)]
