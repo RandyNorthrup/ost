@@ -305,6 +305,13 @@ Window {
     }
     /// A Teams meeting: Teams' meeting toolbar, the roster and its stage.
     property bool meeting: false
+    /// The call is one we answered, not one we placed or joined.
+    property bool answeredCall: false
+    /// A meeting that called us in. What goes only over a join's own links
+    /// (End meeting, what organizers and presenters do, the lobby, the
+    /// timer, presenter modes, live content) isn't offered in it
+    /// (TASK-1238; the toolbar's part: needs_join in src/calling/ubar.rs).
+    readonly property bool answeredMeeting: meeting && answeredCall
     /// The meeting's participants (from the roster): [{id, name, role}].
     property var roster: []
     /// The call's chat members (People added to the chat).
@@ -606,7 +613,7 @@ Window {
     /// TASK-0642): no role changes, muting, removing, lowering hands or
     /// attendee restrictions.
     readonly property bool presenterLimited: myRole === "presenter" && calls.callPresenterLimited
-    readonly property bool canMuteAll: meeting && !presenterLimited && ["organizer", "presenter"].indexOf(((roster.find(p => p.id === selfId) || {}).role || "").toLowerCase()) >= 0
+    readonly property bool canMuteAll: meeting && !answeredMeeting && !presenterLimited && ["organizer", "presenter"].indexOf(((roster.find(p => p.id === selfId) || {}).role || "").toLowerCase()) >= 0
         && others.some(p => p.active !== false && !p.muted && !p.calling)
     /// Your own MRI, to tell you apart in the roster.
     property string selfId: ""
@@ -624,7 +631,7 @@ Window {
     // Teams' isPresenter sees it (organizers, co-organizers and presenters
     // in a meeting; anyone in a group call), the spotlight limit (Teams'
     // allowedSpotlightCount, 7), and who may be reported.
-    readonly property bool presenterRole: meeting ? ["organizer", "coorganizer", "presenter"].indexOf(myRole) >= 0 : others.length > 1
+    readonly property bool presenterRole: meeting ? !answeredMeeting && ["organizer", "coorganizer", "presenter"].indexOf(myRole) >= 0 : others.length > 1
     readonly property bool oneOnOne: !meeting && others.length <= 1
     readonly property int maxSpotlights: 7
     readonly property bool canReportPeople: scheduled || adhocMeeting
@@ -1036,7 +1043,7 @@ Window {
     readonly property var moreItems: {
         if (!meeting) return []
         const out = []
-        const manager = myRole === "organizer" || myRole === "presenter" || myRole === "coorganizer"
+        const manager = !answeredMeeting && (myRole === "organizer" || myRole === "presenter" || myRole === "coorganizer")
         // (Not Mute all: Teams desktop 26304 has it only as the In this
         // meeting header's button, which OST's pane has too; seen live
         // 2026-12-11 with someone unmuted.)
@@ -1054,7 +1061,7 @@ Window {
         if (manager && spotlighted.length > 1) out.push({ k: "stopSpotlights", t: qsTr("Stop all spotlights"), icon: "spotlight-20" })
         // (Teams' Ta: not in a breakout room or its main meeting while it
         // has rooms, breakoutRoomsCount 0.)
-        if (organizer && !inBreakoutRoom && !heldMeeting && breakoutRooms.length === 0)
+        if (organizer && !answeredMeeting && !inBreakoutRoom && !heldMeeting && breakoutRooms.length === 0)
             out.push(locked ? { k: "unlock", t: qsTr("Unlock the meeting"), icon: "lock-closed-20" }
                             : { k: "lock", t: qsTr("Lock the meeting"), icon: "lock-closed-20" })
         return out
@@ -1281,7 +1288,9 @@ Window {
     // the meeting; the people your role signs with come first on the stage
     // (with video), get their tile icon and their People line. ----
     readonly property var a11y: { let v = window.syncedProps.callAccessibilitySettings; if (typeof v === "string") { try { v = JSON.parse(v) } catch (e) { v = null } } return v || ({}) }
-    readonly property bool signMode: a11y.accessibilityModeEnabledV2 === true
+    // (Not in a meeting that called us in: your role is published over a
+    // join's own links only, so nobody would hear of it, TASK-1238.)
+    readonly property bool signMode: a11y.accessibilityModeEnabledV2 === true && !answeredMeeting
     readonly property bool iSign: signMode && a11y.signLanguageModeSelection !== "INTERPRETER"
     readonly property bool iInterpret: signMode && a11y.signLanguageModeSelection === "INTERPRETER"
     readonly property var myInterpreters: Array.isArray(a11y.selectedDHHInterpreters) ? a11y.selectedDHHInterpreters : []
@@ -1485,8 +1494,8 @@ Window {
         function onMeetingTabsJsonChanged() {
             var s = win.appHost.meetingTabsJson ? JSON.parse(win.appHost.meetingTabsJson) : null
             if (!s || s.loading || !win.live || !win.appsThread || s.channel !== win.appsThread) return
-            // (Only an app with a meeting side panel: a chat-only app's tab
-            // isn't one of the meeting's apps.)
+            // (Only a tab that is a meeting side panel itself: an app's
+            // chat-only tab isn't one of the meeting's apps.)
             var tabs = (s.tabs || []).map(win.withPage)
             win.meetingAppTabs = tabs.filter(t => t.kind === "Extension" && !!t.content_template && !!t.meeting_side_panel)
             // An app just added: its side panel, once its tab is saved
@@ -1530,11 +1539,13 @@ Window {
     /// open, or another was picked.
     property var pendingAppPick: null
     /// The pages of the apps opened without setup, by app id in lower case:
-    /// what a listed tab without an address of its own shows.
+    /// what a listed tab without an address of its own shows. (Not a tab
+    /// that was set up, nor another of the app's: TASK-1354.)
     property var staticPages: ({})
     function withPage(t) {
-        var p = t.content_template ? null : staticPages[(t.app_id || "").toLowerCase()]
-        return p ? Object.assign({}, t, { content_template: p.content_template, entity_id: t.entity_id || p.entity_id }) : t
+        var p = !t.content_template && !t.set_up ? staticPages[(t.app_id || "").toLowerCase()] : null
+        if (!p || (t.entity_id && t.entity_id !== p.entity_id)) return t
+        return Object.assign({}, t, { content_template: p.content_template, entity_id: t.entity_id || p.entity_id, meeting_side_panel: true })
     }
     /// An app installed in a chat whose own tab is a side panel is never
     /// set up, one with a setup page neither (Teams 26334, TASK-1092). A
@@ -1959,6 +1970,10 @@ Window {
         // opens a new call window), so the chat pane never shows the last
         // meeting's chat.
         if (state === "") { side = ""; closeAllPrivateTabs(); pendingPrivateChat = null; chatTab = "everyone"; releaseParts() }
+        // "Invite people to join you" goes with its meeting, however that
+        // ends (Teams' dialog is in the call's own window, which closes),
+        // and isn't left over the next call (TASK-1426).
+        if (state !== "connected") inviteDialog.close()
         // A new call: lobby notifications are on again.
         if (state === "calling") lobbyToast.resetForCall()
         if (state === "calling" || state === "connecting") { transcriptRan = false; openTranscriptWhenStarted = false; hoistedControls = [] }
@@ -2069,7 +2084,7 @@ Window {
     readonly property bool compactBar: newControls && contentItem.width < 480
     readonly property var ubarFacts: ({
         p2p: !meeting, pstn: pstnCall, consult: false, heldCall: !!heldCall, scheduled: scheduled, adhoc: adhocMeeting,
-        organizer: organizer, onHold: held, canPopOut: (presenting || contentShown) && !contentPoppedOut,
+        organizer: organizer, answered: answeredMeeting, onHold: held, canPopOut: (presenting || contentShown) && !contentPoppedOut,
         // A town hall or webinar shows React only where the meeting allows
         // reactions; a meeting follows its Allow reactions, and a group
         // call (no meeting details) your meeting policy's
@@ -2090,7 +2105,7 @@ Window {
         e2ee: e2ee, canPark: canPark, voicemail: voicemail, attendantTest: attendantTest,
         whiteboardSharing: !!contentState.mine && !!contentState.mine.content && ["whiteboard", "extensible_app"].indexOf(contentState.mine.content.type) >= 0,
         pptSharing: pptPresenting,
-        pptViewing: pptViewed && myRole !== "attendee",
+        pptViewing: pptViewed && !answeredMeeting && myRole !== "attendee",
         appTabs: meetingAppTabs.length,
         personal: Backends.core.personalAccount,
         // ECS' calling.enableCallHealthForMeetings (Call health's switch;
@@ -3697,7 +3712,7 @@ Window {
     property bool everyonePresents: false
     // A chat's group call has no presenter option: everyone presents (Teams
     // showed Timer in a group chat's Meet now and Audio call, 2026-11-18).
-    readonly property bool timerCanView: meeting && (everyonePresents || (!scheduled && !adhocMeeting && !testCall))
+    readonly property bool timerCanView: meeting && !answeredMeeting && (everyonePresents || (!scheduled && !adhocMeeting && !testCall))
     readonly property bool timerViewOnly: !timerCanView || myRole === "attendee"
     property bool timerVisible: false
     // You cancelled it: Teams keeps your strip; everyone else's closes.
@@ -5823,9 +5838,9 @@ Window {
             inviteUrl: win.inviteUrl
             canMuteAll: win.canMuteAll
             onMuteAll: muteAllAsk.open()
-            canManage: win.organizer
+            canManage: win.organizer && !win.answeredMeeting
             canReport: win.scheduled || win.adhocMeeting
-            canLowerHands: win.meeting && win.myRole !== "attendee"
+            canLowerHands: win.meeting && !win.answeredMeeting && win.myRole !== "attendee"
             presenterLimited: win.presenterLimited
             // (No invited, chat-member or suggested sections when the meeting
             // hides attendee names: roster_sections.mjs.)
@@ -6442,11 +6457,12 @@ Window {
     // moderator) gets Leave and End meeting; anyone on more than one of
     // their devices gets "Leave on all my devices" (in a 1:1 call that is
     // all the menu holds); a town hall's stream gets none. Teams hides End
-    // meeting while the event's end curtain is up.
-    readonly property bool canEndMeeting: meeting && organizer && !streaming && !liveEvent.busy
+    // meeting while the event's end curtain is up. A meeting that called us
+    // in has none: End meeting reaches only a call we placed or joined.
+    readonly property bool canEndMeeting: meeting && !answeredCall && organizer && !streaming && !liveEvent.busy
     readonly property var leaveItems: heldMeeting ? [{ k: "room", t: qsTr("Leave room") }, { k: "meeting", t: qsTr("Leave meeting") }]
         : (canEndMeeting ? [{ k: "leave", t: qsTr("Leave") }] : [])
-        .concat(myDevices > 1 && !streaming ? [{ k: "all", t: qsTr("Leave on all my devices") }] : [])
+        .concat(myDevices > 1 && !streaming && !answeredMeeting ? [{ k: "all", t: qsTr("Leave on all my devices") }] : [])
         .concat(canEndMeeting ? [{ k: "end", t: qsTr("End meeting") }] : [])
         .concat(restartEventShown ? [{ k: "restart", t: qsTr("Restart event") }] : [])
     /// Teams' Restart event in Leave ▾ (enableUbarRestartEventLeaveMenuButton):
@@ -9128,6 +9144,7 @@ Window {
                     parent: win.contentItem
                     cameraOn: win.cameraOn
                     cameraAvailable: !win.ubarFacts.noCamera
+                    screensOnly: win.answeredMeeting
                     screenSharingMode: win.callingPolicy.screenSharingMode || "EntireScreen"
                     mode: win.presentingState.mode || "ContentOnly"
                     backgroundId: win.presentingState.background ? win.presentingState.background.id : ""

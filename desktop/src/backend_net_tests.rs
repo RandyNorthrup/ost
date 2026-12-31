@@ -2361,10 +2361,6 @@ async fn a_chat_open_reads_its_thread_once() {
 /// load) opens from it, as Teams opens a chat from
 /// its own store: only the read horizons are read. Changed while it wasn't
 /// open (the row's newest is another), or named by a push: read in full.
-/// The open tests' turn: they share the timelines' test folder and the
-/// opens' freshness (TASK-0917).
-pub(super) static KEPT_OPEN_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
 #[tokio::test]
 async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
     let _turn = KEPT_OPEN_TURN.lock().await;
@@ -2447,15 +2443,20 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
         forget_run_loads(chat);
     };
     let newest = Some("1797800000101".to_string());
-    let row = |last: Option<String>| RowNow { last, thread: None };
+    let row = |last: Option<String>| RowNow {
+        last,
+        thread: None,
+        read_at: list_read_at(),
+    };
+    // (Each on the heap: this many loads in one test's own state overflow
+    // its thread's stack in a debug build.)
+    let open = |last: Option<String>| Box::pin(load_messages(chat.into(), false, false, row(last)));
     // The chat list read in this run.
     note_list_read(losses_now());
 
     // A full read the first time, kept on disk with what an open needs.
     let before = reads();
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!((pages(), horizons()), (1, 1));
     assert!(full(before), "{:?}", reads());
     let after_full = reads();
@@ -2476,10 +2477,7 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
     // select_chat forgot its page time, and the warm open sets it again to
     // when the messages were read; Codex on #824.)
     kept_pages().lock().unwrap().remove(chat);
-    let json = load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap()
-        .0;
+    let json = open(newest.clone()).await.unwrap().0;
     assert_eq!((pages(), horizons(), reads()), (1, 2, after_full));
     assert!(json.contains("m1797800000101"), "{json}");
     assert!(kept_pages().lock().unwrap().contains_key(chat));
@@ -2488,84 +2486,58 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
     // or deleted while OST was closed, so it is read in full.
     new_start();
     let before = reads();
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 2);
     assert!(full(before), "{:?}", reads());
 
     // A newer message while it wasn't open (the row's newest is another):
     // read in full.
     let before = reads();
-    load_messages(chat.into(), false, false, row(Some("1797800000102".into())))
-        .await
-        .unwrap();
+    open(Some("1797800000102".into())).await.unwrap();
     assert_eq!(pages(), 3);
     assert!(full(before), "{:?}", reads());
     // A push named it: read in full, and current again after that read.
     note_chats_pushed(&[chat.to_string()]);
     let before = reads();
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 4);
     assert!(full(before), "{:?}", reads());
     let after_full = reads();
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!((pages(), reads()), (4, after_full));
     // Pushes lost since the copy's load: read in full; that read is current
     // until another loss (no list read needed: the loss every start's first
     // Trouter connect reports came before it, the live check of 2026-12-21).
     note_pushes_lost();
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 5);
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 5);
     note_pushes_lost();
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 6);
     // A write of ours to the chat (a delete here; an edit the same): its
     // reload reads in full, not the copy from before it (Codex on #824).
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 6);
     server.json("DELETE", &format!("{conv}/messages/"), 200, json!({}));
     api::messages::delete_message(&_client, chat, "1797800000100")
         .await
         .unwrap();
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 7);
-    load_messages(chat.into(), false, false, row(newest))
-        .await
-        .unwrap();
+    open(newest).await.unwrap();
     assert_eq!(pages(), 7);
 
     // A row naming a message no page returns (the 2026-12-21 14:12
     // re-check: 3 of 5 chats): its copy is current while the row still
     // names what it named at the load; a newer one there reads in full.
     let hidden = Some("1797800000150".to_string());
-    load_messages(chat.into(), false, false, row(hidden.clone()))
-        .await
-        .unwrap();
+    open(hidden.clone()).await.unwrap();
     assert_eq!(pages(), 8);
-    load_messages(chat.into(), false, false, row(hidden))
-        .await
-        .unwrap();
+    open(hidden).await.unwrap();
     assert_eq!(pages(), 8);
-    load_messages(chat.into(), false, false, row(Some("1797800000160".into())))
-        .await
-        .unwrap();
+    open(Some("1797800000160".into())).await.unwrap();
     assert_eq!(pages(), 9);
 
     // Remove chat history (Codex on #824): the write alone makes the copy
@@ -2573,18 +2545,14 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
     // kept of the messages, in memory and on disk, so a save on its way from
     // before can't bring the file back.
     let newest = Some("1797800000160".to_string());
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 9);
     server.json("PUT", &format!("{conv}/properties"), 200, json!({}));
     let at = 1_797_800_000_160;
     api::msgactions::clear_chat_history(&_client, chat, at)
         .await
         .unwrap();
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 10);
     let owner = format!("8:orgid:{ME_OID}");
     for _ in 0..50 {
@@ -2616,6 +2584,35 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
         crate::timeline_cache::load(chat, &owner).is_none(),
         "a save from before the removal brought the file back"
     );
+
+    // A row naming no message (a meeting chat with only calls in it: its
+    // lastMessage is empty, in Teams' own store too; the re-check of
+    // 2026-12-22 read 3 of 5 warm opens in full for it): its copy is
+    // current while the row still names none.
+    let nothing = || Some(String::new());
+    open(nothing()).await.unwrap();
+    assert_eq!(pages(), 11);
+    open(nothing()).await.unwrap();
+    assert_eq!(pages(), 11);
+    // A message there since: read in full.
+    open(Some("1797800000170".into())).await.unwrap();
+    assert_eq!(pages(), 12);
+    // No row at all (a chat the list doesn't hold): read in full, always.
+    for read in [13, 14] {
+        open(None).await.unwrap();
+        assert_eq!(pages(), read);
+    }
+    // A row naming none at the load, then its first message while OST was
+    // closed: the next start reads it (in full here, this page gave no
+    // syncState), not the copy from before it.
+    open(nothing()).await.unwrap();
+    open(nothing()).await.unwrap();
+    assert_eq!(pages(), 15);
+    new_start();
+    let before = reads();
+    open(Some("1797800000180".into())).await.unwrap();
+    assert_eq!(pages(), 16);
+    assert!(full(before), "{:?}", reads());
 
     *crate::timeline_cache::TEST_DIR.lock().unwrap() = None;
     let _ = std::fs::remove_dir_all(&dir);
@@ -2857,6 +2854,7 @@ async fn a_push_made_ready_during_a_warm_open_is_in_the_chat() {
     let row = || RowNow {
         last: Some("1797800000201".to_string()),
         thread: None,
+        read_at: list_read_at(),
     };
     let edited = |text: &str| api::messages::MessageView {
         id: "1797800000200".into(),
@@ -3081,6 +3079,7 @@ async fn a_first_open_after_a_start_reads_what_changed_since_the_kept_copy() {
     let row = |last: &str, thread: &str| RowNow {
         last: Some(last.into()),
         thread: Some(thread.into()),
+        read_at: list_read_at(),
     };
     let open = |r: RowNow| load_messages(chat.into(), false, false, r);
     note_list_read(losses_now());
@@ -3349,6 +3348,7 @@ async fn a_chat_dropped_from_the_kept_timelines_opens_in_full() {
     let row = || RowNow {
         last: newest.clone(),
         thread: None,
+        read_at: list_read_at(),
     };
     note_list_read(losses_now());
 
@@ -3412,6 +3412,344 @@ fn a_copy_cut_by_the_disk_reads_the_newest_page_again_for_older_messages() {
             Some(api::messages::NEWEST_PAGE_AGAIN)
         );
     }
+}
+
+/// TASK-0917's request counts, held in CI: three chats (an ordinary group
+/// chat, a 1:1 whose thread answers 404, and a chat whose list row names a
+/// message no page returns), each read in full in an earlier run, then
+/// opened cold (the first open after a start) and warm (again in the run).
+/// Exactly these go out: cold, the messages delta and the read horizons
+/// (the 1:1 its pins too: its thread version can't be trusted), then, its
+/// messages on screen, the conversation and the saved marks; warm, only the
+/// read horizons. No page either time. (A later change that brings the page
+/// read back fails here.) And what the group's cold open asks once pushes were
+/// lost: whether the list was read again since, and for whose row (TASK-1376).
+#[tokio::test]
+async fn cold_and_warm_opens_send_exactly_these_requests() {
+    let _turn = KEPT_OPEN_TURN.lock().await;
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let one_to_one = format!("19:{ME_OID}_c0c0c0c0-0917-0917-0917-c0c0c0c0c0c0@unq.gbl.spaces");
+    let chats: [(&str, String, &str, &str); 3] = [
+        (
+            "group",
+            "19:counts-group-net0917@thread.v2".into(),
+            "1797800000101",
+            "3/3",
+        ),
+        ("1:1", one_to_one, "1797800000101", ""),
+        (
+            "hidden last",
+            "19:counts-hidden-net0917@thread.v2".into(),
+            "1797800000999",
+            "4/4",
+        ),
+    ];
+    let enc = |id: &str| id.replace(':', "%3A").replace('@', "%40");
+    let message = |id: &str| {
+        json!({ "id": id, "messagetype": "RichText/Html", "content": format!("<p>m{id}</p>"),
+                "from": "https://x/v1/users/ME/contacts/8:orgid:bbbb", "imdisplayname": "Bee",
+                "originalarrivaltime": "2026-12-20T10:00:00.000Z", "version": id })
+    };
+    for (_, chat, _, _) in &chats {
+        let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{}", enc(chat));
+        let thread = format!("{CHAT_SVC}/v1/threads/{}", enc(chat));
+        let delta = format!(
+            "{CHAT_SVC}/v1/users/ME/conversations/{chat}/messages?startTime=1&syncState=counts"
+        );
+        server.json(
+            "GET",
+            &format!("{conv}/messages"),
+            200,
+            json!({ "messages": [message("1797800000101"), message("1797800000100")],
+                    "_metadata": { "syncState": delta } }),
+        );
+        server.json(
+            "GET",
+            &delta,
+            200,
+            json!({ "messages": [], "_metadata": { "syncState": delta } }),
+        );
+        server.json(
+            "GET",
+            &format!("{conv}?"),
+            200,
+            json!({ "id": chat, "properties": {} }),
+        );
+        server.json(
+            "GET",
+            &format!("{thread}/consumptionhorizons"),
+            200,
+            json!({ "id": chat, "version": "1", "consumptionhorizons": [] }),
+        );
+        server.json(
+            "GET",
+            &format!("{conv}/rcmetadata"),
+            200,
+            json!({ "rcMetadataList": [] }),
+        );
+        if chat.ends_with("@unq.gbl.spaces") {
+            server.json(
+                "GET",
+                &format!("{thread}?"),
+                404,
+                json!({ "errorCode": 404 }),
+            );
+        } else {
+            server.json(
+                "GET",
+                &format!("{thread}?"),
+                200,
+                json!({ "members": [{ "id": "8:orgid:bbbb" }, { "id": format!("8:orgid:{ME_OID}") }], "properties": {} }),
+            );
+        }
+    }
+    let dir =
+        std::env::temp_dir().join(format!("ost-open-counts-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&dir).unwrap();
+    *crate::timeline_cache::TEST_DIR.lock().unwrap() = Some(dir.clone());
+    let owner = format!("8:orgid:{ME_OID}");
+    // (Each chat's requests by kind, reads only.)
+    let reads = |chat: &str| {
+        let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{}", enc(chat));
+        let thread = format!("{CHAT_SVC}/v1/threads/{}", enc(chat));
+        let n = |p: &str| {
+            server
+                .requests_to(p)
+                .iter()
+                .filter(|r| r.method == "GET")
+                .count()
+        };
+        [
+            ("page", n(&format!("{conv}/messages"))),
+            (
+                "delta",
+                n(&format!(
+                    "{CHAT_SVC}/v1/users/ME/conversations/{chat}/messages"
+                )),
+            ),
+            ("conversation", n(&format!("{conv}?"))),
+            ("thread", n(&format!("{thread}?"))),
+            ("read horizons", n(&format!("{thread}/consumptionhorizons"))),
+            ("saved marks", n(&format!("{conv}/rcmetadata"))),
+        ]
+    };
+    let sent = |before: [(&str, usize); 6], chat: &str| {
+        let after = reads(chat);
+        before
+            .iter()
+            .zip(after.iter())
+            .filter(|(b, a)| a.1 > b.1)
+            .map(|(b, a)| format!("{} {}", b.0, a.1 - b.1))
+            .collect::<Vec<_>>()
+    };
+    let row = |last: &str, thread: &str| RowNow {
+        last: Some(last.into()),
+        thread: (!thread.is_empty()).then(|| thread.to_string()),
+        read_at: list_read_at(),
+    };
+    let new_start = |chat: &str| {
+        server_timelines().lock().unwrap().remove(chat);
+        open_extras().lock().unwrap().remove(chat);
+        older_pages().lock().unwrap().remove(chat);
+        newest_seen().lock().unwrap().remove(chat);
+        forget_run_loads(chat);
+    };
+    note_list_read(losses_now());
+
+    // An earlier run's full reads, kept on disk with their syncStates.
+    for (_, chat, last, thread) in &chats {
+        load_messages(chat.clone(), false, false, row(last, thread))
+            .await
+            .unwrap();
+    }
+    for _ in 0..50 {
+        if chats.iter().all(|(_, chat, _, _)| {
+            crate::timeline_cache::load_open(chat, &owner).is_some_and(|(_, o)| o.is_some())
+        }) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    // (Every load's own copy written: a later one can't be overtaken.)
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+    for (kind, chat, last, thread) in &chats {
+        new_start(chat.as_str());
+        // Cold: the first open after a start.
+        // (Selected: select_chat forgets where it was read to, which the
+        // start's list read gives.)
+        read_at_open().lock().unwrap().remove(chat);
+        api::messages::remember_read_position(chat, 1);
+        let before = reads(chat.as_str());
+        load_messages(chat.clone(), false, false, row(last, thread))
+            .await
+            .unwrap();
+        let cold = sent(before, chat.as_str());
+        let pins: &[&str] = if thread.is_empty() {
+            &["thread 1"]
+        } else {
+            &[]
+        };
+        let mut want = vec!["delta 1"];
+        want.extend(pins);
+        want.push("read horizons 1");
+        assert_eq!(cold, want, "{kind}: cold");
+        let before = reads(chat.as_str());
+        assert!(open_kept::loaded(chat));
+        open_kept::after_load(chat).await;
+        let late = sent(before, chat.as_str());
+        assert_eq!(
+            late,
+            ["conversation 1", "saved marks 1"],
+            "{kind}: cold, on screen"
+        );
+        // Warm: again in this run.
+        let before = reads(chat.as_str());
+        load_messages(chat.clone(), false, false, row(last, thread))
+            .await
+            .unwrap();
+        assert_eq!(
+            sent(before, chat.as_str()),
+            ["read horizons 1"],
+            "{kind}: warm"
+        );
+    }
+
+    // The push service's report of lost pushes, after the start's list read
+    // (TASK-1376): nothing kept of the group counts until the list is read
+    // again, and then by the new list's stamp, not by a row from before it.
+    let (_, chat, last, thread) = &chats[0];
+    let all = [
+        "delta 1",
+        "conversation 1",
+        "thread 1",
+        "read horizons 1",
+        "saved marks 1",
+    ];
+    let kept = ["delta 1", "read horizons 1"];
+    let read_again = ["delta 1", "thread 1", "read horizons 1"];
+    // (What, the row's stamp, whether the list is read again before the row
+    // is taken, or after it, or an older read's rows come last; what goes out.)
+    let cases: [(&str, &str, [bool; 3], &[&str]); 5] = [
+        ("not read again", thread, [false, false, false], &all),
+        (
+            "a row from before the new list",
+            thread,
+            [false, true, false],
+            &all,
+        ),
+        (
+            "the new list, nothing changed",
+            thread,
+            [true, false, false],
+            &kept,
+        ),
+        (
+            "an older list's rows after it",
+            thread,
+            [true, false, true],
+            &all,
+        ),
+        (
+            "the new list, changed",
+            "3/4",
+            [true, false, false],
+            &read_again,
+        ),
+    ];
+    for (what, stamp, [before, after, older], want) in cases {
+        new_start(chat);
+        read_at_open().lock().unwrap().remove(chat);
+        api::messages::remember_read_position(chat, 1);
+        note_pushes_lost();
+        if before {
+            note_list_read(losses_now());
+        }
+        if older {
+            note_list_read(losses_now() - 1);
+        }
+        let r = row(last, stamp);
+        if after {
+            note_list_read(losses_now());
+        }
+        let then = reads(chat);
+        Box::pin(load_messages(chat.clone(), false, false, r))
+            .await
+            .unwrap();
+        assert_eq!(sent(then, chat), want, "after lost pushes: {what}");
+        // (Its late reads made, and its copy on disk written, before the next
+        // one's start.)
+        if open_kept::loaded(chat) {
+            open_kept::after_load(chat).await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    }
+    note_list_read(losses_now());
+
+    *crate::timeline_cache::TEST_DIR.lock().unwrap() = None;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// TASK-1376: the chat list's read more after lost pushes asks for the list
+/// once and for nothing of your settings, which the service gives an account
+/// only so many times; your favorites stay as last read.
+#[tokio::test]
+async fn the_list_read_after_lost_pushes_reads_no_settings() {
+    let _turn = KEPT_OPEN_TURN.lock().await;
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let chat = "19:after-loss-net1376@thread.v2";
+    let list = format!("{CHAT_SVC}/v1/users/ME/conversations?view=mychats");
+    let settings = format!("{CHAT_SVC}/v1/users/ME/properties");
+    server.json(
+        "GET",
+        "https://graph.microsoft.com/v1.0/me",
+        200,
+        json!({ "id": ME_OID, "displayName": "Test Me" }),
+    );
+    server.json(
+        "GET",
+        &list,
+        200,
+        json!({ "conversations": [{
+            "id": chat,
+            "threadProperties": { "threadType": "chat", "topic": "After a loss", "version": "3", "rosterVersion": "2" },
+            "properties": {},
+            "lastMessage": {
+                "id": "1797900000100", "messagetype": "Text", "content": "hello",
+                "from": "https://x/v1/users/ME/contacts/8:orgid:bbbb", "imdisplayname": "Bee",
+                "originalarrivaltime": "2026-12-20T10:00:00.000Z", "version": "1797900000100"
+            }
+        }] }),
+    );
+    server.json(
+        "GET",
+        &settings,
+        200,
+        json!({ "favorites": format!("{{\"{chat}\":1}}") }),
+    );
+    let asked = || {
+        (
+            server.requests_to(&list).len(),
+            server.requests_to(&settings).len(),
+        )
+    };
+    let row = |o: &Overview| {
+        let c = o.chats.iter().find(|c| c["id"] == chat).expect("its row");
+        (c["favorite"].clone(), c["threadVersion"].clone())
+    };
+    let want = (json!(true), json!("3/2"));
+    let start = load_overview().await.unwrap();
+    assert_eq!(row(&start), want);
+    assert_eq!(asked(), (1, 1));
+    note_pushes_lost();
+    let again = load_overview_as(true).await.unwrap();
+    assert_eq!(row(&again), want);
+    assert_eq!(asked(), (2, 1), "the list alone");
+    // (Which read each list's rows are of.)
+    assert_eq!(again.losses, Some(losses_now()));
+    assert_eq!(start.losses, Some(losses_now() - 1));
 }
 
 /// 0.6.1 (S4): a rich message goes to the chat it was sent in, with what

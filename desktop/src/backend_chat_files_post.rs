@@ -286,6 +286,18 @@ impl FilesMessage {
         }
         said
     }
+
+    /// `told` (not_sent_words) with the names of the message's files that
+    /// are no longer on this device (their lines, `gone`), as far as they
+    /// may be named (names_to_say).
+    pub(super) fn with_gone_files(&self, to: Returned, told: String, gone: &[String]) -> String {
+        let names = self.names_to_say(to, file_line_names(gone));
+        if names.is_empty() {
+            return told;
+        }
+        let gone = tr("No longer on this device: %1").replace("%1", &names.join(", "));
+        format!("{told} {gone}")
+    }
 }
 
 #[cfg(test)]

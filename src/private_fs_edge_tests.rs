@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 //! Older files made private, failed writes cleaned up, locks that can't be
-//! taken, and the environment's folders.
+//! taken, the environment's folders, and the names and folders OST refuses
+//! to write in.
 
 use super::*;
 use std::os::unix::fs::PermissionsExt;
@@ -105,4 +106,127 @@ fn the_folders_follow_the_environment() {
     if let Some(r) = runtime_dir() {
         assert!(!r.starts_with("/tmp"), "{}", r.display());
     }
+}
+
+/// Each error's kind and words: some refusals share their kind with what the
+/// system would say a step later.
+fn refused<T>(r: std::io::Result<T>) -> (std::io::ErrorKind, String) {
+    let e = r.err().expect("refused");
+    (e.kind(), e.to_string())
+}
+
+#[test]
+fn a_folder_name_that_leads_elsewhere_is_refused_and_changes_nothing() {
+    use std::io::ErrorKind::InvalidInput;
+    let d = scratch("names");
+    let base = d.join("base");
+    std::fs::create_dir_all(base.join("a")).unwrap();
+    // (Open to others: a name let through would close the folder it opens.)
+    for p in [&d, &base, &base.join("a")] {
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    for name in ["", ".", "..", "a/b"] {
+        for r in [
+            private_dirs_below(&base, &[name]),
+            private_dirs_below_own_link(&base, &[name]),
+            private_dirs_below(&base, &["ok", name]),
+        ] {
+            assert_eq!(
+                refused(r),
+                (InvalidInput, "bad folder name".into()),
+                "{name:?}"
+            );
+        }
+    }
+    // Cut short at its NUL it would name `a`.
+    assert_eq!(
+        refused(private_dirs_below(&base, &["a\0b"])),
+        (InvalidInput, "NUL in path".into())
+    );
+    assert!(!base.join("a").join("b").exists());
+    for p in [&d, &base, &base.join("a")] {
+        assert_eq!(mode(p), 0o755, "{}", p.display());
+    }
+    // An account's folder without a name, or for a profile whose name leads
+    // elsewhere: refused before any is made.
+    assert_eq!(
+        refused(account_dir_in(&base, None, "")),
+        (InvalidInput, "bad folder name".into())
+    );
+    assert_eq!(
+        refused(account_dir_in(&base, Some("../x"), "pasted")),
+        (InvalidInput, "bad profile name".into())
+    );
+    assert!(!base.join("ost").exists());
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn a_folder_of_someone_elses_is_refused_and_keeps_its_rights() {
+    let d = scratch("theirs");
+    // SAFETY: getuid has no preconditions.
+    let root = unsafe { libc::getuid() } == 0;
+    // Root (CI's container) gives a folder away. Never `/usr` there: it is
+    // root's own, and would be closed to everybody else.
+    let (base, name) = if root {
+        let theirs = d.join("theirs");
+        std::fs::create_dir(&theirs).unwrap();
+        std::fs::set_permissions(&theirs, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::os::unix::fs::chown(&theirs, Some(65534), None).unwrap();
+        (d.clone(), "theirs")
+    } else {
+        (PathBuf::from("/"), "usr")
+    };
+    let before = mode(&base.join(name));
+    assert_eq!(
+        refused(private_dirs_below(&base, &[name])),
+        (
+            std::io::ErrorKind::PermissionDenied,
+            "folder isn't ours".into()
+        )
+    );
+    assert_eq!(mode(&base.join(name)), before);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// Why it can't be made, not that it is missing (what opening it would say).
+/// In the terminals' folder nobody can make one, root neither.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_folder_that_cant_be_made_says_why() {
+    let base = Path::new("/dev/pts");
+    assert!(base.is_dir());
+    let (kind, _) = refused(private_dirs_below(base, &["ost-test"]));
+    assert_eq!(kind, std::io::ErrorKind::PermissionDenied);
+}
+
+#[test]
+fn a_file_name_that_names_no_file_is_refused() {
+    let d = scratch("file-names");
+    for name in ["", ".", "..", "sub/x"] {
+        assert_eq!(
+            refused(create_private_file(&d, name)),
+            (
+                std::io::ErrorKind::InvalidInput,
+                "bad file name".to_string()
+            ),
+            "{name:?}"
+        );
+    }
+    assert_eq!(std::fs::read_dir(&d).unwrap().count(), 0);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn a_folder_that_isnt_removed_is_told() {
+    let d = scratch("not-removed");
+    let file = d.join("file");
+    std::fs::write(&file, b"keep").unwrap();
+    // Nothing there is fine; not being able to look isn't.
+    remove_private_dir(&d.join("none")).unwrap();
+    assert!(remove_private_dir(&file.join("below")).is_err());
+    // A file in the folder's place stays.
+    assert!(remove_private_dir(&file).is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), b"keep");
+    std::fs::remove_dir_all(&d).unwrap();
 }

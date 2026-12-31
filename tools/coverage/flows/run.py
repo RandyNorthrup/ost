@@ -18,7 +18,8 @@ Each flow is a directory with:
                                         (its own win). Before the others.
                  noseed                 nobody is signed in: the app starts at the sign-in
                                         page. Before the others.
-                 wait <secs> <regex>    until the app's log has a line matching it
+                 wait <secs> <regex>    until the app's log has a line matching it, since the
+                                        app was last started
                  rc <command>           a harness command (desktop/qml/HarnessTimers.qml:
                                         "js <expression>" logs "RC js <its JSON>")
                  expect <secs> <js expression> == <JSON>
@@ -28,7 +29,9 @@ Each flow is a directory with:
                  push <secs> <file>     a push on Teams' push channel (the mock Trouter,
                                         tools/mock-services/trouter.rs): <file> (in the
                                         flow) is {"path": "messaging", "body": …}; the app
-                                        must confirm its delivery (200) within <secs>
+                                        must confirm its delivery (200) within <secs>; or
+                                        {"lost": [<tag>…]}: Trouter's report that such
+                                        pushes were lost, which the app must acknowledge
                  request <METHOD> <url prefix> [<text the body has>[ ... <text>]…]
                                         checked once the app has quit: the mock
                                         services were sent such a request (one body with
@@ -52,7 +55,7 @@ Each flow is a directory with:
                  restart                quit the app through the harness (its profile written)
                                         and start it again on the same profile and mock
                                         services, as a user reopening it
-                 once <METHOD> <url prefix>
+                 once <METHOD> <url prefix> [<url prefix left out>…]
                                         checked once the app has quit: no such request was
                                         sent twice (the same address, query and all)
                  samequery <METHOD> <url prefix> <query name>
@@ -125,6 +128,7 @@ class Flow:
         self.rc = os.path.join(self.dir, "rc.txt")
         self.rc_count = 0
         self.mock_proc = self.app_proc = None
+        self.started_at = 0
         self.wanted = []
         self.unwanted = []
         self.counted = []
@@ -281,9 +285,9 @@ class Flow:
         problem = self.quit_app()
         if problem:
             raise FlowFailed(problem)
-        since = len(self.lines())
+        self.started_at = len(self.lines())
         self.launch()
-        self.wait(120, STARTED, since)
+        self.wait(120, STARTED, self.started_at)
 
     def runtime_dir(self):
         d = os.path.join(self.dir, "run")
@@ -386,7 +390,7 @@ class Flow:
             try:
                 if word == "wait":
                     secs, _, regex = rest.partition(" ")
-                    self.wait(float(secs), regex)
+                    self.wait(float(secs), regex, self.started_at)
                 elif word == "expect":
                     secs, _, check = rest.partition(" ")
                     expression, sep, want = check.rpartition(" == ")
@@ -467,8 +471,12 @@ class Flow:
             hit = next((r for r in sent if r["method"] == method and r["url"].startswith(prefix)), None)
             if hit:
                 raise FlowFailed(f"norequest: {method} {hit['url'][:200]} was sent")
-        for method, prefix in self.once:
-            urls = [r["url"] for r in sent if r["method"] == method and r["url"].startswith(prefix)]
+        for method, prefix, *but in self.once:
+            urls = [
+                r["url"]
+                for r in sent
+                if r["method"] == method and r["url"].startswith(prefix) and not r["url"].startswith(tuple(but))
+            ]
             again = sorted({f"{urls.count(u)} {u[:200]}" for u in urls if urls.count(u) > 1})
             if again:
                 raise FlowFailed(f"once: {method} sent more than once: {'; '.join(again)}")

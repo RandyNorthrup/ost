@@ -147,6 +147,39 @@ async fn a_files_messages_pictures_go_but_not_one_still_named() {
     assert!(link.symlink_metadata().is_ok());
 }
 
+/// A message held since OST closed (TASK-1083) still shows pictures that
+/// other messages were sent with, through the outbox or with files: their
+/// files stay until the held one is let go. (Two pictures: the outbox's own
+/// file still names the one it sent.)
+#[tokio::test]
+async fn a_picture_a_held_message_names_stays() {
+    let _home = TestHome::new("pasted-held");
+    let server = MockServer::start();
+    server.sign_in();
+    server.on("POST", MESSAGES, |_| delivered("1700000000104"));
+    let (sent, with_files, o) = (pasted(), pasted(), open_outbox());
+    let held = state_file(HELD_STEM).unwrap();
+    let pictures = [media(&sent), media(&with_files)];
+    let item = json!([{"id": "1", "chat": CHAT, "message": {"media": pictures}}]);
+    private_fs::write_private(&held, item.to_string().as_bytes()).unwrap();
+    let send = async || {
+        let m = message(&[media(&sent)]);
+        let cmid = m.client_message_id.clone();
+        o.submit(m);
+        until(&o, CHAT, &cmid, SendState::Delivered).await;
+        remove_picture_files(&[media(&with_files)]);
+    };
+    send().await;
+    assert!(sent.exists(), "sent: a held message names it");
+    assert!(
+        with_files.exists(),
+        "sent with files: a held message names it"
+    );
+    std::fs::remove_file(&held).unwrap();
+    send().await;
+    assert!(!sent.exists() && !with_files.exists(), "nothing names them");
+}
+
 /// An announcement's drawn banner is uploaded like a pasted picture: its
 /// file stays until the post has gone, then goes.
 #[tokio::test]

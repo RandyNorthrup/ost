@@ -543,6 +543,7 @@ async fn a_session_checks_its_peer_then_media_goes_both_ways() {
         &theirs,
         &our_keys,
         &their_keys,
+        Default::default(),
     )
     .await
     .unwrap();
@@ -642,6 +643,77 @@ async fn a_session_checks_its_peer_then_media_goes_both_ways() {
     assert_eq!(s.stats().await.packets_sent, sent);
 }
 
+/// A mute shut while the session starts (a recording that asks while we
+/// answer, Codex on #1131): not one frame of the microphone goes out, from
+/// the first packet on; opened, on that same flag, it's heard.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_session_started_muted_sends_nothing_the_microphone_says() {
+    let (ours, theirs) = (creds("ua"), creds("ub"));
+    let (our_keys, their_keys) = (keys(11), keys(111));
+    let peer = socket().await;
+    let peer_addr = peer.local_addr().unwrap();
+    let (mic, _speaker) = give_devices();
+    let checks = {
+        let (peer, pwd) = (peer.clone(), theirs.pwd.clone());
+        tokio::spawn(async move {
+            let mut buf = [0u8; 1500];
+            loop {
+                let (n, from) = peer.recv_from(&mut buf).await.unwrap();
+                if !ice::is_stun_request(&buf[..n]) {
+                    return buf[..n].to_vec();
+                }
+                ice::answer_check(&peer, &buf[..n], from, &pwd).await;
+            }
+        })
+    };
+    let mute = Arc::new(AtomicBool::new(false));
+    let (sock, _) = bound().await;
+    let candidates = [candidate(peer_addr, 100)];
+    let starting = MediaSession::start_with_ice_on(
+        sock,
+        &candidates,
+        &ours,
+        &theirs,
+        &our_keys,
+        &their_keys,
+        mute.clone(),
+    );
+    // Shut after the start was asked for, before its checks are through.
+    mute.store(true, Ordering::SeqCst);
+    for _ in 0..3 {
+        mic.send(vec![4000; 160]).unwrap();
+    }
+    let mut s = starting.await.unwrap();
+    assert!(s.is_muted());
+    let mut their_ctx = srtp::sdes_context(&their_keys, &our_keys).unwrap();
+    let silence = vec![0xFF; 160];
+    let first = within("the first packet", checks).await.unwrap();
+    assert_eq!(
+        payload(&mut their_ctx, &first),
+        silence,
+        "the first frame had the microphone in it"
+    );
+    for _ in 0..10 {
+        mic.send(vec![4000; 160]).unwrap();
+        let (pkt, _) = next_media(&peer).await;
+        assert_eq!(payload(&mut their_ctx, &pkt), silence, "said while muted");
+    }
+    mute.store(false, Ordering::SeqCst);
+    let spoken = rtp::linear_to_ulaw(8000);
+    let mut heard = false;
+    for _ in 0..25 {
+        mic.send(vec![8000; 160]).unwrap();
+        let (pkt, _) = next_media(&peer).await;
+        if payload(&mut their_ctx, &pkt) == vec![spoken; 160] {
+            heard = true;
+            break;
+        }
+    }
+    assert!(heard, "opened, the microphone is heard");
+    s.stop().await;
+}
+
 #[tokio::test]
 async fn with_no_check_answered_media_goes_to_the_best_ipv4_candidate() {
     let (ours, theirs) = (creds("ua"), creds("ub"));
@@ -678,6 +750,7 @@ async fn with_no_check_answered_media_goes_to_the_best_ipv4_candidate() {
         &theirs,
         &our_keys,
         &their_keys,
+        Default::default(),
     )
     .await
     .unwrap();
@@ -707,9 +780,16 @@ async fn with_no_candidate_to_fall_back_to_the_session_doesnt_start() {
         vec![candidate("[::1]:9".parse().unwrap(), 100)],
     ] {
         let (sock, _) = bound().await;
-        let r =
-            MediaSession::start_with_ice_on(sock, &candidates, &ours, &theirs, &keys(1), &keys(2))
-                .await;
+        let r = MediaSession::start_with_ice_on(
+            sock,
+            &candidates,
+            &ours,
+            &theirs,
+            &keys(1),
+            &keys(2),
+            Default::default(),
+        )
+        .await;
         let Err(e) = r else {
             panic!("started with {candidates:?}");
         };

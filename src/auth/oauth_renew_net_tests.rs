@@ -348,9 +348,9 @@ async fn a_token_asked_before_a_sign_out_is_not_minted_after_it() {
 }
 
 /// A sign-out removes the desktop's files for this profile (its kept
-/// timelines, queued sends, drafts, answered chat requests, and what still
-/// waits out a hold), keeps another profile's, and doesn't mind ones that
-/// aren't there.
+/// timelines, queued sends, drafts, held messages, answered chat requests, and
+/// what still waits out a hold), keeps another profile's, and doesn't mind ones
+/// that aren't there.
 #[test]
 fn a_sign_out_removes_only_this_profiles_desktop_files() {
     let dir = std::env::temp_dir().join(format!("ost-sign-out-files-{}", std::process::id()));

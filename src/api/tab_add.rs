@@ -225,11 +225,12 @@ fn str_at(t: &serde_json::Value, p: &str) -> String {
 /// A thread's properties (`GET {chatsvc}/v1/threads/{id}?view=msnp24Equivalent`),
 /// or a channel post's ([`meeting_post`]: the message's own properties).
 pub async fn thread_properties(client: &TeamsClient, thread_id: &str) -> Result<serde_json::Value> {
+    use super::thread_read::{Part, thread_for};
     check_thread(thread_id)?;
     // (A thread's: the read its other readers share, TASK-0881: a chat's
     // open read it for its tabs besides its pins and members.)
     if meeting_post(thread_id).is_none() {
-        let v = super::thread_read::thread_view(client, thread_id).await?;
+        let v = thread_for(client, thread_id, Part::Tabs).await?;
         return Ok(v.get("properties").cloned().unwrap_or_default());
     }
     let url = format!(
@@ -1054,6 +1055,9 @@ pub async fn open_app_tab(
         .json(&body)
         .send()
         .await;
+    // (Not the chat service's client, which sees what a write changes: the
+    // thread, whose etag says that it has such tabs, isn't as kept.)
+    super::thread_read::read_afresh(client, chat_id);
     match added_tab(sent, &url).await {
         Ok(id) => {
             mt_added(|added| added.entry(chat).or_default().insert(app, id.clone()));
@@ -1625,7 +1629,7 @@ async fn chat_tab(
     // (How Teams renames the middle tier's tabs isn't known: not offered
     // for them.)
     let (perms, icon, config) = tabs::app_facts(client, &tab.app_id).await;
-    let (menu, context) = tabs::menus(tab.kind, true, perms, false, false);
+    let (menu, context) = tabs::menus(tab.kind, true, &perms, false, false);
     // (A channel meeting's tab has no Copy link to tab either: its
     // chevron showed Rename, About this tab and Remove on winpc.)
     let meeting = meeting_post(chat_id).is_some();
@@ -1655,9 +1659,7 @@ async fn chat_tab(
     tab.menu = here(&menu);
     tab.context_menu = here(&context);
     tab.icon = icon;
-    // (In this conversation's scope: a channel meeting's post is the
-    // team's, a chat a group chat.)
-    tab.meeting_side_panel = perms.side_panel_in(meeting);
+    tab.meeting_side_panel = perms.side_panel(tab.set_up, &tab.entity_id);
     if tab.menu.iter().any(|m| m.key == "updateTab") {
         tab.config_url = config;
     }
@@ -3171,8 +3173,13 @@ mod tests {
         // A chat website tab's menu (right-click, or ">" under "+N"):
         // Copy link, Rename, About, Remove. It never becomes the open tab,
         // so it has no chevron menu.
-        let (_, context) =
-            tabs::menus(Kind::Website, true, tabs::AppFlags::default(), false, false);
+        let (_, context) = tabs::menus(
+            Kind::Website,
+            true,
+            &tabs::AppFlags::default(),
+            false,
+            false,
+        );
         let keys: Vec<&str> = context
             .iter()
             .map(|m| m.key)

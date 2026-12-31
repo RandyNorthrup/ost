@@ -452,7 +452,7 @@ impl qobject::FilesBackend {
                 let c = TeamsClient::new().await?;
                 match op.as_str() {
                     "upload" => {
-                        for p in arg.lines().map(str::trim).filter(|p| !p.is_empty()) {
+                        for p in crate::link_gate::file_lines(&arg) {
                             api::drive::upload(&c, &drive, &item, std::path::Path::new(p)).await?;
                         }
                     }
@@ -889,11 +889,7 @@ impl qobject::FilesBackend {
     ) {
         let (tag, drive_id, folder_id) =
             (tag.to_string(), drive_id.to_string(), folder_id.to_string());
-        let paths: Vec<std::path::PathBuf> = paths
-            .to_string()
-            .lines()
-            .map(str::trim)
-            .filter(|p| !p.is_empty())
+        let paths: Vec<std::path::PathBuf> = crate::link_gate::file_lines(&paths.to_string())
             .map(std::path::PathBuf::from)
             .collect();
         if paths.is_empty() {

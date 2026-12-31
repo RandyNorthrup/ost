@@ -92,6 +92,23 @@ pub struct MeetingCapability {
     pub live_chat: bool,
 }
 
+impl MeetingCapability {
+    /// As a call shows it that was called into the meeting: Copilot,
+    /// Facilitator and renaming go over a join's own links, which such a
+    /// call hasn't (TASK-1238).
+    pub(super) fn without_join_links(self) -> Self {
+        Self {
+            copilot: false,
+            copilot_only: false,
+            facilitator: false,
+            facilitator_speech: false,
+            facilitator_live_notes: false,
+            participant_renaming: false,
+            ..self
+        }
+    }
+}
+
 /// The meeting capability in a conversation response or update, if it
 /// carries one.
 pub fn meeting_capability(json: &Value) -> Option<MeetingCapability> {
@@ -408,6 +425,31 @@ pub fn settings_body(me: &Value, settings: Value, sequence: u64) -> Value {
         "from": state_from(me),
         "meetingSettings": settings,
         "sequenceNumber": sequence,
+    })
+}
+
+/// The `publishState` body raising our hand (Teams' toggleRaiseHands(callId,
+/// skinTone), 0..=5). Teams' publish levels are "user" and "endpoint"; a
+/// state about yourself has no scope.
+pub fn raise_hand_body(me: &Value, skin_tone: u8, sequence: u64) -> Value {
+    serde_json::json!({
+        "from": me,
+        "publishedState": {
+            "content": { "skinTone": skin_tone.min(5) },
+            "level": "user",
+            "stateType": "raiseHands",
+            "sequenceNumber": sequence,
+        },
+    })
+}
+
+/// The `removeState` body lowering our hand, by its state's id.
+pub fn lower_hand_body(me: &Value, id: &str, sequence: u64) -> Value {
+    serde_json::json!({
+        "from": me,
+        "sequenceNumber": sequence,
+        "scope": "specified",
+        "stateIds": [id],
     })
 }
 

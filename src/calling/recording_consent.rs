@@ -341,6 +341,17 @@ impl Kept {
         true
     }
 
+    /// Whether a call that knows no more than these needs our agreement
+    /// (`me`), as [`Standing::required`]: asked while the call is set up,
+    /// before it's there to take them.
+    pub fn required(&self, me: &str) -> bool {
+        let mut standing = Standing::default();
+        for (_, update) in &self.updates {
+            standing.apply(update, me);
+        }
+        standing.required()
+    }
+
     /// The updates to apply to the call, in the order they came.
     pub fn into_updates(self) -> impl Iterator<Item = Value> {
         self.updates.into_iter().map(|(_, update)| update)
@@ -706,6 +717,10 @@ mod tests {
                     }
                     // (Its order too: what comes next counts the same.)
                     assert_eq!(from_kept, every, "{row:?} after {answer:?}");
+                    // And before there's any answer: asked as a call would be.
+                    if *answer == Standing::default() {
+                        assert_eq!(kept.required(ME), every.required(), "{row:?}");
+                    }
                 }
             }
         }

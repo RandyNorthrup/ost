@@ -232,29 +232,33 @@ pub fn roamed_from(page: &serde_json::Value) -> Vec<Roamed> {
 }
 
 /// The drafts list (scheduled messages and roamed drafts):
-/// `GET v1/users/ME/drafts`.
+/// `GET v1/users/ME/drafts`; for a chat's open (`drafts_kept::for_open`)
+/// the one kept in this run, while nothing changed it.
 pub async fn page(client: &TeamsClient) -> Result<serde_json::Value> {
     use super::missing::{What, asked, found_missing, known_missing};
-    // (An account with no drafts has no list: its 404 is kept until a
-    // draft is written or a push names 48:drafts; TASK-0916.)
-    if known_missing(client, What::Drafts) {
-        return Ok(serde_json::json!({ "drafts": [], "missing": true }));
-    }
-    let at = asked(What::Drafts);
-    let url = format!(
-        "{}/v1/users/ME/drafts?pageSize=200",
-        client.chat_service_url()
-    );
-    let resp = match client.chat_get(&url).await {
-        Ok(r) => r,
-        Err(e) if e.to_string().contains("HTTP 404") => {
-            found_missing(client, What::Drafts, at);
-            // ("missing": no list to judge a draft gone by: TASK-1001.)
+    super::drafts_kept::page(client, || async move {
+        // (An account with no drafts has no list: its 404 is kept until a
+        // draft is written or a push names 48:drafts; TASK-0916.)
+        if known_missing(client, What::Drafts) {
             return Ok(serde_json::json!({ "drafts": [], "missing": true }));
         }
-        Err(e) => return Err(e),
-    };
-    resp.json().await.context("Drafts reply")
+        let at = asked(What::Drafts);
+        let url = format!(
+            "{}/v1/users/ME/drafts?pageSize=200",
+            client.chat_service_url()
+        );
+        let resp = match client.chat_get(&url).await {
+            Ok(r) => r,
+            Err(e) if e.to_string().contains("HTTP 404") => {
+                found_missing(client, What::Drafts, at);
+                // ("missing": no list to judge a draft gone by: TASK-1001.)
+                return Ok(serde_json::json!({ "drafts": [], "missing": true }));
+            }
+            Err(e) => return Err(e),
+        };
+        resp.json().await.context("Drafts reply")
+    })
+    .await
 }
 
 /// Roam a new draft; the service's id for it.

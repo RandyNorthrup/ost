@@ -692,14 +692,15 @@ Window {
     }
     property bool captchaAnswered: false
     /// The join was refused for the meeting's checks: the pre-join again,
-    /// asking for them (Teams' isCaptchaEnabledOnRetry; the consent).
+    /// asking for them (Teams' isCaptchaEnabledOnRetry; the consent). "":
+    /// it asks nothing by itself (a protected meeting's alert only).
     function retryChecks(reason) {
         win.connecting = false
         // (The refused call is over: its "ended" doesn't block the retry.)
         if (win.calls.callState === "ended") win.calls.callState = ""
         win.show(); win.raise(); win.requestActivate()
         if (reason === "captchaRequired") { win.captchaRequired = true; win.captchaAnswered = false }
-        else { win.consentRefused = true; win.joinChecks = Object.assign({}, win.joinChecks, { consent: true }); win.consentGiven = false }
+        else if (reason !== "") { win.consentRefused = true; win.joinChecks = Object.assign({}, win.joinChecks, { consent: true }); win.consentGiven = false }
         win.checksPending()
     }
     /// The harness's --prejoin-review=consent.

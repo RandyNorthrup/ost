@@ -369,6 +369,18 @@ pub mod qobject {
         /// kept as that message's edit draft (`edit_draft_json`).
         #[qsignal]
         fn edit_not_saved(self: Pin<&mut ChatBackend>, chat_id: QString, message_id: QString);
+        /// A held message's files went (TASK-1083: files go without the
+        /// outbox, so its item is let go once they're posted). Or one
+        /// whose pictures had to go up first is in the outbox, or back in
+        /// its box or draft (held_let_go).
+        #[qsignal]
+        fn held_files_sent(self: Pin<&mut ChatBackend>, id: QString);
+        /// A held message's files couldn't go (TASK-1083): `place` is where
+        /// its message is now (give_back_to), "box" (a box showing its chat
+        /// took it), "draft" (its chat's kept draft) or "" (nowhere: another
+        /// sign-in; it stays held).
+        #[qsignal]
+        fn held_files_back(self: Pin<&mut ChatBackend>, id: QString, place: QString);
         /// The edit draft kept for a message shown here whose edit wasn't
         /// saved (TASK-1012): {html, quote, media, importance}, or "" for
         /// none. (By the message's chat, as the edit found it.)
@@ -915,6 +927,34 @@ pub mod qobject {
         /// what isn't a quote.
         #[qinvokable]
         fn shown_quote(self: &ChatBackend, chat_id: &QString, quote_json: &QString) -> QString;
+        /// Messages you pressed Send on that hadn't gone when OST closed
+        /// (TASK-1083): the account's held file as a JSON list, without
+        /// those the outbox already has under their id. "[]" for none.
+        #[qinvokable]
+        fn held_json(self: Pin<&mut ChatBackend>) -> QString;
+        /// Keep the account's held messages (a JSON list, each with an
+        /// id), whole; "[]" removes the file. False when not kept (signed
+        /// out, or this sign-in's file couldn't be read and stays as it is).
+        #[qinvokable]
+        fn set_held(self: Pin<&mut ChatBackend>, json: &QString) -> bool;
+        /// A new held message's id: a client message id, which the message
+        /// takes when it goes (`send_next_as`).
+        #[qinvokable]
+        fn new_held_id(self: Pin<&mut ChatBackend>) -> QString;
+        /// The next message sent into `chat_id` takes `id` (a held
+        /// message's) as its client message id; "" clears it. Set right
+        /// before a held message's Send and cleared right after.
+        #[qinvokable]
+        fn send_next_as(self: Pin<&mut ChatBackend>, chat_id: &QString, id: &QString);
+        /// Of `paths_json` (a JSON list of local paths, the held message
+        /// `id`'s files and recording), those no longer there, or leading
+        /// to another file than when it was held, as a JSON list.
+        #[qinvokable]
+        fn missing_files(
+            self: Pin<&mut ChatBackend>,
+            id: &QString,
+            paths_json: &QString,
+        ) -> QString;
         /// Another device's draft for this chat (Teams' "Saved draft"):
         /// `use_it` puts it in place of this one, else it is discarded.
         #[qinvokable]
@@ -2588,9 +2628,14 @@ pub(super) fn new_outgoing(
             .map_or(conversation.as_str(), |(c, _)| c);
         chat_logic::is_channel_conversation(thread, || teams_value(teams))
     };
+    // (A held message sent from its box goes under its own id, so it's
+    // never held again once the outbox has it: TASK-1083.)
+    let client_message_id = crate::held::take_client_message_id(&chat_id)
+        .or_else(|| crate::held::take_client_message_id(&conversation))
+        .unwrap_or_else(api::outbox::new_client_message_id);
     api::outbox::Outgoing {
         conversation_id: conversation,
-        client_message_id: api::outbox::new_client_message_id(),
+        client_message_id,
         content,
         display_name: core_user_name(),
         sender_mri: my_mri().unwrap_or_default(),
@@ -3475,11 +3520,12 @@ pub(super) fn uploaded_picture_files(media: &[api::messages::ComposeMedia]) -> V
 /// named from anywhere else is the person's own file, never ours to delete
 /// (0.6.5's live check, 2026-12-24: a picture file outside it went with its
 /// first message, and the next message's picture was lost).
-/// One a draft or a message in the outbox still names stays.
+/// One a draft, a held message or a message in the outbox still names
+/// stays.
 pub(super) fn remove_picture_files(media: &[api::messages::ComposeMedia]) {
     for f in uploaded_picture_files(media) {
         let f = std::path::Path::new(&f);
-        if !state_names(&[DRAFTS_STEM, OUTBOX_STEM], f) {
+        if !state_names(&[DRAFTS_STEM, OUTBOX_STEM, HELD_STEM], f) {
             let _ = teams_cli::private_fs::remove_account_file(f);
         }
     }
@@ -3533,6 +3579,20 @@ pub(super) fn back_goes(
     }
 }
 
+impl Returned {
+    /// As `held_files_back` says it (HeldMessages.qml, TASK-1083). In the
+    /// drafts file only: held as before, its files too, which that draft
+    /// has only while this process runs (the drafts are sealed then, and
+    /// with them the held file: it isn't written until the restart).
+    pub(super) fn place(self) -> &'static str {
+        match self {
+            Self::File | Self::Nowhere => "",
+            Self::Box => "box",
+            Self::Kept => "draft",
+        }
+    }
+}
+
 /// Whether a draft key is a channel post's reply ("{channel};messageid=
 /// {post}"): a reply box in the channel (or its thread window) sends it,
 /// and only a thread view showing that post takes a returned one.
@@ -3550,7 +3610,12 @@ pub(super) fn reply_channel(chat: &str) -> &str {
 /// record of what it was. (The time goes to the box as a string: in
 /// JavaScript a number above 2^53 isn't kept exactly.)
 pub(super) fn file_stamp(path: &std::path::Path) -> Option<(u64, u64)> {
-    let m = std::fs::metadata(path).ok()?;
+    stamp_of(std::fs::metadata(path))
+}
+
+/// [`file_stamp`] of a file whose size and time were read already.
+fn stamp_of(read: std::io::Result<std::fs::Metadata>) -> Option<(u64, u64)> {
+    let m = read.ok()?;
     let at = m
         .modified()
         .ok()?
@@ -3608,6 +3673,13 @@ pub(super) fn file_line_names(lines: &[String]) -> Vec<String> {
 /// made then), sent as it is on the next Send, not uploaded again.
 pub(super) const UPLOADED_LINE: &str = "uploaded:";
 
+/// Whether a box's file line is a path on this device still to upload.
+pub(super) fn is_local_line(line: &str) -> bool {
+    !["cloud:", "reshare:", UPLOADED_LINE]
+        .iter()
+        .any(|p| line.starts_with(p))
+}
+
 /// A files message's plain text as the box's HTML would be ("" for
 /// none), for its quote to go before it.
 pub(super) fn plain_files_html(text: &str) -> String {
@@ -3628,13 +3700,7 @@ pub(super) fn pictures_failed_files_draft(
     importance: &str,
 ) -> serde_json::Value {
     let mut draft = files_back_draft("", Some(text), importance);
-    draft["files"] = json!(
-        paths
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
-            .collect::<Vec<_>>()
-    );
+    draft["files"] = json!(crate::link_gate::file_lines(paths).collect::<Vec<_>>());
     draft
 }
 
@@ -3718,9 +3784,7 @@ pub(super) fn returned_file_lines(
                 v["record"] = r.clone();
                 return format!("{UPLOADED_LINE}{v}");
             }
-            let local = !["cloud:", "reshare:", UPLOADED_LINE]
-                .iter()
-                .any(|p| l.starts_with(p));
+            let local = is_local_line(l);
             // (With the file's size and time as uploaded: changed since,
             // it's uploaded again. Unread then, it isn't kept.)
             match (records.get(i), stamps.get(i).copied().flatten()) {
@@ -6495,6 +6559,8 @@ impl qobject::ChatBackend {
                 teams_cli::auth::session(),
                 draft_at_send,
             );
+            let held = crate::held::preset_for(&chat_id);
+            let held_back = held.clone();
             return self.as_mut().upload_compose_pictures_or(
                 chat_id,
                 media,
@@ -6531,11 +6597,14 @@ impl qobject::ChatBackend {
                         compose,
                         clears,
                     ) {
-                        let _ = this.give_back_to(back);
+                        let _ = this.as_mut().give_back_to(back);
                     }
+                    this.held_let_go(held, session);
                 },
-                move |this| {
-                    let _ = this.give_back_to(back);
+                move |mut this| {
+                    let session = back.session;
+                    let _ = this.as_mut().give_back_to(back);
+                    this.held_let_go(held_back, session);
                 },
             );
         }
@@ -6644,6 +6713,7 @@ impl qobject::ChatBackend {
     /// a shown chat's (the open one, or one in its own window) shown from
     /// it, as Teams does, with no read.
     pub(super) fn on_pushed_suggested_replies(self: Pin<&mut Self>, chat_id: String, set: String) {
+        api::smart_replies::note_pushed(&my_mri().unwrap_or_default(), &chat_id, &set);
         if !pushed_replies_shown(
             &self.rust().current_chat_id.to_string(),
             &self.rust().chat_window_refs,
@@ -6668,10 +6738,16 @@ impl qobject::ChatBackend {
     }
 
     /// Read the open chat's suggested replies (on opening it, TASK-0879);
-    /// a set pushed while the read is on its way wins over its answer.
+    /// a set pushed while the read is on its way wins over its answer. A
+    /// chat that is loading gets them with that (load_scheduled): from its
+    /// own read of the conversation, or as kept (TASK-1099).
     pub fn load_smart_replies(self: Pin<&mut Self>, chat_id: &QString) {
         let chat = chat_id.to_string();
         if chat.is_empty() {
+            return;
+        }
+        if self.rust().messages_loads.opening() == Some(chat.as_str()) {
+            super::open_kept::want_replies(&chat);
             return;
         }
         let qt = self.qt_thread();
@@ -8718,13 +8794,8 @@ impl qobject::ChatBackend {
             ) + &html;
             extras.ams_references = vec![clip_id];
         }
-        let lines: Vec<String> = x
-            .get("files")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
+        let files = x.get("files").and_then(|v| v.as_str());
+        let lines: Vec<String> = crate::link_gate::file_lines(files.unwrap_or_default())
             .map(str::to_string)
             .collect();
         let kept_files = x.get("keptFiles").and_then(|v| v.as_u64()).unwrap_or(0);
@@ -9926,9 +9997,35 @@ impl qobject::ChatBackend {
     /// Reload the chat list quietly (new chats, new order), keeping unread
     /// flags. Pushes arriving while a reload runs are folded into it.
     pub(super) fn reload_chats(self: Pin<&mut Self>) {
+        self.read_chat_list(false);
+    }
+
+    /// Pushes may have been lost: the chat list is read once more, so what
+    /// is kept of the chats counts again where nothing changed (TASK-1376).
+    pub(super) fn reload_chats_after_loss(self: Pin<&mut Self>) {
+        let Some(wait) = super::loss_read::take_turn() else {
+            return;
+        };
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            if !super::loss_read::due(wait).await
+                || qt.queue(|this| this.read_chat_list(true)).is_err()
+            {
+                super::loss_read::over();
+            }
+        });
+    }
+
+    /// `after_loss`: [`Self::reload_chats_after_loss`]'s.
+    fn read_chat_list(self: Pin<&mut Self>, after_loss: bool) {
         static AGAIN: AtomicBool = AtomicBool::new(false);
         if CHAT_RELOAD_RUNNING.swap(true, Ordering::SeqCst) {
-            AGAIN.store(true, Ordering::SeqCst);
+            // (One begun since the report: it serves that too.)
+            if after_loss {
+                super::loss_read::over();
+            } else {
+                AGAIN.store(true, Ordering::SeqCst);
+            }
             return;
         }
         list_read_plan()
@@ -9948,18 +10045,24 @@ impl qobject::ChatBackend {
                 client.wait_for_chat_gate().await;
             }
             let started = std::time::Instant::now();
-            let result = load_overview().await;
+            let result = super::load_overview_as(after_loss).await;
             let read_ms = started.elapsed().as_millis() as u64;
             let _ = qt.queue(move |mut this| {
                 CHAT_RELOAD_RUNNING.store(false, Ordering::SeqCst);
+                if after_loss {
+                    super::loss_read::over();
+                }
                 match result {
-                    Ok((_, chats)) => {
+                    Ok(super::Overview { chats, losses, .. }) => {
                         let shown = std::time::Instant::now();
                         clear_status_after_success();
                         // (Untitled chats a throttle left unnamed: named by
                         // a read after the hold, TASK-0868, TASK-1031.)
                         this.as_mut().reload_chats_after_hold();
                         this.as_mut().rust_mut().chats = chats;
+                        if let Some(losses) = losses {
+                            super::note_list_read(losses);
+                        }
                         for w in api::meeting_wake::woken_since(teams_cli::auth::session(), since) {
                             apply_woken(&mut this.as_mut().rust_mut().chats, &w);
                         }
@@ -10234,6 +10337,40 @@ impl qobject::ChatBackend {
             self.as_mut().rust_mut().scheduled_stale = false;
             self.as_mut().set_scheduled_json(QString::from("[]"));
         }
+        // (The chat's messages are there: what its open left for then goes
+        // once they're on screen, a turn later; TASK-1099.)
+        let left = super::open_kept::loaded(&chat);
+        let (qt, opened) = (self.qt_thread(), chat.clone());
+        let _ = self.qt_thread().queue(move |this| {
+            // (Asked for while the chat loads, for a scheduled message: its
+            // open goes on, and ends with that load.)
+            let running = this.rust().messages_loads.opening();
+            super::open_kept::over(&opened, running);
+            if !left {
+                return;
+            }
+            runtime().spawn(async move {
+                let after = super::open_kept::after_load(&opened).await;
+                let _ = qt.queue(move |mut this| {
+                    if this.rust().current_chat_id.to_string() != opened {
+                        return;
+                    }
+                    if after.changed {
+                        this.as_mut().publish_open_timeline();
+                    }
+                    if after.replies {
+                        let me = my_mri().unwrap_or_default();
+                        let set = api::smart_replies::kept(&me, &opened).flatten();
+                        let json = serde_json::to_string(&set).unwrap_or_else(|_| "null".into());
+                        let json = identity_mask::scrub_chat_json(&opened, &json);
+                        let (chat, set) =
+                            (QString::from(opened.as_str()), QString::from(json.as_str()));
+                        // identity_mask: masked above
+                        this.as_mut().smart_replies_ready(chat, set);
+                    }
+                });
+            });
+        });
         self.load_scheduled_for((!chat.is_empty() && !chat.starts_with("48:")).then_some(chat));
     }
 
@@ -10268,7 +10405,15 @@ impl qobject::ChatBackend {
         let name = core_user_name();
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let (client, page) = match chat_logic::scheduled_page().await {
+            // (The list as kept in this run while nothing changed it: it
+            // counts as read when it was, `read`; TASK-1099.)
+            let asked = api::drafts_kept::When {
+                mark: started,
+                ms: started_ms,
+            };
+            let (page, read) =
+                api::drafts_kept::for_open(asked, chat_logic::scheduled_page()).await;
+            let (client, page) = match page {
                 Ok(pair) => pair,
                 Err(e) => {
                     tracing::debug!("scheduled messages unavailable: {}", short_error(&e));
@@ -10302,13 +10447,15 @@ impl qobject::ChatBackend {
                 // and waits for the next list.)
                 if !drafts_sealed() {
                     this.as_mut().apply_roamed(&page);
-                    this.as_mut().return_gone_scheduled_edits(&page);
-                    crate::scheduled_cancels::forget_cancelled(&page, started, started_ms);
+                    if super::open_kept::first_look(read) {
+                        this.as_mut().return_gone_scheduled_edits(&page);
+                    }
+                    crate::scheduled_cancels::forget_cancelled(&page, read.mark, read.ms);
                     // (An answered list: cancels kept from an earlier run go
                     // now, once per sign-in session, TASK-1178.)
                     this.as_mut().resume_cancels(&page);
                 }
-                on_its_way::listed(started);
+                on_its_way::listed(read.mark);
                 let (windows, chat_current) = this.rust().scheduled_loads.current(revision);
                 let chat = chat
                     .filter(|id| chat_current && *id == this.rust().current_chat_id.to_string());
@@ -11270,14 +11417,15 @@ impl qobject::ChatBackend {
         if !chat_id.starts_with("19:meeting_") {
             return;
         }
+        let reader = api::thread_read::reader(&chat_id, "meeting");
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let id = &chat_id;
-            let result = retry_throttled(|| async move {
+            let read = retry_throttled(|| async move {
                 let client = TeamsClient::new().await?;
                 api::chat_meeting(&client, id).await
-            })
-            .await;
+            });
+            let result = reader.read(read).await;
             let _ = qt.queue(move |mut this| {
                 if this.rust().current_chat_id.to_string() != chat_id {
                     return;
@@ -11302,9 +11450,22 @@ impl qobject::ChatBackend {
         if !chat_logic::loads_chat_members(&chat_id, || teams_value(&self.rust().teams_json)) {
             return;
         }
+        let reader = api::thread_read::reader(&chat_id, "members");
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let read = || retry_throttled(|| members_with_presence(&chat_id));
+            // (The open's reader for the first read; a later one, for a name
+            // still missing, isn't the open's.)
+            let (first, id) = (std::sync::Mutex::new(Some(reader)), &chat_id);
+            let read = || {
+                let reader = first.lock().unwrap_or_else(|e| e.into_inner()).take();
+                async move {
+                    let read = retry_throttled(|| members_with_presence(id));
+                    match reader {
+                        Some(reader) => reader.read(read).await,
+                        None => read.await,
+                    }
+                }
+            };
             let chat = chat_id.clone();
             member_names::read_until_named(&member_names::CHAT, turn, read, move |result| {
                 let chat_id = chat.clone();
@@ -13738,6 +13899,7 @@ impl qobject::ChatBackend {
         if let Some(start) = start {
             self.start_messages_load_as(chat_id, false, start);
         } else if !chat_id.is_empty() {
+            super::open_kept::resume(&chat_id, &self.row_now(&chat_id));
             crate::open_timing::mark("reload: a load of it runs", 0.0, 0);
         }
     }
@@ -13770,6 +13932,21 @@ impl qobject::ChatBackend {
         self.start_messages_load_as(chat_id, page_only, start);
     }
 
+    /// `chat`'s row's newest message and thread version: whether its kept
+    /// copy is current, and its kept pins and members (TASK-0917).
+    fn row_now(&self, chat: &str) -> super::RowNow {
+        self.rust()
+            .chats
+            .iter()
+            .find(|c| c["id"].as_str() == Some(chat))
+            .map(|c| super::RowNow {
+                last: c["lastId"].as_str().map(str::to_string),
+                thread: c["threadVersion"].as_str().map(str::to_string),
+                read_at: super::list_read_at(),
+            })
+            .unwrap_or_default()
+    }
+
     /// Run the load `start`, and show what it brings while its chat is
     /// still the open one.
     fn start_messages_load_as(
@@ -13781,18 +13958,10 @@ impl qobject::ChatBackend {
         let super::messages_loads::Start { number, leave } = start;
         let tombstones = channel_keeps_tombstones(&chat_id, self.channel_is_threads(&chat_id));
         let qt = self.qt_thread();
-        // (Its row's newest message and thread version: whether its kept
-        // copy is current, and its kept pins and members, TASK-0917.)
-        let row = self
-            .rust()
-            .chats
-            .iter()
-            .find(|c| c["id"].as_str() == Some(chat_id.as_str()))
-            .map(|c| super::RowNow {
-                last: c["lastId"].as_str().map(str::to_string),
-                thread: c["threadVersion"].as_str().map(str::to_string),
-            })
-            .unwrap_or_default();
+        let row = self.row_now(&chat_id);
+        // (Before anyone who reads its thread for this open is asked for,
+        // the views' tabs above all, and before this load begins it.)
+        super::open_kept::expect(&chat_id, !page_only);
         crate::open_timing::mark("reload: spawn", 0.0, 0);
         // (A Seen taken back from here on: the kept timeline, which has it
         // right, is shown after this load's own; Codex on #980.)
@@ -13807,15 +13976,23 @@ impl qobject::ChatBackend {
                 crate::open_timing::mark("gui: result applied", 0.0, 0);
                 // Another chat was opened since: its load has taken over.
                 let Some(done) = this.as_mut().rust_mut().messages_loads.done(number) else {
+                    super::open_kept::over(&wanted, this.rust().messages_loads.opening());
                     return;
                 };
                 this.as_mut().set_messages_loading(false);
                 // Ignore a late answer for a chat the user has already left.
                 if this.rust().current_chat_id.to_string() != wanted {
+                    super::open_kept::over(&wanted, None);
                     return;
                 }
-                if std::mem::take(&mut this.as_mut().rust_mut().scheduled_after_load) {
+                // (An earlier visit's isn't this one's: the one read anew
+                // below is, and what comes after it.)
+                let scheduled = !done.stale
+                    && std::mem::take(&mut this.as_mut().rust_mut().scheduled_after_load);
+                if scheduled {
                     this.as_mut().load_scheduled();
+                } else {
+                    super::open_kept::over(&wanted, None);
                 }
                 match result {
                     // (An earlier visit's, the chat left and opened again
@@ -14474,6 +14651,11 @@ impl qobject::ChatBackend {
         // The window's account's drafts, read and taken in only while it
         // is the one signed in (TASK-1153).
         let reader = my_mri().unwrap_or_default();
+        // (Kept for the chats' opens, TASK-1099.)
+        let asked = api::drafts_kept::When {
+            mark: crate::scheduled_cancels::tick(),
+            ms: teams_cli::clock::now_ms(),
+        };
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -14482,7 +14664,8 @@ impl qobject::ChatBackend {
                     draft_roams_as(client.identity(), &reader, drafts_sealed()),
                     DRAFTS_LEFT_ALONE
                 );
-                api::drafts::page(&client).await
+                let page = api::drafts::page(&client);
+                api::drafts_kept::for_open(asked, page).await.0
             }
             .await;
             let _ = qt.queue(move |this| match result {
@@ -14668,6 +14851,28 @@ impl qobject::ChatBackend {
             .map(|d| d.text.clone())
             .unwrap_or_default();
         QString::from(text.as_str())
+    }
+
+    pub fn held_json(self: Pin<&mut Self>) -> QString {
+        QString::from(held_json().as_str())
+    }
+
+    pub fn set_held(self: Pin<&mut Self>, json: &QString) -> bool {
+        set_held(&json.to_string())
+    }
+
+    pub fn new_held_id(self: Pin<&mut Self>) -> QString {
+        QString::from(api::outbox::new_client_message_id().as_str())
+    }
+
+    pub fn send_next_as(self: Pin<&mut Self>, chat_id: &QString, id: &QString) {
+        crate::held::preset_client_message_id(&chat_id.to_string(), &id.to_string());
+    }
+
+    pub fn missing_files(self: Pin<&mut Self>, id: &QString, paths_json: &QString) -> QString {
+        let paths: Vec<String> = serde_json::from_str(&paths_json.to_string()).unwrap_or_default();
+        let gone = held_files_missing(&id.to_string(), &paths);
+        QString::from(json!(gone).to_string().as_str())
     }
 
     pub fn draft_json(mut self: Pin<&mut Self>, chat_id: &QString) -> QString {
@@ -17062,6 +17267,7 @@ impl qobject::ChatBackend {
             with.clone(),
             session,
         );
+        let held = crate::held::preset_for(&chat);
         if self.as_mut().upload_compose_pictures_or(
             chat.clone(),
             text.media.clone(),
@@ -17076,11 +17282,11 @@ impl qobject::ChatBackend {
                     session,
                 );
             },
-            move |this| {
+            move |mut this| {
                 let (chat, paths, text, with, session) = back;
                 let mut draft = pictures_failed_files_draft(&paths, &text, &with.importance);
                 with.onto(&mut draft);
-                let _ = this.give_back_to(RichBack {
+                let _ = this.as_mut().give_back_to(RichBack {
                     chat,
                     open: false,
                     session,
@@ -17089,6 +17295,7 @@ impl qobject::ChatBackend {
                     draft,
                     loop_as_link: false,
                 });
+                this.held_let_go(held, session);
             },
         ) {
             return;
@@ -17260,6 +17467,10 @@ impl qobject::ChatBackend {
         with: FilesWith,
     ) {
         let text = text.to_string();
+        // (A held message's id, set for its Send: its item goes once the
+        // files are posted, TASK-1083.)
+        let held_id = crate::held::take_client_message_id(&chat_id)
+            .or_else(|| crate::held::take_client_message_id(&conversation));
         // Formatted text (the compose box's HTML) goes as Teams HTML, with
         // its mentions and the delivery option set for this message (the
         // caller's: taken at Send, 0.6.1).
@@ -17297,11 +17508,7 @@ impl qobject::ChatBackend {
             Uploaded(serde_json::Value),
         }
         // (Each with its line, for the box it goes back to if it can't go.)
-        let parts: Vec<(String, Part)> = paths
-            .to_string()
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
+        let parts: Vec<(String, Part)> = crate::link_gate::file_lines(&paths.to_string())
             .filter_map(|l| {
                 let part = if let Some(j) = l.strip_prefix("cloud:") {
                     serde_json::from_str(j).ok().map(Part::Cloud)?
@@ -17404,18 +17611,32 @@ impl qobject::ChatBackend {
             let mut posted = false;
             let result = async {
                 let client = TeamsClient::new().await?;
-                for (_, p) in &parts {
+                for (line, p) in &parts {
                     message.still_ours()?;
+                    // (Uploaded as it was attached, as Teams does.)
+                    let up = match p {
+                        Part::Local(p) => uploaded.iter().find(|(q, _)| q == p),
+                        _ => None,
+                    };
+                    // (A held message's: only the file it was held with,
+                    // asked of the one that's open, which is what's read.)
+                    let opened = match (p, up, &held_id) {
+                        (Part::Local(_), None, Some(id)) => Some(held_file_opened(id, line)?),
+                        _ => None,
+                    };
                     // (A file's size and time as it's uploaded.)
-                    stamps.push(match p {
-                        Part::Local(p) => file_stamp(p),
+                    stamps.push(match (p, &opened) {
+                        (Part::Local(_), Some(f)) => stamp_of(f.metadata()),
+                        (Part::Local(p), None) => file_stamp(p),
                         _ => None,
                     });
                     files.push(match p {
-                        // (Uploaded as it was attached, as Teams does.)
-                        Part::Local(p) => match uploaded.iter().find(|(q, _)| q == p) {
+                        Part::Local(p) => match up {
                             Some((_, record)) => record.clone(),
-                            None => api::files::upload_for_chat(&client, &chat_id, p).await?,
+                            None => {
+                                api::files::upload_opened_for_chat(&client, &chat_id, p, opened)
+                                    .await?
+                            }
                         },
                         Part::Uploaded(r) => r.clone(),
                         // (Below: nothing is shared before every upload
@@ -17457,6 +17678,11 @@ impl qobject::ChatBackend {
                 let e = match result {
                     Ok(()) => {
                         core_status(QString::default());
+                        // (A held one is let go before its pictures' files
+                        // are: one its held file still names stays.)
+                        if let Some(id) = held_id {
+                            this.as_mut().held_files_sent(QString::from(id.as_str()));
+                        }
                         Self::remove_uploaded_pictures(&pictures);
                         this.as_mut().files_message_shown(&message, &sent_to);
                         // Teams' toast after sending a cloud file.
@@ -17476,7 +17702,15 @@ impl qobject::ChatBackend {
                 // Back in its box (or its chat's kept draft) with its files,
                 // those uploaded already as their records (TASK-1014).
                 let mut draft = back;
-                let lines = returned_file_lines(&lines, &files, &stamps);
+                // (Not a held one's file that's gone or leads elsewhere now:
+                // it's named, and stays with the held message.)
+                let (lines, gone): (Vec<String>, Vec<String>) =
+                    returned_file_lines(&lines, &files, &stamps)
+                        .into_iter()
+                        .partition(|l| match &held_id {
+                            Some(id) if is_local_line(l) => held_file_stands(id, l),
+                            _ => true,
+                        });
                 let names = file_line_names(&lines);
                 let reply = is_reply_key(&conversation);
                 // (A reply's draft opens with its post: a threads channel's
@@ -17493,6 +17727,10 @@ impl qobject::ChatBackend {
                     draft,
                     loop_as_link: false,
                 });
+                if let Some(id) = held_id {
+                    this.as_mut()
+                        .held_files_back(QString::from(id.as_str()), QString::from(to.place()));
+                }
                 let maybe_sent = files_may_have_gone(&e, posted);
                 // (A lost answer: if it went after all, it shows.)
                 if maybe_sent {
@@ -17512,8 +17750,10 @@ impl qobject::ChatBackend {
                     });
                     return;
                 }
-                let said = files_not_sent_text(to, reply, in_drafts, &names, maybe_sent, Some(&e));
-                core_status(QString::from(message.not_sent_words(to, said).as_str()));
+                let why = Some(&e).filter(|_| gone.is_empty());
+                let said = files_not_sent_text(to, reply, in_drafts, &names, maybe_sent, why);
+                let told = message.with_gone_files(to, message.not_sent_words(to, said), &gone);
+                core_status(QString::from(told.as_str()));
             });
         });
     }
@@ -17572,6 +17812,9 @@ impl qobject::ChatBackend {
         if !pictures_to_upload(&media) {
             return false;
         }
+        // (A held message's id, set for its Send: the message goes once the
+        // pictures are up, under that id still, TASK-1083.)
+        let held_id = crate::held::take_client_message_id(&chat_id).map(|id| (chat_id.clone(), id));
         // A picture whose file is gone (removed since it was pasted): the
         // message is back whole with why, before anything goes.
         if let Some(why) = unreadable_picture(&media) {
@@ -17639,7 +17882,8 @@ impl qobject::ChatBackend {
                             this.as_mut().rust_mut().next_ams_refs = refs;
                             this.as_mut().rust_mut().next_blur_hash = hashes;
                         }
-                        then(this, media);
+                        // (Taken by its message, or refused: never the next's.)
+                        crate::held::send_as(held_id.as_ref(), || then(this, media));
                     }
                     Err(e) => {
                         // Its stage and code only: never the picture's file or
@@ -17689,6 +17933,17 @@ impl qobject::ChatBackend {
         }
     }
 
+    /// A held message (`id`, its own; none for any other) whose pictures
+    /// had to go up first is in the outbox now, or back in its box or
+    /// draft: its held item is let go. Until then that item was its only
+    /// copy on disk (TASK-1083), and it stays so when somebody signed in
+    /// since Send (`session`, the one it was sent in).
+    fn held_let_go(self: Pin<&mut Self>, id: Option<String>, session: u64) {
+        if let Some(id) = crate::held::done_with(id, session, teams_cli::auth::session()) {
+            self.held_files_sent(QString::from(id.as_str()));
+        }
+    }
+
     /// The pictures we drew or pasted, once uploaded and their message
     /// gone without sending: their files go.
     pub(super) fn remove_uploaded_pictures(media: &[api::messages::ComposeMedia]) {
@@ -17721,12 +17976,21 @@ impl qobject::ChatBackend {
     ) {
         let waiting = send.clone();
         let back = send.clone();
+        let session = send.session;
+        let held = crate::held::preset_for(&send.chat);
+        let held_back = held.clone();
         if self.as_mut().upload_compose_pictures_or(
             send.chat.clone(),
             media.clone(),
             &send.html,
-            move |this, media| this.send_rich_as(waiting, media),
-            move |this| this.rich_failed(back),
+            move |mut this, media| {
+                this.as_mut().send_rich_as(waiting, media);
+                this.held_let_go(held, session);
+            },
+            move |mut this| {
+                this.as_mut().rich_failed(back);
+                this.held_let_go(held_back, session);
+            },
         ) {
             return;
         }

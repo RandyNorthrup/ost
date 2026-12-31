@@ -97,16 +97,21 @@ Rectangle {
     /// under "Failed to send." with Retry and Delete at their left and the
     /// red warning at their right. {messages: [the message() sent, …],
     /// time}; a message written after it goes with them on the next try.
+    /// `held`: a message held since OST closed before it went (TASK-1083),
+    /// never refused: it says so in place of "Failed to send.".
     property var refused: null
     /// Show the refusal for `people` ([{id, name, mail}]) and `topic`;
-    /// `message`: one message() or a JSON list of them.
-    function showRefused(people, topic, message) {
+    /// `message`: one message() or a JSON list of them; `held` (see
+    /// `refused`).
+    function showRefused(people, topic, message, held) {
         picked = people; awaited = []; nameField.text = topic || ""; naming = !!topic
         field.text = ""; suggestOpen = false
         let m = []
         try { m = message ? JSON.parse(message) : [] } catch (e) { m = [] }
-        refused = { messages: Array.isArray(m) ? m : [m], time: new Date() }
+        refused = { messages: Array.isArray(m) ? m : [m], time: new Date(), held: !!held }
     }
+    /// A held message (its heldId) deleted here: Main lets it go.
+    signal heldDeleted(string id)
     /// Ask for the chat again with the refused messages and `more` (a
     /// message() just written, or "").
     function askAgain(more) {
@@ -128,8 +133,10 @@ Rectangle {
     /// Delete one refused message (the form is empty again with none left).
     function deleteRefused(i) {
         if (!refused) return
+        const gone = refused.messages[i]
         const list = refused.messages.filter((_, k) => k !== i)
-        refused = list.length ? { messages: list, time: refused.time } : null
+        refused = list.length ? { messages: list, time: refused.time, held: refused.held } : null
+        if (gone && gone.heldId) root.heldDeleted(String(gone.heldId))
     }
     /// Which form this is: a new one with every reset.
     property int form: 0
@@ -214,6 +221,14 @@ Rectangle {
         }
         const empty = !text.trim() && m.media.length === 0 && m.files.length === 0 && m.cloud.length === 0 && !m.clip
         return empty ? "" : JSON.stringify(m)
+    }
+    /// Nothing in the form: no people (none on their way from a group or a
+    /// tag picked either), no topic, nothing typed or attached, no message
+    /// shown as not sent (a held message is shown only into such a form,
+    /// never over what's there: TASK-1083).
+    function isEmpty() {
+        return !root.refused && root.picked.length === 0 && !nameField.text.trim() && !field.text.trim()
+            && !root.message() && root.awaited.length === 0
     }
     function submit() {
         if (picked.length === 0 || root.clipKept()) return
@@ -535,7 +550,7 @@ Rectangle {
                 Item { width: 1; height: 4 }
                 Text {
                     anchors.right: parent.right; anchors.rightMargin: 14
-                    text: qsTr("Failed to send.", "messaging:kmkig6iv")
+                    text: root.refused && root.refused.held ? qsTr("This message wasn't sent before OST closed.") : qsTr("Failed to send.", "messaging:kmkig6iv")
                     font.family: root.th.font; font.pixelSize: 12
                     lineHeight: 16; lineHeightMode: Text.FixedHeight
                     color: root.th.redForeground1

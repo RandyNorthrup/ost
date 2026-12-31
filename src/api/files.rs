@@ -227,16 +227,34 @@ pub async fn upload_for_chat(
     chat_id: &str,
     path: &Path,
 ) -> Result<serde_json::Value> {
-    if client.is_personal() {
-        return super::personal_files::upload(client, chat_id, path).await;
-    }
+    upload_opened_for_chat(client, chat_id, path, None).await
+}
+
+/// [`upload_for_chat`] of a file that is open already (`opened`): that one
+/// is read, whatever `path` leads to by now, which only names it. For a
+/// caller that has looked at which file it opened (a held message's:
+/// TASK-1083). None: the file `path` leads to.
+pub async fn upload_opened_for_chat(
+    client: &TeamsClient,
+    chat_id: &str,
+    path: &Path,
+    opened: Option<std::fs::File>,
+) -> Result<serde_json::Value> {
     let name = path
         .file_name()
         .and_then(|n| n.to_str())
         .context("File has no name")?
         .to_string();
+    // (By its number: each read opens that same file, from its start.)
+    let from = &opened.as_ref().map_or_else(
+        || path.to_path_buf(),
+        |f| format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(f)).into(),
+    );
+    if client.is_personal() {
+        return super::personal_files::upload(client, chat_id, from, &name).await;
+    }
     let meta =
-        std::fs::metadata(path).with_context(|| format!("Cannot read {}", path.display()))?;
+        std::fs::metadata(from).with_context(|| format!("Cannot read {}", path.display()))?;
     if !meta.is_file() {
         bail!("Not a file: {}", path.display());
     }
@@ -244,7 +262,7 @@ pub async fn upload_for_chat(
         bail!("{name} is larger than {} MB", MAX_FILE_BYTES / 1024 / 1024);
     }
     let read = || async {
-        tokio::fs::read(path)
+        tokio::fs::read(from)
             .await
             .with_context(|| format!("Cannot read {}", path.display()))
     };
@@ -270,7 +288,7 @@ pub async fn upload_for_chat(
         v
     } else {
         // Read from disk a chunk at a time (TASK-0470).
-        upload_file_in_session(client, &item_path, path).await?
+        upload_file_in_session(client, &item_path, from).await?
     };
     let item_id = item["id"]
         .as_str()

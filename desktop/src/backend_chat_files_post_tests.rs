@@ -421,6 +421,37 @@ async fn nothing_goes_under_another_account() {
     }
 }
 
+/// A file that's no longer on this device is named after whatever else is
+/// said, a banner that didn't upload too; never to another account.
+#[test]
+fn gone_files_are_named_after_every_reason() {
+    let gone = vec!["/home/a/plan.txt".to_string(), "/home/a/b.pdf".to_string()];
+    let said = |m: &FilesMessage, to| {
+        let said = files_not_sent_text(to, false, true, &[], false, None);
+        m.with_gone_files(to, m.not_sent_words(to, said), &gone)
+    };
+    let mut m = message(CHANNEL, &with(Some(json!({ "subject": "Plans" })), None));
+    assert_eq!(
+        said(&m, Returned::Box),
+        "Couldn't send the message with files. It's back in its box. No longer on this device: plan.txt, b.pdf"
+    );
+    m.banner_failed = true;
+    assert_eq!(
+        said(&m, Returned::Box),
+        "Couldn't upload the banner picture. The post is back in its box. No longer on this device: plan.txt, b.pdf"
+    );
+    assert_eq!(
+        m.with_gone_files(Returned::Box, "Told.".into(), &[]),
+        "Told."
+    );
+    assert!(said(&m, Returned::Nowhere).contains("plan.txt"));
+    m.session = m.session.wrapping_add(1);
+    assert_eq!(
+        said(&m, Returned::Nowhere),
+        "Couldn't send the message with files."
+    );
+}
+
 /// What goes back to the box, or its chat's kept draft: a post's fields
 /// (a Threads channel's subject), the time, and files uploaded once.
 #[test]
