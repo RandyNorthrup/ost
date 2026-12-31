@@ -1766,6 +1766,8 @@ struct CallSlot {
     share_pending: Option<PendingShare>,
     /// The videos turned on in 1:1 calls that wait for the call's answer.
     camera_starts: camera_switch::WaitingStarts,
+    /// The camera that waits for our Resume of its call (TASK-1220).
+    camera_resumes: Option<CameraAtResume>,
     /// The meeting the pre-join window shows, joined hidden (Teams'
     /// preheat) until Join now or Cancel.
     preheat: Option<Preheat>,
@@ -2134,6 +2136,11 @@ impl MediaCall<'_> {
 
     fn camera_on(&self) -> bool {
         either!(self, c => c.camera_on())
+    }
+
+    /// Our camera was last turned on as your avatar.
+    fn camera_is_avatar(&self) -> bool {
+        is_avatar(either!(self, c => c.camera_device()).as_deref())
     }
 
     fn is_sharing(&self) -> bool {
@@ -2910,7 +2917,8 @@ impl camera_switch::OwnCamera for MediaCall<'_> {
 async fn switch_call_camera(chosen: Option<String>) {
     let mut guard = call_slot().lock().await;
     let going_off = LAST_CAMERA_TURN.is_off(call_generation());
-    let Some(mut call) = MediaCall::of(&mut guard) else {
+    // (One we hold: its camera is off, and starts as the new one at Resume.)
+    let Some(mut call) = MediaCall::of(&mut guard).filter(|c| !c.is_held()) else {
         return;
     };
     let device = if ost_vfx::avatar::active() {
@@ -5296,22 +5304,44 @@ enum CameraClick {
     /// The call's recording consent is asked (TASK-1200): nothing starts,
     /// and the question is put.
     Ask,
+    /// We hold the call: nothing starts before Resume, which asks what is
+    /// to be asked (TASK-1220).
+    Held,
     Turn,
 }
 
+impl CameraClick {
+    /// For a call that we hold (`held`), or whose consent is asked
+    /// (`asks`). Turning it off is never held back.
+    fn of(on: bool, held: bool, asks: bool) -> Self {
+        match (on, held, asks) {
+            (true, true, _) => CameraClick::Held,
+            (true, false, true) => CameraClick::Ask,
+            _ => CameraClick::Turn,
+        }
+    }
+}
+
 /// A camera click for the call `expected` (turning it on when `on`), as
-/// the slot now stands: that call is checked first, then its consent.
-fn camera_click(slot: &mut CallSlot, on: bool, expected: Option<&str>) -> CameraClick {
-    match MediaCall::of(slot) {
+/// the slot now stands: that call is checked first, then its hold and its
+/// consent. A camera that waits for Resume goes by the latest click, as your
+/// avatar if it was that then (`avatar`).
+fn camera_click(
+    slot: &mut CallSlot,
+    on: bool,
+    expected: Option<&str>,
+    avatar: bool,
+) -> CameraClick {
+    let (queue, held) = match MediaCall::of(slot) {
         None => return CameraClick::NoCall,
         Some(call) if !is_expected(&call, expected) => return CameraClick::CallChanged,
-        Some(_) => {}
+        Some(call) => (call.queue().clone(), call.is_held()),
+    };
+    let click = CameraClick::of(on, held, consent_blocks(slot));
+    if !on || click == CameraClick::Held {
+        camera_waits_for_resume(slot, &queue, on, avatar);
     }
-    if on && consent_blocks(slot) {
-        CameraClick::Ask
-    } else {
-        CameraClick::Turn
-    }
+    click
 }
 
 /// The call the window shows (as [`MediaCall::of`] picks it: answered,
@@ -6101,6 +6131,9 @@ async fn set_first_held_in(expected: Option<&str>, held: bool) -> anyhow::Result
     {
         put_back_hold(press).await;
     }
+    if !held && result.is_ok() {
+        camera_after_hold().await;
+    }
     result
 }
 
@@ -6127,18 +6160,177 @@ impl PressHold {
 
 /// Holds our media in the call `expected` (None: the call shown) at the
 /// press, None when it was held already (then a refusal lets nothing go).
+/// Our camera stops with it, and waits for Resume.
 async fn hold_media_at_press(expected: Option<&str>) -> Option<PressHold> {
     let mut guard = call_slot().lock().await;
-    let call = MediaCall::of(&mut guard).filter(|c| is_expected(c, expected))?;
+    let mut call = MediaCall::of(&mut guard).filter(|c| is_expected(c, expected))?;
     if call.is_held() {
         return None;
     }
     call.set_held(true);
     tracing::info!("hold: our media held at the press");
-    Some(PressHold {
+    let press = PressHold {
         queue: call.queue().clone(),
         epoch: call.queue().hold_epoch(),
-    })
+    };
+    // (As the call runs it, not as it's chosen: your avatar may have been
+    // turned off just before.)
+    let (camera, avatar) = (call.camera_on(), call.camera_is_avatar());
+    if camera {
+        stop_camera_for_hold(&mut call);
+    }
+    camera_waits_for_resume(&mut guard, &press.queue, camera, avatar);
+    Some(press)
+}
+
+/// Our camera stops as we put `call` on hold, not only its picture: the
+/// device is closed, and the window shows it off (TASK-1220). A meeting is
+/// told, as for a press. A 1:1 call isn't yet: its camera line is offered
+/// again at Resume, or closed when the camera stays off then.
+fn stop_camera_for_hold(call: &mut MediaCall<'_>) {
+    if let Err(e) = call.set_camera(false) {
+        tracing::info!("hold: camera: {}", short_error(&e));
+    }
+    tracing::info!("hold: our camera is off until Resume");
+    // A turn of its own: one asked before it doesn't show again.
+    CAMERA_TURNS.fetch_add(1, Ordering::SeqCst);
+    let generation = call_generation();
+    if let Some(qt) = call_qt() {
+        let _ = qt.queue(move |_| {
+            if call_generation() == generation {
+                calling::set_call_camera_pending(false);
+                calling::set_call_camera_on(false);
+            }
+        });
+    }
+    if call.describes_media() {
+        let describe = describe_call(call);
+        runtime().spawn(async move {
+            if let Err(e) = describe_media(describe).await {
+                tracing::warn!("hold: camera's description: {}", short_error(&e));
+            }
+        });
+    }
+}
+
+/// The camera at our Resume of the call whose operations go through `queue`:
+/// it was on as we put that call on hold, or was asked for since.
+struct CameraAtResume {
+    queue: OpQueue,
+    /// It comes back. Else (the screen was locked meanwhile) that call is
+    /// told that it's off.
+    on: bool,
+    /// It was your avatar, and comes back only as that.
+    avatar: bool,
+}
+
+/// `device` is your avatar, not a camera.
+fn is_avatar(device: Option<&str>) -> bool {
+    device == Some(teams_cli::calling::camera::AVATAR_DEVICE)
+}
+
+/// Whether the camera that waited for Resume comes back with `device`, the
+/// camera as it's chosen by then. Your avatar (`avatar`) turned off meanwhile
+/// makes your camera the camera again; it doesn't turn it on.
+fn comes_back_as_it_was(avatar: bool, device: Option<&str>) -> bool {
+    !avatar || is_avatar(device)
+}
+
+/// Whether the camera of the call whose operations go through `queue` comes
+/// back at our Resume (`on`): as it was at the hold, or as asked for since,
+/// your avatar only as that (`avatar`). Nothing else waits then.
+fn camera_waits_for_resume(slot: &mut CallSlot, queue: &OpQueue, on: bool, avatar: bool) {
+    slot.camera_resumes = on.then(|| CameraAtResume {
+        queue: queue.clone(),
+        on,
+        avatar,
+    });
+}
+
+/// The camera that waits for our Resume doesn't come back by itself.
+fn camera_stays_off_at_resume(slot: &mut CallSlot) {
+    if let Some(camera) = slot.camera_resumes.as_mut() {
+        camera.on = false;
+    }
+}
+
+/// The camera that waits for our Resume, once its call goes again and is
+/// the one shown, with that call's id. Once only.
+fn camera_to_resume(slot: &mut CallSlot) -> Option<(CameraAtResume, Option<String>)> {
+    let queue = slot.camera_resumes.as_ref()?.queue.clone();
+    let id = {
+        let call = shown_media(slot, &queue).filter(|c| !c.is_held())?;
+        media_call_id(&call)
+    };
+    slot.camera_resumes.take().map(|camera| (camera, id))
+}
+
+/// Our Resume went through (or our hold didn't): the camera that waits for
+/// it turns on as a press turns it on, with every check a press has. When
+/// the meeting needs our agreement first, or it was your avatar and that is
+/// turned off, it stays off and the call is told: its camera line is still
+/// as it was before the hold.
+async fn camera_after_hold() {
+    let (CameraAtResume { queue, on, avatar }, id, blocked) = {
+        let mut slot = call_slot().lock().await;
+        let Some((camera, id)) = camera_to_resume(&mut slot) else {
+            return;
+        };
+        let blocked = consent_blocks(&slot);
+        (camera, id, blocked)
+    };
+    tracing::info!(on, blocked, "resume: our camera was on before the hold");
+    if on && let Some(qt) = call_qt() {
+        let queue = queue.clone();
+        let _ = qt.queue(move |this| {
+            // (In that call only, and not over a press since.)
+            if shown_call_id(this.rust()) != id || calling::call_camera_on() {
+                return;
+            }
+            // Asked here: your avatar is turned on and off on this thread.
+            if comes_back_as_it_was(avatar, camera_device().as_deref()) {
+                this.toggle_camera();
+            } else {
+                tracing::info!("resume: your avatar is off since; the camera stays off");
+                runtime().spawn(close_camera_line(queue));
+            }
+        });
+    }
+    if blocked || !on {
+        runtime().spawn(close_camera_line(queue));
+    }
+}
+
+/// Nothing of our camera runs in the call whose operations go through
+/// `queue`, though it was told of one (or took it): it's told so, wherever
+/// it is. Not when the camera is on by then, or its offer is out: that one
+/// says what the line does.
+async fn close_camera_line(queue: OpQueue) {
+    fn off<'a>(slot: &'a mut CallSlot, queue: &OpQueue) -> Option<MediaCall<'a>> {
+        let starts = slot.camera_starts.waits_on(queue);
+        media_by_queue(slot, queue).filter(|c| !starts && !c.camera_on())
+    }
+    let describe = {
+        let mut guard = call_slot().lock().await;
+        match off(&mut guard, &queue) {
+            Some(call) if call.describes_media() => Some(describe_call(&call)),
+            Some(call) if call.can_reoffer() => None,
+            _ => return,
+        }
+    };
+    let told = if let Some(describe) = describe {
+        describe_media(describe).await
+    } else {
+        let auth = answered_call_auth().await;
+        media_op_for(queue, |slot, queue| {
+            off(slot, queue).map(|mut c| c.offer_media_op(&auth, Reoffer::Camera(false)))
+        })
+        .await
+        .unwrap_or(Ok(()))
+    };
+    if let Err(e) = told {
+        tracing::warn!("camera: its end not told: {}", short_error(&e));
+    }
 }
 
 /// A refused or failed hold: our media let go again, wherever the call is.
@@ -6152,6 +6344,8 @@ async fn put_back_hold(press: PressHold) {
         call.set_held(false);
         tracing::info!("hold refused: our media goes again");
     }
+    drop(guard);
+    camera_after_hold().await;
 }
 
 /// How long our hold waits for the re-offer of the share it ended.
@@ -6381,7 +6575,7 @@ async fn resume_if_idle(first: &str) -> Option<anyhow::Result<()>> {
     use teams_cli::calling::consult::Consult;
     let _press = HOLD_PRESS.lock().await;
     let auth = answered_call_auth().await;
-    media_op(|slot, queue| {
+    let resumed = media_op(|slot, queue| {
         if !matches!(slot.consult_state, Consult::Idle) {
             return None;
         }
@@ -6395,7 +6589,11 @@ async fn resume_if_idle(first: &str) -> Option<anyhow::Result<()>> {
             },
         )
     })
-    .await
+    .await;
+    if matches!(resumed, Some(Ok(()))) {
+        camera_after_hold().await;
+    }
+    resumed
 }
 
 /// Whether Teams would offer you Park Call in this call (your park policy
@@ -10449,6 +10647,10 @@ pub fn machine_lock_changed(locked: bool) {
         if *this.call_camera_on() {
             this.as_mut().toggle_camera();
         }
+        // Nor does one that waits for our Resume come back (TASK-1220).
+        runtime().spawn(async {
+            camera_stays_off_at_resume(&mut *call_slot().lock().await);
+        });
         this.as_mut().mute_mic();
     });
 }
@@ -18860,6 +19062,11 @@ pub(crate) fn incoming_toast_json(call: &IncomingCall) -> String {
 #[cfg(test)]
 #[path = "backend_small_helpers_tests.rs"]
 mod small_helpers_tests;
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+#[path = "camera_at_hold_tests.rs"]
+mod camera_at_hold_tests;
 
 #[cfg(test)]
 #[path = "backend_interpreter_net_tests.rs"]

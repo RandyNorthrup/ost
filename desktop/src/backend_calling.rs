@@ -5101,6 +5101,7 @@ impl qobject::CallBackend {
             if let Err(e) = call.set_camera(false, None) {
                 tracing::debug!("breakout room: camera: {}", short_error(&e));
             }
+            slot.camera_resumes = None;
             call.set_held(true);
             tracing::info!("main meeting on hold for a breakout room");
             slot.held_main = Some((call, main_url.clone(), main_title.clone()));
@@ -7988,7 +7989,7 @@ impl qobject::CallBackend {
                 // waited for the lock while it began asking, starts nothing
                 // and asks, only while that call is still shown (Codex on
                 // #1139).
-                match camera_click(slot, on, expected.as_deref()) {
+                match camera_click(slot, on, expected.as_deref(), with_avatar) {
                     CameraClick::NoCall => {
                         gone(&qt);
                         return;
@@ -8008,6 +8009,11 @@ impl qobject::CallBackend {
                                 this.as_mut().ask_recording_consent("camera");
                             }
                         });
+                        return;
+                    }
+                    CameraClick::Held => {
+                        tracing::info!("camera: the call is on hold; it turns on at Resume");
+                        gone(&qt);
                         return;
                     }
                     CameraClick::Turn => {}
@@ -12424,6 +12430,8 @@ pub(crate) async fn reoffer_reply(
     let step = outcome.map(|(change, taken)| {
         calling_logic::reoffer_step(change, taken, pending.map(|p| p.media))
     });
+    let camera_open = matches!(step, Ok(ReofferStep::StartCamera));
+    let held = call.is_held();
     let result: anyhow::Result<(Option<bool>, Option<bool>)> = match step {
         Ok(ReofferStep::StartShare(_)) if blocked => {
             tracing::info!("share held back: recording consent asked");
@@ -12433,6 +12441,12 @@ pub(crate) async fn reoffer_reply(
         Ok(ReofferStep::StartShare((capture, frames))) => call
             .start_share(capture, frames)
             .map(|()| (None, Some(true))),
+        // Answered in a call we put on hold meanwhile: it starts at Resume,
+        // which asks what is to be asked (TASK-1220).
+        Ok(ReofferStep::StartCamera) if held => {
+            tracing::info!("camera: the call is on hold; it turns on at Resume");
+            Ok((Some(false), None))
+        }
         Ok(ReofferStep::StartCamera) if blocked => {
             tracing::info!("camera held back: recording consent asked");
             ask = Some("camera");
@@ -12455,6 +12469,14 @@ pub(crate) async fn reoffer_reply(
         }
         Err(e) => Err(e),
     };
+    // The call took our camera and nothing of it runs (the consent, another
+    // app has it): that call, by its queue, is told below (TASK-1220).
+    let queue = call.queue().clone();
+    let camera_gone =
+        (camera_open && !held && !matches!(result, Ok((Some(true), _)))).then(|| queue.clone());
+    if camera_open && held {
+        camera_waits_for_resume(slot, &queue, true, with_avatar);
+    }
     if let Some(action) = ask {
         let _ = qt.queue(move |mut this| {
             if call_generation() == generation {
@@ -12527,6 +12549,10 @@ pub(crate) async fn reoffer_reply(
                 tracing::warn!("share: its end not told: {}", short_error(&e));
             }
         });
+    }
+    if let Some(queue) = camera_gone {
+        tracing::info!("camera: the call took it and nothing runs; the call is told");
+        runtime().spawn(close_camera_line(queue));
     }
     true
 }

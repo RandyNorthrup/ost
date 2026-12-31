@@ -2737,6 +2737,12 @@ impl ActiveCall {
         self.webrtc.as_ref().is_some_and(|w| w.camera_on())
     }
 
+    /// The camera device our camera was last turned on with (None: the
+    /// default one, or no video).
+    pub fn camera_device(&self) -> Option<String> {
+        self.webrtc.as_ref().and_then(|m| m.camera_device())
+    }
+
     /// Turn the camera on or off.
     pub fn set_camera(&mut self, on: bool, device: Option<String>) -> Result<()> {
         self.webrtc

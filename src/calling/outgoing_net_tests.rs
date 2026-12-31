@@ -3593,7 +3593,10 @@ async fn a_recording_that_asks_stops_a_placed_calls_camera_and_share() {
         let (capture, frames) = ScreenCapture::from_camera(AVATAR_DEVICE).unwrap();
         c.start_share(capture, frames).unwrap();
         assert!(c.camera_on() && c.is_sharing());
+        // (Hold asks this of the call: your avatar comes back only as that.)
+        assert_eq!(c.camera_device().as_deref(), Some(AVATAR_DEVICE));
     };
+    assert_eq!(c.camera_device(), None);
     let consent = |given: bool| {
         json!({ "meetingDetails": { "recordingConsentDetails": {
             "explicitRecordingConsentEnabled": true,

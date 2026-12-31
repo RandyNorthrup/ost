@@ -81,6 +81,11 @@ impl WaitingStarts {
         at.is_some_and(|i| self.0.remove(i).1)
     }
 
+    /// Whether one still waits for that call's answer.
+    pub(super) fn waits_on(&self, queue: &OpQueue) -> bool {
+        self.0.iter().any(|(q, _)| q.same(queue))
+    }
+
     /// Only those whose re-offer still `waits` go on waiting: it couldn't
     /// be sent, was refused or let go, or its call is gone.
     pub(super) fn keep(&mut self, mut waits: impl FnMut(&OpQueue) -> bool) {

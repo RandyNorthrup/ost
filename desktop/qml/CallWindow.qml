@@ -96,9 +96,12 @@ Window {
     /// it mutes or unmutes.
     /// The Mic is on the bar and usable (no disabled reason).
     function micUsable() { return ubar.bar.indexOf("MicrophoneButton") >= 0 && !ubar.micReason && holdOk("MicrophoneButton") }
-    /// The Camera's keys (Ctrl+Shift+O, Alt+V) do what its button does,
-    /// and nothing while it's disabled, hidden or turning on.
-    function pressCamera() { if (ubar.bar.indexOf("VideoButton") >= 0 && controlEnabled("VideoButton") && !ubar.cameraReason && !cameraPending) toggleCamera() }
+    /// The Camera is on the bar and usable: not disabled (the call on
+    /// hold, no camera), nor turning on.
+    function cameraUsable() { return ubar.bar.indexOf("VideoButton") >= 0 && controlEnabled("VideoButton") && !ubar.cameraReason && !cameraPending }
+    /// The Camera's keys (Ctrl+Shift+O, Alt+V) and the small windows' button
+    /// do what its button does, and nothing while that isn't usable.
+    function pressCamera() { if (cameraUsable()) toggleCamera() }
     /// Teams' minToggleMutePeriod: presses closer than 100 ms are dropped.
     property double lastMicToggle: 0
     /// A mute change we asked for, to announce (onMutedChanged).

@@ -163,7 +163,8 @@ Window {
         y: 32; width: parent.width; height: 40
         Repeater {
             model: cw.call ? [
-                { icon: cw.call.cameraOn ? "call-camera-filled" : "call-camera-off-filled", tip: cw.call.cameraOn ? qsTr("Turn camera off") : qsTr("Turn camera on"), strong: true, act: "camera" },
+                { icon: cw.call.cameraOn ? "call-camera-filled" : "call-camera-off-filled", tip: cw.call.cameraOn ? qsTr("Turn camera off") : qsTr("Turn camera on"), strong: true, act: "camera",
+                  disabled: !cw.call.cameraUsable() },
                 { icon: !cw.call.hasAudio ? "speaker-mute-20-filled" : cw.call.muted ? "call-mic-off-filled" : "call-mic-filled", tip: !cw.call.hasAudio ? qsTr("Turn audio on") : cw.call.muted ? qsTr("Unmute mic") : qsTr("Mute mic"), strong: true, act: "mic" },
                 // Teams' ShareButton, as on the bar (share_gate): disabled
                 // with its reason.
@@ -197,7 +198,7 @@ Window {
                 TapHandler {
                     onTapped: {
                         const a = parent.modelData.act, w = cw, c = w.call
-                        if (a === "camera") c.toggleCamera()
+                        if (a === "camera") c.pressCamera()
                         // Teams' call monitor in no audio mode shows the
                         // call window instead of turning audio on.
                         else if (a === "mic" && !c.hasAudio) w.restore()
@@ -236,7 +237,8 @@ Window {
         Repeater {
             model: cw.gallery ? [
                 { x: 4, icon: !cw.call.hasAudio ? "speaker-mute-20-filled" : cw.call.muted ? "call-mic-off-filled" : "call-mic-filled", tip: !cw.call.hasAudio ? qsTr("Turn audio on") : cw.call.muted ? qsTr("Unmute mic") : qsTr("Mute mic"), act: "mic" },
-                { x: 52, icon: cw.call.cameraOn ? "call-camera-filled" : "call-camera-off-filled", tip: cw.call.cameraOn ? qsTr("Turn camera off") : qsTr("Turn camera on"), act: "camera" },
+                { x: 52, icon: cw.call.cameraOn ? "call-camera-filled" : "call-camera-off-filled", tip: cw.call.cameraOn ? qsTr("Turn camera off") : qsTr("Turn camera on"), act: "camera",
+                  disabled: !cw.call.cameraUsable() },
                 { x: 106, icon: "call-share-stop-filled", tip: qsTr("Stop sharing"), act: "share", danger: true },
                 { x: 154, icon: "call-people", tip: qsTr("People"), act: "people" }
             ] : []
@@ -244,17 +246,18 @@ Window {
                 id: hcFill4
                 required property var modelData
                 x: modelData.x; y: 4; width: 32; height: 32; radius: 4
-                color: gbHover.hovered ? cw.th.rowHover : "transparent"
+                color: gbHover.hovered && !hcFill4.modelData.disabled ? cw.th.rowHover : "transparent"
+                opacity: hcFill4.modelData.disabled ? 0.45 : 1
                 FluentIcon {
                     x: 6; y: 6; size: 20
                     name: parent.modelData.icon
                     color: cw.th.onFill(hcFill4, parent.modelData.danger ? cw.th.nmcLeave : gbHover.hovered ? cw.th.text : cw.th.textStrong)
                 }
-                HoverHandler { id: gbHover; cursorShape: Qt.PointingHandCursor }
+                HoverHandler { id: gbHover; cursorShape: parent.modelData.disabled ? Qt.ArrowCursor : Qt.PointingHandCursor }
                 TapHandler {
                     onTapped: {
                         var a = parent.modelData.act
-                        if (a === "camera") cw.call.toggleCamera()
+                        if (a === "camera") cw.call.pressCamera()
                         else if (a === "mic" && !cw.call.hasAudio) cw.restore()
                         else if (a === "mic") cw.call.toggleMute()
                         // Stop sharing, as the bar's Share does while you share.

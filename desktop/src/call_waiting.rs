@@ -1253,6 +1253,9 @@ fn hold_shown(
     // or played while the second is on (its media's own hold); our
     // camera and screen stop now, before the second call's media
     // exists; a meeting's videos and presentation stop coming.
+    // (The camera stays off when it's back, also one that the hold
+    // before this stopped.)
+    slot.camera_resumes = None;
     if let Some(c) = slot.active.as_mut() {
         c.set_held(true);
         // A Resume of it still out doesn't unhold it.
@@ -2686,26 +2689,38 @@ mod tests {
         use super::super::{CameraClick, camera_click};
         let _server = teams_cli::test_support::MockServer::start();
         let mut slot = CallSlot::default();
-        assert_eq!(camera_click(&mut slot, true, None), CameraClick::NoCall);
+        assert_eq!(
+            camera_click(&mut slot, true, None, false),
+            CameraClick::NoCall
+        );
         let mut placed = teams_cli::calling::outgoing::test_call::call();
         let id = placed.call_id().to_string();
         placed.apply_recording_consent(&recording_asks());
         assert!(placed.recording_consent_required());
         slot.outgoing = Some(placed);
-        assert_eq!(camera_click(&mut slot, true, Some(&id)), CameraClick::Ask);
         assert_eq!(
-            camera_click(&mut slot, true, Some("another-call")),
+            camera_click(&mut slot, true, Some(&id), false),
+            CameraClick::Ask
+        );
+        assert_eq!(
+            camera_click(&mut slot, true, Some("another-call"), false),
             CameraClick::CallChanged,
             "another call's consent asked for this click"
         );
         // Turning it off is never held back.
-        assert_eq!(camera_click(&mut slot, false, Some(&id)), CameraClick::Turn);
+        assert_eq!(
+            camera_click(&mut slot, false, Some(&id), false),
+            CameraClick::Turn
+        );
         // An answered call whose consent isn't asked: turned.
         let mut slot = CallSlot {
             active: Some(invited(false)),
             ..Default::default()
         };
-        assert_eq!(camera_click(&mut slot, true, None), CameraClick::Turn);
+        assert_eq!(
+            camera_click(&mut slot, true, None, false),
+            CameraClick::Turn
+        );
         // The questions put once the lock is let go: only while the call
         // they were asked for is still shown.
         let calling = include_str!("backend_calling.rs");
@@ -2808,7 +2823,7 @@ mod tests {
         let camera = &calling[calling.find("    pub fn toggle_camera(").unwrap()..];
         let camera = &camera[..camera.find("\n    }\n").unwrap()];
         let check = camera
-            .find("match camera_click(slot, on, expected.as_deref()) {")
+            .find("match camera_click(slot, on, expected.as_deref(), with_avatar) {")
             .expect("toggle_camera doesn't check the call's consent under the lock");
         assert!(
             camera
