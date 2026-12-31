@@ -191,7 +191,7 @@ fn a_withdrawn_answer_leaves_another_calls_window_alone() {
     // (Made one at a time: a slot holds its calls whole.) What else there
     // is, whether a call's cancel is kept (`placing`), and whether the
     // window is another's.
-    let rows: [(&str, Make, bool, bool); 8] = [
+    let rows: [(&str, Make, bool, bool); 9] = [
         ("nothing", CallSlot::default, false, false),
         ("b only waits", a_left, false, false),
         (
@@ -227,6 +227,16 @@ fn a_withdrawn_answer_leaves_another_calls_window_alone() {
             "a call placed since, on",
             || CallSlot {
                 outgoing: Some(test_call::call()),
+                ..Default::default()
+            },
+            false,
+            true,
+        ),
+        (
+            "a call placed since, on, the one it was answered over on hold",
+            || CallSlot {
+                outgoing: Some(test_call::call()),
+                waiting_held: Some(Held::for_tests(None, None)),
                 ..Default::default()
             },
             false,
@@ -366,14 +376,44 @@ fn a_calls_end_is_queued_while_the_slot_is_held() {
         ],
     );
     assert_eq!(failed.matches("drop(slot)").count(), 1);
-    // A group call's join, withdrawn: another call's window stays.
-    let group = body(calling, "fn start_group_call_as(", "\n    }\n");
+    // A call placed or a group call joined: stored only while its cancel is
+    // kept, looked at under the lock it's stored under, and shown as on only
+    // while its window hasn't ended. Withdrawn, another call's window stays.
+    for start in ["fn place_and_show(", "fn start_group_call_as("] {
+        in_order(
+            body(calling, start, "\n    }\n"),
+            &[
+                "let generation = call_generation();",
+                "let mut slot = call_slot().lock().await;",
+                "match unless_left(result, clear_cancel_placing(placing_id)) {",
+                "slot.outgoing = Some(call);",
+                "call_generation() != generation {",
+                "return;",
+                "calling::set_call_state(QString::from(\"connected\"));",
+                // (Before a held call comes back: it would take the slot from
+                // a call placed since, which then went on with no window.)
+                "if cancelled && call_waiting::window_is_anothers(&slot, placing) {",
+                "return;",
+                "call_waiting::restore(&qt, &mut slot)",
+                "end_call_ui();",
+            ],
+        );
+    }
+    // A meeting's join as well, which Leave ends in its own way: what it was
+    // moving from is Leave's.
+    let join = &calling[calling.find("let kept = if undo.as_ref()").unwrap()..];
     in_order(
-        group,
+        body(join, "", "\n    }\n"),
         &[
-            "if cancelled && call_waiting::window_is_anothers(&slot, placing) {",
-            "return;",
-            "end_call_ui();",
+            "&& renew_cancel_placing(placing_id, retry_tx)",
+            "let mut slot = call_slot().lock().await;",
+            "let wanted = clear_cancel_placing(placing_id);",
+            "Ok(call) if !wanted ||",
+            "call.hang_up().await",
+            "Ok(mut call) => {",
+            "slot.outgoing = Some(call);",
+            "(!moving && call_generation() != generation)",
+            "Err(e) if !wanted => {",
         ],
     );
     // Left while it was answered: the call beside it rings on at once.
@@ -394,7 +434,7 @@ fn a_calls_end_is_queued_while_the_slot_is_held() {
         answer,
         &[
             "let slot = call_slot().lock().await;",
-            "if !withdrawn && call_waiting::still_answering(&slot, &answered_id) {",
+            "if wanted && call_waiting::still_answering(&slot, &answered_id) {",
             "Ok((active, slot))",
             "drop(slot);",
             "Err(anyhow::anyhow!(\"Call cancelled\"))",

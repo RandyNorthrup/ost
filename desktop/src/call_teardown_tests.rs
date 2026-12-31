@@ -379,7 +379,6 @@ fn every_placement_and_answer_holds_the_exits_guard() {
         calling
             .matches("let running = call_teardown::running();")
             .count()
-            + calling.matches("set_cancel_placing(retry_tx)").count()
             + calling
                 .matches("let answering = set_cancel_placing(leave);")
                 .count(),
@@ -473,6 +472,31 @@ async fn an_exit_leaves_the_meeting_that_waits_for_a_slow_room() {
         call_handover_logic::comes_back(&mut slot, &back_to).is_none(),
         "nothing comes back as OST quits"
     );
+}
+
+/// Leave, or an exit, as a placed call connects, too late for its cancel to
+/// be heard: the call isn't kept but left, the exit waits for that, and it
+/// ends as one that was cancelled in time, as does a start that failed by
+/// then. A call nobody left is kept, and its failure stays what it was.
+#[tokio::test]
+async fn a_call_left_as_it_connects_is_hung_up() {
+    let _turn = EXIT_WAITS.lock().await;
+    let _here = open_calls::count_here();
+    let server = MockServer::start();
+    let leg = test_call::leg("callLeg");
+    server.on("DELETE", &leg, |_| Reply::json(200, serde_json::json!({})));
+    assert!(unless_left(Ok(test_call::call()), true).is_ok());
+    let ended = |start, wanted| unless_left(start, wanted).err().unwrap().to_string();
+    let busy = || Err(anyhow::anyhow!("busy"));
+    assert_eq!(ended(busy(), true), "busy");
+    assert_eq!(ended(busy(), false), "Call cancelled");
+    assert_eq!(ended(Ok(test_call::call()), false), "Call cancelled");
+    let leaving = take_every_call(&mut CallSlot::default());
+    assert!(
+        within(leave_everything(leaving), LEAVES_WITHIN).await,
+        "within the limit"
+    );
+    assert_eq!(server.requests_to(&leg).len(), 1, "only the call left");
 }
 
 /// Two calls ring at once and both are declined just before Quit

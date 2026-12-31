@@ -4800,12 +4800,11 @@ impl qobject::CallBackend {
             // may come after this look too: it takes the answer out of the
             // slot then, so that is looked at under the lock the call is
             // stored under.
-            let withdrawn = left_while_answering(&mut left);
-            clear_cancel_placing(answering_id);
+            let wanted = clear_cancel_placing(answering_id);
             let result = match result {
                 Ok(active) => {
                     let slot = call_slot().lock().await;
-                    if !withdrawn && call_waiting::still_answering(&slot, &answered_id) {
+                    if wanted && call_waiting::still_answering(&slot, &answered_id) {
                         Ok((active, slot))
                     } else {
                         drop(slot);
@@ -5033,7 +5032,7 @@ impl qobject::CallBackend {
                     }
                     // Left while it was answered: no error to show.
                     let asked = teams_cli::calling::join_checks::AskedFirst::of(&e).is_some();
-                    let cancelled = call_was_cancelled(&e) || withdrawn && asked;
+                    let cancelled = call_was_cancelled(&e) || !wanted && asked;
                     if cancelled {
                         tracing::info!("answer withdrawn: {msg}");
                     } else if asked {
@@ -5054,7 +5053,7 @@ impl qobject::CallBackend {
                     // The meeting asks something first (its pre-meeting
                     // consent, a CAPTCHA) or is protected (Teams' alert
                     // first): declined, nothing of ours opened.
-                    let page = join_page(&mut slot, &e, withdrawn, &answered_id, answered_tag);
+                    let page = join_page(&mut slot, &e, !wanted, &answered_id, answered_tag);
                     slot.leave_rung_id(&answered_id);
                     let placing = cancel_placing().is_some();
                     let kept = call_waiting::window_is_anothers(&slot, placing)
@@ -5538,6 +5537,8 @@ impl qobject::CallBackend {
         let qt = self.qt_thread();
         let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
         let placing_id = set_cancel_placing(cancel_tx);
+        // (Leave ends the window at once, so the call's is over then.)
+        let generation = call_generation();
         // An exit waits for this placement: its cancel, or the leave of a
         // call it connected (TASK-1153).
         let running = call_teardown::running();
@@ -5586,8 +5587,8 @@ impl qobject::CallBackend {
             .await;
             let mut slot = call_slot().lock().await;
             end_start(&mute);
-            clear_cancel_placing(placing_id);
-            match result {
+            // Leave as it connected: not stored, and left.
+            match unless_left(result, clear_cancel_placing(placing_id)) {
                 Ok(mut call) => {
                     let has_audio = call.audio_on();
                     let can_dtmf = call.can_dtmf();
@@ -5640,6 +5641,10 @@ impl qobject::CallBackend {
                     // consent or camera from here on is shown after it.
                     tell_stored_consent(&qt, &mut slot);
                     let _ = qt.queue(move |mut this| {
+                        // Left just now, with its hang-up still to come.
+                        if call_generation() != generation {
+                            return;
+                        }
                         // Muted while it rang: the other side is told.
                         this.as_mut().unmute_as_shown(id, true);
                         if let Some(name) = retrieved {
@@ -5658,17 +5663,28 @@ impl qobject::CallBackend {
                     spawn_call_stats_logger(qt.clone());
                 }
                 Err(e) => {
-                    drop(slot);
                     let msg = short_error(&e);
                     tracing::info!("outgoing call ended: {msg}");
                     // Hung up while it rang: not an error (Teams shows
                     // none; OST showed "Call cancelled" in red, TASK-0785).
                     let cancelled = call_was_cancelled(&e);
+                    // Leave ended its window: a call placed since, or one
+                    // that rings by now, has it.
+                    let placing = cancel_placing().is_some();
+                    if cancelled && call_waiting::window_is_anothers(&slot, placing) {
+                        return;
+                    }
+                    // One held for a call left just before this was placed
+                    // comes back.
+                    let kept = call_waiting::restore(&qt, &mut slot);
+                    drop(slot);
                     let _ = qt.queue(move |mut this| {
                         if !cancelled {
                             core_status(QString::from(msg.as_str()));
                         }
-                        this.as_mut().end_call_ui();
+                        if !kept {
+                            this.as_mut().end_call_ui();
+                        }
                     });
                 }
             }
@@ -5843,6 +5859,8 @@ impl qobject::CallBackend {
         let qt = self.qt_thread();
         let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
         let placing_id = set_cancel_placing(cancel_tx);
+        // (Leave ends the window at once, so the call's is over then.)
+        let generation = call_generation();
         // A reply's Meet Now: the meeting in that post's thread.
         let reply_root = std::mem::take(&mut self.as_mut().rust_mut().meet_now_root);
         let call_kind = match kind {
@@ -5873,8 +5891,8 @@ impl qobject::CallBackend {
             .await;
             let mut slot = call_slot().lock().await;
             end_start(&mute);
-            clear_cancel_placing(placing_id);
-            match result {
+            // Leave as it connected: not stored, and left.
+            match unless_left(result, clear_cancel_placing(placing_id)) {
                 // The pre-join's Cancel came as it started (its hang-up
                 // found no call yet): leave it.
                 Ok(call) if prejoin_stopped(prejoin_join) => {
@@ -5923,8 +5941,8 @@ impl qobject::CallBackend {
                     drop(slot);
                     spawn_call_stats_logger(qt.clone());
                     let _ = qt.queue(move |mut this| {
-                        // Cancelled after that: Cancel hangs it up.
-                        if prejoin_stopped(prejoin_join) {
+                        // Cancelled after that, or left: that hangs it up.
+                        if prejoin_stopped(prejoin_join) || call_generation() != generation {
                             return;
                         }
                         // Muted from the start (or while it started): the
@@ -5950,11 +5968,24 @@ impl qobject::CallBackend {
                 }
                 Err(e) => {
                     let msg = short_error(&e);
+                    let cancelled = call_was_cancelled(&e);
+                    // Left while it was joined: a call that rang beside it,
+                    // or was placed since, has the window by now. (Looked at
+                    // first: a held call waits for that one's end then.)
+                    let placing = cancel_placing().is_some();
+                    if cancelled && call_waiting::window_is_anothers(&slot, placing) {
+                        tracing::info!("group call withdrawn; another call has the window");
+                        return;
+                    }
                     // A waiting call answered (call waiting): back to the
                     // held one.
                     if call_waiting::restore(&qt, &mut slot) {
                         drop(slot);
                         tracing::info!("group call ended, back to the held call: {msg}");
+                        // (Hung up while it was joined: not an error.)
+                        if cancelled {
+                            return;
+                        }
                         let _ = qt.queue(move |_| {
                             core_status(QString::from(
                                 tr("Couldn't start the call: %1")
@@ -5962,14 +5993,6 @@ impl qobject::CallBackend {
                                     .as_str(),
                             ));
                         });
-                        return;
-                    }
-                    // A group call that rang, left while it was joined: the
-                    // call that rang beside it has the window by now.
-                    let cancelled = call_was_cancelled(&e);
-                    let placing = cancel_placing().is_some();
-                    if cancelled && call_waiting::window_is_anothers(&slot, placing) {
-                        tracing::info!("group call withdrawn; another call has the window");
                         return;
                     }
                     drop(slot);
@@ -5982,12 +6005,15 @@ impl qobject::CallBackend {
                         if prejoin_stopped(prejoin_join) {
                             return;
                         }
+                        // Hung up while it was connecting: no error either.
+                        if cancelled {
+                            this.as_mut().end_call_ui();
+                            return;
+                        }
                         // Teams for personal use's failed call screen (a
                         // two-person group chat's later Audio calls end so,
                         // 409/5704, research §16.4); else the status line.
-                        // (Not a call you hung up while it was connecting.)
-                        if core_personal_account() && !test && !cancelled && !failed_kind.is_empty()
-                        {
+                        if core_personal_account() && !test && !failed_kind.is_empty() {
                             core_status(QString::default());
                             this.as_mut().group_call_failed(
                                 QString::from(failed_chat.as_str()),
@@ -6677,7 +6703,9 @@ impl qobject::CallBackend {
         tracing::info!(start_muted, "join meeting");
         let qt = self.qt_thread();
         let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
-        let mut placing_id = set_cancel_placing(cancel_tx);
+        let placing_id = set_cancel_placing(cancel_tx);
+        // (Leave ends the window at once, so the call's is over then.)
+        let generation = call_generation();
         let mut call_tag = outgoing::new_call_tag();
         let undo = self.as_mut().rust_mut().move_undo.take();
         // A participant moving from the main meeting into one of its
@@ -6738,9 +6766,11 @@ impl qobject::CallBackend {
             // meeting it came from. Not an organizer's Join over the held
             // main meeting, and not a move we cancelled.
             let participant_move = undo.is_some() && call_slot().lock().await.held_main.is_none();
+            let (retry_tx, retry_rx) = tokio::sync::oneshot::channel();
             if participant_move
                 && let Err(e) = &result
                 && e.to_string() != "Call cancelled"
+                && renew_cancel_placing(placing_id, retry_tx)
             {
                 tracing::info!("the move failed ({}); trying once more, as Teams does", short_error(e));
                 {
@@ -6751,8 +6781,6 @@ impl qobject::CallBackend {
                     slot.left_tags.push(call_tag.clone());
                 }
                 call_tag = outgoing::new_call_tag();
-                let (retry_tx, retry_rx) = tokio::sync::oneshot::channel();
-                placing_id = set_cancel_placing(retry_tx);
                 let how = outgoing::JoinHow { meeting_data_wait: how.meeting_data_wait, kept: kept.as_ref(), as_attendee: how.as_attendee, without_audio: how.without_audio, answers: answers.as_ref() };
                 result = teams_cli::calling::webrtc_audio::with_call_mute(
                     mute.clone(),
@@ -6762,7 +6790,7 @@ impl qobject::CallBackend {
             }
             let mut slot = call_slot().lock().await;
             end_start(&mute);
-            clear_cancel_placing(placing_id);
+            let wanted = clear_cancel_placing(placing_id);
             // Not back after all: we keep the main meeting's conversation.
             if result.is_err()
                 && let Some(k) = kept
@@ -6772,8 +6800,10 @@ impl qobject::CallBackend {
             match result {
                 // The pre-join's Cancel came as the join completed: leave
                 // it rather than show a call that was cancelled.
-                // (Cancel already ended the call view.)
-                Ok(call) if undo.is_none() && prejoin_stopped(prejoin_join) => {
+                // (Cancel already ended the call view.) Leave as it
+                // completed is the same, in a move too: the meeting it moved
+                // from is Leave's to leave (hang_up).
+                Ok(call) if !wanted || (undo.is_none() && prejoin_stopped(prejoin_join)) => {
                     drop(slot);
                     tracing::info!("join meeting: stopped; leaving the joined call");
                     if let Err(e) = call.hang_up().await {
@@ -6860,8 +6890,8 @@ impl qobject::CallBackend {
                     }
                     spawn_call_stats_logger(qt.clone());
                     let _ = qt.queue(move |mut this| {
-                        // Cancelled as it joined: Cancel hangs it up.
-                        if prejoin_stopped(prejoin_join) {
+                        // Cancelled as it joined, or left: that hangs it up.
+                        if prejoin_stopped(prejoin_join) || (!moving && call_generation() != generation) {
                             return;
                         }
                         this.as_mut().show_joined(view, in_lobby);
@@ -6870,6 +6900,15 @@ impl qobject::CallBackend {
                         // toggle_mute's checks).
                         this.as_mut().unmute_as_shown(shown_id, true);
                     });
+                }
+                Err(e) if !wanted => {
+                    tracing::info!("meeting join left: {}", short_error(&e));
+                    if slot.left_tags.len() >= 16 {
+                        slot.left_tags.remove(0);
+                    }
+                    slot.left_tags.push(call_tag.clone());
+                    drop(slot);
+                    leave_kept_main_later();
                 }
                 Err(e) => {
                     let msg = short_error(&e);
@@ -7047,9 +7086,9 @@ impl qobject::CallBackend {
         let pressed = Pressed::now(&self.rust().call_ids);
         call_transfer::call_off();
         self.as_mut().end_call_ui();
-        // The call being placed as Leave is pressed: its cancel is taken
-        // now, so a call placed while this waits for the call slot keeps
-        // its own.
+        // The call being placed or answered as Leave is pressed: its cancel
+        // is taken now, so a call placed while this waits for the call slot
+        // keeps its own. Its task ends that call, whenever it finishes.
         let placing = take_cancel_placing();
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -7101,7 +7140,7 @@ impl qobject::CallBackend {
                     runtime().spawn(leave_moved_from(waiting));
                 }
             }
-            // (Placed or answered meanwhile, it is hung up below.)
+            // (Placed or answered by then, it is hung up below.)
             if call_waiting::left_before_it_was_on(&mut slot, placing, cancel_placing().is_some()) {
                 tracing::info!("outgoing call cancelled");
                 // One that rang beside a call left while it was answered
@@ -14067,22 +14106,12 @@ pub(super) fn join_page(
     (!left && !asked.join_url.is_empty()).then(|| asked.clone())
 }
 
-/// Whether Leave came for the call being answered: its cancel, kept as a
-/// placing call's, was sent (not merely dropped as the answer finished).
-/// Looked at once: a Leave after it is told that nobody listens any more,
-/// and takes the answer out of the slot, or hangs up the call by then on
-/// ([`call_waiting::left_before_it_was_on`]).
-fn left_while_answering(left: &mut tokio::sync::oneshot::Receiver<()>) -> bool {
-    left.close();
-    left.try_recv().is_ok()
-}
-
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod cancelled_call_tests {
     use super::{
         ActiveCall, CANCEL_PLACING_TESTS, CallSlot, call_waiting, call_was_cancelled,
-        clear_cancel_placing, left_while_answering, set_cancel_placing, take_cancel_placing,
+        clear_cancel_placing, set_cancel_placing, take_cancel_placing,
     };
 
     #[test]
@@ -14104,53 +14133,76 @@ mod cancelled_call_tests {
         let (leave, mut left) = tokio::sync::oneshot::channel();
         let answering = set_cancel_placing(leave);
         assert!(take_cancel_placing().is_some_and(|c| c.send(()).is_ok()));
-        assert!(left_while_answering(&mut left));
-        clear_cancel_placing(answering);
+        assert!(left.try_recv().is_ok());
+        assert!(!clear_cancel_placing(answering), "withdrawn");
 
         let (leave, mut left) = tokio::sync::oneshot::channel();
         let answering = set_cancel_placing(leave);
-        clear_cancel_placing(answering);
+        assert!(clear_cancel_placing(answering), "nobody left it");
         assert!(take_cancel_placing().is_none());
-        assert!(!left_while_answering(&mut left));
+        assert!(left.try_recv().is_err());
     }
 
-    /// Leave as the answer comes through, its cancel looked at already:
-    /// whichever of the two has the slot first, the call isn't on without a
-    /// window. (`kept`: Leave took the cancel before the answer's end
-    /// cleared it.)
+    /// Leave as a call comes on, placed or answered, too late to be heard:
+    /// whichever of the two is first, at the cancel and at the slot, the call
+    /// doesn't stay on without its window, and Leave hangs up nothing else.
     #[test]
-    fn leave_as_the_answer_comes_through_ends_the_call() {
-        for kept in [true, false] {
-            for leave_first in [true, false] {
-                let (leave, mut left) = tokio::sync::oneshot::channel();
-                let mut slot = CallSlot {
-                    answering: Some("a".into()),
-                    ..Default::default()
-                };
-                let cancel = kept.then_some(leave);
-                assert!(!left_while_answering(&mut left), "not left yet");
-                let what = format!("cancel kept {kept}, Leave first {leave_first}");
-                if leave_first {
-                    assert!(
-                        call_waiting::left_before_it_was_on(&mut slot, cancel, false),
-                        "{what}: left"
-                    );
-                    assert!(
-                        !call_waiting::still_answering(&slot, "a"),
-                        "{what}: stored all the same"
-                    );
-                } else {
-                    // Stored, as answer_rung does.
-                    assert!(call_waiting::still_answering(&slot, "a"), "{what}");
-                    slot.answering = None;
-                    slot.active = Some(ActiveCall::answered_for_tests(serde_json::json!({})));
-                    // So Leave goes on, and hangs up the call that's on.
-                    assert!(
-                        !call_waiting::left_before_it_was_on(&mut slot, cancel, false),
-                        "{what}: the call stays on"
-                    );
-                    assert!(slot.active.is_some(), "{what}");
-                }
+    fn leave_as_a_call_comes_on_ends_that_call() {
+        let _serial = CANCEL_PLACING_TESTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let on = || Some(ActiveCall::answered_for_tests(serde_json::json!({})));
+        // (A placed call looks at its cancel with the slot in hand, so it is
+        // first at both, or at neither.)
+        for (answered, leave_first, slot_first) in [
+            (false, true, true),
+            (false, true, false),
+            (false, false, false),
+            (true, true, true),
+            (true, true, false),
+            (true, false, true),
+            (true, false, false),
+        ] {
+            let what = format!(
+                "answered {answered}, Leave first {leave_first}, first at the slot {slot_first}"
+            );
+            let mut slot = CallSlot {
+                answering: answered.then(|| "a".into()),
+                ..Default::default()
+            };
+            let (leave, hears) = tokio::sync::oneshot::channel();
+            let answering = set_cancel_placing(leave);
+            // Its start is over: nobody hears the cancel any more.
+            drop(hears);
+            let (cancel, wanted) = if leave_first {
+                let cancel = take_cancel_placing();
+                assert!(cancel.is_some(), "{what}");
+                (cancel, clear_cancel_placing(answering))
+            } else {
+                let wanted = clear_cancel_placing(answering);
+                (take_cancel_placing(), wanted)
+            };
+            assert_eq!(wanted, !leave_first, "{what}");
+            assert_eq!(cancel.is_some(), leave_first, "{what}");
+            let left = |slot: &mut CallSlot, cancel| {
+                call_waiting::left_before_it_was_on(slot, cancel, false)
+            };
+            // What the call's own task stores.
+            let comes_on =
+                |slot: &CallSlot| wanted && (!answered || call_waiting::still_answering(slot, "a"));
+            if slot_first {
+                assert!(left(&mut slot, cancel), "{what}: Leave is done");
+                assert!(!comes_on(&slot), "{what}: stored all the same");
+            } else if comes_on(&slot) {
+                slot.answering = None;
+                slot.active = on();
+                // So Leave goes on, and hangs up the call that's on.
+                assert!(!left(&mut slot, cancel), "{what}: the call stays on");
+            } else {
+                assert!(leave_first, "{what}: not stored, though nobody left it");
+                // Its end brought a held call back: that one stays.
+                slot.active = on();
+                assert!(left(&mut slot, cancel), "{what}: Leave hangs up another");
             }
         }
     }

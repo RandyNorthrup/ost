@@ -7334,17 +7334,51 @@ fn set_cancel_placing(tx: tokio::sync::oneshot::Sender<()>) -> u64 {
     id
 }
 
-/// A placement finished: forget its cancel, not a later placement's.
-fn clear_cancel_placing(id: u64) {
+/// A placement finished: forget its cancel, not a later placement's. False
+/// when its own was no longer kept: Leave or an exit took it, or a later
+/// placement's is in its place. Then its call isn't wanted, also when it
+/// came on too late to hear the cancel, and whoever finished it leaves it.
+fn clear_cancel_placing(id: u64) -> bool {
     let mut cancel = cancel_placing();
-    if cancel.as_ref().is_some_and(|(placing, _)| *placing == id) {
+    let kept = cancel.as_ref().is_some_and(|(placing, _)| *placing == id);
+    if kept {
         *cancel = None;
     }
+    kept
 }
 
-/// Take the cancel of the call being placed (Leave).
+/// Placement `id` tries again: `tx` is its cancel from here. False when its
+/// own was no longer kept (as in [`clear_cancel_placing`]): it doesn't.
+fn renew_cancel_placing(id: u64, tx: tokio::sync::oneshot::Sender<()>) -> bool {
+    let mut cancel = cancel_placing();
+    let kept = cancel.as_mut().filter(|(placing, _)| *placing == id);
+    kept.map(|(_, its)| *its = tx).is_some()
+}
+
+/// Take the cancel of the call being placed or answered (Leave). The task
+/// that kept it ends that call ([`clear_cancel_placing`]).
 fn take_cancel_placing() -> Option<tokio::sync::oneshot::Sender<()>> {
     cancel_placing().take().map(|(_, tx)| tx)
+}
+
+/// How a placed call's start ended. No longer wanted by then
+/// ([`clear_cancel_placing`]'s answer), a call that came on is left, and
+/// whatever came of it, it ended as one whose cancel was heard in time.
+fn unless_left(result: anyhow::Result<OutgoingCall>, wanted: bool) -> anyhow::Result<OutgoingCall> {
+    if wanted {
+        return result;
+    }
+    match result {
+        Ok(call) => {
+            tracing::info!("left as it connected; hanging the call up");
+            leave_dropped(Dropped {
+                active: None,
+                outgoing: Some(call),
+            });
+        }
+        Err(e) => tracing::info!("left while it was placed: {}", short_error(&e)),
+    }
+    Err(anyhow::anyhow!("Call cancelled"))
 }
 
 /// A scheduled meeting's notes we claimed through Teams' collab object
@@ -25434,7 +25468,7 @@ mod call_slot_tests {
         assert!(taken.contains("active.set_camera(true") && !taken.contains("join_page("));
         let at = |what: &str| failed.find(what).expect(what);
         assert!(at("} else if asked {") < at(".forget_call(&answered_id)"));
-        assert!(at("join_page(&mut slot, &e, withdrawn") < at("call_waiting::restore("));
+        assert!(at("join_page(&mut slot, &e, !wanted") < at("call_waiting::restore("));
         assert!(at("this.as_mut().end_call_ui();") < at("this.as_mut().join_checks_asked("));
         assert!(at("this.as_mut().join_checks_asked(") < at("core_status("));
         // The window asks on the meeting's own pre-join.
@@ -25833,12 +25867,25 @@ mod call_slot_tests {
         let first = set_cancel_placing(a);
         let second = set_cancel_placing(b);
         assert_ne!(first, second);
-        clear_cancel_placing(first);
+        assert!(!clear_cancel_placing(first), "a later call's is kept");
         let cancel = take_cancel_placing();
         assert!(cancel.is_some_and(|c| c.send(()).is_ok()));
         assert!(rb.try_recv().is_ok());
-        clear_cancel_placing(second);
+        assert!(!clear_cancel_placing(second), "Leave took it");
         assert!(take_cancel_placing().is_none());
+
+        // A second try keeps a cancel of its own, unless the first was taken.
+        let (a, _ra) = tokio::sync::oneshot::channel();
+        let (b, mut rb) = tokio::sync::oneshot::channel();
+        let (c, _rc) = tokio::sync::oneshot::channel();
+        let moved = set_cancel_placing(a);
+        assert!(renew_cancel_placing(moved, b));
+        let cancel = take_cancel_placing();
+        assert!(cancel.is_some_and(|c| c.send(()).is_ok()));
+        assert!(rb.try_recv().is_ok(), "the second try's");
+        assert!(!renew_cancel_placing(moved, c), "Leave took it");
+        assert!(cancel_placing().is_none());
+        assert!(!clear_cancel_placing(moved));
     }
 
     #[test]

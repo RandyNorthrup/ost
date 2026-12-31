@@ -166,17 +166,22 @@ pub(super) fn take_declined(
 
 /// Leave, for a call placed or answered that wasn't on yet: its `cancel`
 /// sent, if it was still kept, and a call being answered taken out of the
-/// slot (not another, being answered since: `placing`). What still comes of
-/// that one is its own, and its answer hangs it up, should it still come
-/// through ([`still_answering`]). False when nobody hears the cancel any
-/// more and none is being answered: the call may be on by now, and is hung
-/// up like any other.
+/// slot (not another, being answered since: `placing`). Its own task ends
+/// that call, should it still come on ([`super::clear_cancel_placing`],
+/// [`still_answering`]), and what still comes of an answered one is its own.
+/// Nothing else is hung up then: a held call may be back in the window. False
+/// when neither was there: the call may be on by now, and is hung up like
+/// any other.
 pub(crate) fn left_before_it_was_on(
     slot: &mut CallSlot,
     cancel: Option<tokio::sync::oneshot::Sender<()>>,
     placing: bool,
 ) -> bool {
-    let told = cancel.is_some_and(|cancel| cancel.send(()).is_ok());
+    // (Unheard, when it's just finishing: it looks once more.)
+    let told = cancel.is_some();
+    if let Some(cancel) = cancel {
+        let _ = cancel.send(());
+    }
     let answering = (!placing).then(|| slot.answer_done()).flatten();
     if let Some(id) = &answering {
         slot.leave_rung_id(id);
