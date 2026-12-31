@@ -395,6 +395,28 @@ Item {
             keyClick(Qt.Key_Home)
             compare(p.mediaForTest("", 0).contentY, 0)
         }
+        /// Months that share a row: each press goes on to the next one.
+        function test_the_timeline_month_by_month_data() {
+            return [
+                { tag: "four pictures a month, three a row", months: [11, 11, 11, 11, 10, 10, 10, 10, 9, 9, 9, 9, 8, 8, 8, 8, 7, 7, 7, 7] },
+                { tag: "three months in the first row", months: [11, 10, 9, 9, 9, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 7, 7, 7, 7] },
+            ]
+        }
+        function test_the_timeline_month_by_month(d) {
+            const p = make()
+            p.openPlace("media")
+            answer(p, "attach_place", { items: d.months.map((m, i) => file("p" + i + ".jpg", { kind: "jpg", w: 400, h: 300, taken: "2026-" + (m < 10 ? "0" : "") + m + "-10T12:00:00Z" })) })
+            tabs(9); on("Timeline")
+            const month = m => new Date(2026, m - 1, 10).toLocaleDateString(Qt.locale(), "MMMM yyyy")
+            const walk = (key, months) => { for (const m of months) { keyClick(key); compare(p.mediaForTest("", 0).month, month(m)); compare(focused().Accessible.description, month(m)) } }
+            walk(Qt.Key_Down, [10, 9, 8, 7, 7])
+            walk(Qt.Key_Up, [8, 9, 10, 11, 11])
+            compare(p.mediaForTest("", 0).contentY, 0)
+            walk(Qt.Key_Down, [10])
+            walk(Qt.Key_Home, [11])
+            walk(Qt.Key_End, [7])
+            walk(Qt.Key_Up, [8])
+        }
 
         function test_cancel() {
             const p = make()

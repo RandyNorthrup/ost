@@ -1058,7 +1058,7 @@ Popup {
                 width: parent.width; height: mediaFlick.contentHeight
                 items: [mediaItems]
                 activeFocusOnTab: dlg.place === "media" && dlg.rows.length > 0 || activeFocus
-                step: (key, i, stops) => GridKeys.tileStep(key, i, stops)
+                step: (key, i, stops) => GridKeys.tileStep(key, i, stops, dlg.mediaGap)
                 Repeater {
                     id: mediaItems
                     model: dlg.place === "media" ? dlg.mediaTiles.tiles : []
@@ -1174,17 +1174,30 @@ Popup {
             Keys.onDownPressed: byMonth(1)
             Keys.onPressed: e => {
                 if (e.key !== Qt.Key_Home && e.key !== Qt.Key_End) return
-                if (e.key === Qt.Key_Home) mediaFlick.contentY = 0; else dlg.scrollToDate(oldest)
+                goTo(dlg.rows[e.key === Qt.Key_Home ? 0 : dlg.rows.length - 1])
                 e.accepted = true
             }
+            // The month the keys went to, and its first picture: months can share
+            // a row, or the last screen, so what the view starts with doesn't
+            // tell. Forgotten once anything else scrolls or the focus leaves.
+            property int keyMonth: -1
+            property real keyY: -1
+            readonly property int keyRow: keyMonth >= 0 && mediaFlick.contentY === keyY ? dlg.rows.findIndex(r => monthOf(r) === keyMonth) : -1
+            onActiveFocusChanged: if (!activeFocus) keyMonth = -1
             function monthOf(r) { const d = dlg.takenOf(r); return d.getFullYear() * 12 + d.getMonth() }
+            function goTo(r) {
+                dlg.scrollToDate(dlg.takenOf(r))
+                keyY = mediaFlick.contentY
+                keyMonth = monthOf(r)
+            }
             /// To the first picture of the next month after (1) or before (-1)
-            /// the one the pictures in view start with.
+            /// the one the keys went to, else the one the pictures in view start with.
             function byMonth(by) {
                 const months = [...new Set(dlg.rows.map(monthOf))]
                 const t = dlg.mediaTiles.tiles, first = t.find(x => x.y + x.h > mediaFlick.contentY) || t[0]
-                const to = months[Math.max(0, Math.min(months.length - 1, months.indexOf(monthOf(dlg.rows[first.i])) + by))]
-                dlg.scrollToDate(dlg.takenOf(dlg.rows.find(r => monthOf(r) === to)))
+                const from = monthOf(dlg.rows[keyRow >= 0 ? keyRow : first.i])
+                const to = months[Math.max(0, Math.min(months.length - 1, months.indexOf(from) + by))]
+                goTo(dlg.rows.find(r => monthOf(r) === to))
             }
             FocusRing { th: dlg.th; radius: 4; anchors.margins: 0 }
             function dateAt(yy) {
@@ -1235,16 +1248,16 @@ Popup {
                 TapHandler {
                     onTapped: ev => dlg.scrubTo(ev.position.y)
                 }
-                // The mark: at the pointer, else (while scrolling) where the
-                // pictures in view start.
+                // The mark: at the pointer, else at the month the keys went to
+                // or (while scrolling) where the pictures in view start.
                 readonly property real markY: {
                     if (scrub.hovering || scrub.dragging) return scrub.pointY
                     const t = dlg.mediaTiles.tiles
                     if (!t.length) return -1
                     const top = mediaFlick.contentY
-                    const first = t.find(x => x.y + x.h >= top) || t[0]
+                    const first = scrub.keyRow >= 0 ? scrub.keyRow : (t.find(x => x.y + x.h >= top) || t[0]).i
                     const span = scrub.newest.getTime() - scrub.oldest.getTime()
-                    return span > 0 ? channel.height * (scrub.newest.getTime() - dlg.takenOf(dlg.rows[first.i]).getTime()) / span : 0
+                    return span > 0 ? channel.height * (scrub.newest.getTime() - dlg.takenOf(dlg.rows[first]).getTime()) / span : 0
                 }
                 readonly property date markDate: markY >= 0 ? scrub.dateAt(markY) : new Date(0)
                 Rectangle {
