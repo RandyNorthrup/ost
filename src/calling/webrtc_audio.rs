@@ -5776,13 +5776,13 @@ async fn forward_video(
     // Each keyframe's time in the queue, for the log (TASK-0921).
     let mut clock = super::packet_pacer::FrameClock::default();
     let mut open = true;
-    let mut last_report = std::time::Instant::now();
-    let mut paced_logged = std::time::Instant::now();
+    let mut last_report = tokio::time::Instant::now();
+    let mut paced_logged = tokio::time::Instant::now();
     let mut resend_logged = super::rtx::Counts::default();
     let mut idle = tokio::time::interval(Duration::from_millis(100));
     idle.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
-        let now = std::time::Instant::now();
+        let now = tokio::time::Instant::now().into_std();
         // The pacer's next slot (an hour away: nothing is waiting).
         let slot = pacer
             .next_at(now)
@@ -5791,7 +5791,7 @@ async fn forward_video(
             p = rx.recv(), if open => match p {
                 Some(p) => {
                     if gate.admits(&p) {
-                        let now = std::time::Instant::now();
+                        let now = tokio::time::Instant::now().into_std();
                         clock.handed(&p, now);
                         pacer.push(p, now);
                     }
@@ -5804,7 +5804,7 @@ async fn forward_video(
                     if gate.is_held() {
                         r.forget();
                     } else {
-                        let now = std::time::Instant::now();
+                        let now = tokio::time::Instant::now().into_std();
                         for p in r.take(now, resend_gap(&health)) {
                             pacer.push_urgent(p, now);
                         }
@@ -5816,7 +5816,7 @@ async fn forward_video(
         // A frame's packets come together: queue them all.
         while let Ok(p) = rx.try_recv() {
             if gate.admits(&p) {
-                let now = std::time::Instant::now();
+                let now = tokio::time::Instant::now().into_std();
                 clock.handed(&p, now);
                 pacer.push(p, now);
             }
@@ -5835,7 +5835,7 @@ async fn forward_video(
             break;
         }
         let target = probe_line.as_ref().map_or(0, |l| l.target_bps());
-        while let Some(p) = pacer.pop(target, std::time::Instant::now()) {
+        while let Some(p) = pacer.pop(target, tokio::time::Instant::now().into_std()) {
             if gate.look_held() {
                 gate.dropped = true;
                 pacer.clear();
@@ -5845,10 +5845,10 @@ async fn forward_video(
             // stream's SSRC, and isn't), and clocked for the keyframe log.
             let media = p.get(8..12) == Some(&ssrc.to_be_bytes()[..]);
             if let Some(r) = resend.as_ref().filter(|_| media) {
-                r.record(&p, std::time::Instant::now());
+                r.record(&p, tokio::time::Instant::now().into_std());
             }
             let keyframe = if media {
-                clock.sent(&p, std::time::Instant::now())
+                clock.sent(&p, tokio::time::Instant::now().into_std())
             } else {
                 None
             };
@@ -5867,7 +5867,7 @@ async fn forward_video(
             }
         }
         if paced_logged.elapsed() >= Duration::from_secs(10) {
-            paced_logged = std::time::Instant::now();
+            paced_logged = tokio::time::Instant::now();
             let waited = pacer.take_max_wait();
             if !waited.is_zero() {
                 tracing::debug!(
@@ -5891,7 +5891,7 @@ async fn forward_video(
             let due = b
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .probe_due(std::time::Instant::now());
+                .probe_due(tokio::time::Instant::now().into_std());
             if let Some(cluster) = due {
                 sent.last_seq = send_probe(
                     cluster,
@@ -5908,7 +5908,7 @@ async fn forward_video(
             }
         }
         if last_report.elapsed() >= Duration::from_secs(1) && sent.packets > 0 && !gate.is_held() {
-            last_report = std::time::Instant::now();
+            last_report = tokio::time::Instant::now();
             let sr = super::recv_report::sender_report(
                 &reports,
                 &super::rtcp::RtpSendStats {
@@ -6092,7 +6092,7 @@ impl SentVideo {
         if let Some(b) = bwe {
             b.lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .stamp(&mut p, std::time::Instant::now());
+                .stamp(&mut p, tokio::time::Instant::now().into_std());
         }
         let sealed = srtp.lock().await.as_mut().and_then(|c| c.protect(&p).ok());
         let Some(sealed) = sealed else { return };
