@@ -177,7 +177,8 @@ fn a_left() -> CallSlot {
     let mut slot = two_ringing();
     slot.ringing = None;
     slot.answering = Some("a".into());
-    answer_left(&mut slot, false);
+    assert!(!ring_the_waiting(&mut slot, false), "a is being answered");
+    assert!(left_before_it_was_on(&mut slot, None, false));
     slot
 }
 
@@ -254,8 +255,11 @@ fn leave_takes_only_the_answer_it_was_for() {
     assert_eq!(slot.answering, None);
     assert!(slot.is_left_call_event(Some(&tag_of("a"))));
     slot.answering = Some("b".into());
-    answer_left(&mut slot, true);
-    assert_eq!(slot.answering.as_deref(), Some("b"));
+    let (cancel, mut told) = tokio::sync::oneshot::channel();
+    assert!(left_before_it_was_on(&mut slot, Some(cancel), true));
+    assert_eq!(told.try_recv(), Ok(()), "a's own cancel");
+    assert!(!left_before_it_was_on(&mut slot, None, true));
+    assert!(still_answering(&slot, "b") && !still_answering(&slot, "a"));
     assert!(!slot.is_left_call_event(Some(&tag_of("b"))));
 }
 
@@ -306,7 +310,7 @@ fn a_click_is_kept_while_the_first_call_connects() {
     slot.ringing = None;
     slot.answering = Some("a".into());
     assert_eq!(accept_blocked(&slot, false), Some("a call being answered"));
-    answer_left(&mut slot, false);
+    assert!(left_before_it_was_on(&mut slot, None, false));
     assert_eq!(accept_blocked(&slot, false), None);
 }
 
@@ -357,9 +361,11 @@ fn a_calls_end_is_queued_while_the_slot_is_held() {
             "|| call_waiting::restore(&qt, &mut slot);",
             "if !kept {",
             ends,
+            "drop(slot);",
+            "call_waiting::rings_on(qt).await;",
         ],
     );
-    assert!(!failed.contains("drop(slot)"));
+    assert_eq!(failed.matches("drop(slot)").count(), 1);
     // A group call's join, withdrawn: another call's window stays.
     let group = body(calling, "fn start_group_call_as(", "\n    }\n");
     in_order(
@@ -375,11 +381,29 @@ fn a_calls_end_is_queued_while_the_slot_is_held() {
     in_order(
         leave,
         &[
-            "&& cancel.send(()).is_ok()",
-            "call_waiting::answer_left(&mut slot, cancel_placing().is_some());",
+            "if call_waiting::left_before_it_was_on(&mut slot, placing, cancel_placing().is_some())",
             "drop(slot);",
             "call_waiting::rings_on(qt).await;",
             "return;",
+            "pressed.take_left(&mut slot, |slot| call_waiting::restore(&qt, slot));",
+        ],
+    );
+    // An answer that comes through is stored under the lock it was looked
+    // at under, and shown as on only while it is.
+    in_order(
+        answer,
+        &[
+            "let slot = call_slot().lock().await;",
+            "if !withdrawn && call_waiting::still_answering(&slot, &answered_id) {",
+            "Ok((active, slot))",
+            "drop(slot);",
+            "Err(anyhow::anyhow!(\"Call cancelled\"))",
+            "let mut slot = slot;",
+            "slot.active = Some(active);",
+            "let Some(camera_now) = its.map(|c| c.camera_on()) else {",
+            "return;",
+            "if call_generation() != generation {",
+            "calling::set_call_state(QString::from(\"connected\"));",
         ],
     );
 }

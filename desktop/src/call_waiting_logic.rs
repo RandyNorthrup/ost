@@ -114,6 +114,7 @@ pub(super) fn ring_the_waiting(slot: &mut CallSlot, placing: bool) -> bool {
     if slot.ringing.is_some()
         || slot.active.is_some()
         || slot.outgoing.is_some()
+        || slot.answering.is_some()
         || held_count(slot) > 0
         || placing
         || switch_blocked(slot).is_some()
@@ -127,7 +128,6 @@ pub(super) fn ring_the_waiting(slot: &mut CallSlot, placing: bool) -> bool {
     // Noted as not ours while the other rang: it's ours now.
     slot.unanswered_while_busy
         .retain(|u| Some(u) != id.as_ref());
-    slot.answering = None;
     slot.ringing = Some(call);
     true
 }
@@ -164,13 +164,31 @@ pub(super) fn take_declined(
     Some((call, true))
 }
 
-/// Left while it was answered: that answer is no longer out (its task hangs
-/// the call up, should it still come on), and what still comes of the call
-/// is its own. Not once another is being answered (`placing`).
-pub(crate) fn answer_left(slot: &mut CallSlot, placing: bool) {
-    if !placing && let Some(id) = slot.answering.take() {
-        slot.leave_rung_id(&id);
+/// Leave, for a call placed or answered that wasn't on yet: its `cancel`
+/// sent, if it was still kept, and a call being answered taken out of the
+/// slot (not another, being answered since: `placing`). What still comes of
+/// that one is its own, and its answer hangs it up, should it still come
+/// through ([`still_answering`]). False when nobody hears the cancel any
+/// more and none is being answered: the call may be on by now, and is hung
+/// up like any other.
+pub(crate) fn left_before_it_was_on(
+    slot: &mut CallSlot,
+    cancel: Option<tokio::sync::oneshot::Sender<()>>,
+    placing: bool,
+) -> bool {
+    let told = cancel.is_some_and(|cancel| cancel.send(()).is_ok());
+    let answering = (!placing).then(|| slot.answer_done()).flatten();
+    if let Some(id) = &answering {
+        slot.leave_rung_id(id);
     }
+    told || answering.is_some()
+}
+
+/// Whether our answer to `call_id` is still wanted: looked at under the lock
+/// its call is stored under. Left or lost to another device meanwhile, it's
+/// out of the slot.
+pub(crate) fn still_answering(slot: &CallSlot, call_id: &str) -> bool {
+    slot.answering.as_deref() == Some(call_id)
 }
 
 /// Our answer to a call failed or was withdrawn, and is no longer in the

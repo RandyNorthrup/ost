@@ -4739,6 +4739,8 @@ impl qobject::CallBackend {
         let start_muted = REPLACEMENT_START_MUTED.load(Ordering::SeqCst);
         let mute = begin_mute(start_muted);
         calling::set_call_muted(start_muted);
+        // (Leave ends the window at once, so the call's is over then.)
+        let generation = call_generation();
         // An exit waits for this answer, its hang-up included (TASK-1153).
         let running = call_teardown::running();
         runtime().spawn(async move {
@@ -4794,21 +4796,30 @@ impl qobject::CallBackend {
             }
             .await;
             // Left after the wait, while the answer went out: the answered
-            // call is hung up, never taken on (its window has ended).
+            // call is hung up, never taken on (its window has ended). Leave
+            // may come after this look too: it takes the answer out of the
+            // slot then, so that is looked at under the lock the call is
+            // stored under.
             let withdrawn = left_while_answering(&mut left);
             clear_cancel_placing(answering_id);
             let result = match result {
-                Ok(active) if withdrawn => {
-                    tracing::info!("left while the call was answered; hanging it up");
-                    if let Err(e) = active.leave().await {
-                        tracing::warn!("hang up failed: {}", short_error(&e));
+                Ok(active) => {
+                    let slot = call_slot().lock().await;
+                    if !withdrawn && call_waiting::still_answering(&slot, &answered_id) {
+                        Ok((active, slot))
+                    } else {
+                        drop(slot);
+                        tracing::info!("left while the call was answered; hanging it up");
+                        if let Err(e) = active.leave().await {
+                            tracing::warn!("hang up failed: {}", short_error(&e));
+                        }
+                        Err(anyhow::anyhow!("Call cancelled"))
                     }
-                    Err(anyhow::anyhow!("Call cancelled"))
                 }
-                result => result,
+                Err(e) => Err(e),
             };
             let answered = match result {
-                Ok(mut active) => {
+                Ok((mut active, slot)) => {
                     let has_audio = active.audio_on();
                     let can_video = active.can_send_video();
                     let can_dtmf = active.can_dtmf();
@@ -4822,7 +4833,7 @@ impl qobject::CallBackend {
                     // here, or after it, on the stored call; the window
                     // hears them in that order).
                     let stored = {
-                        let mut slot = call_slot().lock().await;
+                        let mut slot = slot;
                         // What its meeting asks, or says of its names, is
                         // either seen here or comes to the stored call
                         // (Codex on #1131). Asked after the answer was out,
@@ -4985,14 +4996,19 @@ impl qobject::CallBackend {
                     // The camera as the call has it by now: a recording that
                     // began asking since the call was stored has stopped it
                     // (Codex on #1139). Queued while the slot is held, so a
-                    // later change is shown after it.
+                    // later change is shown after it. (Left or ended by now:
+                    // its window has ended, and stays so.)
                     let slot = call_slot().lock().await;
-                    let camera_now = slot
-                        .active
-                        .as_ref()
-                        .filter(|c| c.queue().same(&queue))
-                        .map_or(camera, |c| c.camera_on());
+                    let its = slot.active.as_ref().filter(|c| c.queue().same(&queue));
+                    let Some(camera_now) = its.map(|c| c.camera_on()) else {
+                        tracing::info!("the call went as it came on; not shown");
+                        return;
+                    };
                     let _ = qt.queue(move |mut this| {
+                        // Left just now, with its hang-up still to come.
+                        if call_generation() != generation {
+                            return;
+                        }
                         calling::set_call_has_audio_shown(has_audio);
                         calling::set_call_can_video(can_video);
                         calling::set_call_can_dtmf(can_dtmf);
@@ -5058,6 +5074,12 @@ impl qobject::CallBackend {
                                 QString::from(asked.alert.unwrap_or_default()),
                             );
                         });
+                    }
+                    if !kept {
+                        drop(slot);
+                        // (One that rang beside it rings on: Leave came
+                        // before this answer was even out.)
+                        call_waiting::rings_on(qt).await;
                     }
                 }
             }
@@ -7079,14 +7101,11 @@ impl qobject::CallBackend {
                     runtime().spawn(leave_moved_from(waiting));
                 }
             }
-            // (Placed meanwhile, the send fails: it is hung up below.)
-            if let Some(cancel) = placing
-                && cancel.send(()).is_ok()
-            {
+            // (Placed or answered meanwhile, it is hung up below.)
+            if call_waiting::left_before_it_was_on(&mut slot, placing, cancel_placing().is_some()) {
                 tracing::info!("outgoing call cancelled");
                 // One that rang beside a call left while it was answered
                 // rings on now, not once that answer is through.
-                call_waiting::answer_left(&mut slot, cancel_placing().is_some());
                 drop(slot);
                 call_waiting::rings_on(qt).await;
                 return;
@@ -14050,7 +14069,11 @@ pub(super) fn join_page(
 
 /// Whether Leave came for the call being answered: its cancel, kept as a
 /// placing call's, was sent (not merely dropped as the answer finished).
+/// Looked at once: a Leave after it is told that nobody listens any more,
+/// and takes the answer out of the slot, or hangs up the call by then on
+/// ([`call_waiting::left_before_it_was_on`]).
 fn left_while_answering(left: &mut tokio::sync::oneshot::Receiver<()>) -> bool {
+    left.close();
     left.try_recv().is_ok()
 }
 
@@ -14058,8 +14081,8 @@ fn left_while_answering(left: &mut tokio::sync::oneshot::Receiver<()>) -> bool {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod cancelled_call_tests {
     use super::{
-        CANCEL_PLACING_TESTS, call_was_cancelled, clear_cancel_placing, left_while_answering,
-        set_cancel_placing, take_cancel_placing,
+        ActiveCall, CANCEL_PLACING_TESTS, CallSlot, call_waiting, call_was_cancelled,
+        clear_cancel_placing, left_while_answering, set_cancel_placing, take_cancel_placing,
     };
 
     #[test]
@@ -14080,7 +14103,6 @@ mod cancelled_call_tests {
             .unwrap_or_else(|e| e.into_inner());
         let (leave, mut left) = tokio::sync::oneshot::channel();
         let answering = set_cancel_placing(leave);
-        assert!(!left_while_answering(&mut left));
         assert!(take_cancel_placing().is_some_and(|c| c.send(()).is_ok()));
         assert!(left_while_answering(&mut left));
         clear_cancel_placing(answering);
@@ -14090,6 +14112,47 @@ mod cancelled_call_tests {
         clear_cancel_placing(answering);
         assert!(take_cancel_placing().is_none());
         assert!(!left_while_answering(&mut left));
+    }
+
+    /// Leave as the answer comes through, its cancel looked at already:
+    /// whichever of the two has the slot first, the call isn't on without a
+    /// window. (`kept`: Leave took the cancel before the answer's end
+    /// cleared it.)
+    #[test]
+    fn leave_as_the_answer_comes_through_ends_the_call() {
+        for kept in [true, false] {
+            for leave_first in [true, false] {
+                let (leave, mut left) = tokio::sync::oneshot::channel();
+                let mut slot = CallSlot {
+                    answering: Some("a".into()),
+                    ..Default::default()
+                };
+                let cancel = kept.then_some(leave);
+                assert!(!left_while_answering(&mut left), "not left yet");
+                let what = format!("cancel kept {kept}, Leave first {leave_first}");
+                if leave_first {
+                    assert!(
+                        call_waiting::left_before_it_was_on(&mut slot, cancel, false),
+                        "{what}: left"
+                    );
+                    assert!(
+                        !call_waiting::still_answering(&slot, "a"),
+                        "{what}: stored all the same"
+                    );
+                } else {
+                    // Stored, as answer_rung does.
+                    assert!(call_waiting::still_answering(&slot, "a"), "{what}");
+                    slot.answering = None;
+                    slot.active = Some(ActiveCall::answered_for_tests(serde_json::json!({})));
+                    // So Leave goes on, and hangs up the call that's on.
+                    assert!(
+                        !call_waiting::left_before_it_was_on(&mut slot, cancel, false),
+                        "{what}: the call stays on"
+                    );
+                    assert!(slot.active.is_some(), "{what}");
+                }
+            }
+        }
     }
 }
 

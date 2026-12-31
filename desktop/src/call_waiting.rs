@@ -23,7 +23,7 @@ use super::*;
 #[path = "call_waiting_logic.rs"]
 mod logic;
 use logic::*;
-pub(super) use logic::{answer_left, waiting_key, window_is_anothers};
+pub(super) use logic::{left_before_it_was_on, still_answering, waiting_key, window_is_anothers};
 
 /// The call or meeting put on hold to answer a waiting call.
 pub(super) struct Held {
@@ -2830,6 +2830,9 @@ mod tests {
         // call's state then (an event after it queues after it).
         let calling = include_str!("backend_calling.rs");
         let answer = &calling[calling.find("    pub(super) fn answer_rung(").unwrap()..];
+        // (The lock is held from the look that it's still being answered.)
+        let kept = answer.find("Ok((active, slot))").unwrap();
+        assert!(answer.find("Ok((mut active, slot)) => {").unwrap() > kept);
         let block = &answer[answer.find("let stored = {").unwrap()..];
         let block = &block[..block.find("\n                    };\n").unwrap()];
         let at = |s: &str| {
@@ -2837,7 +2840,7 @@ mod tests {
                 .find(s)
                 .unwrap_or_else(|| panic!("not in the store block: {s}"))
         };
-        let lock = at("let mut slot = call_slot().lock().await;");
+        let lock = at("let mut slot = slot;");
         // First what the meeting asks: a call it asks about isn't taken on,
         // and is left once the lock is let go.
         let asked = at("if let Some(asked) = active.asks_first(&invitation) {");
@@ -3302,7 +3305,7 @@ mod tests {
                 "slot.active = Some(active);",
                 "replay_early_rosters(qt.clone()).await;",
                 "let slot = call_slot().lock().await;",
-                ".map_or(camera, |c| c.camera_on());",
+                "its.map(|c| c.camera_on()) else {",
                 "this.as_mut().show_answered_camera(camera, camera_now);",
                 "drop(slot);",
             ],
