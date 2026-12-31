@@ -254,7 +254,9 @@ fn the_scheduled_messages_reader_asks_whose_list_it_is() {
     let asked: Vec<usize> = f.match_indices(asks).map(|(i, _)| i).collect();
     assert_eq!(asked.len(), 2, "both times it shows them");
     let reader = at(f, "let reader = client.self_mri()");
-    assert!(at(f, "scheduled_page().await") < reader && reader < asked[0]);
+    // (Maybe as kept for the chats' opens, by the same account; TASK-1099.)
+    let read = "for_open(asked, chat_logic::scheduled_page()).await";
+    assert!(at(f, read) < reader && reader < asked[0]);
     let unsealed = at(f, "                if !drafts_sealed() {\n");
     let shown = unsealed + at(&f[unsealed..], "\n                }\n");
     assert!(asked[0] < unsealed);
@@ -269,7 +271,7 @@ fn the_scheduled_messages_reader_asks_whose_list_it_is() {
         assert_eq!(f.matches(kept).count(), 1);
     }
     for row in [
-        "on_its_way::listed(started);",
+        "on_its_way::listed(read.mark);",
         "scheduled_stale = false",
         "show_window_scheduled(&list)",
         "show_chat_scheduled(id, &list)",
@@ -283,7 +285,7 @@ fn the_scheduled_messages_reader_asks_whose_list_it_is() {
     at(again, "show_chat_scheduled(&id, &list)");
     assert_eq!(f[waited..asked[1]].matches("show_").count(), 0);
     let src = include_str!("backend_chat.rs");
-    assert_eq!(src.matches("scheduled_page().await").count(), 1);
+    assert_eq!(src.matches("scheduled_page()").count(), 1);
     assert_eq!(src.matches("api::drafts::page(").count(), 1);
 }
 

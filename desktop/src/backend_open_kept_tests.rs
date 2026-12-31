@@ -358,6 +358,9 @@ impl Stage {
 
 impl Drop for Stage {
     fn drop(&mut self) {
+        // (Not left to the thread's end: the server's own drop clears other
+        // things of this thread, which may be gone by then.)
+        SERVER.with(|s| s.borrow_mut().take());
         *crate::timeline_cache::TEST_DIR.lock().unwrap() = None;
         let _ = std::fs::remove_dir_all(&self.dir);
     }
