@@ -12448,7 +12448,7 @@ fn forwarding_change(
     let t = v["targetType"].as_str();
     let target = v["target"].as_str().filter(|s| !s.is_empty());
     let secs = v["seconds"].as_u64().unwrap_or(20);
-    match v["op"].as_str().unwrap_or_default() {
+    let next = match v["op"].as_str().unwrap_or_default() {
         "forwardAll" => cf::forward_all(cur, t.unwrap_or("Voicemail"), voicemail_allowed, target),
         "forwardAllOff" => cf::forward_all_off(cur, voicemail_allowed),
         "alsoRing" => cf::also_ring(cur, t, voicemail_allowed, target),
@@ -12456,7 +12456,8 @@ fn forwarding_change(
         "unansweredDelay" => cf::unanswered_delay(cur, secs),
         "alsoRingDelay" => cf::also_ring_delay(cur, secs),
         _ => cf::normalized(cur),
-    }
+    };
+    cf::without_empty_group(cur, next, voicemail_allowed)
 }
 
 /// Starts OST for another account's profile ("" = the first account), as
@@ -12495,23 +12496,21 @@ fn launch_profile_with(profile: &str, link: Option<&str>) {
 
 /// Calls › Call group's changes (api::call_forwarding's call_group_*):
 /// {op: add|remove|order|move, member, order, to}.
-fn call_group_change(cur: &serde_json::Value, v: &serde_json::Value) -> Option<serde_json::Value> {
+fn call_group_change(
+    cur: &serde_json::Value,
+    v: &serde_json::Value,
+    voicemail_allowed: bool,
+) -> Option<serde_json::Value> {
     use api::call_forwarding as cf;
     let member = v["member"].as_str().unwrap_or_default();
-    match v["op"].as_str().unwrap_or_default() {
-        "add" => cf::call_group_add(cur, member),
-        "remove" => Some(cf::call_group_remove(cur, member)),
-        "order" => Some(cf::call_group_order(
-            cur,
-            v["order"].as_str().unwrap_or("simultaneous"),
-        )),
-        "move" => Some(cf::call_group_move(
-            cur,
-            member,
-            v["to"].as_u64().unwrap_or(0) as usize,
-        )),
-        _ => None,
-    }
+    let next = match v["op"].as_str().unwrap_or_default() {
+        "add" => cf::call_group_add(cur, member)?,
+        "remove" => cf::call_group_remove(cur, member),
+        "order" => cf::call_group_order(cur, v["order"].as_str().unwrap_or("simultaneous")),
+        "move" => cf::call_group_move(cur, member, v["to"].as_u64().unwrap_or(0) as usize),
+        _ => return None,
+    };
+    Some(cf::without_empty_group(cur, next, voicemail_allowed))
 }
 
 /// Manage delegates' changes shown at once (the voice admin settings'

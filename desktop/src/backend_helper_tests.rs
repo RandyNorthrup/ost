@@ -950,6 +950,13 @@ fn forwarding_changes_reach_their_rule() {
     );
     assert_eq!(t(json!({"op": "nonsense"})), cf::normalized(&cur));
     assert_eq!(t(json!({})), cf::normalized(&cur));
+    // Another delay leaves the calls going to a group whose members the
+    // settings don't list.
+    let group = json!({"callForwardingSettings": {"isEnabled": true, "forwardingType": "Simultaneous", "targetType": "Group", "delaySeconds": 0}});
+    let later = json!({"op": "alsoRingDelay", "seconds": 10});
+    let later = forwarding_change(&group, &later, true);
+    assert_eq!(later["callForwardingSettings"]["targetType"], "Group");
+    assert_eq!(later["callForwardingSettings"]["delaySeconds"], 10);
 }
 
 /// Call group edits reach their rule; an unknown op changes nothing.
@@ -958,26 +965,40 @@ fn call_group_changes_reach_their_rule() {
     use teams_cli::api::call_forwarding as cf;
     let cur = json!({"callGroupSettings": {"members": [], "order": "simultaneous"}});
     assert_eq!(
-        call_group_change(&cur, &json!({"op": "add", "member": "8:orgid:a"})),
+        call_group_change(&cur, &json!({"op": "add", "member": "8:orgid:a"}), true),
         cf::call_group_add(&cur, "8:orgid:a")
     );
     assert_eq!(
-        call_group_change(&cur, &json!({"op": "remove", "member": "8:orgid:a"})),
+        call_group_change(&cur, &json!({"op": "remove", "member": "8:orgid:a"}), true),
         Some(cf::call_group_remove(&cur, "8:orgid:a"))
     );
     assert_eq!(
-        call_group_change(&cur, &json!({"op": "order", "order": "inOrder"})),
+        call_group_change(&cur, &json!({"op": "order", "order": "inOrder"}), true),
         Some(cf::call_group_order(&cur, "inOrder"))
     );
     assert_eq!(
-        call_group_change(&cur, &json!({"op": "order"})),
+        call_group_change(&cur, &json!({"op": "order"}), true),
         Some(cf::call_group_order(&cur, "simultaneous"))
     );
     assert_eq!(
-        call_group_change(&cur, &json!({"op": "move", "member": "8:orgid:a", "to": 2})),
+        call_group_change(
+            &cur,
+            &json!({"op": "move", "member": "8:orgid:a", "to": 2}),
+            true
+        ),
         Some(cf::call_group_move(&cur, "8:orgid:a", 2))
     );
-    assert_eq!(call_group_change(&cur, &json!({"op": "x"})), None);
+    assert_eq!(call_group_change(&cur, &json!({"op": "x"}), true), None);
+    // The last member gone: nothing is left going to the group.
+    let one = cf::call_group_add(&cur, "8:orgid:a").unwrap();
+    let every = cf::forward_all(&one, "Group", true, None);
+    let gone = call_group_change(
+        &every,
+        &json!({"op": "remove", "member": "8:orgid:a"}),
+        true,
+    );
+    let forwarding = &gone.unwrap()["callForwardingSettings"];
+    assert_eq!(forwarding["targetType"], "Voicemail");
 }
 
 /// Manage delegates: add (once), remove, a permission and the warning

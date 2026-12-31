@@ -22,6 +22,7 @@ use super::{
     short_error,
 };
 use crate::user_actions::Turn;
+use teams_cli::api::call_forwarding::call_group_empty;
 use teams_cli::api::{self, call_delegation as cd, preferences};
 use teams_cli::auth;
 
@@ -88,12 +89,14 @@ impl Whole {
 }
 
 /// The settings `now` with a change in them, as Teams makes it. None: it
-/// changes nothing (someone in the call group already, a full group, the
-/// booking page only read).
+/// changes nothing (someone in the call group already, a full group, calls
+/// sent to a group another device emptied, the booking page only read).
 pub(super) fn changed(name: &str, now: &Value, value: &Value, voicemail: bool) -> Option<Value> {
     Some(match name {
+        // (Teams and Settings don't offer an empty group.)
+        "forwarding" if value["targetType"] == "Group" && call_group_empty(now) => return None,
         "forwarding" => forwarding_change(now, value, voicemail),
-        "callGroup" => return call_group_change(now, value),
+        "callGroup" => return call_group_change(now, value, voicemail),
         "ringtone" => {
             let (kind, ringtone) = ringtone_choice(value);
             preferences::ringtone_body_for(now, &kind, &ringtone)
@@ -251,7 +254,7 @@ impl Change {
         let Some(mut next) = changed(&self.name, &now, &self.value, voicemail) else {
             let members = now["callGroupDetails"]["targets"].as_array();
             let there = members.is_some_and(|m| m.contains(&self.value["member"]));
-            ensure!(self.whole != Whole::Forwarding || there, "Call group full");
+            ensure!(self.name != "callGroup" || there, "Call group full");
             return Ok(now);
         };
         // The first turn-on where Bookings is allowed also makes the

@@ -659,6 +659,13 @@ lost its "Manage"), **Call group**, **Delegates**.
   8 12, picture 32 with presence, the name 14/20 at 52, Delete (32 x 31.3) at the end. At most 25
   ("Maximum number of call group members reached"). Saved at once: `POST …/callredirectionsettings`
   with callGroupDetails.targets (and callOrder, falling back to simultaneous outside 2–5).
+  - Saved with nobody in the group, whatever was changed (read in Teams' web files 2026-12-31, not
+    seen live): a callForwardingSettings.targetType `Group` becomes Voicemail when every call goes
+    there, else DoNothing; unansweredCallSettings' becomes Voicemail, or DoNothing where voicemail
+    isn't allowed. (Built: TASK-1436, api::call_forwarding::without_empty_group; settings read
+    without a list of the members stay as they are.)
+  - The three forwarding lists offer the group only with someone in it. (OST: when another device
+    emptied it since, picking it saves nothing.)
 - **Delegates card** (109.3 tall): "Delegates can make and receive calls on your behalf. They'll
   be notified when you change call settings to send your calls to them." with "Add a delegate" /
   "Manage" and the delegates' pictures. "Calls › Manage delegates": the card "Add a delegate" with
