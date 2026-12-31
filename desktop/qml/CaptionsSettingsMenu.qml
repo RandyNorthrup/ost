@@ -4,7 +4,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
-import "focus_scroll.mjs" as FocusScroll
 import "roving.mjs" as Roving
 
 // Teams' caption settings menu (the caption window's gear, or "…" ▸ Open
@@ -81,7 +80,9 @@ Popup {
         anchors.fill: parent; radius: 4
         visible: !!parent && parent.activeFocus && root.ring
         color: "transparent"
-        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
+        border.width: 2; border.color: root.th.focusRing(over)
     }
 
     component Row32: Rectangle {
@@ -266,7 +267,6 @@ Popup {
             at = i
             listRing.parent = row
             row.forceActiveFocus(Qt.TabFocusReason)
-            FocusScroll.reveal(contentItem, row, 0)
         }
         function keyPressed(e) {
             e.accepted = true
@@ -281,6 +281,7 @@ Popup {
             }
         }
         FocusOutline { id: listRing }
+        FocusFollow { view: list.contentItem; margin: 0 }
     }
     KeysRadioMenu {
         id: languageMenu

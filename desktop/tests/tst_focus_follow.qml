@@ -30,7 +30,7 @@ Item {
     Flickable {
         id: loading
         x: 400; width: 400; height: 200; contentHeight: loaded.height; clip: true
-        Ost.FocusFollow { view: loading }
+        Ost.FocusFollow { id: follow; view: loading }
         Column {
             id: loaded
             Repeater { id: rows; Rectangle { width: 400; height: 45 } }
@@ -52,6 +52,7 @@ Item {
             clicks = 0
             rows.model = 0
             loading.contentY = 0
+            follow.margin = 8
             laidOut()
         }
         function laidOut() { verify(waitForPolish(top.Window.window), "laid out") }
@@ -114,6 +115,20 @@ Item {
             rows.model = 12
             laidOut()
             compare(loading.contentY, 388)
+        }
+
+        // (A menu's rows lie against its edge: no room around them, after a
+        // layout either.)
+        function test_with_no_room_around_it() {
+            follow.margin = 0
+            below.forceActiveFocus(Qt.TabFocusReason)
+            laidOut()
+            rows.model = 10
+            laidOut()
+            compare(loading.contentY, 290, "10 rows and itself")
+            rows.model = 12
+            laidOut()
+            compare(loading.contentY, 380)
         }
 
         // (Qt Quick has placed nothing yet: it's still at the top.)
