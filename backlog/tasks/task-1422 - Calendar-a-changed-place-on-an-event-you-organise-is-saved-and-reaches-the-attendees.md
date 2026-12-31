@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-31T03:38:00Z'
-updated_date: '2026-12-31T14:16:00Z'
+updated_date: '2026-12-31T20:43:00Z'
 labels:
   - calendar
   - bug
@@ -49,4 +49,6 @@ Read live on 2026-12-31, 12:55 to 13:12 UTC (slot s1422, Teams 26334 on testpc2,
 Not measured: Show as in Teams' own request (the slot didn't find Tentative in the open list). The slot's last step typed its text into the middle of the join link; the service then made it an ordinary event. That was the slot's mistake, not Teams' doing.
 
 Tests (cloud, 2026-12-31): 322 engine tests around the calendar and the event form pass, cargo check and both clippys clean. Five drills, all red: the plain Location again, a cleared place sent as one without a name, the places sent twice when a room goes, Teams' own entry counted as a typed place, and Teams' own entry left out. The second and the fourth also turn six tests of a repeated Save red, because each one then sees a changed place.
+
+Built so far (#1674): a typed, changed or cleared place on an existing event goes out as Teams sends it (Locations, with Teams' own entry kept in front of the typed ones). Open: #2, this last version read back live at organizer and attendee (slot s1422b was ready for 2027-01-01 03:45 UTC; it needs OST signed in as a test account, which waits for a sign-in by a person); #3, not saying "saved" when nothing was, as a pull request of its own; #4, the rest of the field list.
 <!-- SECTION:NOTES:END -->
