@@ -325,7 +325,7 @@ fn a_filled_cameras_pictures_count_with_their_fills() {
 fn the_send_loop_notes_its_pictures_and_its_fills() {
     let src = include_str!("webrtc_video.rs");
     let send_loop = &src[src.find("fn send_loop(").unwrap()..];
-    assert_eq!(send_loop.matches("scaler.note_frame(").count(), 1);
+    assert_eq!(send_loop.matches("scaler.note_frame_at(").count(), 1);
     assert_eq!(send_loop.matches("scaler.note_fill(").count(), 1);
     // Nothing from before a new encoder or a hold decides after it.
     assert_eq!(send_loop.matches("scaler.clear_qp();").count(), 2);
@@ -335,9 +335,9 @@ fn the_send_loop_notes_its_pictures_and_its_fills() {
 fn clear_qp_resets_window_and_timers() {
     let mut s = BitrateScaler::new();
     let bytes = bytes_at_pct(500, 30, 200);
-    assert_eq!(s.note_frame(51, bytes, 500, 30, (960, 540)), None);
-    s.clear_qp();
     let mut t = Instant::now();
+    assert_eq!(s.note_frame_at(51, bytes, 500, 30, (960, 540), t), None);
+    s.clear_qp();
     let over = Synthetic {
         qp: 51,
         rate_pct: 200,
