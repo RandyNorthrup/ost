@@ -40,6 +40,9 @@ Popup {
     property bool copied: false
     Timer { id: copiedTimer; interval: 2000; onTriggered: root.copied = false }
     onClosed: { copied = false; dimmed = false }
+    // Another call took the window without this one ending first (a held
+    // one brought back): the link is that call's now (TASK-1426).
+    onLinkChanged: close()
     /// Open as Teams does when you land in your Meet now alone.
     function openOnLanding() { dimmed = true; open() }
 
