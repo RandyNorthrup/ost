@@ -126,15 +126,36 @@ Item {
             compare(text(conv), "item two", "nothing typed")
         }
 
-        // A list in a table's cell: the table's keys, as before. Tab goes to
-        // the next cell, Shift+Tab to the one before, out from the first one.
-        function test_in_a_table_the_keys_are_the_tables_data() {
+        // A list in a table's cell: the list's keys come first, as in Teams
+        // 26334 (measured 2026-12-28 in a first and a second cell): Tab nests
+        // an item with one before it, Shift+Tab takes one out. Tab in a first
+        // item goes to the next cell, and the last cell gets a row after it.
+        function test_in_a_tables_cell_the_list_comes_first_data() {
+            return [{ tag: "first cell, second item", first: false, next: 6, prev: -1 },
+                { tag: "second cell, second item", first: false, next: 7, prev: 1 },
+                { tag: "first cell, first item", first: true, next: 6, prev: -1 },
+                { tag: "last cell, first item", first: true, next: -1, prev: 1 }]
+        }
+        function test_in_a_tables_cell_the_list_comes_first(d) {
+            for (const key of [[Qt.Key_Tab, Qt.NoModifier], [Qt.Key_Backtab, Qt.ShiftModifier], [Qt.Key_Tab, Qt.ShiftModifier]]) {
+                const conv = box("item two", 4), back = key[1] === Qt.ShiftModifier
+                const rich = inItem(conv, 1, !d.first, { table: true, nextCell: d.next, prevCell: d.prev })
+                keyClick(key[0], key[1])
+                compare(ops(rich), back ? ["outdent"] : !d.first ? ["indent"] : d.next < 0 ? ["table-row-below"] : [])
+                verify(conv.input.activeFocus, "still in the message")
+                compare(conv.input.cursorPosition, !back && d.first && d.next >= 0 ? d.next : 4)
+                compare(text(conv), "item two", "nothing typed")
+            }
+        }
+        // No list there: the table's keys. Tab goes to the next cell,
+        // Shift+Tab to the one before, out from the first one.
+        function test_in_a_table_without_a_list_the_keys_are_the_tables_data() {
             return [{ tag: "first cell", next: 6, prev: -1 }, { tag: "second cell", next: 7, prev: 1 }]
         }
-        function test_in_a_table_the_keys_are_the_tables(d) {
+        function test_in_a_table_without_a_list_the_keys_are_the_tables(d) {
             for (const key of [[Qt.Key_Tab, Qt.NoModifier, d.next], [Qt.Key_Backtab, Qt.ShiftModifier, d.prev], [Qt.Key_Tab, Qt.ShiftModifier, d.prev]]) {
                 const conv = box("item two", 4)
-                const rich = inItem(conv, 2, true, { table: true, nextCell: d.next, prevCell: d.prev })
+                const rich = inItem(conv, 0, false, { list: "", table: true, nextCell: d.next, prevCell: d.prev })
                 keyClick(key[0], key[1])
                 compare(ops(rich), [], "nothing nested or taken back")
                 compare(conv.input.activeFocus, key[2] >= 0, key[2] >= 0 ? "still in the message" : "out of the message")
