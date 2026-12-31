@@ -10,6 +10,22 @@ import * as M from "../qml/card_markdown.mjs";
 
 const link = (s) => M.restoreEscapes(M.replaceLinks(M.protectEscapes(s), (text, url) => `<${url}|${text}>`));
 
+// How many characters replaceLinks reads of `text`, those of every part it
+// cuts out of it with it.
+function charactersRead(text) {
+    let read = 0;
+    const counted = s => new Proxy(new String(s), {
+        get(target, key) {
+            if (key === "slice") return (...range) => { const part = s.slice(...range); read += part.length; return counted(part); };
+            if (typeof key === "string" && /^\d+$/.test(key)) read++;
+            const value = s[key];
+            return typeof value === "function" ? value.bind(s) : value;
+        },
+    });
+    M.replaceLinks(counted(text), (label, url) => "<" + url + "|" + label + ">");
+    return read;
+}
+
 test("link text may hold balanced brackets (a GitHub app's name)", () => {
     assert.equal(link("[sample[bot]](https://github.com/apps/sample) commented on this pull request."),
         "<https://github.com/apps/sample|sample[bot]> commented on this pull request.");
@@ -70,16 +86,21 @@ test("columns that don't fit shrink as flex items (0 1 auto, 1 1 50px), never pa
 
 test("deeply nested link-shaped text is read in linear time", () => {
     // (Codex on #617: rechecking each label for links made this exponential.)
-    const deep = "[".repeat(2000) + "x" + "](https://a.test)".repeat(2000);
-    const t0 = Date.now();
-    const out = link(deep);
-    assert.ok(Date.now() - t0 < 500, "took " + (Date.now() - t0) + " ms");
+    const nested = n => "[".repeat(n) + "x" + "](https://a.test)".repeat(n);
+    const row = n => "[a](https://b.test) ".repeat(n);
+    // The characters read, not the time taken: twice the text, about twice
+    // as many. (The short ones first: an exponential reading ends there.)
+    for (const text of [nested, row]) {
+        for (const n of [8, 1000]) {
+            const [once, twice] = [charactersRead(text(n)), charactersRead(text(2 * n))];
+            assert.ok(once >= text(n).length, "every character is read: " + once);
+            assert.ok(twice < 2.5 * once, text(1) + " times " + n + ": " + once + ", twice that: " + twice);
+        }
+    }
+    const out = link(nested(2000));
     // Only the innermost is a link; the brackets around it stay text.
     assert.ok(out.startsWith("[".repeat(1999) + "<https://a.test|x>"));
-    const wide = "[a](https://b.test) ".repeat(5000);
-    const t1 = Date.now();
-    assert.equal(link(wide), "<https://b.test|a> ".repeat(5000));
-    assert.ok(Date.now() - t1 < 500, "took " + (Date.now() - t1) + " ms");
+    assert.equal(link(row(5000)), "<https://b.test|a> ".repeat(5000));
 });
 
 test("a shrinking column follows Teams' flex; its image hangs into the gap, never past it", () => {
