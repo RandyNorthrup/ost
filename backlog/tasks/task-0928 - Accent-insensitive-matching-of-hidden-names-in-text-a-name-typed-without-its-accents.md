@@ -4,9 +4,10 @@ title: >-
   Accent-insensitive matching of hidden names in text (a name typed without its
   accents)
 status: Done
-assignee: []
+assignee:
+  - '@lander-agent'
 created_date: '2026-12-20T20:11:00Z'
-updated_date: '2026-12-31T16:56:00Z'
+updated_date: '2026-12-31T21:35:00Z'
 labels:
   - meetings
   - chat
@@ -41,3 +42,9 @@ Built in #1287. Both readings of a text and the plain pass leave out the marks p
 
 Not matched: a name written out in other letters (oe for ö, aa for å, th for þ). A Greek θ reads as ο.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A hidden name written without its accents, or with others, is masked too: in plain text, in HTML, across tags and in a mention (#1287). A name of one accented letter is looked for only as it is written. On the sample every one of the 24 hidden names is found without its accents, and none of them in the messages; 44 of its 529 words read like another word without accents, which is accepted. Masking takes less time than before but for plain text in Cyrillic (122 instead of 111 µs a message), accepted too.
+<!-- SECTION:FINAL_SUMMARY:END -->
