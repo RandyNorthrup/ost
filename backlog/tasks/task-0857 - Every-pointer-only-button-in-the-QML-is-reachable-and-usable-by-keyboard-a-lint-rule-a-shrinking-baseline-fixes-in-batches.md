@@ -124,4 +124,10 @@ Built so far (#1673): round h (2026-12-31): the Store and the pages around apps,
 - Outlines are shown on a row under the mouse as well, and in High contrast.
 - Checks: all 395 QML test files on Qt 6.10.2, 143 Node test files, the 19 QML files concerned on 6.11.2, qmllint with nothing above the baseline, CI and Coverage green at 2256085efc.
 - Not done: the pages by hand in the running app; Teams' own order of the stops on these pages hasn't been read. #7 stays open for that and for the rest of the baseline.
+
+Built so far (#1662): round d (2026-12-31): sixteen cards, menus, pickers and small pages, 37 findings, all out of the baseline (1426 to 1389): ChatRequestView, QuoteCard, ChatNotifyFlyout, DraftsView, ScheduledMeetingCard, ChannelCalendarTab, CallHealthPane, CaptionsSettingsMenu, OtherDeviceBanner, PeopleTagPicker, SharePeoplePicker, VoicemailTransferPicker, SearchPreview, SearchCombobox, LoopCommandingSurface, PlansPage. Each has a test file for its keys, 92 tests in all.
+- The three people pickers keep their mark on the person when more suggestions come in (mark_key.mjs). Before, Enter could take whoever had moved into the marked row: a chat could be shared with, or a call forwarded to, somebody not chosen.
+- FocusFollow takes a margin now (a menu's rows: none). In a channel's calendar the arrows follow what is drawn in a right-to-left language too.
+- Found on the way, with tasks of their own: a click on the text of a searchable list doesn't open it; Loop's toolbar takes Left and Right the wrong way round in a right-to-left language.
+- Not compared with Teams yet, no screen reader in use, and nobody has used it in the running app; #7 stays open for it.
 <!-- SECTION:NOTES:END -->
