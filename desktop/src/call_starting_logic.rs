@@ -106,7 +106,7 @@ pub(super) fn left_answered(slot: &mut CallSlot, call: &ActiveCall) {
 
 /// Whether another call goes on (shown, held or being started) as one that
 /// was started ends: it keeps the echo canceller and the send estimate.
-fn goes_on_beside(slot: &CallSlot) -> bool {
+pub(super) fn goes_on_beside(slot: &CallSlot) -> bool {
     slot.waiting_held.is_some() || slot.held_main.is_some() || shown_or_starting(slot)
 }
 

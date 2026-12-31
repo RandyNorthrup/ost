@@ -1645,6 +1645,9 @@ pub struct BackendRust {
     thumbnail_fetching: HashSet<String>,
 }
 
+/// A consult's two calls when one of them goes.
+#[path = "call_consult_logic.rs"]
+mod call_consult;
 /// The call window's Notes, shared with the call they were made for.
 #[path = "call_notes_logic.rs"]
 mod call_notes;
@@ -1764,6 +1767,10 @@ struct CallSlot {
     consult: Option<OutgoingCall>,
     consult_tag: Option<String>,
     consult_state: teams_cli::calling::consult::Consult,
+    /// The consult whose call is on its way, and the one that went on by
+    /// itself, with the number its cancel is kept under.
+    consult_out: Option<call_consult::Out>,
+    consult_alone: Option<(String, u64)>,
     /// A transfer or park replaced the answered (untagged) call: its end
     /// is not the end of the call we're now in.
     superseded_untagged: bool,
@@ -6685,7 +6692,7 @@ fn consult_over(slot: &mut CallSlot) -> bool {
     let resume = action == Action::ResumeFirst;
     if resume {
         slot.consult_tag = None;
-        slot.consult = None;
+        drop(call_consult::take_consult(slot));
         // The reconnect watch read the consult call's media path: it reads
         // the first call's own session's again.
         watch_shown_media(slot);
@@ -14379,6 +14386,11 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         // Teams leaves it once parked (CallParkService: handleCallParkSuccess,
         // then leaveCall), so its leg isn't left open on the service.
         leave_dropped(slot.drop_shown());
+        // (A consult begun since the park was asked for has no window left.)
+        leave_dropped(Dropped {
+            active: None,
+            outgoing: call_consult::withdraw(&mut slot),
+        });
         shared_call_gone(qt);
         // A call answered over another: back to the held one, the code
         // said in the status line.
@@ -14453,9 +14465,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 leave_dropped(slot.drop_shown());
                 shared_call_gone(qt);
                 // A consult transfer replaced the consult call: it is over.
-                slot.consult_state = Default::default();
-                slot.consult_tag = None;
-                let consult = slot.consult.take();
+                let consult = call_consult::withdraw(&mut slot);
                 publish_consult(qt, &slot);
                 // A call answered over another: back to the held one.
                 let restored = call_waiting::restore(qt, &mut slot);
@@ -14697,6 +14707,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             })
             .flatten();
         call_transfer::shown_call_ends(&slot);
+        call_consult::shown_call_goes(&slot);
         let was_active = slot.active.take().is_some() || slot.outgoing.take().is_some();
         // While consulting, the consult call carries on as the call.
         if was_active && let Some(consult) = slot.consult.take() {
@@ -14721,6 +14732,24 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                     calling::set_call_peer_id(QString::from(m.as_str()));
                 }
             });
+            return;
+        }
+        // So does one still ringing, as any call you placed.
+        let rings_on = was_active.then(|| call_consult::rings_on(&mut slot));
+        if rings_on.is_some() {
+            publish_consult(qt, &slot);
+        }
+        if let Some((target, window)) = rings_on.flatten() {
+            tracing::info!("the held call ended; the consult call rings on");
+            slot.left_tags.extend(second_tag);
+            let _ = qt.queue(move |mut this| {
+                // (Left since: its window has ended.)
+                if call_consult::still_its_window(window) {
+                    this.as_mut().show_ringing_alone(&target.name, &target.mri);
+                }
+            });
+            // (Behind it: another call may be on hold still.)
+            call_waiting::publish_held(qt, &slot);
             return;
         }
         // (A waiting call accepted, its caller gone before it was

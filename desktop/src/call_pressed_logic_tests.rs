@@ -325,7 +325,7 @@ fn the_call_is_noted_at_the_press() {
             "if at.takes_shown() {",
             "slot.superseded_untagged = false;",
             "slot.replaced_peer = None;",
-            "slot.consult.take()",
+            "call_consult::take_consult(&mut slot)",
             "slot.kept_main.take()",
             "\n            }\n",
             "if at != At::Held {",

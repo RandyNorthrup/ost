@@ -4580,6 +4580,31 @@ impl qobject::CallBackend {
     /// was asked in was ended by the other side while this one rang, and
     /// that closed the window. As a placed call's once it's answered.
     pub(super) fn show_transferred_alone(mut self: Pin<&mut Self>, has: TransferredHas) {
+        self.as_mut().show_as_plain_call();
+        calling::set_call_has_audio_shown(has.audio);
+        calling::set_call_can_dtmf(has.dtmf);
+        calling::set_call_can_video(has.video);
+        calling::set_call_can_share(has.share);
+        self.as_mut().show_call_camera(false);
+        calling::set_call_state(QString::from("connected"));
+    }
+
+    /// The window of a consult that goes on by itself: the call it was
+    /// asked in was ended by the other side while this one rang. As a placed
+    /// call's while it rings, muted as the window is.
+    pub(super) fn show_ringing_alone(mut self: Pin<&mut Self>, name: &str, mri: &str) {
+        // (What the window had of the first call ends with it, why it ended
+        // too.)
+        self.as_mut().end_call_ui();
+        calling::set_call_end_reason(QString::default());
+        self.as_mut().show_as_plain_call();
+        calling::set_call_peer(QString::from(name));
+        calling::set_call_peer_id(QString::from(mri));
+        calling::set_call_state(QString::from("calling"));
+    }
+
+    /// Nothing special about the call: no meeting, group, voicemail or test.
+    fn show_as_plain_call(mut self: Pin<&mut Self>) {
         calling::set_call_voicemail(false);
         calling::set_call_attendant_test(false);
         calling::set_call_video_offered(false);
@@ -4593,12 +4618,6 @@ impl qobject::CallBackend {
         self.as_mut().reset_recording_consent();
         self.as_mut().show_transcript(Vec::new(), true);
         self.as_mut().reset_captions();
-        calling::set_call_has_audio_shown(has.audio);
-        calling::set_call_can_dtmf(has.dtmf);
-        calling::set_call_can_video(has.video);
-        calling::set_call_can_share(has.share);
-        self.as_mut().show_call_camera(false);
-        calling::set_call_state(QString::from("connected"));
     }
 
     pub fn watch_chat_call(
@@ -5990,7 +6009,7 @@ impl qobject::CallBackend {
                 if let Some(cancel) = slot.cancel_consult.take() {
                     let _ = cancel.send(());
                 }
-                if let Some(consult) = slot.consult.take() {
+                if let Some(consult) = call_consult::take_consult(&mut slot) {
                     runtime().spawn(async move {
                         if let Err(e) = consult.hang_up().await {
                             tracing::warn!("consult hang up failed: {}", short_error(&e));
@@ -9071,6 +9090,7 @@ impl qobject::CallBackend {
         };
         let mri = teams_cli::identity::user_mri(&oid);
         let was_held = calling::call_held();
+        let generation = call_generation();
         let qt = self.qt_thread();
         let tag = outgoing::new_call_tag();
         let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
@@ -9144,9 +9164,13 @@ impl qobject::CallBackend {
             // The consult call's mute: the window's, from its first frame,
             // and a click while it rings reaches it (TASK-1131).
             let mute = {
-                let slot = call_slot().lock().await;
-                if slot.consult_tag.as_deref() != Some(tag.as_str()) {
-                    tracing::info!("the consult was ended; not placed");
+                let mut slot = call_slot().lock().await;
+                if !call_consult::goes_out(&mut slot, &tag, &first, generation) {
+                    tracing::info!("the consult or its first call was ended; not placed");
+                    if call_consult::placing(&slot, &tag) {
+                        slot.cancel_consult = None;
+                        let _ = consult_ended(&qt, &mut slot);
+                    }
                     return;
                 }
                 begin_mute(WINDOW_MUTED.load(Ordering::SeqCst))
@@ -9159,6 +9183,47 @@ impl qobject::CallBackend {
             .await;
             let mut slot = call_slot().lock().await;
             end_start(&mute);
+            // Its first call was ended by the other side while it rang: it
+            // went on by itself, and ends its start as any call you placed.
+            if let Some(id) = call_consult::went_on(&mut slot, &tag) {
+                let Some(stands) = call_starting::over(id) else {
+                    let call = call_starting::left(&mut slot, result.ok(), |slot| {
+                        call_waiting::restore(&qt, slot)
+                    });
+                    drop(slot);
+                    call_starting::hang_up(call).await;
+                    return;
+                };
+                match result {
+                    Ok(call) => {
+                        call_consult::answered_alone(&qt, &mut slot, call, &mute, stands);
+                        drop(slot);
+                        spawn_call_stats_logger(qt.clone());
+                    }
+                    Err(e) => {
+                        let msg = short_error(&e);
+                        tracing::info!("the consult that went on by itself ended: {msg}");
+                        let cancelled = call_was_cancelled(&e);
+                        // (One still on hold comes back.)
+                        let restored = call_starting::back_to_held(&mut slot, |slot| {
+                            call_waiting::restore(&qt, slot)
+                        });
+                        drop(slot);
+                        let _ = qt.queue(move |mut this| {
+                            if !stands.still() {
+                                return;
+                            }
+                            if !cancelled {
+                                core_status(QString::from(msg.as_str()));
+                            }
+                            if !restored {
+                                this.as_mut().end_call_ui();
+                            }
+                        });
+                    }
+                }
+                return;
+            }
             // Ended while it rang, or as its media connected: hung up. (Another
             // consult begun since keeps its own cancel and state.)
             if slot.consult_tag.as_deref() != Some(tag.as_str()) {
@@ -9170,10 +9235,7 @@ impl qobject::CallBackend {
             slot.cancel_consult = None;
             match result {
                 Ok(mut call)
-                    if matches!(
-                        slot.consult_state,
-                        teams_cli::calling::consult::Consult::Placing { .. }
-                    ) =>
+                    if call_consult::placing(&slot, &tag) && slot_call(&slot).is_some() =>
                 {
                     tracing::info!(
                         replace = call.replace_link().is_some(),
@@ -9196,9 +9258,11 @@ impl qobject::CallBackend {
                     publish_consult(&qt, &slot);
                 }
                 Ok(call) => {
-                    // The consult was ended while it rang.
+                    // The call it was for is gone: never one with no window.
+                    let call = call_starting::left(&mut slot, Some(call), |_| false);
+                    let _ = consult_ended(&qt, &mut slot);
                     drop(slot);
-                    let _ = call.hang_up().await;
+                    call_starting::hang_up(call).await;
                 }
                 Err(e) => {
                     tracing::info!("consult call failed: {}", short_error(&e));
@@ -9797,10 +9861,22 @@ impl qobject::CallBackend {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let mut slot = call_slot().lock().await;
+            // The first call ended just before: this one went on by itself,
+            // and is left as any call.
+            if let Some(id) = slot.consult_alone.as_ref().map(|(_, id)| *id) {
+                drop(slot);
+                let _ = qt.queue(move |this| {
+                    // (Unless it was left meanwhile, or is on by now.)
+                    if call_consult::still_rings(id) {
+                        this.hang_up();
+                    }
+                });
+                return;
+            }
             if let Some(cancel) = slot.cancel_consult.take() {
                 let _ = cancel.send(());
             }
-            let call = slot.consult.take();
+            let call = call_consult::take_consult(&mut slot);
             let resume = consult_ended(&qt, &mut slot);
             drop(slot);
             if let Some(first) = resume {
@@ -12176,6 +12252,17 @@ pub(super) struct TransferredHas {
     share: bool,
 }
 
+impl TransferredHas {
+    pub(super) fn of(call: &OutgoingCall) -> Self {
+        Self {
+            audio: call.audio_on(),
+            dtmf: call.can_dtmf(),
+            video: call.can_send_video(),
+            share: call.can_share(),
+        }
+    }
+}
+
 /// Tell the transferor its transfer to us failed: it keeps its call.
 async fn transfer_failed(auth: &CallAuth, request: &teams_cli::calling::incoming::TransferRequest) {
     if let Some(link) = &request.completion_link {
@@ -12291,12 +12378,7 @@ pub(super) async fn take_transfer(
                 call.mute_flag().as_ref(),
                 |m| call.set_muted(m),
             );
-            let has = alone.then(|| TransferredHas {
-                audio: call.audio_on(),
-                dtmf: call.can_dtmf(),
-                video: call.can_send_video(),
-                share: call.can_share(),
-            });
+            let has = alone.then(|| TransferredHas::of(&call));
             if let Some(has) = &has {
                 window_shows_audio(has.audio);
             }

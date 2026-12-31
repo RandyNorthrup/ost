@@ -390,7 +390,7 @@ fn every_start_asks_and_every_press_tells() {
     in_order(
         "    pub fn consult_call(",
         &[
-            ours,
+            "if !call_consult::goes_out(&mut slot, &tag, &first, generation) {",
             "return;",
             "begin_mute(",
             ours,
