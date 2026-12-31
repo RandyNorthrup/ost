@@ -1236,14 +1236,43 @@ pub mod chat_gate {
         Duration::from_secs_f64(secs).min(MAX_BACKOFF)
     }
 
+    #[cfg(test)]
+    thread_local! {
+        static FIXED_SPREAD: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
+    }
+
+    /// Pin [`spread`] on this thread until dropped (tests that check
+    /// `wait_for_chat_gate` without wall-clock jitter).
+    #[cfg(test)]
+    pub struct FixedSpread(Option<Duration>);
+
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    impl Drop for FixedSpread {
+        fn drop(&mut self) {
+            FIXED_SPREAD.with(|c| c.set(self.0));
+        }
+    }
+
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub fn fix_spread(d: Duration) -> FixedSpread {
+        FixedSpread(FIXED_SPREAD.with(|c| c.replace(Some(d))))
+    }
+
     /// A spread of 250 ms to 2 s for waiters leaving a closed gate, so
     /// they don't all ask the moment it opens.
+    /// (Random, not from the clock: loops woken together ask within the
+    /// same millisecond.)
     pub fn spread() -> Duration {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.subsec_nanos())
-            .unwrap_or_default();
-        Duration::from_millis(250 + u64::from(nanos % 1_750_000_000) / 1_000_000)
+        #[cfg(test)]
+        if let Some(fixed) = FIXED_SPREAD.with(std::cell::Cell::get) {
+            return fixed;
+        }
+        let mut random = [0u8; 4];
+        // (No random bytes: the shortest.)
+        let _ = getrandom::fill(&mut random);
+        Duration::from_millis(250 + u64::from(u32::from_ne_bytes(random)) % 1_751)
     }
 
     /// A test server gone: its gates go with it, so another test's server

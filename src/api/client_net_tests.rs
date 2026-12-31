@@ -780,26 +780,37 @@ async fn a_gate_is_one_test_servers_alone() {
     assert!(chat_gate::remaining(&base).is_zero());
 }
 
+// The moment more is anything from 250 ms to 2 s. (It was never over
+// 1,249 ms: the clock's nanoseconds end at a second; TASK-1182. That none of
+// 200 is over, by chance: one in 10^48.)
+#[test]
+fn waiters_leave_a_gate_spread_over_up_to_two_seconds() {
+    let all: Vec<Duration> = (0..200).map(|_| chat_gate::spread()).collect();
+    let (least, most) = (all.iter().min().unwrap(), all.iter().max().unwrap());
+    assert!(*least >= Duration::from_millis(250), "{least:?}");
+    assert!(*most <= Duration::from_secs(2), "{most:?}");
+    assert!(*most > Duration::from_millis(1_249), "{most:?}");
+}
+
 // Issue #671: background loops (the chat list, unread states, Activity)
 // wait for a closed gate to open, and a moment more, instead of being
 // refused at once and asking again every second or two through the hold.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn background_work_waits_for_a_closed_gate_then_goes_on() {
     let server = MockServer::start();
     let client = server.sign_in();
     let base = client.chat_service_url();
+    let _spread = chat_gate::fix_spread(Duration::from_millis(500));
     chat_gate::note(&base, 429, Some(Duration::from_secs(1)));
     assert!(!chat_gate::remaining(&base).is_zero());
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     client.wait_for_chat_gate().await;
-    let waited = started.elapsed();
-    assert!(waited >= Duration::from_millis(1_200), "{waited:?}");
-    assert!(waited < Duration::from_secs(4), "{waited:?}");
+    assert_eq!(started.elapsed(), Duration::from_millis(1_500));
     assert!(chat_gate::remaining(&base).is_zero());
     // An open gate doesn't wait.
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     client.wait_for_chat_gate().await;
-    assert!(started.elapsed() < Duration::from_millis(100));
+    assert_eq!(started.elapsed(), Duration::ZERO);
 }
 
 // A wait of two seconds or less is waited out, and an answer opens the
