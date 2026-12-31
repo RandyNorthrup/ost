@@ -5918,7 +5918,7 @@ const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
     ),
     (
         "ShareChannelDialog.qml",
-        &["dlg.results"],
+        &["dlg.results", "picker.text"],
         NotMeeting("the directory's people you share a channel with"),
     ),
     (

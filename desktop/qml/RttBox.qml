@@ -90,6 +90,7 @@ Column {
         }
         TextInput {
             id: input
+            activeFocusOnTab: true
             x: 12.67; width: parent.width - 25.33
             anchors.verticalCenter: parent.verticalCenter
             font.family: root.th.font; font.pixelSize: 14

@@ -7,10 +7,13 @@ import QtQuick
 // x 31.3, #F5F5F5, radius 4, the number 14/20 at 12 and a 20 px chevron;
 // its list offers 1 to 9 and "10+", which turns it into a number box
 // ("quantity input box").
-Rectangle {
+KeyStop {
     id: root
-    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
-    readonly property Theme th: theme
+    th: theme
+    label: qsTr("quantity dropdown selector")
+    // (While a number is typed, the number box is the stop.)
+    enabledState: !root.typing
+    onClicked: { list.y = root.height + 2; list.open() }
     property int value: 1
     property bool typing: false
     signal picked(int value)
@@ -24,6 +27,7 @@ Rectangle {
     }
     TextInput {
         id: input
+        activeFocusOnTab: true
         visible: root.typing
         x: 12; width: parent.width - 44; anchors.verticalCenter: parent.verticalCenter
         font.family: root.th.font; font.pixelSize: 14; color: root.th.text
@@ -32,15 +36,14 @@ Rectangle {
         Accessible.role: Accessible.EditableText; Accessible.name: qsTr("quantity input box")
     }
     FluentIcon { anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: root.th.textStrong }
-    HoverHandler { cursorShape: Qt.PointingHandCursor }
-    TapHandler { enabled: !root.typing; onTapped: { list.parent = root; list.y = root.height + 2; list.open() } }
     MenuPopup {
         id: list
+        parent: root
         items: [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => ({ label: String(n) })).concat([{ label: qsTr("10+") }])
         onPicked: i => {
             if (i < 9) { root.typing = false; root.picked(i + 1) }
             else { root.typing = true; input.text = "10"; input.forceActiveFocus(); input.selectAll() }
         }
     }
-    Accessible.role: Accessible.ComboBox; Accessible.name: qsTr("quantity dropdown selector")
+    Accessible.role: Accessible.ComboBox
 }

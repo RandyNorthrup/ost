@@ -216,13 +216,10 @@ Popup {
                     Column {
                         id: composeCol
                         x: 12; y: 10; width: 527
-                        TextEdit {
+                        FieldLines {
                             id: note
+                            th: root.th; label: qsTr("Say something about this")
                             width: parent.width
-                            wrapMode: TextEdit.Wrap
-                            font.family: root.th.font; font.pixelSize: 14; color: root.th.text
-                            selectByMouse: true
-                            Accessible.role: Accessible.EditableText; Accessible.name: qsTr("Say something about this")
                         }
                         Item { width: 1; height: 20 }
                         Text {
