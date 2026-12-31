@@ -31,6 +31,11 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   or two emoticons, stays too: it was lost, and the words ran together.
 - **A list inside a list keeps its place** in what you send, in an edited
   message and in a draft. Before, OST made separate lists of them.
+- Calls on X11 with more than one monitor: the small window you get when you
+  minimize a call opens in the corner of the monitor your call window is on.
+  Before, it could open outside all of them, and OST could crash, which ended
+  your call, when you unplugged the monitor it belonged to. The crash was seen
+  with Qt 6.10.2, which of OST's packages the .deb for Ubuntu 26.04 uses.
 
 ## [0.6.15] - 2026-12-31
 

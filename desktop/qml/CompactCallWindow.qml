@@ -49,8 +49,26 @@ Window {
     // bottom edges (Teams keeps the last position).
     property real rightGap: 6.67
     property real bottomGap: 35
-    x: screen ? screen.virtualX + screen.desktopAvailableWidth - width - rightGap : 0
-    y: screen ? screen.virtualY + screen.desktopAvailableHeight - height - bottomGap : 0
+    /// The monitor it opens on, the call window's: not its own `screen`,
+    /// which Qt changes on the way, between the new x and the new y.
+    property var monitor: null
+    // How much of it is free. With several monitors under X11 Qt gives the
+    // whole desktop's size: then it's the monitor's own. (A window outside
+    // the monitors left has no screen after one is unplugged, and Qt 6.10
+    // crashed on that.)
+    readonly property real freeWidth: monitor ? Math.min(monitor.width, monitor.desktopAvailableWidth) : 1920
+    readonly property real freeHeight: monitor ? Math.min(monitor.height, monitor.desktopAvailableHeight) : 1080
+    /// How often it was brought back to its corner.
+    property int broughtBack: 0
+    Binding on x { value: cw.broughtBack >= 0 && cw.monitor ? cw.monitor.virtualX + cw.freeWidth - cw.width - cw.rightGap : 0; restoreMode: Binding.RestoreNone }
+    Binding on y { value: cw.broughtBack >= 0 && cw.monitor ? cw.monitor.virtualY + cw.freeHeight - cw.height - cw.bottomGap : 0; restoreMode: Binding.RestoreNone }
+    // The monitor it was dragged to can go: then its middle is on none.
+    onScreenChanged: Qt.callLater(bringBack)
+    function bringBack() {
+        const midX = x + width / 2, midY = y + height / 2
+        const on = s => midX >= s.virtualX && midX < s.virtualX + s.width && midY >= s.virtualY && midY < s.virtualY + s.height
+        if (!Qt.application.screens.some(on)) broughtBack++
+    }
     /// A layer-shell surface (Wayland with a layer shell).
     property bool layered: false
     /// Minimize on a layer-shell surface (which can't be minimized): put
