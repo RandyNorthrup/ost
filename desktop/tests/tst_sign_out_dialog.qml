@@ -55,7 +55,7 @@ Item {
             tryCompare(dialog, "opened", true)
         }
         function cleanup() {
-            dialog.width = 600
+            dialog.width = dialog.fullWidth
             if (dialog.opened) dialog.close()
             tryCompare(dialog, "opened", false)
             dialog.callState = ""
@@ -229,7 +229,7 @@ Item {
             dialog.width = two
             wait(0)
             coversTheLink(2)
-            dialog.width = 600
+            dialog.width = dialog.fullWidth
         }
 
         function test_enter_on_sign_out_signs_out() {
@@ -249,6 +249,48 @@ Item {
             mouseClick(part("signOutCancel"))
             tryCompare(dialog, "opened", false)
             compare(dialog.heard, ["cancelled"])
+        }
+
+        // Teams 26334's own box, read live on 2026-12-31 (OST Test 5): each
+        // part's place in it. (Without Add another account: by its styles.)
+        function test_the_sizes_are_teams() {
+            const at = n => { const p = part(n), q = p.mapToItem(dialog.contentItem, 0, 0); return [q.x, q.y, p.height] }
+            ask(false, false, true)
+            compare(dialog.width, 500)
+            compare(part("signOutBody").lineCount, 2)
+            compare(part("signOutTip").lineCount, 2)
+            compare(at("signOutTitle"), [24, 24, 32])
+            compare(at("signOutBody"), [22, 76, 40])
+            compare(at("signOutTip"), [22, 136.5, 40])
+            compare(at("signOutAddAccount").slice(1), [197, 32])
+            compare(at("signOutCancel").slice(1), [197, 32])
+            const last = part("signOutConfirm")
+            compare(last.mapToItem(dialog.contentItem, last.width, last.height), Qt.point(476, 229))
+            compare(dialog.height, 253)
+            cleanup()
+            ask(true, false, true)
+            compare([dialog.width, dialog.height], [500, 224])
+            compare(at("signOutTitle"), [32, 27, 32])
+            compare(at("signOutBody").slice(0, 2), [30, 85])
+            compare(last.mapToItem(dialog.contentItem, last.width, last.height), Qt.point(468, 192))
+        }
+
+        // Long words (another language): the three buttons never lie over
+        // each other, and all of them stay inside the box.
+        function test_long_buttons_get_a_line_of_their_own() {
+            ask(false, false, true)
+            const add = part("signOutAddAccount"), cancel = part("signOutCancel"), out = part("signOutConfirm")
+            const place = p => p.mapToItem(dialog.contentItem, 0, 0)
+            verify(place(add).x + add.width + 8 <= place(cancel).x, "side by side in English")
+            compare(place(add).y, place(cancel).y)
+            const label = add.label
+            try {
+                add.label = "Ein weiteres Konto hinzufügen und verwenden"
+                compare(place(cancel).y, place(add).y + 40)
+                compare(dialog.height, place(out).y + out.height + 24)
+                verify(place(add).x + add.width <= dialog.width - 24, "inside the box: " + (place(add).x + add.width))
+            } finally { add.label = label }
+            compare(place(cancel).y, place(add).y)
         }
 
         function test_learn_more_opens_teams_link_and_stays() {

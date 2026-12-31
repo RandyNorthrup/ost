@@ -1,11 +1,11 @@
 ---
 id: TASK-1212
 title: Sign out asks first, as Teams does
-status: In Progress
+status: Done
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-26T12:46:00Z'
-updated_date: '2026-12-26T15:56:00Z'
+updated_date: '2026-12-31T12:09:00Z'
 labels:
   - desktop
   - parity
@@ -23,7 +23,7 @@ Teams 26334 asks before every sign-out (its signoutdialog, component ehK in the 
 <!-- AC:BEGIN -->
 - [x] #1 Every Sign out asks first with Teams' own strings by id: the header by whether a call is on, the body by whether OST roams drafts at that moment (off unless ECS or OST_ROAM_DRAFTS turns it on, so by default the variant with "including message drafts"); Cancel keeps everything as it was, Sign out signs out as today
 - [x] #2 "Add another account" shows when Teams shows it (not in a call, not turned off by policy) and starts adding an account; "Learn more" opens Teams' link in the browser as OST's other help links do
-- [ ] #3 Fully by keyboard: focus starts where Teams puts it, Tab moves in Teams' order, Escape cancels; every control has an accessible name
+- [x] #3 Fully by keyboard: focus starts where Teams puts it, Tab moves in Teams' order, Escape cancels; every control has an accessible name
 - [x] #4 In a call, Sign out leaves the call through the normal teardown on the way out; the dialog itself hangs up nothing
 - [x] #5 tst_*.qml tests for the dialog, and a drill that signs out without asking turns them red
 <!-- AC:END -->
@@ -50,6 +50,10 @@ Teams 26334 asks before every sign-out (its signoutdialog, component ehK in the 
 
 - GitHub runs at c7061fa15: clippy green; full harness tests at 2a0b1eec2 (only the dialog's QML differs) 5939 ran, 0 failed; sign_out_ask tests, the 3 QML test files (24 passed) and qmllint green at c7061fa15. Drills red as written: no-question at the profile menu's line, escape-signs-out in test_escape_and_cancel_sign_nobody_out ([confirmed] for [cancelled]), held-not-counted in test_what_counts_as_a_call (state '', held one: false), read-once at "callState: callBackend.callState in".
 - #3 stays open for the live look against Teams (focus and Tab order), in the next Teams slot, Cancel only.
+
+- Teams' own question read live on 2026-12-31 (Teams 26334 on Windows, OST Test 5, account menu > Sign out, answered with Cancel only; Test 5 stayed signed in). The same as OST's, read in the app on 2026-12-29: the focus starts on Sign out; Tab goes Learn more, Add another account, Cancel, Sign out and round again, Shift+Tab the other way; Cancel puts the focus back on the profile button; Learn more has the same address.
+- One difference stays: Escape does nothing in Teams' question. Its dialog (component ehK in async-entry-272c02b0234e0841.js) is held open by a state of its own and has no handler for a close, so only its buttons end it. OST's Escape cancels, as #3 says: it signs nobody out, and a dialog that Escape closes is what a keyboard user expects.
+- Sizes: Teams' box is 500 px wide and 253 px high with Add another account; OST's was 600 wide. Now each part stands where Teams has it. Without Add another account (in a call, or turned off) the places are from Teams' styles, not measured: 224 px high, 27 px above the title, 32 px round it. When a language's three buttons don't fit side by side in 500 px, Add another account gets a line of its own, as Teams does in a narrow window.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -90,4 +94,9 @@ Sign out now asks first, as Teams 26334 does (TASK-1212). Before this, OST signe
   - Escape signing out;
   - a held call not counted;
   - the call state read once.
+
+## Sizes and the live look (2026-12-31)
+- Teams' own question was read live: focus, Tab order both ways and the focus after Cancel are the same as in OST. Escape cancels in OST and does nothing in Teams; that difference is on purpose.
+- The dialog has Teams' size (500 px wide instead of 600) and Teams' places for its parts; long buttons get a second line.
+- Two more tests in `tst_sign_out_dialog.qml` (the places, the long buttons), run on Qt 6.10.2 and 6.11.2. Five wrong values in the dialog each turn at least one of them red.
 <!-- SECTION:FINAL_SUMMARY:END -->

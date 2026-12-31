@@ -52,7 +52,13 @@ Popup {
     parent: Overlay.overlay
     modal: true; dim: true; focus: true
     x: Math.round((parent.width - width) / 2); y: Math.round((parent.height - height) / 2)
-    width: 600; height: buttons.y + buttons.height + 24; padding: 0
+    // Teams' box (26334): 500 px wide, 24 px round it with Add another
+    // account; without it 27 px above and 32 px round, 224 px high.
+    readonly property real fullWidth: Math.min(500, parent.width - 16)
+    readonly property int pad: root.addAccountShown ? 24 : 32
+    width: root.fullWidth; padding: 0
+    height: root.addAccountShown ? buttons.y + buttons.height + root.pad
+                                 : Math.max(224, buttons.y + buttons.height + root.pad)
     closePolicy: Popup.CloseOnEscape
     Overlay.modal: Rectangle { color: root.th.dialogScrim }
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
@@ -81,9 +87,9 @@ Popup {
         Text {
             id: titleText
             objectName: "signOutTitle"
-            x: 24; y: 24; width: root.width - 48
+            x: root.pad; y: root.addAccountShown ? 24 : 27; width: root.width - 2 * root.pad
             wrapMode: Text.Wrap
-            lineHeight: 28; lineHeightMode: Text.FixedHeight
+            lineHeight: 32; lineHeightMode: Text.FixedHeight
             textFormat: Text.PlainText
             text: root.title
             font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
@@ -96,7 +102,8 @@ Popup {
         Text {
             id: bodyText
             objectName: "signOutBody"
-            x: 24; y: titleText.y + titleText.height + 8; width: root.width - 48
+            // (Teams' text starts 2 px left of its title.)
+            x: root.pad - 2; y: titleText.y + titleText.height + (root.addAccountShown ? 20 : 26); width: root.width - 2 * x
             wrapMode: Text.Wrap
             lineHeight: 20; lineHeightMode: Text.FixedHeight
             textFormat: Text.StyledText
@@ -173,12 +180,15 @@ Popup {
                 Accessible.onPressAction: root.learnMore(root.learnMoreLink)
             }
         }
-        // Teams' tip, its "Tip:" bold (StyledText reads <strong>).
+        // Teams' tip, its "Tip:" bold (StyledText reads <strong>), in the
+        // middle of a 57 px line 12 px under the text.
         Text {
             id: tipText
             objectName: "signOutTip"
             visible: root.addAccountShown
-            x: 24; y: bodyText.y + bodyText.height + 12; width: root.width - 48
+            readonly property real room: Math.max(57, height)
+            readonly property real end: bodyText.y + bodyText.height + 12 + room
+            x: bodyText.x; y: end - (room + height) / 2; width: bodyText.width
             wrapMode: Text.Wrap
             lineHeight: 20; lineHeightMode: Text.FixedHeight
             textFormat: Text.StyledText
@@ -190,14 +200,18 @@ Popup {
             id: addAccountButton
             objectName: "signOutAddAccount"
             visible: root.addAccountShown
-            x: 24; y: buttons.y
+            // In a language whose three buttons don't fit side by side it
+            // has a line of its own, as in Teams' narrow window.
+            readonly property bool ownLine: width + 8 + buttons.width > root.width - 2 * root.pad
+            x: root.pad; y: tipText.end + 12
             label: qsTr("Add another account", "auth:k9tizcm7v")
             onClicked: root.pick("addAccount")
         }
         Row {
             id: buttons
-            anchors.right: parent.right; anchors.rightMargin: 24
-            y: (tipText.visible ? tipText.y + tipText.height : bodyText.y + bodyText.height) + 24
+            anchors.right: parent.right; anchors.rightMargin: root.pad
+            y: root.addAccountShown ? addAccountButton.y + (addAccountButton.ownLine ? 40 : 0)
+                                    : Math.max(160, bodyText.y + bodyText.height + 18)
             spacing: 8
             DialogButton { id: cancelButton; objectName: "signOutCancel"; label: qsTr("Cancel", "auth:k8pmti1y7"); onClicked: root.pick("") }
             DialogButton { id: signOutButton; objectName: "signOutConfirm"; label: qsTr("Sign out", "auth:k6ak3v8wp"); primary: true; onClicked: root.pick("signOut") }
