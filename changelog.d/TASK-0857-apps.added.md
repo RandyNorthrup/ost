@@ -17,3 +17,7 @@
   whose menus open with Enter or Space; the arrows move along the apps and
   the devices; Tab goes through See all, Back, the filter, Your agents and
   apps, Manage your apps and the cart (TASK-0857).
+- Keyboard: the questions OST asks before something is ended, removed,
+  deleted or discarded are answered by keyboard: Tab reaches Cancel, the
+  button that does it and a check box, Enter or Space presses, and Esc
+  closes. An Enter typed as one comes up answers nothing (TASK-0857).
