@@ -7,6 +7,28 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+## [0.6.15] - 2026-12-31
+
+A bug-fix release with more privacy fixes for calls. With a locked screen or
+a call on hold, your camera or microphone could be on when it shouldn't have
+been. If you use OST for calls, please update.
+
+- **"Turn off my camera and mic when my screen locks" now also works while a
+  call is still connecting or you wait in the lobby.** Before, the camera and
+  microphone you had chosen for the join could turn on behind the lock, and
+  so could a camera or a share you had asked for just before it. Calls you
+  have on hold come back muted. The setting is off unless you turned it on.
+- With "Turn off my camera and mic when my screen locks" on, the lock also
+  ends the camera preview on the Join page.
+- **Hold closes your camera, and Resume turns it on again.** Before, the
+  others didn't see you any more, but the camera itself stayed open during
+  the hold. An avatar comes back as your avatar.
+- **Accept on a call into a meeting opens the meeting's Join page.** Before,
+  OST ended it with "Couldn't start the call: Not a group chat".
+- Hands-free headsets: when you mute and unmute quickly, the headset ends
+  where your last press left it. Before, the microphone could turn on again by
+  itself, or stay silent after you had unmuted.
+
 ## [0.6.14] - 2026-12-31
 
 A bug-fix release with privacy fixes for calls. When you ended a meeting for
