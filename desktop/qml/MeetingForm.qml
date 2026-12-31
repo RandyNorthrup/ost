@@ -7525,8 +7525,18 @@ Item {
                     }
                     FluentIcon { x: otpBox.width - (otpField.index === 0 ? 25 : 18); anchors.verticalCenter: parent.verticalCenter; name: otpField.index === 0 ? "calendar-ltr-20" : "chevron-down-12"; size: otpField.index === 0 ? 20 : 12; color: theme.textSecondary }
                     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.stroke }
+                    function open(byKey) {
+                        if (otpField.index === 0) { if (byKey) otpDate.openByKey(); else otpDate.openPicker() }
+                        else { const tl = timeList; if (byKey) tl.keyOpened = true; tl.show(otpBox, otpField.index === 2) }
+                    }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { if (otpField.index === 0) otpDate.openPicker(); else timeList.show(otpBox, otpField.index === 2) } }
+                    TapHandler { onTapped: otpBox.open(false) }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) otpBox.open(true) }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) otpBox.open(true) }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) otpBox.open(true) }
+                    Keys.onDownPressed: e => { e.accepted = !!(e.modifiers & Qt.AltModifier); if (e.accepted && KeyPress.acts(e)) otpBox.open(true) }
+                    FocusRing { th: otpDate.th }
                     DatePickerField {
                         id: otpDate
                         visible: otpField.index === 0
@@ -7537,6 +7547,7 @@ Item {
                     Accessible.role: Accessible.ComboBox
                     Accessible.name: otpField.modelData[0]
                     Accessible.description: otpText.text
+                    Accessible.onPressAction: otpBox.open(true)
                 }
             }
         }
@@ -7712,13 +7723,14 @@ Item {
                 TapHandler { onTapped: untilPicker.openPicker() }
                 // (A Tab stop, Enter and Space open it, Fluent's 2 px outline.)
                 activeFocusOnTab: true
-                Keys.onSpacePressed: untilPicker.openPicker()
-                Keys.onReturnPressed: untilPicker.openPicker()
-                Keys.onEnterPressed: untilPicker.openPicker()
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) untilPicker.openByKey() }
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) untilPicker.openByKey() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) untilPicker.openByKey() }
+                Keys.onDownPressed: e => { e.accepted = !!(e.modifiers & Qt.AltModifier); if (e.accepted && KeyPress.acts(e)) untilPicker.openByKey() }
                 Rectangle { visible: chooseEnd.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 4; color: "transparent"; border.width: 2; border.color: repeatRow.ring }
                 Accessible.role: Accessible.Button
                 Accessible.name: parent.r ? qsTr("%1. Choose an end date.").arg(parent.phrase) : ""
-                Accessible.onPressAction: untilPicker.openPicker()
+                Accessible.onPressAction: untilPicker.openByKey()
             }
             Rectangle {
                 id: untilBox
@@ -7728,13 +7740,14 @@ Item {
                 FluentIcon { x: 77.35; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 10; color: theme.textSecondary }
                 TapHandler { onTapped: untilPicker.openPicker() }
                 activeFocusOnTab: true
-                Keys.onSpacePressed: untilPicker.openPicker()
-                Keys.onReturnPressed: untilPicker.openPicker()
-                Keys.onEnterPressed: untilPicker.openPicker()
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) untilPicker.openByKey() }
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) untilPicker.openByKey() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) untilPicker.openByKey() }
+                Keys.onDownPressed: e => { e.accepted = !!(e.modifiers & Qt.AltModifier); if (e.accepted && KeyPress.acts(e)) untilPicker.openByKey() }
                 Rectangle { visible: untilBox.activeFocus; anchors.fill: parent; radius: 4; color: "transparent"; border.width: 2; border.color: repeatRow.ring }
                 Accessible.role: Accessible.Button
                 Accessible.name: !parent.endText ? "" : parent.proven ? qsTr("%1 until %2").arg(parent.phrase).arg(parent.endText) : parent.phrase
-                Accessible.onPressAction: untilPicker.openPicker()
+                Accessible.onPressAction: untilPicker.openByKey()
             }
             // (The picker outside the box: the link opens it too.)
             DatePickerField {

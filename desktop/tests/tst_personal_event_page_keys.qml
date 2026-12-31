@@ -144,7 +144,7 @@ Item {
             onChip("Ann")
             keyClick(Qt.Key_Tab)
             onStop("Enter name or e-mail", "the chips are one stop")
-            tabs(["Start time", "End time"])
+            tabs(["Date, " + theme.fmtDate(v.fStart, "ddd MMM d yyyy"), "Start time", "End time"])
             keyClick(Qt.Key_Tab)
             onStop("All day")
             keyClick(Qt.Key_Tab)
