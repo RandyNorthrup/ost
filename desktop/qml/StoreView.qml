@@ -5,6 +5,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
+import "roving.mjs" as Roving
 
 // Teams' Store (measured on winpc 2026-11-09; docs/spec/store.md §4), built
 // from Teams' own data: the store content doc's collections over the
@@ -51,6 +54,15 @@ import QtQuick.Controls.Basic
 //   207 x 160 on white at 16, the name 12/16 semibold, the maker 12/16, the
 //   price 14/20 bold, two lines of description 12/16). Its filter offers
 //   only an empty App features group (as Teams').
+// By keyboard (TASK-0857): the header's tabs are one Tab stop, Left and Right
+// along them, Enter or Space opening one or its menu (on its first entry; Esc
+// or Tab closes it); the search box; the two buttons at the right one more.
+// Below, each collection's See all and its cards are a stop each, the arrows
+// going from card to card (CardGrid.qml). See all goes to the page's Back,
+// Back to that See all. The filter opens on its first option, Up and Down
+// through them all, Enter or Space ticking one; its pills are one stop, and
+// Enter, Space or Backspace removes one. Under Manage your apps nothing of
+// the Store is a stop.
 Item {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
@@ -61,6 +73,11 @@ Item {
     /// Open a native app (planner, onenote, people) in OST.
     signal openApp(string key)
     signal toast(var data)
+    readonly property Item focusedItem: Window.activeFocusItem
+    /// The See all a page was opened from by keyboard: Back returns to it.
+    property Item backTo: null
+    function openFrom(link: Item, id) { const home = root.page === ""; const was = root.backTo; openPage(id); root.backTo = home ? link : was; pageBack.forceActiveFocus(Qt.TabFocusReason) }
+    function backByKeys() { const to = root.backTo; home(); (to && to.visible ? to : tabs).forceActiveFocus(Qt.TabFocusReason) }
     /// The device store's cart for the market (kept on this device, as
     /// Teams keeps it): {market, items: [{id, name, price, price_text,
     /// quantity, image}]}.
@@ -94,7 +111,7 @@ Item {
     property int deviceShown: 24
     readonly property string deviceCall: "devices:" + Math.floor(Math.random() * 1e9).toString(36)
     function openDevices(key) {
-        menu.close(); manage.visible = false
+        menu.close(); manage.visible = false; backTo = null
         page = ""; devicePage = key; deviceData = null; deviceShown = 24; tab = "devices"
         devFlick.contentY = 0
         Backends.appHost.storeRequest("devices", deviceCall, JSON.stringify({ key: key }))
@@ -132,23 +149,47 @@ Item {
     // Teams marks the header tab whose menu lists the collection (Popular
     // on Teams' See all: Featured).
     function openPage(id) {
-        devicePage = ""; manage.visible = false; page = id; menu.close(); Backends.appHost.storePageLoad(id); pageFlick.contentY = 0
+        devicePage = ""; manage.visible = false; backTo = null; page = id; menu.close(); Backends.appHost.storePageLoad(id); pageFlick.contentY = 0
         if (root.featuredNav.some(g => g.some(n => n.id === id))) tab = "featured"
         else if (root.categoryNav.some(n => n.id === id)) tab = "categories"
     }
-    function home() { devicePage = ""; manage.visible = false; page = ""; tab = "home"; search.text = ""; feedFlick.contentY = 0 }
-    Timer { id: searchDelay; interval: 300; onTriggered: if (root.query) { root.devicePage = ""; root.page = "search"; Backends.appHost.storeSearch(root.query) } else if (root.page === "search") root.page = "" }
+    function home() { backTo = null; devicePage = ""; manage.visible = false; page = ""; tab = "home"; search.text = ""; feedFlick.contentY = 0 }
+    Timer {
+        id: searchDelay; interval: 300
+        onTriggered: if (root.query) {
+            // (The home's box goes with it: the keyboard goes on in the header's.)
+            const typing = search.activeFocus
+            root.devicePage = ""; root.page = "search"; Backends.appHost.storeSearch(root.query)
+            if (typing) { headerSearch.text = search.text; headerSearch.cursorPosition = search.cursorPosition; headerSearch.forceActiveFocus(Qt.OtherFocusReason) }
+        } else if (root.page === "search") root.page = ""
+    }
 
     Rectangle { anchors.fill: parent; color: root.th.surface }
+
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: root.th.focusRing(over)
+    }
 
     // Header.
     Item {
         id: header
+        enabled: !manage.visible
         width: parent.width; height: 60
         Text { x: 16; y: 17.7; height: 24; verticalAlignment: Text.AlignVCenter; text: qsTr("Store"); font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
-        Row {
+        RovingRow {
+            id: tabs
             x: 72.4; y: 0; height: 59.3
+            items: [tabRep]
+            selected: { const at = ["home", "featured", "categories", "devices"].indexOf(root.tab); return tabRep.count > at && at >= 0 ? tabRep.itemAt(at) : null }
+            onSelectedChanged: current = selected
             Repeater {
+                id: tabRep
                 model: [{ k: "home", l: qsTr("Home", "extensibility:k3y5ei9ay") }, { k: "featured", l: qsTr("Featured"), menu: true }, { k: "categories", l: qsTr("Categories"), menu: true }, { k: "devices", l: qsTr("Devices"), menu: true }]
                 Item {
                     id: tabItem
@@ -163,14 +204,18 @@ Item {
                     }
                     Rectangle { visible: tabItem.selected; anchors.bottom: parent.bottom; x: 10; width: parent.width - 20; height: 3; radius: 1.5; color: root.th.brand }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler {
-                        onTapped: {
-                            if (!tabItem.modelData.menu) { root.home(); return }
-                            menu.kind = tabItem.modelData.k
-                            menu.x = tabItem.x + 72.4
-                            menu.open()
-                        }
+                    function press(byKeys) {
+                        if (!tabItem.modelData.menu) { root.home(); return }
+                        // (Open by the mouse already: anew, with the focus.)
+                        if (byKeys) menu.close()
+                        menu.kind = tabItem.modelData.k
+                        menu.x = tabItem.x + 72.4
+                        menu.byKeys = byKeys
+                        menu.open()
                     }
+                    TapHandler { onTapped: tabItem.press(false) }
+                    FocusOutline {}
+                    Accessible.onPressAction: tabItem.press(true)
                     Accessible.role: Accessible.PageTab
                     Accessible.name: tabItem.modelData.l
                     Accessible.selected: tabItem.selected
@@ -182,6 +227,7 @@ Item {
     // The header's right side.
     Rectangle {
         visible: root.page !== "" || root.devicePage !== ""
+        enabled: !manage.visible
         x: root.width - 96 - 384; y: 13.7; width: 384; height: 32; radius: 16
         color: root.th.surface
         FluentSurface { anchors.fill: parent; z: -1; depth: 2; radius: 16; color: root.th.surface }
@@ -193,22 +239,37 @@ Item {
             background: null; padding: 0
             font.family: root.th.font; font.pixelSize: 14; color: root.th.text
             onTextEdited: search.text = text
+            // (Back home around the keyboard: on in the home's own box.)
+            onVisibleChanged: if (!visible && root.page === "" && root.devicePage === "") {
+                text = ""
+                if (activeFocus) search.forceActiveFocus(Qt.OtherFocusReason)
+            }
             Keys.onEscapePressed: { text = ""; search.text = "" }
             Accessible.name: qsTr("Store Search")
         }
     }
-    Repeater {
-        model: [{ k: "yours", icon: "library-20", tip: qsTr("Your agents and apps"), x: 84 }, { k: "manage", icon: "settings-20", tip: qsTr("Manage your apps"), x: 48 }]
-        Rectangle {
-            id: hb
-            required property var modelData
-            x: root.width - modelData.x; y: 13; width: 32; height: 33.3; radius: 4
-            color: hbHover.hovered ? root.th.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: hb.modelData.k === "yours" && root.page === "yours" ? "library-20-filled" : hb.modelData.icon; size: 20; color: root.th.onFill(hb, hb.modelData.k === "yours" && root.page === "yours" ? root.th.brand : root.th.textStrong) }
-            HoverHandler { id: hbHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: hb.modelData.k === "manage" ? root.openManage() : root.openYours() }
-            ToolTip.visible: hbHover.hovered; ToolTip.delay: 500; ToolTip.text: modelData.tip
-            Accessible.role: Accessible.Button; Accessible.name: modelData.tip
+    RovingRow {
+        id: headerButtons
+        x: root.width - 84; y: 13; spacing: 4
+        items: [buttonRep]
+        enabled: !manage.visible
+        Repeater {
+            id: buttonRep
+            model: [{ k: "yours", icon: "library-20", tip: qsTr("Your agents and apps") }, { k: "manage", icon: "settings-20", tip: qsTr("Manage your apps") }]
+            Rectangle {
+                id: hb
+                required property var modelData
+                width: 32; height: 33.3; radius: 4
+                color: hbHover.hovered ? root.th.menuHover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: hb.modelData.k === "yours" && root.page === "yours" ? "library-20-filled" : hb.modelData.icon; size: 20; color: root.th.onFill(hb, hb.modelData.k === "yours" && root.page === "yours" ? root.th.brand : root.th.textStrong) }
+                HoverHandler { id: hbHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: hb.press() }
+                function press() { if (hb.modelData.k === "manage") root.openManage(); else root.openYours() }
+                FocusOutline {}
+                ToolTip.visible: hbHover.hovered || hb.activeFocus; ToolTip.delay: 500; ToolTip.text: modelData.tip
+                Accessible.role: Accessible.Button; Accessible.name: modelData.tip
+                Accessible.onPressAction: { hb.press(); if (manage.visible) manage.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason) }
+            }
         }
     }
     function openManage() { menu.close(); manage.visible = true; manage.load() }
@@ -233,22 +294,41 @@ Item {
     Popup {
         id: menu
         property string kind: "featured"
+        // Opened by keyboard it takes the focus, and closing gives it back
+        // (Qt's Popup does).
+        property bool byKeys: false
+        focus: byKeys
+        onOpened: if (byKeys) {
+            menuRows.collect()
+            menuRows.current = null
+            menuRows.lastIndex = -1
+            menuRows.forceActiveFocus(Qt.TabFocusReason)
+        }
+        onClosed: byKeys = false
         y: header.height + 1
         padding: 4
         width: 256
         background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
         readonly property var groups: kind === "featured" ? root.featuredNav : kind === "devices" ? [root.devicesNav] : [root.categoryNav]
-        contentItem: Column {
+        contentItem: RovingColumn {
+            id: menuRows
+            wrap: true
+            // (The entries are in groups: a Repeater each.)
+            function collect() { items = Array.from({ length: grpRep.count }, (_, i) => (grpRep.itemAt(i) as MenuGroup).rows) }
+            Keys.onTabPressed: menu.close()
+            Keys.onBacktabPressed: menu.close()
             Repeater {
+                id: grpRep
                 model: menu.groups
-                Column {
+                MenuGroup {
                     id: grp
-                    required property var modelData
+                    rows: entryRep
                     required property int index
                     width: 248
                     Rectangle { visible: grp.index > 0; x: -4; width: 256; height: 1; color: root.th.dividerSoft }
                     Item { visible: grp.index > 0; width: 1; height: 4 }
                     Repeater {
+                        id: entryRep
                         model: grp.modelData
                         Rectangle {
                             id: mi
@@ -258,13 +338,22 @@ Item {
                             FluentIcon { visible: !!mi.modelData.icon; x: 6; anchors.verticalCenter: parent.verticalCenter; name: mi.modelData.icon + "-20"; size: 20; color: root.th.onFill(mi, root.th.textSecondary) }
                             Text { x: 34; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 40; elide: Text.ElideRight; textFormat: Text.PlainText; text: mi.modelData.title; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(mi, root.th.text) }
                             HoverHandler { id: miHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { if (menu.kind === "devices") root.openDevices(mi.modelData.id); else { root.tab = menu.kind; root.openPage(mi.modelData.id) } } }
+                            function pick() { if (menu.kind === "devices") root.openDevices(mi.modelData.id); else { root.tab = menu.kind; root.openPage(mi.modelData.id) } }
+                            TapHandler { onTapped: mi.pick() }
+                            FocusOutline {}
                             Accessible.role: Accessible.MenuItem; Accessible.name: mi.modelData.title
+                            Accessible.onPressAction: mi.pick()
                         }
                     }
                 }
             }
         }
+    }
+
+    // A group of a menu's entries, as its arrows find them.
+    component MenuGroup: Column {
+        required property var modelData
+        property Repeater rows: null
     }
 
     // An app card. `full` (pages) adds the developer under the name.
@@ -333,9 +422,12 @@ Item {
         HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
         // Teams (store item click, enableStoreTileDesignWithoutCta): an app
         // you have opens the quick-start dialog; others their details.
-        TapHandler { onTapped: card.app.installed ? quickStart.show(card.app) : details.show(card.app.id) }
+        function press() { if (card.app.installed) quickStart.show(card.app); else details.show(card.app.id) }
+        TapHandler { onTapped: card.press() }
+        FocusOutline { radius: 12; over: hcFill1 }
         Accessible.role: Accessible.ListItem
         Accessible.name: card.app.name + ". " + (card.app.short || "")
+        Accessible.onPressAction: card.press()
     }
 
     // A feed collection: its header and up to nine apps.
@@ -344,25 +436,41 @@ Item {
         property var col
         width: Math.min(1038, root.width - 174)
         height: 92 + appsFlow.height + 27
+        readonly property var apps: sec.col.apps.slice(0, 9)
         Text { y: 26; height: 24; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: sec.col.title; font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
         Text { visible: !!sec.col.description; y: 54; height: 20; verticalAlignment: Text.AlignVCenter; width: parent.width - 120; elide: Text.ElideRight; textFormat: Text.PlainText; text: sec.col.description || ""; font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary }
         Text {
+            id: secAll
             anchors.right: parent.right; anchors.rightMargin: 14; y: 26; height: 16; verticalAlignment: Text.AlignVCenter
             text: qsTr("See all"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.brandForeground1
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.openPage(sec.col.id) }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("See all %1").arg(sec.col.title)
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.openFrom(secAll, sec.col.id) }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.openFrom(secAll, sec.col.id) }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.openFrom(secAll, sec.col.id) }
+            FocusOutline { anchors.margins: -2; over: null }
+            Accessible.onPressAction: root.openFrom(secAll, sec.col.id)
         }
-        Flow {
-            id: appsFlow
-            x: 2; y: 92; width: parent.width; spacing: 16
-            Repeater { model: sec.col.apps.slice(0, 9); AppCard { required property var modelData; app: modelData; noRatings: !!sec.col.no_ratings } }
+        CardGrid {
+            x: 2; y: 92; width: parent.width; height: appsFlow.height
+            cards: secRep
+            keys: sec.apps.map(a => a.id)
+            columns: Math.max(1, Math.floor((width + 16) / 346))
+            Flow {
+                id: appsFlow
+                width: parent.width; spacing: 16
+                Repeater { id: secRep; model: sec.apps; AppCard { required property var modelData; app: modelData; noRatings: !!sec.col.no_ratings } }
+            }
         }
     }
 
     // Home.
     Flickable {
         id: feedFlick
+        FocusFollow { view: feedFlick }
+        enabled: !manage.visible
         visible: !root.page && !root.devicePage
         anchors { fill: parent; topMargin: header.height + 0.7 }
         contentHeight: feedCol.height + 40; clip: true
@@ -439,6 +547,8 @@ Item {
     // A page: See all, a menu entry, or search results.
     Flickable {
         id: pageFlick
+        FocusFollow { view: pageFlick }
+        enabled: !manage.visible
         visible: !!root.page
         anchors { fill: parent; topMargin: header.height + 0.7 }
         contentHeight: pageCol.height + 40; clip: true
@@ -450,13 +560,19 @@ Item {
             Item {
                 width: parent.width; height: 140
                 Rectangle {
-                    id: hcFill2
+                    id: pageBack
                     x: 0; y: 63; width: 32; height: 32; radius: 4
                     color: backHover.hovered ? root.th.menuHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "arrow-left-20"; size: 20; color: root.th.onFill(hcFill2, root.th.textSecondary) }
+                    FluentIcon { anchors.centerIn: parent; name: "arrow-left-20"; size: 20; color: root.th.onFill(pageBack, root.th.textSecondary) }
                     HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.home() }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Back")
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.backByKeys() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.backByKeys() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.backByKeys() }
+                    FocusOutline {}
+                    Accessible.onPressAction: root.backByKeys()
                 }
                 Text {
                     x: 40; y: 61; height: 36; verticalAlignment: Text.AlignVCenter
@@ -468,22 +584,34 @@ Item {
                 Text { visible: root.page === "yours" || root.page !== "search" && !!(root.pageData && root.pageData.description); x: 40; y: 109; width: 580; wrapMode: Text.Wrap; lineHeight: 22; lineHeightMode: Text.FixedHeight; textFormat: Text.PlainText; text: root.page === "yours" ? qsTr("See all the apps and agents you added, your org added for you, or people shared with you.") : root.pageData && root.pageData.description ? root.pageData.description : ""; font.family: root.th.font; font.pixelSize: 16; color: root.th.text }
             }
             // Your agents and apps' chips.
-            Flow {
+            CardGrid {
                 visible: root.page === "yours"
-                x: 40; width: parent.width - 40; spacing: 8
-                Repeater {
-                    model: [{ k: "you", l: qsTr("Added by you") }, { k: "created", l: qsTr("Created by you") }, { k: "org", l: qsTr("Added by your org") }, { k: "built", l: qsTr("Built for your org") }, { k: "shared", l: qsTr("Shared with you") }]
-                    Rectangle {
-                        id: chip
-                        required property var modelData
-                        readonly property bool on: root.yourChip === modelData.k
-                        width: chipText.implicitWidth + 32; height: 32; radius: 16
-                        color: on ? root.th.pick("#EBF3FC", "#2B2B40", "#1AEBFF") : (chipHover.hovered ? root.th.menuHover : root.th.surface)
-                        border.width: 0.67; border.color: on ? root.th.brand : root.th.stroke
-                        Text { id: chipText; anchors.centerIn: parent; textFormat: Text.PlainText; text: chip.modelData.l; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(chip, root.th.text) }
-                        HoverHandler { id: chipHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: root.yourChip = chip.on ? "" : chip.modelData.k }
-                        Accessible.role: Accessible.CheckBox; Accessible.name: chip.modelData.l; Accessible.checked: chip.on
+                x: 40; width: parent.width - 40; height: chipFlow.height
+                cards: chipRep
+                keys: ["you", "created", "org", "built", "shared"]
+                columns: keys.length
+                Flow {
+                    id: chipFlow
+                    width: parent.width; spacing: 8
+                    Repeater {
+                        id: chipRep
+                        model: [{ k: "you", l: qsTr("Added by you") }, { k: "created", l: qsTr("Created by you") }, { k: "org", l: qsTr("Added by your org") }, { k: "built", l: qsTr("Built for your org") }, { k: "shared", l: qsTr("Shared with you") }]
+                        Rectangle {
+                            id: chip
+                            required property var modelData
+                            readonly property bool on: root.yourChip === modelData.k
+                            width: chipText.implicitWidth + 32; height: 32; radius: 16
+                            color: on ? root.th.pick("#EBF3FC", "#2B2B40", "#1AEBFF") : (chipHover.hovered ? root.th.menuHover : root.th.surface)
+                            border.width: 0.67; border.color: on ? root.th.brand : root.th.stroke
+                            Text { id: chipText; anchors.centerIn: parent; textFormat: Text.PlainText; text: chip.modelData.l; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(chip, root.th.text) }
+                            HoverHandler { id: chipHover; cursorShape: Qt.PointingHandCursor }
+                            function press() { root.yourChip = chip.on ? "" : chip.modelData.k }
+                            TapHandler { onTapped: chip.press() }
+                            FocusOutline { radius: 16 }
+                            Accessible.role: Accessible.CheckBox; Accessible.name: chip.modelData.l; Accessible.checked: chip.on
+                            Accessible.onPressAction: chip.press()
+                            Accessible.onToggleAction: chip.press()
+                        }
                     }
                 }
             }
@@ -491,18 +619,32 @@ Item {
             Item {
                 visible: root.page !== "yours" && root.pageApps.length > 0
                 width: parent.width; height: 64 + 33 + 42
-                Row {
-                    anchors.right: filterBtn.left; anchors.rightMargin: 8; y: 68; spacing: 8
-                    Repeater {
-                        model: root.picked
-                        Rectangle {
-                            id: pill
-                            required property var modelData
-                            width: pillText.implicitWidth + 15.4; height: 25; radius: 12.5; color: root.th.brandFill
-                            Text { id: pillText; anchors.centerIn: parent; textFormat: Text.PlainText; text: root.optionLabel(pill.modelData); font.family: root.th.font; font.pixelSize: 14; color: root.th.textOnBrand }
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: root.picked = root.picked.filter(x => x !== pill.modelData) }
-                            Accessible.role: Accessible.Button; Accessible.name: qsTr("Applied filter, %1, button, use backspace to remove the filter").arg(pillText.text)
+                CardGrid {
+                    anchors.right: filterBtn.left; anchors.rightMargin: 8; y: 68
+                    width: pillRow.width; height: pillRow.height
+                    cards: pillRep
+                    keys: root.picked
+                    columns: Math.max(1, keys.length)
+                    onEmptied: filterBtn.forceActiveFocus(Qt.OtherFocusReason)
+                    Row {
+                        id: pillRow
+                        spacing: 8
+                        Repeater {
+                            id: pillRep
+                            model: root.picked
+                            Rectangle {
+                                id: pill
+                                required property var modelData
+                                width: pillText.implicitWidth + 15.4; height: 25; radius: 12.5; color: root.th.brandFill
+                                Text { id: pillText; anchors.centerIn: parent; textFormat: Text.PlainText; text: root.optionLabel(pill.modelData); font.family: root.th.font; font.pixelSize: 14; color: root.th.textOnBrand }
+                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                function remove() { root.picked = root.picked.filter(x => x !== pill.modelData) }
+                                TapHandler { onTapped: pill.remove() }
+                                Keys.onPressed: e => { if (e.key === Qt.Key_Backspace || e.key === Qt.Key_Delete) { e.accepted = true; if (KeyPress.acts(e)) pill.remove() } }
+                                FocusOutline { radius: 14; anchors.margins: -3; over: null }
+                                Accessible.role: Accessible.Button; Accessible.name: qsTr("Applied filter, %1, button, use backspace to remove the filter").arg(pillText.text)
+                                Accessible.onPressAction: pill.remove()
+                            }
                         }
                     }
                 }
@@ -513,19 +655,37 @@ Item {
                     FluentIcon { anchors.centerIn: parent; name: "filter-20"; size: 20; color: root.th.onFill(filterBtn, root.picked.length ? root.th.brand : root.th.textStrong) }
                     HoverHandler { id: fbHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: filterPop.openAt(filterBtn, root.filterGroups) }
+                    function openByKeys() { filterPop.close(); filterPop.byKeys = true; filterPop.openAt(filterBtn, root.filterGroups) }
                     Accessible.role: Accessible.Button
                     Accessible.name: root.picked.length > 1 ? qsTr("Filter (%1), %1 filters applied").arg(root.picked.length) : qsTr("Filter (%1), %1 filter applied").arg(root.picked.length)
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) filterBtn.openByKeys() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) filterBtn.openByKeys() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) filterBtn.openByKeys() }
+                    FocusOutline { radius: 16 }
+                    Accessible.onPressAction: filterBtn.openByKeys()
                 }
             }
             Text {
                 visible: root.page === "yours" ? false : root.page === "search" ? !root.found || !!root.found.loading : !root.pageData || !!root.pageData.loading
                 x: 40; topPadding: 24; text: qsTr("Loading…"); font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary
             }
-            Flow {
-                x: 40; width: parent.width - 40; spacing: 10
-                Repeater {
-                    model: root.page === "yours" ? root.yourApps.filter(a => !root.yourChip || a.source === root.yourChip) : root.filteredApps
-                    AppCard { required property var modelData; app: modelData; full: true; noRatings: root.page !== "search" && !!(root.pageData && root.pageData.no_ratings) }
+            CardGrid {
+                id: pageCards
+                readonly property var apps: root.page === "yours" ? root.yourApps.filter(a => !root.yourChip || a.source === root.yourChip) : root.filteredApps
+                x: 40; width: parent.width - 40; height: pageCardsFlow.height
+                cards: pageCardsRep
+                keys: apps.map(a => a.id)
+                columns: Math.max(1, Math.floor((width + 10) / 340))
+                onEmptied: pageBack.forceActiveFocus(Qt.OtherFocusReason)
+                Flow {
+                    id: pageCardsFlow
+                    width: parent.width; spacing: 10
+                    Repeater {
+                        id: pageCardsRep
+                        model: pageCards.apps
+                        AppCard { required property var modelData; app: modelData; full: true; noRatings: root.page !== "search" && !!(root.pageData && root.pageData.no_ratings) }
+                    }
                 }
             }
             Repeater {
@@ -585,40 +745,81 @@ Item {
             open()
         }
         property bool emptyGroupOn: false
+        // Opened by keyboard it takes the focus, and closing gives it back.
+        property bool byKeys: false
+        focus: byKeys
+        onOpened: if (byKeys) {
+            filterRows.collect()
+            filterRows.current = null
+            filterRows.lastIndex = -1
+            filterRows.forceActiveFocus(Qt.TabFocusReason)
+        }
+        onClosed: byKeys = false
+        // (Not modal, Tab would leave it for the page under it: from the
+        // options to Clear, while there is something to clear, and back.)
+        function step() { (filterRows.activeFocus || !FocusWithin.within(root.focusedItem, filterRows) || !filterClear.can ? filterRows : filterClear).forceActiveFocus(Qt.TabFocusReason) }
         padding: 12.7
         background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
         contentItem: Column {
+            Keys.onTabPressed: filterPop.step()
+            Keys.onBacktabPressed: filterPop.step()
             Item {
                 width: filterPop.width - 25.4; height: 37.3
                 Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Filter"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: root.th.text }
                 Text {
+                    id: filterClear
                     readonly property bool can: root.picked.length > 0 || filterPop.emptyGroupOn
                     anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
                     text: qsTr("Clear"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: can ? root.th.textStrong : root.th.disabled
                     HoverHandler { cursorShape: parent.can ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                    TapHandler { onTapped: { root.picked = []; filterPop.emptyGroupOn = false } }
+                    function clear() { root.picked = []; filterPop.emptyGroupOn = false }
+                    TapHandler { onTapped: filterClear.clear() }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Clear")
+                    activeFocusOnTab: can || activeFocus
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e, can)) filterClear.clear() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e, can)) filterClear.clear() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e, can)) filterClear.clear() }
+                    FocusOutline { anchors.margins: -2; over: null }
+                    Accessible.onPressAction: if (can) filterClear.clear()
                 }
             }
             Rectangle { width: filterPop.width - 25.4; height: root.th.tableBorder; color: root.th.divider }
             Row {
+                id: filterRows
+                // One Tab stop (roving.mjs), Up and Down through both columns.
+                activeFocusOnTab: true
+                property list<Item> items
+                property bool wrap: false
+                property Item current: null
+                property int lastIndex: -1
+                function collect() {
+                    const out = []
+                    for (let c = 0; c < filterCols.count; c++) out.push(...(filterCols.itemAt(c) as FilterColumn).lines())
+                    items = out
+                }
+                onActiveFocusChanged: if (activeFocus) Roving.entered(filterRows)
+                // keyboard-group: the arrows go through the options, Enter and Space tick one
+                Keys.onPressed: e => { e.accepted = Roving.keyPressed(filterRows, e, root.focusedItem, true, false, it => it.Accessible.pressAction()) }
                 Repeater {
+                    id: filterCols
                     model: [0, 1]
-                    Column {
+                    FilterColumn {
                         id: colItem
-                        required property int modelData
+                        groups: optGrps
                         readonly property var gs: filterPop.groups.filter(g => g.col === modelData || filterPop.groups.every(x => x.col === g.col))
                         visible: gs.length > 0 && (modelData === 0 || filterPop.groups.some(g => g.col === 0))
                         width: 220
                         Repeater {
+                            id: optGrps
                             model: colItem.modelData === 0 || filterPop.groups.some(g => g.col === 0) ? colItem.gs : []
-                            Column {
+                            FilterGroup {
                                 id: optGrp
-                                required property var modelData
+                                head: optHead; options: optRep
                                 required property int index
                                 width: 212; x: 4
                                 Rectangle { visible: optGrp.index > 0; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
                                 FilterRow {
+                                    id: optHead
                                     label: optGrp.modelData.title; bold: true
                                     checked: filterPop.devices ? filterPop.emptyGroupOn : optGrp.modelData.options.length > 0 && optGrp.modelData.options.every(o => root.picked.indexOf(o) >= 0)
                                     onToggled: {
@@ -628,6 +829,7 @@ Item {
                                     }
                                 }
                                 Repeater {
+                                    id: optRep
                                     model: optGrp.modelData.options
                                     FilterRow {
                                         required property var modelData
@@ -641,6 +843,21 @@ Item {
                     }
                 }
             }
+        }
+    }
+    // The filter's columns and groups, as its arrows find their options.
+    component FilterGroup: Column {
+        required property var modelData
+        property Item head: null
+        property Repeater options: null
+    }
+    component FilterColumn: Column {
+        required property int modelData
+        property Repeater groups: null
+        function lines() {
+            const out = []
+            for (let i = 0; i < groups.count; i++) { const g = groups.itemAt(i) as FilterGroup; out.push(g.head, g.options) }
+            return out
         }
     }
     component FilterRow: Rectangle {
@@ -661,21 +878,40 @@ Item {
         HoverHandler { id: frHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: fr.toggled() }
         Accessible.role: Accessible.CheckBox; Accessible.name: fr.bold ? qsTr("%1 checkbox, press spacebar to select all.").arg(fr.label) : fr.label; Accessible.checked: fr.checked
+        FocusOutline {}
+        Accessible.onPressAction: fr.toggled()
+        Accessible.onToggleAction: fr.toggled()
     }
 
     // The device store's band: the region and the cart.
     Rectangle {
         visible: root.devicePage !== ""
+        enabled: !manage.visible
         y: header.height + 0.7; width: parent.width; height: 28; z: 2
         color: root.th.pick("#F5F5F5", "#1F1F1F", "#000000")
         Row {
             anchors.right: cartPill.left; anchors.rightMargin: 14; anchors.verticalCenter: parent.verticalCenter; spacing: 4
             FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "globe-16"; size: 16; color: root.th.textStrong }
             Text {
+                id: region
+                // (Its tip shows on hover and with the keyboard on it; a
+                // press shows or hides it meanwhile.)
+                property bool flipped: false
+                readonly property bool pointed: regionHover.hovered || activeFocus
+                onPointedChanged: flipped = false
                 anchors.verticalCenter: parent.verticalCenter; text: qsTr("USA"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.textStrong
                 HoverHandler { id: regionHover }
-                TapHandler { onTapped: regionTip.visible = !regionTip.visible }
-                ToolTip { id: regionTip; visible: regionHover.hovered; delay: 300; text: qsTr("Your region is set to %1.").arg(qsTr("United States")) }
+                TapHandler { onTapped: region.flipped = !region.flipped }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) region.flipped = !region.flipped }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) region.flipped = !region.flipped }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) region.flipped = !region.flipped }
+                FocusOutline { anchors.margins: -2; over: null }
+                Accessible.role: Accessible.Button
+                Accessible.name: text
+                Accessible.description: regionTip.text
+                Accessible.onPressAction: region.flipped = !region.flipped
+                ToolTip { id: regionTip; visible: region.pointed !== region.flipped; delay: 300; text: qsTr("Your region is set to %1.").arg(qsTr("United States")) }
             }
         }
         Rectangle {
@@ -687,18 +923,29 @@ Item {
             HoverHandler { id: cartHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: cartDialog.open() }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Cart with total item quantity %1").arg(root.cartCount)
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) cartDialog.open() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) cartDialog.open() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) cartDialog.open() }
+            FocusOutline { radius: 12 }
+            Accessible.onPressAction: cartDialog.open()
         }
     }
     // A device page.
     Flickable {
         id: devFlick
+        FocusFollow { view: devFlick }
+        enabled: !manage.visible
         visible: root.devicePage !== ""
         anchors { fill: parent; topMargin: header.height + 0.7 + 28 }
         contentHeight: devCol.height + 40; clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
         // Teams shows 24 devices and more as you scroll.
-        onContentYChanged: if (root.deviceData && root.deviceData.devices && contentY + height > contentHeight - 400 && root.deviceShown < root.deviceData.devices.length) root.deviceShown += 24
+        // (Later: the keyboard's own scrolling must be done before the tiles
+        // are made anew under it.)
+        function more() { if (root.deviceData && root.deviceData.devices && contentY + height > contentHeight - 400 && root.deviceShown < root.deviceData.devices.length) root.deviceShown += 24 }
+        onContentYChanged: Qt.callLater(devFlick.more)
         Rectangle {
             width: parent.width; height: 400
             gradient: Gradient {
@@ -719,6 +966,12 @@ Item {
                     HoverHandler { id: devBackHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.home() }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Back")
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.backByKeys() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.backByKeys() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.backByKeys() }
+                    FocusOutline {}
+                    Accessible.onPressAction: root.backByKeys()
                 }
                 Text {
                     x: 40; y: 60; height: 36; verticalAlignment: Text.AlignVCenter
@@ -745,7 +998,14 @@ Item {
                     FluentIcon { anchors.centerIn: parent; name: "filter-20"; size: 20; color: root.th.onFill(devFilterBtn, root.th.textStrong) }
                     HoverHandler { id: dfHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: filterPop.openDevices(devFilterBtn) }
+                    function openByKeys() { filterPop.close(); filterPop.byKeys = true; filterPop.openDevices(devFilterBtn) }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Filter (%1), %1 filter applied").arg(0)
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) devFilterBtn.openByKeys() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) devFilterBtn.openByKeys() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) devFilterBtn.openByKeys() }
+                    FocusOutline { radius: 16 }
+                    Accessible.onPressAction: devFilterBtn.openByKeys()
                 }
             }
             Text {
@@ -753,11 +1013,22 @@ Item {
                 x: 40; text: root.deviceData && root.deviceData.error ? qsTr("Looks like we can't show you this link.") : qsTr("Loading…")
                 font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary
             }
-            Flow {
-                x: 42; width: parent.width - 42; spacing: 16
-                Repeater {
-                    model: root.deviceData && root.deviceData.devices ? root.deviceData.devices.slice(0, root.deviceShown) : []
-                    DeviceTile { required property var modelData; device: modelData; onOpened: deviceDetails.show(modelData) }
+            CardGrid {
+                id: devCards
+                readonly property var devices: root.deviceData && root.deviceData.devices ? root.deviceData.devices.slice(0, root.deviceShown) : []
+                x: 42; width: parent.width - 42; height: devFlow.height
+                cards: devRep
+                keys: devices.map(d => String(d.id))
+                columns: Math.max(1, Math.floor((width + 16) / 255))
+                onEmptied: devBack.forceActiveFocus(Qt.OtherFocusReason)
+                Flow {
+                    id: devFlow
+                    width: parent.width; spacing: 16
+                    Repeater {
+                        id: devRep
+                        model: devCards.devices
+                        DeviceTile { required property var modelData; device: modelData; onOpened: deviceDetails.show(modelData) }
+                    }
                 }
             }
         }
@@ -779,6 +1050,8 @@ Item {
         Text { x: 16; y: 264; width: 207; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight; lineHeight: 16; lineHeightMode: Text.FixedHeight; textFormat: Text.PlainText; text: tile.device.short; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(tileFill, root.th.text) }
         HoverHandler { id: tileHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: tile.opened() }
+        FocusOutline { radius: 12; over: tileFill }
+        Accessible.onPressAction: tile.opened()
         Accessible.role: Accessible.ListItem; Accessible.name: tile.device.name + ", " + tile.device.maker + ", " + tile.device.price_text
     }
     DeviceDetailsDialog {
@@ -842,6 +1115,12 @@ Item {
             HoverHandler { id: coHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: checkoutDialog.close() }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) checkoutDialog.close() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) checkoutDialog.close() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) checkoutDialog.close() }
+            FocusOutline {}
+            Accessible.onPressAction: checkoutDialog.close()
         }
     }
     // Manage your apps, over the Store.
@@ -849,8 +1128,14 @@ Item {
         id: manage
         visible: false
         anchors.fill: parent; z: 5
-        onBack: visible = false
-        onGetMoreApps: { visible = false; root.home() }
+        /// Closed, the keyboard (if it was in it) goes to `to`.
+        function leave(to: Item) {
+            const keys = FocusWithin.within(root.focusedItem, manage)
+            visible = false
+            if (keys) to.forceActiveFocus(Qt.OtherFocusReason)
+        }
+        onBack: leave(headerButtons)
+        onGetMoreApps: { leave(tabs); root.home() }
         onViewDetails: id => details.show(id)
         onToast: d => root.toast(d)
     }

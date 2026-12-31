@@ -189,7 +189,6 @@
  "desktop/qml/SignIn.qml": 1,
  "desktop/qml/SmartReplyFeedback.qml": 2,
  "desktop/qml/StoreButton.qml": 1,
- "desktop/qml/StoreView.qml": 17,
  "desktop/qml/SuggestedActionsRow.qml": 4,
  "desktop/qml/TabConfigDialog.qml": 5,
  "desktop/qml/TabConversationPane.qml": 2,
