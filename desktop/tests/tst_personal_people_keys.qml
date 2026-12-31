@@ -93,16 +93,20 @@ Item {
             on("Name")
         }
 
-        // The outline round a person's picture lies on the row, which High
-        // contrast fills with its light blue under the mouse.
-        function test_the_outline_on_a_row_under_the_mouse() {
+        // High contrast fills the row under the mouse with its light blue:
+        // the outlines of what lies on it are black there.
+        function test_the_outlines_on_a_row_under_the_mouse() {
             theme.highContrast = true
             toRows()
             ringSeenOn("#000000")
             const row = focused().parent
             mouseMove(row, row.width / 2, 20)
             tryVerify(() => Qt.colorEqual(row.color, theme.rowHover))
-            ringSeenOn(row.color)
+            for (const name of ["View profile", "Chat", "Call", "More options", "ann@example.com", "Copy"]) {
+                inRow("ann", name)
+                ringSeenOn(row.color)
+                keyClick(Qt.Key_Right)
+            }
         }
 
         function test_the_pane() {

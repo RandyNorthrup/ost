@@ -42,6 +42,7 @@ Item {
         function teams(list) { chatBackend.teamsJson = JSON.stringify([{ id: "team-1", name: "Team", owner: true, channels: list }]) }
         function init() {
             guard()
+            theme.highContrast = false
             made.active = false
             teams(channels(3))
             made.active = true
@@ -132,6 +133,28 @@ Item {
             keyClick(Qt.Key_Escape)
             tryVerify(() => !v.createChannelForTest().visible)
             on("Add channel")
+        }
+
+        // High contrast fills the row under the mouse with its light blue:
+        // the outlines of what lies on it are black there; Hide has a fill of
+        // its own, black.
+        function test_the_outlines_on_a_row_under_the_mouse() {
+            theme.highContrast = true
+            toRows()
+            ringSeenOn("#000000")
+            keyClick(Qt.Key_Down)
+            inRow("c0", "Go to channel")
+            let row = focused()
+            while (!row.cells) row = row.parent
+            mouseMove(row, row.width / 2, row.height / 2)
+            tryVerify(() => Qt.colorEqual(row.color, theme.rowHover))
+            ringSeenOn(row.color)
+            keyClick(Qt.Key_Right)
+            inRow("c0", "Hide")
+            ringSeenOn(focused().color)
+            keyClick(Qt.Key_Right)
+            inRow("c0", "More section options")
+            ringSeenOn(row.color)
         }
 
         function test_arrows_in_the_channels() {
