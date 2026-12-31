@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-21T04:53:00Z'
-updated_date: '2026-12-28T06:11:00Z'
+updated_date: '2026-12-31T10:27:00Z'
 labels:
   - performance
   - chat
@@ -41,4 +41,6 @@ Collection 2026-12-25: this file was only on compose-backlog-1221 and comes to m
 2026-12-28, open: OST reads a group chat's middle tier tabs only once its thread has a tabs etag, and an open takes the thread as kept while the row's version holds. A tab added from OST itself has the thread read again (covered by a test); one added by someone else shows only if the service moves the version or sends a push, which has not been measured for this kind of tab. A meeting's chat is not affected while Teams' enableAdminPrePinnedTabsInMeetings is on (its default): its middle tier tabs are then read at every open.
 
 2026-12-28, live on testpc2 (#1240 at 345b57c63, see TASK-0917's note of that day): warm opens 2 requests each against 4 on main; cold opens 6 each on both (the first 7, with the drafts), because the start's report of lost pushes left no kept thread to count. #1240 now has the list read once more for that report. #4 stays open: fewer than main on cold opens is to be measured with that, and OST sends more than Teams, which reads the read horizons alone.
+
+2026-12-31 (#1240): until it has been watched live whether a changed tab, meeting or group picture moves the row's thread version or sends a push, those three are read again for every open, by one read of the thread beside the messages (thread_read::UNTOLD names them); pins and the layout come as kept. So a warm open of a group chat sends 3 requests, main 4. #1 stays open until a part is shown to be told of and leaves that list; #4 and #5 wait for the same live look.
 <!-- SECTION:NOTES:END -->
