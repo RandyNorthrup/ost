@@ -37,8 +37,8 @@ Found by TASK-1271's test for its live look, against stand-in services.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 In Edit channel, Tab goes to the name, then the description, then the buttons, and Shift+Tab goes back: a test, red without the change
-- [ ] #2 tools/lint fails for a new TextInput or TextEdit that can be typed in and isn't a Tab stop, with a reason on the line as the only exemption and a count per file that may only shrink
+- [x] #1 In Edit channel, Tab goes to the name, then the description, then the buttons, and Shift+Tab goes back: a test, red without the change
+- [x] #2 tools/lint fails for a new TextInput or TextEdit that can be typed in and isn't a Tab stop, with a reason on the line as the only exemption and a count per file that may only shrink
 - [ ] #3 One shared text field is a Tab stop by itself and shows the focus as Fluent's does; the dialogs use it
 - [ ] #4 Every field in the baseline is a Tab stop or has its reason, and the baseline is empty
 - [ ] #5 Tab and Shift+Tab leave a field of several lines and type no tab into it, where Teams does so
@@ -56,5 +56,7 @@ Found by TASK-1271's test for its live look, against stand-in services.
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Built so far (#1655): Edit channel by keyboard with its test, the shared fields FieldLine and FieldLines, and the lint's rule with its baseline (147 fields in 89 files). #1 and #2 are ticked with the second PR; #3 to #6 are open.
+Edit channel and the rule: tst_edit_channel_dialog_keys.qml and test_qml_keyboard.py (Fields). Five dialogs after it: tst_form_dialogs_keys.qml. Their pictures before and after are the same to the byte.
+
+Open: a browser selects the text of a one-line field when Tab gets into it, so in Teams typing replaces it. Qt's TextInput puts the cursor there and selects nothing; FieldLine does the same for now.
 <!-- SECTION:NOTES:END -->
