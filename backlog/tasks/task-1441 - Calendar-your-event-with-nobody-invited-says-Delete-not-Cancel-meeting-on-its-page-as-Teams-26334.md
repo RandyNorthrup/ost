@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-31T17:39:00Z'
+updated_date: '2026-12-31T17:56:00Z'
 labels:
   - calendar
   - parity
@@ -26,3 +27,9 @@ Your own event's page in Teams 26334 has Delete (a bin alone, no word) while nob
 - [ ] #3 Share is on the bar only where Teams has it
 - [ ] #4 Compared side by side with Teams desktop in Light, Dark and High contrast, the captures named in the notes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+To read in the next slot of ours that has Teams' calendar open anyway, on an event of the test account's own with no guests: what Teams asks after Delete (then Escape). Neither s1422b nor s0857s fits: the first drives OST and Graph only, the second reads the search and makes no events. In the same look, in Month view beside another reading: the width of the coloured bar on the left of an event, which was measured in Week only (6 px, slot s1021) and which OST now uses in Month too (TASK-0800).
+<!-- SECTION:NOTES:END -->
