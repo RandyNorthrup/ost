@@ -59,6 +59,7 @@ Item {
         }
         function init() {
             guard()
+            theme.highContrast = false
             made.active = false
             made.active = true
             before.forceActiveFocus()
@@ -150,6 +151,22 @@ Item {
             keyClick(Qt.Key_Home)
             on(role("Ann", "Member"))
             compare(changes().length, 0)
+        }
+
+        // High contrast fills the row under the mouse with its light blue:
+        // the outlines of what lies on it are black there.
+        function test_the_outlines_on_a_row_under_the_mouse() {
+            theme.highContrast = true
+            onAnn()
+            ringSeenOn("#000000")
+            let row = focused()
+            while (!(row.modelData && row.modelData.mri)) row = row.parent
+            mouseMove(row, row.width / 2, row.height / 2)
+            tryVerify(() => Qt.colorEqual(row.color, theme.rowHover))
+            ringSeenOn(row.color)
+            keyClick(Qt.Key_Right)
+            on("Remove from team")
+            ringSeenOn(row.color)
         }
 
         function test_a_role_by_its_list() {

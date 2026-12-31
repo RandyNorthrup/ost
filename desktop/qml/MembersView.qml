@@ -329,7 +329,7 @@ Item {
                         }
                         HoverHandler { enabled: role.changeable; cursorShape: Qt.PointingHandCursor }
                         TapHandler { enabled: role.changeable; onTapped: roleMenu.open() }
-                        FocusOutline { anchors.margins: -2 }
+                        FocusOutline { anchors.margins: -2; over: row }
                         Accessible.onPressAction: if (role.changeable) roleMenu.openByKeys()
                         // (A guest's role, or anybody's to one who isn't an owner, is its word only.)
                         Accessible.role: role.changeable ? Accessible.ComboBox : Accessible.StaticText
@@ -391,7 +391,7 @@ Item {
                         HoverHandler { id: rmHover; cursorShape: Qt.PointingHandCursor }
                         function take() { Backends.chat.channelAction("team-membership", view.teamId, view.teamThread, JSON.stringify({ mri: row.modelData.mri, update: "Left" })) }
                         TapHandler { onTapped: remove.take() }
-                        FocusOutline {}
+                        FocusOutline { over: row }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Remove from team")
                         Accessible.onPressAction: remove.take()

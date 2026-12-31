@@ -399,7 +399,7 @@ Rectangle {
                         color: page.th.onFill(row, page.th.text)
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: page.openChannel(row.modelData.id, row.modelData.name) }
-                        FocusOutline { anchors.margins: -2 }
+                        FocusOutline { anchors.margins: -2; over: row }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Go to channel")
                         // (Which one: the arrows go from one to the next.)
@@ -470,7 +470,7 @@ Rectangle {
                         rowMenu.show(rowMore, rowMore.width - rowMenu.menu.implicitWidth, rowMore.height + 5)
                     }
                     TapHandler { onTapped: rowMore.openMenu() }
-                    FocusOutline {}
+                    FocusOutline { over: [rowMore, row] }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("More section options")
                     Accessible.description: nameLink.text

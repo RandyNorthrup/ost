@@ -363,7 +363,7 @@ Item {
                             text: crow.modelData.email || ""; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(crow, table.link)
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: Backends.core.openExternal("mailto:" + crow.modelData.email) }
-                            FocusOutline { anchors.margins: -2 }
+                            FocusOutline { anchors.margins: -2; over: crow }
                             Accessible.role: Accessible.Link
                             Accessible.name: text
                             Accessible.onPressAction: Backends.core.openExternal("mailto:" + crow.modelData.email)
@@ -669,7 +669,7 @@ Item {
         /// arrows reach it, not Tab.
         property string about: ""
         property bool tabStop: true
-        /// The person's row it lies on (Theme.onFill).
+        /// The person's row it lies on (Theme.onFill, Theme.focusRing).
         property Rectangle row: null
         signal clicked()
         width: small ? 24 : 32; height: small ? 24 : 32; radius: 4
@@ -681,7 +681,7 @@ Item {
         Keys.onReturnPressed: e => { if (KeyPress.acts(e)) rt.clicked() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e)) rt.clicked() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e)) rt.clicked() }
-        FocusOutline {}
+        FocusOutline { over: [rt, rt.row] }
         Accessible.onPressAction: rt.clicked()
         Accessible.description: rt.about
         ToolTip.visible: rth.hovered; ToolTip.delay: 500; ToolTip.text: rt.tip
