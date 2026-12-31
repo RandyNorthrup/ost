@@ -117,11 +117,14 @@ Item {
     /// sign-in for it is in (issue #402; sign_in_sso.mjs). The last one asked
     /// for loads, once.
     property var loadWaiting: null
+    /// OST's web profile (Main.qml's webAppsProfile), looked up here only, and
+    /// not before a page asks for it.
+    function profiles() { return webAppsProfile }
     // The web profile's WebSso, while a SharePoint page waits for it.
     property var siteSso: null
     function whenPageReady(load) {
         const facts = root.appId && Backends.appHost.appPermission(root.appId, "media") && !Backends.appHost.appFactsReady(root.appId)
-        const sso = webAppsProfile.ssoObject()
+        const sso = root.profiles().ssoObject()
         root.siteSso = SignInSso.waitsForSharePoint(sso, root.teamsHost ? root.hostUrl || root.hostAddress : root.home) ? sso : null
         root.loadWaiting = facts || root.siteSso ? load : null
         if (root.loadWaiting) return
@@ -739,7 +742,7 @@ Item {
     property var viewFiles: []
     property var pendingCtx: null
     function makeView() {
-        webLoader.setSource("WebAppWeb.qml", { app: root, webProfile: webAppsProfile, appHost: Backends.appHost, hostChannel: hostChannel })
+        webLoader.setSource("WebAppWeb.qml", { app: root, webProfile: root.profiles(), appHost: Backends.appHost, hostChannel: hostChannel })
         if (root.teamsHost) web.addScript("ost-print-hook", root.printHookScript)
         markMedia()
         if (root.frameScript) web.addScript("ost-app-frame", root.frameScript)
