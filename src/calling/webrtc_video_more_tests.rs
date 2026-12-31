@@ -206,8 +206,9 @@ fn a_picture_left_inside_a_fragmented_unit_is_reported_as_a_loss() {
 fn a_picture_that_fits_the_access_unit_limit_exactly_is_handed_on_whole() {
     let mib = 1usize << 20;
     // Four single NAL units of (1 MiB - 4) bytes each: 4 * 1 MiB == MAX_ACCESS_UNIT.
+    // The IDR slices are full of 0x88: first_mb 0, slice_type 7, a first slice.
     let mut units = Vec::new();
-    for (idx, fill) in [1u8, 2, 3, 4].into_iter().enumerate() {
+    for (idx, fill) in [0x88u8, 2, 3, 4].into_iter().enumerate() {
         let mut nal = vec![fill; mib - 4];
         nal[0] = if idx == 0 { 0x65 } else { 0x06 };
         units.push(nal);
@@ -232,7 +233,7 @@ fn a_picture_that_fits_the_access_unit_limit_exactly_is_handed_on_whole() {
     }
     // Ignored SVC NALs (single and FU-A) don't trip the limit on a full picture.
     let mut d = Depacketizer::default();
-    let mut exact = vec![0x33; MAX_ACCESS_UNIT - 4];
+    let mut exact = vec![0x88; MAX_ACCESS_UNIT - 4];
     exact[0] = 0x65;
     assert_eq!(d.push(&pkt(0, 90, false, &exact)), Output::Pending);
     assert_eq!(d.push(&pkt(1, 90, false, &[0x6e, 1, 2])), Output::Pending);
@@ -265,7 +266,7 @@ fn a_picture_that_fits_the_access_unit_limit_exactly_is_handed_on_whole() {
     };
     let mut d = Depacketizer::default();
     assert_eq!(
-        d.push(&pkt(0, 90, false, &fragment(0x85, mib, 1))),
+        d.push(&pkt(0, 90, false, &fragment(0x85, mib, 0x88))),
         Output::Pending
     );
     assert_eq!(
@@ -282,7 +283,7 @@ fn a_picture_that_fits_the_access_unit_limit_exactly_is_handed_on_whole() {
     assert!(idr);
     assert_eq!(au.len(), MAX_ACCESS_UNIT);
     assert_eq!(&au[..5], &[0, 0, 0, 1, 0x65]);
-    for (k, (len, fill)) in [(mib, 1u8), (mib, 2), (mib, 3), (mib - 5, 4)]
+    for (k, (len, fill)) in [(mib, 0x88u8), (mib, 2), (mib, 3), (mib - 5, 4)]
         .into_iter()
         .enumerate()
     {
@@ -301,7 +302,7 @@ fn a_picture_that_fits_the_access_unit_limit_exactly_is_handed_on_whole() {
     let mut d = Depacketizer::default();
     assert_eq!(d.push(&pkt(0, 90, false, &sps)), Output::Pending);
     assert_eq!(
-        d.push(&pkt(1, 90, false, &fragment(0x85, first_half, 7))),
+        d.push(&pkt(1, 90, false, &fragment(0x85, first_half, 0x88))),
         Output::Pending
     );
     let Output::AccessUnit(au, idr) = d.push(&pkt(2, 90, true, &fragment(0x45, second_half, 8)))
@@ -312,13 +313,13 @@ fn a_picture_that_fits_the_access_unit_limit_exactly_is_handed_on_whole() {
     assert_eq!(au.len(), MAX_ACCESS_UNIT);
     assert_eq!(&au[..7], &[0, 0, 0, 1, 0x67, 0x42, 0xe0]);
     assert_eq!(&au[7..12], &[0, 0, 0, 1, 0x65]);
-    assert!(au[12..12 + first_half].iter().all(|&b| b == 7));
+    assert!(au[12..12 + first_half].iter().all(|&b| b == 0x88));
     assert!(au[12 + first_half..].iter().all(|&b| b == 8));
     // One byte more in that FU-A: lost.
     let mut d = Depacketizer::default();
     assert_eq!(d.push(&pkt(0, 90, false, &sps)), Output::Pending);
     assert_eq!(
-        d.push(&pkt(1, 90, false, &fragment(0x85, first_half, 7))),
+        d.push(&pkt(1, 90, false, &fragment(0x85, first_half, 0x88))),
         Output::Pending
     );
     assert_eq!(

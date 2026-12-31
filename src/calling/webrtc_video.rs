@@ -217,6 +217,7 @@ pub struct Depacketizer {
     /// This picture would pass [`MAX_ACCESS_UNIT`]: the rest of it is left
     /// out, an IDR slice too, so it counts as lost.
     cut: bool,
+    /// The picture has the first slice of an IDR or I picture.
     has_idr: bool,
     /// The picture has a slice that isn't I (it needs what came before).
     has_inter: bool,
@@ -254,10 +255,21 @@ pub fn is_inter_slice(nal: &[u8]) -> bool {
 
 /// A non-IDR slice's first_mb_in_slice and slice_type.
 fn slice_start(nal: &[u8]) -> Option<(u32, u32)> {
-    if nal.len() < 2 || nal[0] & 0x1f != 1 {
+    if nal.first()? & 0x1f != 1 {
         return None;
     }
-    // The slice header starts with two Exp-Golomb numbers.
+    slice_header(nal)
+}
+
+/// Whether `nal` is an IDR slice, and not a later one of its picture
+/// (first_mb_in_slice above 0): with only those, the start is missing.
+fn starts_idr_picture(nal: &[u8]) -> bool {
+    nal.first().is_some_and(|b| b & 0x1f == 5) && !matches!(slice_header(nal), Some((1.., _)))
+}
+
+/// The two Exp-Golomb numbers a slice's header starts with:
+/// first_mb_in_slice and slice_type.
+fn slice_header(nal: &[u8]) -> Option<(u32, u32)> {
     let bit_at = |i: usize| nal.get(1 + i / 8).map(|b| (b >> (7 - i % 8)) & 1);
     let mut i = 0usize;
     let mut ue = || -> Option<u32> {
@@ -280,10 +292,11 @@ fn slice_start(nal: &[u8]) -> Option<(u32, u32)> {
     Some((ue()?, ue()?))
 }
 
-/// Whether an Annex B access unit holds an IDR slice (NAL type 5).
-pub fn has_idr_nal(au: &[u8]) -> bool {
+/// How many IDR slices (NAL type 5) an Annex B access unit holds.
+pub fn idr_slices(au: &[u8]) -> usize {
     au.windows(4)
-        .any(|w| w[..3] == [0, 0, 1] && w[3] & 0x1f == 5)
+        .filter(|w| w[..3] == [0, 0, 1] && w[3] & 0x1f == 5)
+        .count()
 }
 
 impl Depacketizer {
@@ -322,7 +335,7 @@ impl Depacketizer {
             self.cut_picture();
             return;
         }
-        if nal[0] & 0x1f == 5 || starts_i_picture(nal) {
+        if starts_idr_picture(nal) || starts_i_picture(nal) {
             self.has_idr = true;
         }
         if is_inter_slice(nal) {
@@ -821,11 +834,7 @@ fn decode_loop(rx: mpsc::Receiver<VideoPacket>, want: Arc<AtomicBool>, key: &str
                 Output::AccessUnit(au, idr) => {
                     received.units += 1;
                     if idr {
-                        if has_idr_nal(&au) {
-                            received.idr += 1;
-                        } else {
-                            received.i_pictures += 1;
-                        }
+                        received.note_keyframe(&au);
                         want.store(false, Ordering::Relaxed);
                     }
                     if let Some(g) = gpu.as_mut() {
@@ -963,6 +972,8 @@ struct ReceiveStats {
     /// may send for a keyframe request).
     idr: u64,
     i_pictures: u64,
+    /// The most slices one IDR picture had.
+    idr_slices: usize,
     lost: u64,
     pictures: u64,
     gpu_waits: u64,
@@ -973,6 +984,16 @@ struct ReceiveStats {
 
 impl ReceiveStats {
     const EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+
+    fn note_keyframe(&mut self, au: &[u8]) {
+        let slices = idr_slices(au);
+        if slices > 0 {
+            self.idr += 1;
+        } else {
+            self.i_pictures += 1;
+        }
+        self.idr_slices = self.idr_slices.max(slices);
+    }
 
     fn maybe_log(&mut self, key: &str, r: &ReorderCounts) {
         let now = std::time::Instant::now();
@@ -990,6 +1011,7 @@ impl ReceiveStats {
             units = self.units,
             idr = self.idr,
             i_pictures = self.i_pictures,
+            idr_slices = self.idr_slices,
             lost_units = self.lost,
             pictures = self.pictures,
             fps = format!("{fps:.1}"),
@@ -4679,7 +4701,9 @@ mod tests {
 
     #[test]
     fn packets_round_trip_through_the_depacketizer() {
-        let big: Vec<u8> = std::iter::once(0x65)
+        // An IDR picture's first slice: 0x88 is first_mb 0, slice_type 7.
+        let big: Vec<u8> = [0x65, 0x88]
+            .into_iter()
             .chain((0..3000).map(|i| i as u8))
             .collect();
         let nals = vec![vec![0x67, 1, 2], vec![0x68, 3], big.clone()];

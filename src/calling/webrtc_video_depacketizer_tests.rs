@@ -283,13 +283,106 @@ fn give_up_goes_on_to_the_next_hole_only() {
     assert!(!Reorder::default().give_up(&mut out));
 }
 
+/// The stream's statistics tell IDR pictures from I pictures, and keep the
+/// most slices an IDR picture had.
 #[test]
-fn idr_pictures_are_told_from_i_pictures() {
-    assert!(has_idr_nal(&[0, 0, 0, 1, 0x67, 1, 0, 0, 0, 1, 0x65, 0x88]));
-    assert!(has_idr_nal(&[0, 0, 1, 0x25, 0x88]));
-    // A non-IDR slice (type 1), and no start code at all.
-    assert!(!has_idr_nal(&[0, 0, 0, 1, 0x41, 0x88]));
-    assert!(!has_idr_nal(&[0x65, 0x88]));
+fn keyframes_are_counted_by_kind_with_the_most_idr_slices() {
+    let mut s = ReceiveStats::default();
+    s.note_keyframe(&[0, 0, 0, 1, 0x67, 1, 0, 0, 0, 1, 0x65, 0x88]);
+    s.note_keyframe(&[0, 0, 1, 0x25, 0x88, 0, 0, 1, 0x25, 0x42]);
+    // Non-IDR slices (type 1), and no start code at all.
+    s.note_keyframe(&[0, 0, 0, 1, 0x41, 0x88, 0, 0, 0, 1, 0x41, 0x42]);
+    s.note_keyframe(&[0x65, 0x88]);
+    assert_eq!((s.idr, s.i_pictures, s.idr_slices), (2, 2, 2));
+}
+
+/// An IDR picture's first slice (first_mb 0, slice_type 7) and a later one
+/// (first_mb 1, slice_type 7).
+const FIRST: [u8; 2] = [0x65, 0x88];
+const LATER: [u8; 3] = [0x65, 0x42, 0];
+
+/// A depacketizer that has handed on a keyframe, up to sequence number 0.
+fn synced() -> Depacketizer {
+    let mut d = Depacketizer::default();
+    let out = d.push(&pkt(0, 90, true, &FIRST));
+    assert!(matches!(out, Output::AccessUnit(_, true)));
+    d
+}
+
+/// The two slices of a keyframe, whole.
+fn both_slices() -> Output {
+    Output::AccessUnit([&START[..], &FIRST, &START, &LATER].concat(), true)
+}
+
+/// An IDR picture that lost a packet between two of its slices isn't
+/// handed on as a keyframe: it is a loss, whatever still comes of it, and
+/// the next whole one ends the wait.
+#[test]
+fn a_keyframe_with_a_packet_lost_within_it_is_a_loss() {
+    // The packet after the gap is the picture's last.
+    let mut d = synced();
+    assert_eq!(d.push(&pkt(1, 180, false, &FIRST)), Output::Pending);
+    assert_eq!(d.push(&pkt(3, 180, true, &LATER)), Output::Lost);
+
+    // Another slice comes after that one.
+    let mut d = synced();
+    assert_eq!(d.push(&pkt(1, 180, false, &FIRST)), Output::Pending);
+    assert_eq!(d.push(&pkt(3, 180, false, &LATER)), Output::Lost);
+    assert_eq!(d.push(&pkt(4, 180, true, &LATER)), Output::Lost);
+
+    // The first slice comes in fragments, and one of them is lost.
+    let mut d = synced();
+    assert_eq!(
+        d.push(&pkt(1, 180, false, &[0x7c, 0x85, 0x88])),
+        Output::Pending
+    );
+    assert_eq!(d.push(&pkt(3, 180, false, &[0x7c, 0x45, 1])), Output::Lost);
+    assert_eq!(d.push(&pkt(4, 180, true, &LATER)), Output::Lost);
+
+    // The next keyframe is whole.
+    assert_eq!(d.push(&pkt(5, 270, false, &FIRST)), Output::Pending);
+    assert_eq!(d.push(&pkt(6, 270, true, &LATER)), both_slices());
+}
+
+/// The lost packet held the keyframe's first slice: what comes of it
+/// starts with a later slice, so it is a loss too. Without a loss before it
+/// (we came in the middle of it) it goes on, but not as a keyframe.
+#[test]
+fn a_keyframe_without_its_first_slice_is_a_loss() {
+    let mut d = synced();
+    assert_eq!(d.push(&pkt(2, 180, false, &LATER)), Output::Lost);
+    assert_eq!(d.push(&pkt(3, 180, true, &LATER)), Output::Lost);
+    assert_eq!(d.push(&pkt(4, 270, false, &FIRST)), Output::Pending);
+    assert_eq!(d.push(&pkt(5, 270, true, &LATER)), both_slices());
+
+    assert_eq!(
+        Depacketizer::default().push(&pkt(3, 180, true, &LATER)),
+        Output::AccessUnit([&START[..], &LATER].concat(), false)
+    );
+}
+
+/// A keyframe that starts after a loss still ends the wait, of one slice
+/// or of several.
+#[test]
+fn a_keyframe_that_starts_after_a_loss_ends_the_wait() {
+    // The packet after the gap is the keyframe's first.
+    let mut d = synced();
+    assert_eq!(d.push(&pkt(2, 180, false, &FIRST)), Output::Lost);
+    assert_eq!(d.push(&pkt(3, 180, true, &LATER)), both_slices());
+    let mut d = synced();
+    assert_eq!(
+        d.push(&pkt(2, 180, true, &FIRST)),
+        Output::AccessUnit([&START[..], &FIRST].concat(), true)
+    );
+
+    // The gap is in the picture before it, whose end never came: that is
+    // said once more when the keyframe begins.
+    let mut d = synced();
+    let inter = [0x41, 0x98];
+    assert_eq!(d.push(&pkt(1, 180, false, &inter)), Output::Pending);
+    assert_eq!(d.push(&pkt(3, 180, false, &inter)), Output::Lost);
+    assert_eq!(d.push(&pkt(4, 270, false, &FIRST)), Output::Lost);
+    assert_eq!(d.push(&pkt(5, 270, true, &LATER)), both_slices());
 }
 
 /// A meeting slot that shows another sender: its numbers start afresh.
