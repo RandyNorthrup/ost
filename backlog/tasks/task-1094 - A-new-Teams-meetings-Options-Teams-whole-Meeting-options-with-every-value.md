@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-24T11:32:00Z'
-updated_date: '2026-12-28T10:00:00Z'
+updated_date: '2026-12-31T04:25:00Z'
 labels:
   - calendar
   - parity
@@ -63,6 +63,12 @@ After Codex's review of #1281 (2026-12-31):
 - A Save with no clear answer, then More options: the next Save is a new create that books the meeting made then, with a TransactionId of its own, so nothing had to change; a test holds it.
 Four deliberate breaks of these each failed the tests named before the run.
 Tests: tst_new_meeting_more_options.qml (19) and tst_new_meeting_options.qml, new_meeting_options.test.mjs, a Rust test for a failed answer. Eleven deliberate breaks for #2 and #3 and three for #1 each failed the tests named for them.
+
+After Codex's second review of #1281 (2026-12-31):
+- People chosen in the dialog (co-organizers, presenters, producers) go along to a channel's or another calendar's meeting. A people option's value is in selectedPeople; it was looked for in currentValue, in the form and where a made meeting's options are set and confirmed.
+- What Apply sends stays to be set until the meeting has it: a Save before the answer, or after one that failed or refused it, sends it.
+- The dialog's people pickers offer the attendees the form names, resolved by mail as a call's attendee list is. Read in Teams 26334's code: its dialog asks the form for its invitees and keeps those with an MRI, a sign-in name and an object id; co-organizers are never from another organization.
+Not tried live: a co-organizer or presenter set before they are invited. If the service refuses one, it counts as not set and goes with the Save.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
