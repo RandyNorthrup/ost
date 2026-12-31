@@ -19,8 +19,8 @@ import com.ost.desktop
 //   one the system shows (GNOME, or without in-app banners), whose chat
 //   opens in Chat.
 // Of two calls ringing at once the first three take the one that rang first
-// (callState "ringing"; the second is the waiting call). Which one Teams'
-// keys take isn't measured yet (TASK-1138).
+// (callState "ringing"; the second is the waiting call), as Teams' keys do
+// (26334, accept and decline measured 2026-12-29).
 // Nothing happens when there's nothing to act on. A key the desktop also
 // hands to OST's own shortcut runs once: a repeat of the same key within
 // 400 ms is dropped.
