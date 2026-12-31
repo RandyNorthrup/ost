@@ -537,10 +537,19 @@ fn upstream_allowed(url: &url::Url) -> bool {
     crate::net::public_https_url(url)
 }
 
-/// The proxy's upstream client: https only, public addresses only (also
-/// after a redirect), and a time limit per request.
+/// The proxy's upstream client.
 fn upstream_client() -> anyhow::Result<reqwest::Client> {
-    Ok(reqwest::Client::builder()
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(c) = crate::auth::token_hosts::test_route::client(upstream_builder()) {
+        return Ok(c);
+    }
+    Ok(upstream_builder().build()?)
+}
+
+/// [`upstream_client`]'s settings: https only, public addresses only (also
+/// after a redirect), and a time limit per request.
+fn upstream_builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
         .https_only(true)
         .dns_resolver(std::sync::Arc::new(PublicDns))
         .redirect(reqwest::redirect::Policy::custom(|a| {
@@ -554,7 +563,6 @@ fn upstream_client() -> anyhow::Result<reqwest::Client> {
         }))
         .connect_timeout(crate::auth::token_hosts::CONNECT_TIMEOUT)
         .timeout(std::time::Duration::from_secs(20))
-        .build()?)
 }
 
 /// How much of a segment is read to tell its type.

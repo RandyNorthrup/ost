@@ -2110,50 +2110,113 @@ mod tests {
         (addr, asked)
     }
 
-    /// With `http_proxy` set, FFmpeg reads OST's own loopback server (where
-    /// town hall streams and recap audio come from) itself, given the
-    /// `no_proxy` that `main` sets. (A process of its own, since FFmpeg
-    /// reads the process's environment.)
+    /// A 16 x 16 grey MPEG-2 picture as a stream's MPEG-TS segment.
+    fn ts_segment() -> Vec<u8> {
+        // A packet of 188 bytes: `head`, filled up, `tail`.
+        let packet = |head: &[u8], tail: &[u8]| {
+            let mut p = head.to_vec();
+            p.resize(188 - tail.len(), 0xff);
+            p.extend(tail);
+            p
+        };
+        // The tables: program 1, its video (stream type 2) in PID 0x100.
+        let mut ts = packet(
+            b"\x47\x40\0\x10\0\0\xb0\x0d\0\x01\xc1\0\0\0\x01\xf0\0\x2a\xb1\x04\xb2",
+            &[],
+        );
+        ts.extend(packet(
+            b"\x47\x50\0\x10\0\x02\xb0\x12\0\x01\xc1\0\0\xe1\0\xf0\0\x02\xe1\0\xf0\0\x9e\x8b\x23\xd1",
+            &[],
+        ));
+        ts.extend(packet(
+            b"\x47\x41\0\x30\x71\x50\0\0\x7b\x0c\x7e\0",
+            b"\0\0\x01\xe0\0\0\x80\x80\x05\x21\0\x07\xd8\x61\
+              \0\0\x01\xb3\x01\0\x10\x13\xff\xff\xe0\x18\
+              \0\0\x01\xb5\x14\x8a\0\x01\0\0\
+              \0\0\x01\xb8\0\x08\0\x40\
+              \0\0\x01\0\0\x0f\xff\xf8\
+              \0\0\x01\xb5\x8f\xff\xf3\x41\x80\
+              \0\0\x01\x01\xfb\x5a\x52\x91\x10",
+        ));
+        // (Empty packets: FFmpeg reads 8 KiB to tell a packet's size.)
+        for _ in 0..48 {
+            ts.extend(packet(b"\x47\x1f\xff\x10", &[]));
+        }
+        ts
+    }
+
+    /// With `http_proxy` set, FFmpeg reads a town hall's stream from OST's
+    /// own server on this device itself, given the `no_proxy` that `main`
+    /// sets; without it, the proxy is asked. (A process of its own, since
+    /// FFmpeg reads the process's environment.)
     #[test]
     fn a_loopback_address_is_read_without_the_proxy() {
-        let mut picture = b"HTTP/1.1 200 OK\r\nconnection: close\r\n\r\nP5\n16 16\n255\n".to_vec();
-        picture.extend([0x5a; 256]);
-        let (own, asked) = answering(picture);
         let (proxy, asked_the_proxy) =
             answering(b"HTTP/1.1 502 X\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_vec());
         let proxy = format!("http://{proxy}");
+        // Whether it played, what the player's process said and what the
+        // proxy was asked.
+        let play = |no_proxy: Option<String>| {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child
+                .args([
+                    "--exact",
+                    "video_effects::tests::own_server_player_child",
+                    "--ignored",
+                    "--nocapture",
+                ])
+                .env_remove("no_proxy")
+                .env_remove("NO_PROXY")
+                .env("http_proxy", &proxy);
+            if let Some(list) = no_proxy {
+                child.env("no_proxy", list);
+            }
+            let out = child.output().unwrap();
+            let said = [out.stdout, out.stderr].concat();
+            (
+                out.status.success(),
+                String::from_utf8_lossy(&said).into_owned(),
+                asked_the_proxy.try_iter().collect::<Vec<_>>(),
+            )
+        };
         let env = |k: &str| (k == "http_proxy").then(|| proxy.clone());
-        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
-        child
-            .args([
-                "--exact",
-                "video_effects::tests::loopback_player_child",
-                "--ignored",
-                "--nocapture",
-            ])
-            .env_remove("no_proxy")
-            .env_remove("NO_PROXY")
-            .env("http_proxy", &proxy)
-            .env("OST_TEST_URL", format!("http://{own}/picture"));
-        if let Some(list) = crate::player_proxy::no_proxy_with_loopback(env) {
-            child.env("no_proxy", list);
-        }
-        let out = child.output().unwrap();
-        let through: Vec<_> = asked_the_proxy.try_iter().collect();
+        let (played, said, through) = play(crate::player_proxy::no_proxy_with_loopback(env));
         assert!(through.is_empty(), "the proxy was asked: {through:?}");
-        let said = String::from_utf8_lossy(&out.stdout);
-        assert!(out.status.success(), "{said}");
-        assert_eq!(
-            asked.try_iter().next().as_deref(),
-            Some("GET /picture HTTP/1.1")
+        assert!(played, "{said}");
+        let (played, said, through) = play(None);
+        assert!(!played, "{said}");
+        assert!(
+            through
+                .iter()
+                .any(|l| l.starts_with("GET http://127.0.0.1:")),
+            "the stand-in proxy is one FFmpeg asks: {through:?}, {said}"
         );
     }
 
     #[test]
     #[ignore = "run by a_loopback_address_is_read_without_the_proxy, in a child process"]
-    fn loopback_player_child() {
-        let url = std::env::var("OST_TEST_URL").unwrap();
-        let mut p = Player::open(std::path::Path::new(&url)).expect("it opens");
+    fn own_server_player_child() {
+        use teams_cli::calling::live_stream::{StreamChoice, StreamDetail, StreamProxy};
+        use teams_cli::test_support::{MockServer, Reply};
+        let teams = MockServer::start();
+        let playlist = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXTINF:1.0,\nhall1.ts\n#EXT-X-ENDLIST\n";
+        teams.on("GET", "https://live.example/hall.m3u8", move |_| {
+            Reply::bytes(200, "application/vnd.apple.mpegurl", playlist.into())
+        });
+        teams.on("GET", "https://live.example/hall1.ts", |_| {
+            Reply::bytes(200, "video/mp2t", ts_segment())
+        });
+        let hall = StreamChoice {
+            stream: Some(StreamDetail {
+                urls: vec!["https://live.example/hall.m3u8".into()],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let own = rt.block_on(StreamProxy::start(&hall)).unwrap();
+        assert!(own.url.starts_with("http://127.0.0.1:"), "{}", own.url);
+        let mut p = Player::open(std::path::Path::new(&own.url)).expect("it opens");
         assert!(p.next().is_some(), "it plays");
     }
 
