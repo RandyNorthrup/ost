@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-25T14:49:00Z'
-updated_date: '2026-12-31T10:27:00Z'
+updated_date: '2026-12-31T10:30:00Z'
 labels:
   - calling
   - audio
@@ -75,3 +75,9 @@ So #1 is answered: yes, a waiting participant already has the consent details (c
 
 Closed 2026-12-31: #1 was answered by two live runs (2026-12-26 and 2026-12-27, above), #2 and #3 are on main since #1006. Not measured, and not part of the criteria: the lobby's own switch while the question is open, and an unmute from the lobby kept after admission. Agreeing before joining, as Teams' pre-join offers, has its own task.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+While a meeting's recording consent keeps you muted in its lobby, the lobby's microphone switch no longer shows on: an unmute the consent holds back puts it off again, and a consent that comes later turns it off. On main since #1006. Teams does send the consent details to someone waiting in the lobby (two live runs), and the question is asked there. Test: recording_consent_holds_the_lobby_switchs_unmute, red with each of six deliberate faults.
+<!-- SECTION:FINAL_SUMMARY:END -->
