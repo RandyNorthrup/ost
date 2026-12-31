@@ -235,6 +235,8 @@ Conventions:
   Source: https://support.microsoft.com/office/2e8e2a70-e8d8-4a19-949b-4c36dd5292d2
 - [ ] **Bulleted list**, **Numbered list**, **Decrease indent** / **Increase indent**. `[doc]` (lists) `[verify]` (indent buttons).
   Source: https://support.microsoft.com/en-us/teams/chat/format-a-message-in-microsoft-teams
+  Keys in a list (Teams 26334 on Windows, read 2026-12-28 18:25 UTC, 20 cases; TASK-1173): Tab nests an item that has one before it, with what is nested under it; Shift+Tab takes it back a level, at the top one out of the list as a paragraph. A nested item joins the list already there and takes its kind. In a table's cell the list comes first too: only Tab in a first item goes to the next cell (the last one gets a row after it). Elsewhere Tab in a first item leaves the message.
+  OST differs on purpose: lists of two kinds, or two numbered ones, side by side under an item that moves stay apart with their numbers (Teams' box makes one list of them and drops the start); an item that Shift+Tab brings back joins the list it came from again (in Teams it stays in a list of the other kind).
 - [ ] **Quote** (block quote) Ctrl+Alt+4. **Insert link** Ctrl+K (**Format > Insert link**). Pasting a link onto selected text turns that text into a hyperlink. Ctrl+Shift+V pastes the raw URL with no formatting or truncation. `[doc]`
   Source: https://support.microsoft.com/office/2e8e2a70-e8d8-4a19-949b-4c36dd5292d2 ; https://support.microsoft.com/en-us/teams/chat/send-a-file-picture-or-link-in-microsoft-teams
 - [ ] **Inline code** Ctrl+Shift+C on Windows; the web uses Ctrl+Alt+Shift+C. "Insert code" Ctrl+Alt+5. `[doc]`
