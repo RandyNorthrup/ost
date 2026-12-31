@@ -24634,6 +24634,10 @@ pub(crate) fn incoming_toast_json(call: &IncomingCall) -> String {
 mod small_helpers_tests;
 
 #[cfg(test)]
+#[path = "offer_capture_tests.rs"]
+mod offer_capture_tests;
+
+#[cfg(test)]
 #[path = "backend_tab_answers_tests.rs"]
 mod tab_answers_tests;
 
