@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-26T12:59:00Z'
-updated_date: '2026-12-27T06:07:00Z'
+updated_date: '2026-12-31T10:44:00Z'
 labels:
   - calendar
   - reliability
@@ -40,4 +40,10 @@ Built so far (#1116, on main as 229a2dd2a, 2026-12-27):
 #1 ticked: the codes a person can get through OST's writes, each found by the code path (no live answer was taken): not found (an event deleted since the calendar was read: Graph's read before an update, Outlook's update and cancel, the middle tier's update); cancelled (an answer to a meeting cancelled since: Outlook's RespondToCalendarEvent, the middle tier's answer for a personal account); quota (any write to a full mailbox); ApplicationThrottled. End before start can't come from OST's form (its End is never before its Start); its sentence is in the map.
 #2 ticked, tests on main: backend_calendar_logic every_code_of_teams_calendar_error_map_says_teams_sentence and a_refusal_with_a_code_shows_no_code; calendar_error_words_net_tests a_full_mailbox_says_teams_quota_sentence_titled_limited_storage and an_overload_is_titled_and_an_unknown_code_keeps_the_actions_words; tst_status_banner_layout test_a_title_goes_before_the_text and test_the_line_is_read_out_as_an_alert; status_banner_anchors.test.mjs "the status line's title belongs to its own text".
 Still open, #3: calendar_error_words_net_tests has a test per listed code in each service's shape (an_event_deleted_since_says_teams_not_found_sentence, an_answer_to_a_meeting_cancelled_since_says_teams_cancelled_sentence, a_full_mailbox_..., an_overload_...), but one shape is assumed, not seen: no refused RSVP answer from Outlook's RespondToCalendarEvent was captured, so the cancelled test's Outlook half gives it the class and code in the answer's Body, as owa_action reads a refused action. #3 stays open until such an answer is captured live (an answer to a meeting cancelled since, on a test account) and the test takes its shape.
+
+#3, an answer to a cancelled meeting, live on 2026-12-31 (slot s1214c: OST Test 1 invites OST Test 3, OST as Test 3 reads the calendar, Test 1 cancels, then Accept and Tentative on what was read before). Both refused, the copy stayed unanswered:
+- Teams' calendar service first: 400 ErrorInvalidRequest, "Your request can't be completed. You can't respond to ..." (OST's log cuts it there).
+- Then Outlook's RespondToCalendarEvent: 200, its body an Error with ErrorInvalidRequest, "The request is invalid., Your request can't be completed. You can't respond to a meeting that's been canceled."
+- OST said "Unable to accept '<subject>'. Close and try again." and "Unable to respond to '<subject>'. Close and try again."
+So the codes in Teams' map (ErrorCalendarIsCancelledForAccept, ...ForTentative) didn't come: Microsoft sends the general ErrorInvalidRequest, and "This event has been canceled." isn't shown for it. What Teams itself shows then wasn't read. Decline wasn't tried.
 <!-- SECTION:NOTES:END -->
