@@ -289,6 +289,11 @@ fn a_name_split_by_tags_has_the_edges_the_text_shows() {
                 "<p>@<b>Attendee</b><i>/Bob</i></p>",
             ),
             ("<p>Ann.<i>x</i></p>", "<p>Attendee.<i>x</i></p>"),
+            // (Nothing before or after it, the tags right at its ends.)
+            ("<b>A</b>nn", "<b>Attendee</b>"),
+            ("A<b>nn</b>", "Attendee<b></b>"),
+            ("<b>Ann</b>", "<b>Attendee</b>"),
+            ("<p><b>A</b><i>nn</i></p>", "<p><b>Attendee</b><i></i></p>"),
             ("<p>x\u{200b}Ann</p>", "<p>x\u{200b}Attendee</p>"),
         ] {
             assert_eq!(seen(&m, html), shown, "{hidden:?}");
@@ -297,6 +302,7 @@ fn a_name_split_by_tags_has_the_edges_the_text_shows() {
     let m = meeting(&["Ann Lee"], &[]);
     let link = "<p>https://x.example/<b>Ann</b> Lee</p>";
     assert_eq!(seen(&m, link), link);
+    assert_eq!(seen(&m, "<b>Ann</b> <i>Lee</i>"), "<b>Attendee</b><i></i>");
 }
 
 /// A hidden "Nick" inside the shown name "Nick Moss" stays, also when that
@@ -317,6 +323,24 @@ fn a_shown_name_that_begins_with_a_hidden_one_stays() {
         "<p><b>Attendee</b> and Nick Moss</p>"
     );
     assert_eq!(seen(&m, "Nick and Nick Moss"), "Attendee and Nick Moss");
+    // The shown name is longer than one hidden name and shorter than another.
+    let m = meeting(&["Nick", "Nick Moss Lee"], &["Nick Moss"]);
+    for (text, shown) in [
+        (
+            "Nick Moss Lee, Nick Moss, Nick",
+            "Attendee, Nick Moss, Attendee",
+        ),
+        (
+            "<p>Nick <b>Moss</b> Lee, Nick <b>Moss</b>, <i>Nick</i></p>",
+            "<p>Attendee<b></b>, Nick <b>Moss</b>, <i>Attendee</i></p>",
+        ),
+        (
+            "Nick&nbsp;Moss Lee, Nick&nbsp;Moss, Nick",
+            "Attendee, Nick&nbsp;Moss, Attendee",
+        ),
+    ] {
+        assert_eq!(seen(&m, text), shown, "{text:?}");
+    }
 }
 
 /// Thousands of names in one text with no white space, half of them beside
