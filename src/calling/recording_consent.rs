@@ -146,15 +146,27 @@ pub fn details(json: &Value) -> Option<Details> {
 /// What counts of an update that could be any of several calls': only that
 /// a recording asks for our agreement now, as an update for each of them.
 /// Never that it asks no more, nor that we agreed: that may be another
-/// call's. None when it doesn't ask.
+/// call's. It keeps its place in the order of the conversation's updates
+/// ([`UpdateOrder`]): an older one that asked no more, coming late with its
+/// call's tag, would open that call again (Codex on #1675). In a call it
+/// isn't of, its number can only keep the question standing. None when it
+/// doesn't ask.
 pub fn asks_now(json: &Value) -> Option<Value> {
     let d = details(json)?;
-    (d.enabled && d.actively_required).then(|| {
-        serde_json::json!({ "meetingDetails": { "recordingConsentDetails": {
-            "explicitRecordingConsentEnabled": true,
-            "consentActivelyRequired": true,
-        } } })
-    })
+    if !d.enabled || !d.actively_required {
+        return None;
+    }
+    let mut asks = serde_json::json!({ "meetingDetails": { "recordingConsentDetails": {
+        "explicitRecordingConsentEnabled": true,
+        "consentActivelyRequired": true,
+    } } });
+    if is_update(json) {
+        asks["callAgentPath"] = json["callAgentPath"].clone();
+        if let Some(number) = json.pointer("/body/sequenceNumber") {
+            asks["body"] = serde_json::json!({ "sequenceNumber": number });
+        }
+    }
+    Some(asks)
 }
 
 fn consent_of_states(states: &Value) -> Option<Consent> {
@@ -576,6 +588,34 @@ mod tests {
         for v in [asks(false), off, ours(&[CONSENT_STATE]), Value::Null] {
             assert_eq!(asks_now(&v), None, "{v}");
         }
+    }
+
+    // Its question keeps its number: an older update that asked no more, or
+    // one without a number, doesn't take it back when it comes late; a newer
+    // one does. And one older than what the call has had asks nothing again
+    // (Codex on #1675).
+    #[test]
+    fn a_question_of_an_unknown_call_keeps_its_place_in_the_order() {
+        let numbered = |number: Value, asked: bool| {
+            let mut v = asks(asked);
+            v["callAgentPath"] = "conversation/conversationUpdate/".into();
+            v["body"] = serde_json::json!({ "sequenceNumber": number });
+            v
+        };
+        let asked = asks_now(&numbered(10.into(), true)).expect("it asks");
+        let mut s = Standing::default();
+        assert!(s.apply(&asked, ME) && s.required());
+        for late in [Value::from(9), Value::Null] {
+            s.apply(&numbered(late.clone(), false), ME);
+            assert!(s.required(), "the older {late} took the question back");
+        }
+        assert!(s.apply(&numbered(11.into(), false), ME));
+        assert!(!s.required());
+        assert!(!s.apply(&asked, ME), "older than the call's own news");
+        assert!(!s.required());
+        // Without a number it asks whenever it comes, as any update does.
+        let unnumbered = asks_now(&numbered(Value::Null, true)).expect("it asks");
+        assert!(s.apply(&unnumbered, ME) && s.required());
     }
 
     // TASK-1200: one consent state for placed and answered calls, as
