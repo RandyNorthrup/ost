@@ -5,7 +5,7 @@
 //! holds the restart, account_restart_tests.rs; what the log carries,
 //! log_lint_tests.rs): a parenthesis in a string or a comment is no code.
 
-/// Rust source with every string, raw string, byte string, character
+/// Rust source with every string, raw, byte or C string, character
 /// literal and comment (nested block comments too) blanked to spaces,
 /// lines and byte positions kept; a lifetime ('a) stays.
 pub(crate) fn code_only(src: &str) -> String {
@@ -39,13 +39,14 @@ pub(crate) fn code_only(src: &str) -> String {
                 }
             }
             j
-        } else if !word(i) && (at(i, "r") || at(i, "br")) && {
-            let r = i + if at(i, "br") { 2 } else { 1 };
+        } else if !word(i) && (at(i, "r") || at(i, "br") || at(i, "cr")) && {
+            let r = i + if at(i, "r") { 1 } else { 2 };
             let q = (r..b.len()).find(|&k| b[k] != b'#').unwrap_or(b.len());
             q < b.len() && b[q] == b'"'
         } {
-            // A raw string: r"..", r#".."#, br".." (a raw name r#x is no string).
-            let r = i + if at(i, "br") { 2 } else { 1 };
+            // A raw string: r"..", r#".."#, br"..", cr".." (a raw name r#x is no
+            // string).
+            let r = i + if at(i, "r") { 1 } else { 2 };
             let q = (r..b.len()).find(|&k| b[k] != b'#').unwrap();
             find(q + 1, &format!("\"{}", "#".repeat(q - r)))
         } else if b[i] == b'"' {
@@ -104,7 +105,7 @@ pub(crate) fn open_parens(code: &str) -> Vec<usize> {
 #[test]
 fn the_scan_reads_only_code() {
     let src = r##"fn f<'a>(x: &'a str) { let s = "(\"("; let r = r#"(("#; let c = '('; let e = '\''; /* ( /* é ( */ ( */ // – (
-    let r#type = b'('; let n = '\u{28}'; let t: &'static str = br"("; g(x) }"##;
+    let r#type = b'('; let n = '\u{28}'; let t: &'static str = br"("; let c = cr#"" ("#; g(x) }"##;
     let code = code_only(src);
     assert_eq!(code.len(), src.len());
     assert_eq!(code.lines().count(), src.lines().count());

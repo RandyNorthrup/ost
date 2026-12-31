@@ -170,25 +170,45 @@ fn the_check_sees_what_it_looks_for() {
     assert_eq!(calls.iter().filter(|c| marked(c)).count(), 3);
 }
 
-/// A parenthesis in a call's message (or in a comment beside it) neither
-/// ends the call early, hiding what follows, nor carries it on into the
-/// next; a call that only stands in a string or a comment is none.
+/// A parenthesis in a call's message, a character or a comment beside it
+/// neither ends the call early, hiding what follows, nor carries it on into
+/// the next; a call that only stands in a string or a comment is none.
 #[test]
 fn a_parenthesis_in_a_message_hides_nothing_behind_it() {
-    let calls = log_calls(
-        r#"tracing::info!("a :) b", x = 1, title = %t); tracing::warn!(n = 1, "open ( here"); f(%text);
-        tracing::error!(/* ) */ ')', "é )", query = %q); // tracing::info!(%title)
-        let s = "tracing::info!(%title)";"#,
-        USUAL,
-    );
-    assert_eq!(
-        calls,
-        [
-            r#"tracing::info!("a:)b",x=1,title=%t)"#,
-            r#"tracing::warn!(n=1,"open(here")"#,
-            r#"tracing::error!(/*)*/')',"é)",query=%q)"#,
-        ]
-    );
+    let cases: [(&str, &[&str]); 8] = [
+        (
+            r#"tracing::info!("a :) b", x = 1, title = %t);"#,
+            &[r#"tracing::info!("a:)b",x=1,title=%t)"#],
+        ),
+        (
+            r#"tracing::warn!(n = 1, "open ( here"); f(%text);"#,
+            &[r#"tracing::warn!(n=1,"open(here")"#],
+        ),
+        (
+            "tracing::error!(/* ) */ query = %q);",
+            &["tracing::error!(/*)*/query=%q)"],
+        ),
+        (
+            "tracing::info!(n = 2 // (\n); f(%text);",
+            &["tracing::info!(n=2//()"],
+        ),
+        (
+            "tracing::info!(c = ')', title = %t);",
+            &["tracing::info!(c=')',title=%t)"],
+        ),
+        (
+            "tracing::info!(c = '('); f(%text);",
+            &["tracing::info!(c='(')"],
+        ),
+        (r#"let s = "tracing::info!(%title)";"#, &[]),
+        ("f(); // tracing::info!(%title)", &[]),
+    ];
+    let wrong: Vec<&str> = cases
+        .iter()
+        .filter(|(src, calls)| log_calls(src, USUAL) != *calls)
+        .map(|(src, _)| *src)
+        .collect();
+    assert!(wrong.is_empty(), "read wrong: {wrong:#?}");
 }
 
 /// Modules of src/api that ask SharePoint: when it refuses, their errors
