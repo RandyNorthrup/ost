@@ -75,7 +75,7 @@ impl Bus {
             .spawn()
             .expect("dbus-daemon (the Coverage job installs it)");
         let socket = dir.join("bus");
-        wait_until("the bus", || socket.exists()).await;
+        wait_until("the bus", || crate::test_support::bus_listens(&socket)).await;
         daemon
     }
 
@@ -273,6 +273,45 @@ async fn wait_until(what: &str, ready: impl Fn() -> bool) {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     panic!("{what} didn't come up");
+}
+
+/// A bus that has made its socket but doesn't listen on it yet isn't up: a
+/// connection to it is still refused (TASK-1421).
+#[test]
+fn a_bus_is_up_once_it_listens_not_once_its_socket_is_there() {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+    let dir = std::env::temp_dir().join(format!("ost-late-bus-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a scratch directory");
+    let socket = dir.join("bus");
+    assert!(!crate::test_support::bus_listens(&socket), "nothing there");
+
+    // SAFETY: a new descriptor, owned here alone.
+    let late = unsafe {
+        let fd = libc::socket(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0);
+        assert!(fd >= 0);
+        OwnedFd::from_raw_fd(fd)
+    };
+    // SAFETY: all zeros is an empty sockaddr_un.
+    let mut at: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    at.sun_family = libc::AF_UNIX as libc::sa_family_t;
+    let path = socket.as_os_str().as_bytes();
+    assert!(path.len() < at.sun_path.len(), "{socket:?} is too long");
+    for (to, from) in at.sun_path.iter_mut().zip(path) {
+        *to = *from as libc::c_char;
+    }
+    let len = std::mem::size_of_val(&at) as libc::socklen_t;
+    // SAFETY: `at` is a whole sockaddr_un that ends in a zero, `len` its size.
+    let bound = unsafe { libc::bind(late.as_raw_fd(), std::ptr::from_ref(&at).cast(), len) };
+    assert_eq!(bound, 0, "{}", std::io::Error::last_os_error());
+    assert!(socket.exists());
+    assert!(!crate::test_support::bus_listens(&socket), "only bound");
+
+    // SAFETY: listen on this test's own socket.
+    assert_eq!(unsafe { libc::listen(late.as_raw_fd(), 1) }, 0);
+    assert!(crate::test_support::bus_listens(&socket), "listening");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The tree the tests run from (cargo sets CARGO_MANIFEST_DIR when it runs

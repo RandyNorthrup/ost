@@ -77,7 +77,10 @@ start() {
   dbus-daemon --config-file="$here/private-bus.conf" --address="$DBUS_SESSION_BUS_ADDRESS" --nofork --nopidfile \
     >"$dir/dbus.log" 2>&1 &
   echo $! >"$dir/dbus.pid"
-  wait_for 10 "the session bus" test -S "$dir/run/bus"
+  # (Not once the socket's file is there: the bus makes it before it listens,
+  # and refuses whoever connects in between.)
+  wait_for 10 "the session bus" python3 -I -c \
+    "import socket,sys; sys.exit(socket.socket(socket.AF_UNIX).connect_ex(sys.argv[1]))" "$dir/run/bus"
 
   pipewire >"$dir/pipewire.log" 2>&1 &
   echo $! >"$dir/pipewire.pid"

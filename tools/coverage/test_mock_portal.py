@@ -266,7 +266,8 @@ def main():
                     ]
                 )
             )
-            wait_for("the bus", lambda: os.path.exists(f"{run}/bus"))
+            # (Its socket's file is there before it listens.)
+            wait_for("the bus", lambda: socket.socket(socket.AF_UNIX).connect_ex(f"{run}/bus") == 0)
             private_bus_checks(address)
             procs.append(subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "mock_portal.py")], env=env))
             watcher = dbus.bus.BusConnection(address)

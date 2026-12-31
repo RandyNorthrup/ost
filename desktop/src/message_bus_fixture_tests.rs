@@ -62,7 +62,7 @@ impl Bus {
     /// Until it listens.
     async fn up(&self) {
         for _ in 0..200 {
-            if self.dir.join("bus").exists() {
+            if teams_cli::test_support::bus_listens(&self.dir.join("bus")) {
                 return;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
