@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-31T03:38:00Z'
-updated_date: '2026-12-31T04:04:00Z'
+updated_date: '2026-12-31T13:14:00Z'
 labels:
   - calendar
   - bug
@@ -29,7 +29,7 @@ It concerns a work account's own events and Teams meetings, when their place is 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Teams' own request for a typed place on an existing event is noted, with the Teams version it was read in
+- [x] #1 Teams' own request for a typed place on an existing event is noted, with the Teams version it was read in
 - [ ] #2 A place typed, changed or cleared on an existing event you organise is saved: read back at the organizer and at an attendee, and the attendee gets the update mail
 - [ ] #3 An update whose result doesn't show the change isn't reported as sent
 - [ ] #4 Every field an event update sends is listed as seen in Teams' own request, read back live, or neither; a field that is neither has a check or a task of its own
@@ -39,4 +39,12 @@ It concerns a work account's own events and Teams meetings, when their place is 
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-31, two rows of the field list settled by reading. Start and End without StartTimeZoneId and EndTimeZoneId: a series keeps its own zone when OST changes its time, also in another zone than the mailbox's (slot tz5, 2026-12-25, mailbox Pacific, two series in Eastern: after the change Graph still read Eastern Standard Time for the event and for its repeat), so its meetings follow that zone's clocks; a meeting after the change of the clocks was read back only for a new series (TASK-1004), not after an edit. IsAllDayEvent: in Teams' own request when an appointment is dragged (docs/spec/calendar.md, Moving an event); how OST sends an all-day event's days looks wrong for a series and has a task of its own.
+
+Read live on 2026-12-31, 12:55 to 13:12 UTC (slot s1422, Teams 26334 on testpc2, OST Test 5 organizer, OST Test 2 invited, three Teams meetings, all deleted again):
+- Teams, a place typed into an existing Teams meeting, then Send: UpdateCalendarEvent with IsDefaultPreferences and Locations, nothing else. Locations is the whole list: first Teams' own {DisplayName and Id "Microsoft Teams Meeting", IdType "Private", LocationType "Unknown", Annotation "", PostalAddress with empty fields}, then {DisplayName, Id, PostalAddress {LocationSource "None", Type "Business"}} for the typed one. No Location field. Place cleared: Locations with Teams' own entry alone.
+- OST as released (Location): the service answers NoError and changes nothing; no mail to Test 2, OST says ok. That is the fault, seen live.
+- OST with Locations but without Teams' own entry (the first version of this fix): the place is saved at both, Test 2 gets the update mail, the meeting and its join link stay, but "Microsoft Teams Meeting" is gone from the place at both. So the fix now sends that entry along, first, as Teams does. This last version is not read back live yet; #2 waits for that.
+- OST with title, times, text, show as and a cleared place in one save: all saved at both, with the update mail.
+- The answer of UpdateCalendarEvent holds only the id, a new ChangeKey and an empty Charm, never the event. The ChangeKey is new even when nothing was saved. So #3 needs a read after the save.
+Not measured: Show as in Teams' own request (the slot didn't find Tentative in the open list). The slot's last step typed its text into the middle of the join link; the service then made it an ordinary event. That was the slot's mistake, not Teams' doing.
 <!-- SECTION:NOTES:END -->
