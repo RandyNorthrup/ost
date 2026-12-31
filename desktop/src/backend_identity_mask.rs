@@ -31,7 +31,7 @@
 //! of the session after the call ends.
 
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::BuildHasher;
 use std::sync::{LazyLock, Mutex};
 
@@ -708,7 +708,8 @@ impl Mask {
             let mut letters = HashMap::new();
             let text = Text {
                 names: &names,
-                words: words(&names, &mut letters),
+                words: words(&names, &self.named, &mut letters),
+                later: false.into(),
                 permitted: &self.named,
                 attendee: &self.attendee,
                 // (Once for every string: TASK-0903, timed.)
@@ -937,6 +938,8 @@ struct Text<'a> {
     names: &'a [String],
     /// The names as the plain pass looks for them ([`words`]).
     words: Vec<Word<'a>>,
+    /// Some name was seen but left ([`Word::held`]): the full pass goes on.
+    later: std::cell::Cell<bool>,
     permitted: &'a [String],
     attendee: &'a str,
     /// Whether some name (hidden or permitted) is written in another
@@ -953,18 +956,30 @@ struct Text<'a> {
 struct Word<'a> {
     name: &'a str,
     letters: Vec<char>,
+    /// A longer name holds it ("Nick" in "Nick Moss"). That one may be
+    /// written in a way only the full pass reads ("<b>Nick</b> Moss"), so
+    /// this one is left to it too: it takes the longer one first
+    /// (TASK-1411).
+    held: bool,
 }
 
 /// Each of `names` as it is written, and as HTML writes it where that is
 /// another way.
-fn words<'a>(names: &'a [String], seen: &mut HashMap<char, char>) -> Vec<Word<'a>> {
+fn words<'a>(
+    names: &'a [String],
+    permitted: &[String],
+    seen: &mut HashMap<char, char>,
+) -> Vec<Word<'a>> {
     let mut words = Vec::with_capacity(names.len());
+    let held_ones = held_names(names, permitted, seen);
     for name in names {
         let escaped = html_escape(name);
+        let held = !held_ones.is_empty() && held_ones.contains(&letters_of(name, seen));
         let mut add = |written: &str| {
             words.push(Word {
                 name,
                 letters: letters_of(written, seen),
+                held,
             });
         };
         add(name);
@@ -975,13 +990,44 @@ fn words<'a>(names: &'a [String], seen: &mut HashMap<char, char>) -> Vec<Word<'a
     words
 }
 
+/// Those of `names` that a longer one, hidden or permitted, holds as a word
+/// of its own, as the plain pass reads them.
+fn held_names(
+    names: &[String],
+    permitted: &[String],
+    seen: &mut HashMap<char, char>,
+) -> HashSet<Vec<char>> {
+    let all: HashSet<Vec<char>> = names.iter().map(|n| letters_of(n, seen)).collect();
+    let lengths: std::collections::BTreeSet<usize> = all.iter().map(Vec::len).collect();
+    let mut held = HashSet::new();
+    for name in names.iter().chain(permitted) {
+        let long = letters_of(name, seen);
+        let edge = |k: usize| {
+            let part = |c: Option<&char>| c.is_some_and(|c| c.is_alphanumeric() && !unspaced(*c));
+            !(k > 0 && part(long.get(k - 1)) && part(long.get(k)))
+        };
+        for from in (0..long.len()).filter(|k| edge(*k)) {
+            for len in lengths.iter().take_while(|len| from + **len <= long.len()) {
+                let short = &long[from..from + len];
+                if short.len() < long.len() && edge(from + len) && all.contains(short) {
+                    held.insert(short.to_vec());
+                }
+            }
+        }
+    }
+    held
+}
+
 impl Text<'_> {
     /// `s` without the hidden names, or None when nothing changes.
     fn scrub(&self, s: &str) -> Option<String> {
         // Addresses stay as they are (a file's URL can hold a name): a
         // whole value that is one, not text that only starts like one
-        // ("/ Ann joined", Codex).
-        if operational_value(s) && !s.contains(char::is_whitespace) {
+        // ("/ Ann joined", Codex; "/Ann", TASK-1411).
+        if operational_value(s)
+            && !s.contains(char::is_whitespace)
+            && (!s.starts_with('/') || address(&s.chars().collect::<Vec<_>>()))
+        {
             return None;
         }
         let original = s;
@@ -1002,11 +1048,13 @@ impl Text<'_> {
         // A mention of a hidden person, whatever its name's length or the
         // text around it (no word edges in CJK): the mention's own text
         // (Codex).
+        self.later.set(false);
         let mut out = if html {
             map_html_text(&self.mentions(s), |t| self.plain_pass(t))
         } else {
             self.plain_pass(s)
         };
+        let later = self.later.get();
         // A name split by markup or written with entities ("Ann&nbsp;Lee",
         // a mention per word: <span>Ann</span>&nbsp;<span>Lee</span>) is
         // found in the text as shown, across tags (Codex).
@@ -1057,7 +1105,7 @@ impl Text<'_> {
             || s.contains("  ")
             || !decomposed(s)
             || (spaced && spaced_letters(s));
-        if html || drawn_differently {
+        if html || drawn_differently || later {
             out = across_html(&out, self.names, self.permitted, self.attendee, html);
         }
         // Text with a "<" and a ">" is read as HTML above, where a name
@@ -1087,6 +1135,7 @@ impl Text<'_> {
     /// `piece` (some of a tag's inside, no address in it) without the
     /// hidden names, read as plain text.
     fn scrub_tag_piece(&self, piece: &str) -> String {
+        self.later.set(false);
         let t = self.plain_pass(piece);
         // (Read as shown only when it could be drawn otherwise than it is
         // written: most tags are plain ASCII words.)
@@ -1094,7 +1143,7 @@ impl Text<'_> {
             && !t.contains('&')
             && !t.contains("  ")
             && !t.bytes().any(|b| b.is_ascii_control());
-        if plain && !self.odd_names {
+        if plain && !self.odd_names && !self.later.get() {
             t
         } else {
             across_html(&t, self.names, self.permitted, self.attendee, false)
@@ -1105,7 +1154,9 @@ impl Text<'_> {
     /// `"mention-me"`, as the sanitizer writes them) whose text is one of
     /// the hidden names (looks_alike, may_be) given the attendee label, unless
     /// it is a permitted name just as it is written: a hidden "Zoë" stays hidden
-    /// beside a "Zoe" shown (TASK-0928).
+    /// beside a "Zoe" shown (TASK-0928). A name that a longer one holds
+    /// ([`Word::held`]) is left to the full pass: the mention may be the
+    /// longer one's first word.
     fn mentions(&self, html: &str) -> String {
         let mut out = String::with_capacity(html.len());
         let mut rest = html;
@@ -1119,16 +1170,20 @@ impl Text<'_> {
             let inner = &rest[open_end..close];
             let shown = decoded(inner);
             out.push_str(&rest[..open_end]);
-            if !inner.contains('<')
-                && self
-                    .names
-                    .iter()
-                    .any(|n| looks_alike(n, shown.trim()) && may_be(n, shown.trim()))
-                && !self.permitted.contains(&fold(shown.trim()))
-            {
-                out.push_str(&html_escape(self.attendee));
-            } else {
-                out.push_str(inner);
+            let hidden = (!inner.contains('<') && !self.permitted.contains(&fold(shown.trim())))
+                .then(|| {
+                    self.words
+                        .iter()
+                        .find(|w| looks_alike(w.name, shown.trim()) && may_be(w.name, shown.trim()))
+                })
+                .flatten();
+            match hidden {
+                Some(word) if word.held => {
+                    self.later.set(true);
+                    out.push_str(inner);
+                }
+                Some(_) => out.push_str(&html_escape(self.attendee)),
+                None => out.push_str(inner),
             }
             rest = &rest[close..];
         }
@@ -1163,7 +1218,9 @@ impl Text<'_> {
                 hits = letter_hits(&out, &letters, &word.letters, &keep);
             }
             hits.retain(|(a, z)| may_be(word.name, &out[*a..*z]));
-            if !hits.is_empty() {
+            if word.held && !hits.is_empty() {
+                self.later.set(true);
+            } else if !hits.is_empty() {
                 out = replaced(&out, &hits, self.attendee);
                 letters = plain_letters(&out, &mut seen);
             }
@@ -1668,7 +1725,8 @@ fn invisible(c: char) -> bool {
 /// A name with a space in it (`spaced`) can't be part of an address, so
 /// "_", "@", "/" and "\\" (and a "." with more after it) are its edge like
 /// any punctuation: "notes_Ann Lee_old", "Ann Lee.pdf" (an address in a
-/// link stays: address_values, operational_value).
+/// link stays: address_values, operational_value). A name of one word can
+/// be: "@" and "/" are its edge where they stand in no address ([`Edges`]).
 fn joins(c: char, lone: bool, spaced: bool) -> bool {
     if matches!(c, '_' | '@' | '/' | '\\') {
         return !spaced;
@@ -1676,25 +1734,139 @@ fn joins(c: char, lone: bool, spaced: bool) -> bool {
     c.is_alphanumeric() && (lone || !unspaced(c))
 }
 
+/// The edges of words in a text, read by its characters (`at`).
+struct Edges<F> {
+    at: F,
+    /// The run of characters last looked at and whether it is an address: a
+    /// text can hold thousands of names in one.
+    run: std::cell::Cell<(usize, usize, bool)>,
+    /// The text between white space last looked at and where in it a scheme
+    /// begins.
+    token: std::cell::Cell<(usize, usize, Option<usize>)>,
+}
+
+impl<F: Fn(usize) -> Option<char>> Edges<F> {
+    fn new(at: F) -> Self {
+        Self {
+            at,
+            run: (0, 0, false).into(),
+            token: (0, 0, None).into(),
+        }
+    }
+
+    /// Whether a name ends (`step` 1) or begins (-1) beside the character at
+    /// `k`: not in an address or a file name ("_", "@", "/" and "\\" join,
+    /// and so does a "." with more of the word beyond it: "ann.lee",
+    /// "ann_contoso_com", "ann@contoso"; Codex), nor beside a letter,
+    /// [`joins`]. A name of one word also ends at a slash and begins after a
+    /// slash or an "@" that are in no address: "Ann/Bob", "/Ann", "@Ann"
+    /// (TASK-1411).
+    fn edge(&self, k: Option<usize>, step: isize, lone: bool, spaced: bool) -> bool {
+        let Some((k, c)) = k.and_then(|k| Some((k, (self.at)(k)?))) else {
+            return true;
+        };
+        let beyond = k.checked_add_signed(step).and_then(&self.at);
+        match c {
+            '.' if !spaced => beyond.is_none_or(|d| !joins(d, lone, spaced)),
+            '/' if !spaced => !self.address_at(k),
+            '@' if !spaced && step < 0 => {
+                beyond.is_none_or(|d| {
+                    !d.is_alphanumeric() && !mark(d) && !matches!(d, '.' | '_' | '-' | '+')
+                }) && !self.address_at(k)
+            }
+            _ => !joins(c, lone, spaced),
+        }
+    }
+
+    /// Whether the character at `k` is in an address: after a scheme with no
+    /// white space between, or in a run that is one ([`address`]).
+    fn address_at(&self, k: usize) -> bool {
+        let (from, to, scheme) = self.token.get();
+        let scheme = if (from..to).contains(&k) {
+            scheme
+        } else {
+            let (from, token) = self.around(k, |c| !c.is_whitespace());
+            let scheme = scheme_at(&token).map(|s| from + s);
+            self.token.set((from, from + token.len(), scheme));
+            scheme
+        };
+        if scheme.is_some_and(|s| s <= k) {
+            return true;
+        }
+        let (from, to, known) = self.run.get();
+        if (from..to).contains(&k) {
+            return known;
+        }
+        let (from, run) = self.around(k, |c| {
+            c.is_alphanumeric() || mark(c) || "-._~:/\\?#&=%+@$".contains(c)
+        });
+        let is = address(&run);
+        self.run.set((from, from + run.len(), is));
+        is
+    }
+
+    /// The characters around `k` that are `part` of the same piece of text,
+    /// and where they begin.
+    fn around(&self, k: usize, part: impl Fn(char) -> bool) -> (usize, Vec<char>) {
+        let read = |k: usize| (self.at)(k).filter(|c| part(*c));
+        let mut from = k;
+        while from > 0 && read(from - 1).is_some() {
+            from -= 1;
+        }
+        (from, (from..).map_while(read).collect())
+    }
+}
+
+/// Whether `run`, characters with no space or other punctuation between
+/// them, is a link, a mail address, a file's name or a path rather than
+/// words with a slash or an "@": "x.example/Ann", "https://x/Ann",
+/// "ann@contoso.com", "C:\\Ann", "/home/ann", not "Ann/Bob", "/Ann" or
+/// "@Ann".
+fn address(run: &[char]) -> bool {
+    let word = |k: Option<usize>| {
+        k.and_then(|k| run.get(k))
+            .is_some_and(|c| c.is_alphanumeric())
+    };
+    let path = matches!(run, ['/', ..]);
+    matches!(run, ['~', '/', ..])
+        || run.iter().enumerate().any(|(k, c)| {
+            let (before, after) = (word(k.checked_sub(1)), word(Some(k + 1)));
+            match c {
+                '\\' => true,
+                '.' if before => after,
+                '.' | ':' => run.get(k + 1) == Some(&'/'),
+                '@' => before && after,
+                '/' => path && k > 0 && after,
+                '?' => path && after,
+                _ => false,
+            }
+        })
+}
+
 /// Whether the text right before a name (`before`, back to its last white
-/// space) is in an address: it holds a scheme ("https://", "mailto:"...)
-/// that begins it or follows something other than a letter. There a name
+/// space) is in an address: it holds a scheme ([`scheme_at`]). There a name
 /// with a space keeps the address's edges ("https://x/Ann Lee.png").
 fn in_address(before: impl DoubleEndedIterator<Item = char>) -> bool {
     let mut token: Vec<char> = before.rev().take_while(|c| !c.is_whitespace()).collect();
     token.reverse();
-    let token: String = token.into_iter().collect::<String>().to_ascii_lowercase();
-    [
+    scheme_at(&token).is_some()
+}
+
+/// Where in `token` (text with no white space) an address begins: at a
+/// scheme ("https://", "mailto:"...) that begins it or follows something
+/// other than a letter.
+fn scheme_at(token: &[char]) -> Option<usize> {
+    const SCHEMES: [&str; 6] = [
         "http://", "https://", "file://", "mailto:", "msteams:", "data:",
-    ]
-    .iter()
-    .any(|p| {
-        token.match_indices(p).any(|(at, _)| {
-            token[..at]
-                .chars()
-                .next_back()
-                .is_none_or(|c| !c.is_alphanumeric())
-        })
+    ];
+    (0..token.len()).find(|at| {
+        (*at == 0 || !token[at - 1].is_alphanumeric())
+            && SCHEMES.iter().any(|s| {
+                token.len() - at >= s.len()
+                    && s.chars()
+                        .zip(&token[*at..])
+                        .all(|(s, c)| s == c.to_ascii_lowercase())
+            })
     })
 }
 
@@ -1903,26 +2075,16 @@ fn across_html(
     } else {
         vec![folded_by(false)]
     };
-    // A word's edge: not in an address or a file name ("_", "@", "/" and
-    // "\\" join, and so does a "." with more of the word beyond it), as the
-    // plain pass reads it (letter_hits; Codex), [`joins`].
-    let edge = |text: &[char], k: Option<usize>, step: isize, lone: bool, spaced: bool| -> bool {
-        let Some(c) = k.and_then(|k| text.get(k)) else {
-            return true;
-        };
-        if *c == '.' && !spaced {
-            let beyond = k.unwrap_or_default() as isize + step;
-            return beyond < 0
-                || text
-                    .get(beyond as usize)
-                    .is_none_or(|d| !joins(*d, lone, spaced));
-        }
-        !joins(*c, lone, spaced)
-    };
     // Matches as spans of `shown`, starting and ending on an owner's edge:
     // in the text as shown, then in it closed up (where a name's words may
     // have run together: "A n n L e e" is "AnnLee"), there only a match
     // that takes in a separator closed up (Codex).
+    // (A tag between two letters is an edge too, as in the plain pass, which
+    // reads the text between tags piece by piece: the names it leaves to
+    // this one, Word::held, are found here wherever it finds them.)
+    let tag_after = |a: (usize, usize), b: (usize, usize)| {
+        tags && html[shown[a.1 - 1].2..shown[b.0].1].contains('<')
+    };
     let find = |word: &str| -> Vec<(usize, usize)> {
         let mut out = Vec::new();
         for (f, text, owner, alt, closed, closed_alt) in &foldings {
@@ -1967,6 +2129,7 @@ fn across_html(
                     // (A name of one letter of a script written without
                     // spaces: any letter is its edge, joins.)
                     let lone = lone_unspaced(w);
+                    let edges = Edges::new(|k| text.get(k).copied());
                     for at in 0..=text.len() - w.len() {
                         let last = at + w.len() - 1;
                         if (0..w.len()).all(|n| text[at + n] == w[n] || alt[at + n] == Some(w[n]))
@@ -1976,8 +2139,11 @@ fn across_html(
                                 // (In an address a name keeps the
                                 // address's edges.)
                                 let spaced = spaced && !in_address(text[..at].iter().copied());
-                                edge(text.as_slice(), at.checked_sub(1), -1, lone, spaced)
-                                    && edge(text.as_slice(), Some(last + 1), 1, lone, spaced)
+                                (at > 0 && tag_after(owner[at - 1], owner[at])
+                                    || edges.edge(at.checked_sub(1), -1, lone, spaced))
+                                    && (last + 1 < text.len()
+                                        && tag_after(owner[last], owner[last + 1])
+                                        || edges.edge(Some(last + 1), 1, lone, spaced))
                             }
                             && kept.is_none_or(|k| k[last] - k[at] > last - at)
                         {
@@ -2260,24 +2426,11 @@ fn letter_hits(
         return Vec::new();
     }
     // A word ends at a space or punctuation, not inside an address or a
-    // file name: "_", "@", "/" and "\\" join, and so does a "." with more
-    // of the word after it ("ann.lee", "ann_contoso_com", "ann@contoso");
-    // nor does a letter of a script written without spaces, beside a name
-    // that isn't one such letter ([`joins`]).
+    // file name; nor does a letter of a script written without spaces,
+    // beside a name that isn't one such letter ([`Edges`]).
     let lone = lone_unspaced(w);
     let spaced = w.iter().any(|c| c.is_whitespace());
-    let boundary_at = |k: usize, step: isize, spaced: bool| -> bool {
-        let Some((c, _, _)) = t.get(k) else {
-            return true;
-        };
-        if *c == '.' && !spaced {
-            let beyond = k as isize + step;
-            return beyond < 0
-                || t.get(beyond as usize)
-                    .is_none_or(|(d, _, _)| !joins(*d, lone, spaced));
-        }
-        !joins(*c, lone, spaced)
-    };
+    let edges = Edges::new(|k| t.get(k).map(|(c, _, _)| *c));
     let mut hits = Vec::new();
     let mut i = 0;
     while i + w.len() <= t.len() {
@@ -2288,7 +2441,8 @@ fn letter_hits(
             && {
                 // (In an address a name keeps the address's edges.)
                 let spaced = spaced && !in_address(text[..start].chars());
-                (i == 0 || boundary_at(i - 1, -1, spaced)) && boundary_at(i + w.len(), 1, spaced)
+                edges.edge(i.checked_sub(1), -1, lone, spaced)
+                    && edges.edge(Some(i + w.len()), 1, lone, spaced)
             };
         if hit {
             hits.push((start, end));
@@ -2366,7 +2520,7 @@ fn union(mut a: Mask, b: Mask) -> Mask {
     let mut known = known_names(&a);
     known.extend(known_names(&b));
     let masks_attendees = |m: &Mask| m.active && m.viewer_attendee;
-    let ids: std::collections::HashSet<&String> = a.people.keys().chain(b.people.keys()).collect();
+    let ids: HashSet<&String> = a.people.keys().chain(b.people.keys()).collect();
     let people: HashMap<String, Option<Masked>> = ids
         .into_iter()
         .map(|id| (id.clone(), stricter(a.hide(id), b.hide(id))))
@@ -3915,3 +4069,8 @@ mod branch_tests;
 #[cfg_attr(ost_coverage, coverage(off))]
 #[path = "backend_identity_mask_accent_tests.rs"]
 mod accent_tests;
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+#[path = "backend_identity_mask_edge_tests.rs"]
+mod edge_tests;

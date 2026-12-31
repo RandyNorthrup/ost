@@ -14,7 +14,7 @@ const MEETING: &str = "19:meeting_accents@thread.v2";
 
 /// What an attendee's view of a meeting takes out: the names of `hidden`,
 /// not those of `shown`.
-fn meeting(hidden: &[&str], shown: &[&str]) -> Mask {
+pub(super) fn meeting(hidden: &[&str], shown: &[&str]) -> Mask {
     let mut roster = vec![
         json!({ "id": ME, "name": "Mia Self", "role": "attendee" }),
         json!({ "id": SPEAKER, "name": "Pat Presenter", "role": "presenter" }),
@@ -31,14 +31,14 @@ fn meeting(hidden: &[&str], shown: &[&str]) -> Mask {
 }
 
 /// `body` of a message as `m` shows it.
-fn seen(m: &Mask, body: &str) -> String {
+pub(super) fn seen(m: &Mask, body: &str) -> String {
     let mut v = json!([{ "sender_mri": SPEAKER, "body": body }]);
     m.scrub(&mut v, false);
     v[0]["body"].as_str().unwrap_or_default().to_string()
 }
 
 /// `text` as `m` shows it: the same as plain text and in HTML.
-fn seen_both(m: &Mask, text: &str) -> String {
+pub(super) fn seen_both(m: &Mask, text: &str) -> String {
     let plain = seen(m, text);
     let html = seen(m, &format!("<p>{text}</p>"));
     assert_eq!(html, format!("<p>{plain}</p>"), "{text:?}");
@@ -357,7 +357,7 @@ const PEOPLE: [(&str, &str); 24] = [
 ];
 
 /// Ordinary messages that name none of them.
-const MESSAGES: [&str; 60] = [
+pub(super) const MESSAGES: [&str; 60] = [
     // English
     "Please send the updated resume and the French résumé before noon.",
     "Can we do a quick pass for the release notes and check if all tests are green?",
