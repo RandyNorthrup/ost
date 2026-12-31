@@ -26,7 +26,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 jiff = "=1.1.1"
 futures = "0.3"
-zbus = { version = "6.2", features = ["tokio"] }
+zbus = { version = "6.10", features = ["tokio"] }
 # The tray icon and menu (StatusNotifierItem + DBus menu).
 ksni = { version = "0.3", default-features = false, features = ["async-io"] }
 png = "0.18"
@@ -81,7 +81,7 @@ tokio = { version = "1", features = ["test-util"] }
 regex = "1"
 # Peer-to-peer D-Bus connections over a socket pair (hfp_calls_bus_tests.rs):
 # the call objects tested without a bus daemon.
-zbus = { version = "6.2", features = ["tokio", "p2p"] }
+zbus = { version = "6.10", features = ["tokio", "p2p"] }
 
 [lints.rust]
 # `ost_coverage`: set by the coverage workflow only (test code is left out
