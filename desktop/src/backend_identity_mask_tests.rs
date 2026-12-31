@@ -2398,19 +2398,20 @@ fn a_name_with_a_multi_character_lower_case_is_masked_across_tags() {
         &[],
         "Attendee",
         true,
+        &[],
     );
     assert!(!out.contains("pek") && !out.contains("Kaya"), "{out}");
     assert!(out.contains("Attendee") && out.contains("said hi"), "{out}");
     // An "İ" without its dot is an "i" (TASK-0928).
     let names = vec!["i".to_string()];
     assert_eq!(
-        across_html("<p>İ</p>", &names, &[], "Attendee", true),
+        across_html("<p>İ</p>", &names, &[], "Attendee", true, &[]),
         "<p>Attendee</p>"
     );
     // A name that ends inside a character's lower case isn't taken.
     let names = vec!["s".to_string()];
     assert_eq!(
-        across_html("<p>\u{1e9e}</p>", &names, &[], "Attendee", true),
+        across_html("<p>\u{1e9e}</p>", &names, &[], "Attendee", true, &[]),
         "<p>\u{1e9e}</p>"
     );
 }
@@ -3077,6 +3078,7 @@ fn canonical_forms_marks_and_final_sigma_are_matched_as_drawn() {
         &[],
         "Attendee",
         true,
+        &[],
     );
     assert_eq!(out, "<p>Hi Attendee!</p>");
     let out = across_html(
@@ -3085,6 +3087,7 @@ fn canonical_forms_marks_and_final_sigma_are_matched_as_drawn() {
         &[],
         "Attendee",
         true,
+        &[],
     );
     assert!(out.contains("Attendee") && !out.contains("Vo"), "{out}");
     let names = vec!["Ann Lee".to_string()];
@@ -3092,27 +3095,27 @@ fn canonical_forms_marks_and_final_sigma_are_matched_as_drawn() {
         "<p>Hi Ann Lee\u{332}</p>",
         "<p>Hi <b>Ann</b> Lee\u{332}</p>",
     ] {
-        let out = across_html(html, &names, &[], "Attendee", true);
+        let out = across_html(html, &names, &[], "Attendee", true, &[]);
         assert!(!out.contains("Lee"), "{html:?}: {out}");
     }
     let names = vec!["Ν\u{3af}κος Παππ\u{3ac}ς".to_string()];
-    let out = across_html("ΝΊΚΟΣ ΠΑΠΠΆΣ said", &names, &[], "Attendee", false);
+    let out = across_html("ΝΊΚΟΣ ΠΑΠΠΆΣ said", &names, &[], "Attendee", false, &[]);
     assert_eq!(out, "Attendee said");
     // An accent is left out (TASK-0928), but a name ending inside the letters
     // of one character ("ﬁ" is "fi", "ß" "ss") isn't taken.
     let names = vec!["Jose".to_string()];
     assert_eq!(
-        across_html("<p>Jos\u{e9}</p>", &names, &[], "Attendee", true),
+        across_html("<p>Jos\u{e9}</p>", &names, &[], "Attendee", true, &[]),
         "<p>Attendee</p>"
     );
     let names = vec!["f".to_string()];
     assert_eq!(
-        across_html("<p>\u{fb01}</p>", &names, &[], "Attendee", true),
+        across_html("<p>\u{fb01}</p>", &names, &[], "Attendee", true, &[]),
         "<p>\u{fb01}</p>"
     );
     let names = vec!["Gros".to_string()];
     assert_eq!(
-        across_html("<p>Gro\u{df}</p>", &names, &[], "Attendee", true),
+        across_html("<p>Gro\u{df}</p>", &names, &[], "Attendee", true, &[]),
         "<p>Gro\u{df}</p>"
     );
 }
@@ -4043,12 +4046,19 @@ fn default_ignorable_characters_inside_a_name_dont_hide_it() {
         '\u{34f}',
     ] {
         let html = format!("<p>Hi An{c}n Lee</p>");
-        let out = across_html(&html, &names, &[], "Attendee", true);
+        let out = across_html(&html, &names, &[], "Attendee", true, &[]);
         // (The character itself may stay: it's drawn as nothing.)
         let drawn: String = out.chars().filter(|c| !invisible(*c)).collect();
         assert_eq!(drawn, "<p>Hi Attendee</p>", "U+{:04X}", c as u32);
     }
-    let out = across_html("<p>Hi An&#8291;n Lee</p>", &names, &[], "Attendee", true);
+    let out = across_html(
+        "<p>Hi An&#8291;n Lee</p>",
+        &names,
+        &[],
+        "Attendee",
+        true,
+        &[],
+    );
     assert!(
         out.starts_with("<p>Hi Attendee") && !out.contains("Ann") && !out.contains("Lee"),
         "{out}"
@@ -6384,10 +6394,17 @@ fn compatibility_forms_and_case_folding_dont_hide_a_name() {
     assert_eq!(fold("ﬁona"), fold("FIONA"));
     assert_eq!(fold("Straße"), fold("STRASSE"));
     let names = vec!["Ann Lee".to_string()];
-    let out = across_html("<p>Hi Ａｎｎ Ｌｅｅ!</p>", &names, &[], "Attendee", true);
+    let out = across_html(
+        "<p>Hi Ａｎｎ Ｌｅｅ!</p>",
+        &names,
+        &[],
+        "Attendee",
+        true,
+        &[],
+    );
     assert_eq!(out, "<p>Hi Attendee!</p>");
     let names = vec!["Fiona Groß".to_string()];
-    let out = across_html("<p>Hi ﬁona GROSS!</p>", &names, &[], "Attendee", true);
+    let out = across_html("<p>Hi ﬁona GROSS!</p>", &names, &[], "Attendee", true, &[]);
     assert_eq!(out, "<p>Hi Attendee!</p>");
     // Through the masking: plain text too.
     let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());

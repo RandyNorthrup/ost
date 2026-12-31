@@ -174,6 +174,7 @@ fn a_name_that_begins_another_leaves_the_longer_one_whole() {
         ("<p><b>Nick</b> hi</p>", "<p><b>Attendee</b> hi</p>"),
         ("<p><b>Nick</b>s hat</p>", "<p><b>Attendee</b>s hat</p>"),
         ("<p>x<b>Nick</b></p>", "<p>x<b>Attendee</b></p>"),
+        ("<p>x<b>Nick</b> Moss</p>", "<p>x<b>Attendee</b></p>"),
         ("<p>x <Nick  Moss> hi</p>", "<p>x <Attendee> hi</p>"),
     ] {
         assert_eq!(seen(&m, html), shown, "{html:?}");
@@ -229,6 +230,75 @@ fn a_name_in_a_longer_one_spelled_otherwise_leaves_it_whole() {
     );
 }
 
+/// The same in any letters that look alike or have accents: with a shorter
+/// name hidden too, a longer one goes whole wherever it goes alone (Codex: a
+/// Greek capital "Ν" is an "N" as it is written and a "v" in lower case).
+#[test]
+fn a_name_in_a_longer_one_in_other_letters_leaves_it_whole() {
+    let firsts = [
+        "Nick",
+        "NICK",
+        "N\u{ed}ck",
+        "\u{39d}ick",
+        "N\u{456}ck",
+        "Ni\u{441}k",
+        "N\u{131}ck",
+    ];
+    let mut whole = 0;
+    for (long, text) in firsts.iter().flat_map(|l| firsts.map(|t| (*l, t))) {
+        let long = format!("{long} Moss");
+        let text = format!("Hi {text} Moss!");
+        if seen_both(&meeting(&[&long], &[]), &text) != "Hi Attendee!" {
+            continue;
+        }
+        whole += 1;
+        for short in firsts {
+            assert_eq!(
+                seen_both(&meeting(&[short, &long], &[]), &text),
+                "Hi Attendee!",
+                "{short:?} and {long:?}: {text:?}"
+            );
+        }
+    }
+    assert!(whole > firsts.len(), "{whole}");
+    let m = meeting(&["N\u{ed}ck", "\u{39d}ick Moss"], &[]);
+    assert_eq!(seen_both(&m, "Hi Nick Moss!"), "Hi Attendee!");
+    assert_eq!(seen_both(&m, "Hi Nick!"), "Hi Attendee!");
+}
+
+/// A name goes, or stays, the same whether or not a longer one that begins
+/// with it is hidden too. One split by tags has the edges the text shows: it
+/// stays in a link, a mail address and a longer word (Codex).
+#[test]
+fn a_name_split_by_tags_has_the_edges_the_text_shows() {
+    for hidden in [&["Ann"][..], &["Ann", "Ann Lee"][..]] {
+        let m = meeting(hidden, &[]);
+        for html in [
+            "<p>https://x.example/<b>A</b>nn<i>/notes</i></p>",
+            "<p>x.example/<b>A</b>nn</p>",
+            "<p>/home/<b>A</b>nn<i>/notes</i></p>",
+            "<p><b>A</b>nn<i>@contoso.example</i></p>",
+            "<p><b>A</b>nn<i>a</i></p>",
+        ] {
+            assert_eq!(seen(&m, html), html, "{hidden:?}");
+        }
+        for (html, shown) in [
+            ("<p>Bob/<b>A</b>nn</p>", "<p>Bob/<b>Attendee</b></p>"),
+            (
+                "<p>@<b>A</b>nn<i>/Bob</i></p>",
+                "<p>@<b>Attendee</b><i>/Bob</i></p>",
+            ),
+            ("<p>Ann.<i>x</i></p>", "<p>Attendee.<i>x</i></p>"),
+            ("<p>x\u{200b}Ann</p>", "<p>x\u{200b}Attendee</p>"),
+        ] {
+            assert_eq!(seen(&m, html), shown, "{hidden:?}");
+        }
+    }
+    let m = meeting(&["Ann Lee"], &[]);
+    let link = "<p>https://x.example/<b>Ann</b> Lee</p>";
+    assert_eq!(seen(&m, link), link);
+}
+
 /// A hidden "Nick" inside the shown name "Nick Moss" stays, also when that
 /// is written with a tag in it; "Nick" alone goes.
 #[test]
@@ -257,6 +327,8 @@ fn a_long_run_of_names_and_slashes_is_read_once() {
     let started = std::time::Instant::now();
     let shown = seen(&m, &"Ann/x,".repeat(20_000));
     assert_eq!(shown, "Attendee/x,".repeat(20_000));
+    let html = |name: &str| format!("<p>{}</p>", format!("{name}/x,").repeat(20_000));
+    assert_eq!(seen(&m, &html("Ann")), html("Attendee"));
     let link = format!("https://x.example/{}", "Ann/".repeat(20_000));
     assert_eq!(seen(&m, &link), link);
     assert_eq!(
