@@ -785,7 +785,7 @@ async fn a_one_to_one_calls_senders_keep_their_rate_while_the_estimate_is_at_its
             assert_eq!(cap.apply(1500, 608_000), 1500, "a share's rate");
         }
     }
-    let mut meeting = EstimateCap::for_sender(Some(&SendControl::for_call(true)));
+    let mut meeting = EstimateCap::for_sender(Some(&SendControl::for_call(true, false)));
     assert_eq!(meeting.apply(600, 608_000), 462);
 }
 
@@ -3128,7 +3128,7 @@ fn both_video_senders_go_through_the_sessions_hold_gate() {
     // The senders themselves (camera, avatar, share) follow the session's
     // hold before encoding: their controls carry it.
     assert_eq!(
-        src.matches("SendControl::for_call_held(local.meeting, held.clone())")
+        src.matches("SendControl::for_call_held(\n            local.meeting,\n            offer.media_processor,\n            held.clone(),")
             .count(),
         2
     );

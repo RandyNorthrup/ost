@@ -266,6 +266,9 @@ pub struct WebRtcOffer {
     pub e2ee: bool,
     /// The transport-wide sequence extension's id, when offered.
     pub twcc_id: Option<u8>,
+    /// The SDP is a media processor's (see [`looks_like_media_processor`]),
+    /// whatever kind of call we think this is.
+    pub media_processor: bool,
     /// The abs-send-time extension's id, when offered (Teams' 1:1 calls
     /// estimate bandwidth on it).
     pub abs_send_time_id: Option<u8>,
@@ -274,6 +277,18 @@ pub struct WebRtcOffer {
     pub abs_send_time_uri: Option<String>,
     /// `a=rtcp-fb:* goog-remb`: the peer takes (and sends) REMB.
     pub remb: bool,
+}
+
+/// Whether an SDP is a media processor's (a meeting's or a group call's
+/// mixer) and not a peer's: a line names its stream
+/// (`a=x-source-streamid`), as every processor offer does (meetings, the
+/// `fromMixer` move, a 1:1 escalated to a group call whose new offer need
+/// not say `fromMixer`). A range of SSRCs tells nothing: Teams desktop's
+/// own 1:1 offer gives its video line 100 (RTX at +50).
+pub(crate) fn looks_like_media_processor(sdp: &str) -> bool {
+    sections(sdp)
+        .iter()
+        .any(|(_, body)| body.lines().any(|l| l.starts_with("a=x-source-streamid:")))
 }
 
 /// Every `a=rtpmap` of a section: its payload type and clock rate.
@@ -1546,6 +1561,7 @@ impl WebRtcOffer {
             setup: in_audio("a=setup:").unwrap_or_else(|| "actpass".into()),
             e2ee: sdp.lines().any(|l| l.trim_end() == E2EE_ATTRIBUTE),
             twcc_id: super::twcc::offered_extension_id(sdp),
+            media_processor: looks_like_media_processor(sdp),
             abs_send_time_id: abs.as_ref().map(|(id, _)| *id),
             abs_send_time_uri: abs.map(|(_, uri)| uri),
             remb: super::abs_send_time::offers_remb(sdp),
@@ -3649,6 +3665,7 @@ impl WebRtcAudioSession {
                 tracing::info!(%mid, pt, ?rtx, "video retransmission negotiated");
             }
             v.resend.set_payload_type(pt, rtx);
+            v.rtp.set_resending(rtx.is_some());
         }
     }
 
@@ -4038,8 +4055,11 @@ impl WebRtcAudioSession {
         let keyframe_req: KeyframeSlot = Default::default();
         // What a meeting's processor asks our camera for.
         #[cfg(feature = "video")]
-        let send_control =
-            super::webrtc_video::SendControl::for_call_held(local.meeting, held.clone());
+        let send_control = super::webrtc_video::SendControl::for_call_held(
+            local.meeting,
+            offer.media_processor,
+            held.clone(),
+        );
         // A peer whose level takes less than 720p30 gets less than that,
         // with no processor to ask (and again from each answer that takes
         // our camera, see `take_reoffer_answer`).
@@ -4051,8 +4071,11 @@ impl WebRtcAudioSession {
                 .and_then(|v| super::webrtc_video::negotiated_limits(&v.profile, &v.fmtp)),
         );
         #[cfg(feature = "video")]
-        let share_control =
-            super::webrtc_video::SendControl::for_call_held(local.meeting, held.clone());
+        let share_control = super::webrtc_video::SendControl::for_call_held(
+            local.meeting,
+            offer.media_processor,
+            held.clone(),
+        );
         #[cfg(feature = "video")]
         let share_keyframe_req: KeyframeSlot = Default::default();
         // Retransmission for the camera and the screen, with the RTX payload
@@ -4704,7 +4727,11 @@ impl WebRtcAudioSession {
                 srtp: srtp_ctx.clone(),
                 pt: std::sync::atomic::AtomicU8::new(v.payload_type),
                 ssrc: local.video_ssrc,
-                rtp: super::webrtc_video::RtpLine::new(local.video_ssrc),
+                rtp: {
+                    let line = super::webrtc_video::RtpLine::new(local.video_ssrc);
+                    line.set_resending(camera_resend.payload_type(v.payload_type).is_some());
+                    line
+                },
                 keyframe_req: keyframe_req.clone(),
                 bwe: bwe.clone(),
                 resend: camera_resend.clone(),
@@ -4719,7 +4746,11 @@ impl WebRtcAudioSession {
             srtp: srtp_ctx.clone(),
             pt: std::sync::atomic::AtomicU8::new(v.payload_type),
             ssrc: local.share_ssrc,
-            rtp: super::webrtc_video::RtpLine::new(local.share_ssrc),
+            rtp: {
+                let line = super::webrtc_video::RtpLine::new(local.share_ssrc);
+                line.set_resending(share_resend.payload_type(v.payload_type).is_some());
+                line
+            },
             keyframe_req: share_keyframe_req.clone(),
             bwe: bwe.clone(),
             resend: share_resend.clone(),

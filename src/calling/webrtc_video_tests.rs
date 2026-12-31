@@ -946,7 +946,7 @@ fn camera_sender(meeting: bool) -> Sender {
         effects: false,
         ..CAMERA
     };
-    start_sender_with(cfg, 0xF111, SendControl::for_call(meeting))
+    start_sender_with(cfg, 0xF111, SendControl::for_call(meeting, false))
 }
 
 /// Pictures the sender has sent so far (access units, one marked packet
@@ -1201,7 +1201,7 @@ fn a_held_calls_pictures_use_up_no_sequence_numbers() {
     let mut tx = start_sender_with(
         TEST_CFG,
         0x5EED,
-        SendControl::for_call_held(false, held.clone()),
+        SendControl::for_call_held(false, false, held.clone()),
     );
     let mut before = tx.frame(frame(0, W, H));
     before.extend(tx.frame(frame(1, W, H)));
@@ -1267,7 +1267,11 @@ fn a_held_one_to_one_camera_sends_no_fill() {
         effects: false,
         ..CAMERA
     };
-    let mut tx = start_sender_with(cfg, 0xF112, SendControl::for_call_held(false, held.clone()));
+    let mut tx = start_sender_with(
+        cfg,
+        0xF112,
+        SendControl::for_call_held(false, false, held.clone()),
+    );
     feed_at(&mut tx, 15.0, 0.5);
     std::thread::sleep(Duration::from_millis(100));
     sent_so_far(&mut tx);
@@ -1307,8 +1311,11 @@ fn nothing_from_before_a_hold_goes_out_after_it() {
     // picture) or the fill (half a frame past the next one) is due.
     for (what, hold, cfg) in [("repeat", 100, TEST_CFG), ("fill", 25, one_to_one)] {
         let held = Arc::new(AtomicBool::new(false));
-        let mut tx =
-            start_sender_with(cfg, 0x0DD5, SendControl::for_call_held(false, held.clone()));
+        let mut tx = start_sender_with(
+            cfg,
+            0x0DD5,
+            SendControl::for_call_held(false, false, held.clone()),
+        );
         tx.frame(frame(1, W, H));
         // Held, a picture dropped there, and resumed, inside the gap.
         held.store(true, Ordering::Relaxed);

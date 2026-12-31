@@ -2022,6 +2022,11 @@ pub struct SendControl {
     /// A 1:1 call (no media processor): the sender keeps its own rate
     /// until the send-side estimate has been above it (`EstimateCap`).
     one_to_one: bool,
+    /// A 1:1 call whose answer isn't a media processor's (a 1:1 call
+    /// escalated to a group call is not marked a meeting): its keyframes
+    /// are the one receiver's (`KeyframeGate`). Only the keyframes go by
+    /// it; the rate goes by `one_to_one`.
+    peer_to_peer: bool,
     /// Whether `limits` came from a 1:1 peer's P2P video subscription
     /// (TASK-0949), so it can go without touching a processor's request.
     /// Changed only while `limits` is locked.
@@ -2037,17 +2042,26 @@ pub struct SendControl {
 
 impl SendControl {
     /// A call's control for one of its senders; `meeting` as the call is.
-    pub fn for_call(meeting: bool) -> std::sync::Arc<Self> {
+    /// `processor`: the offer it was made from is a media processor's
+    /// (a 1:1 call escalated to a group call is not marked a meeting), and
+    /// then the call is not one with a single receiver.
+    pub fn for_call(meeting: bool, processor: bool) -> std::sync::Arc<Self> {
         std::sync::Arc::new(Self {
             one_to_one: !meeting,
+            peer_to_peer: !meeting && !processor,
             ..Self::default()
         })
     }
 
     /// [`Self::for_call`] whose senders follow the call's hold, `held`.
-    pub fn for_call_held(meeting: bool, held: Arc<AtomicBool>) -> std::sync::Arc<Self> {
+    pub fn for_call_held(
+        meeting: bool,
+        processor: bool,
+        held: Arc<AtomicBool>,
+    ) -> std::sync::Arc<Self> {
         std::sync::Arc::new(Self {
             one_to_one: !meeting,
+            peer_to_peer: !meeting && !processor,
             held: Some(held),
             ..Self::default()
         })
@@ -2662,6 +2676,8 @@ pub struct RtpLine {
     /// The bitrate its sender encodes at (kbit/s; 0 until one starts): what
     /// the line's packets are paced to.
     target_kbps: std::sync::atomic::AtomicU32,
+    /// Lost packets of this line are resent (RTX is negotiated for it).
+    resending: AtomicBool,
 }
 
 impl RtpLine {
@@ -2671,7 +2687,17 @@ impl RtpLine {
             next_seq: AtomicU16::new((ssrc >> 7) as u16),
             epoch: std::time::Instant::now(),
             target_kbps: std::sync::atomic::AtomicU32::new(0),
+            resending: AtomicBool::new(false),
         })
+    }
+
+    /// Whether lost packets of this line are resent now (RTX negotiated).
+    pub(crate) fn set_resending(&self, on: bool) {
+        self.resending.store(on, Ordering::Relaxed);
+    }
+
+    pub(crate) fn resending(&self) -> bool {
+        self.resending.load(Ordering::Relaxed)
     }
 
     pub fn ssrc(&self) -> u32 {
@@ -3414,6 +3440,130 @@ struct SendStats {
 
 const LOG_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// How long a sender goes without a keyframe of its own. A 1:1 line that
+/// resends lost packets and answers keyframe requests, as Teams does,
+/// needs one only as a safety net: every 10 s. A meeting's receivers join
+/// at any time and a line without RTX has only keyframes to recover with:
+/// every 2 s.
+fn keyframe_interval(one_to_one_resending: bool) -> std::time::Duration {
+    std::time::Duration::from_secs(if one_to_one_resending { 10 } else { 2 })
+}
+
+/// Whether keyframe requests of a line are coalesced: only when its one
+/// receiver has the lost packets resent. Without RTX a keyframe is the
+/// only repair there is.
+fn coalesces(peer_to_peer: bool, resending: bool) -> bool {
+    peer_to_peer && resending
+}
+
+/// A request for a keyframe within this long after the last keyframe is
+/// held back until the window is over, and then answered by one.
+const KEYFRAME_WINDOW: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// When a sender makes a keyframe: for a request, and at the safety
+/// interval after the last one (by the clock, so a still screen that is
+/// repeated once a second gets one as well).
+///
+/// Requests are coalesced only on a line with one receiver that resends
+/// (`coalesce`: a peer-to-peer 1:1 call with RTX). Teams sends them in
+/// bursts (about five, 200 ms apart) and the one receiver's repair is
+/// the resending. A request in the window after a keyframe is held back
+/// and answered when the window is over, so a line makes at most one
+/// keyframe each `KEYFRAME_WINDOW` (three for Teams' burst of five) and no
+/// request goes unanswered: the keyframe it was held for may itself have
+/// been lost. Everywhere else (a meeting, whose processor asks once for
+/// each new viewer; a line without RTX, where a keyframe is the only
+/// repair) every request is answered at once.
+#[derive(Default)]
+struct KeyframeGate {
+    /// When the last keyframe was made.
+    last: Option<std::time::Instant>,
+    /// A request is waiting for a keyframe.
+    pending: bool,
+    /// … and is held back until then.
+    hold_until: Option<std::time::Instant>,
+}
+
+impl KeyframeGate {
+    /// A request for a keyframe came in at `now`.
+    fn request(&mut self, now: std::time::Instant, coalesce: bool) {
+        let in_window = |t: std::time::Instant| now.saturating_duration_since(t) < KEYFRAME_WINDOW;
+        match self.last.filter(|&t| coalesce && in_window(t)) {
+            Some(t) => {
+                self.pending = true;
+                self.hold_until = Some(self.hold_until.unwrap_or(t + KEYFRAME_WINDOW));
+            }
+            None => {
+                self.pending = true;
+                self.hold_until = None;
+            }
+        }
+    }
+
+    /// Our hold of the call is over: the next picture is a keyframe,
+    /// however lately the last one was made. That one may have been dropped
+    /// on its way when the hold began (TASK-1220), so its window is over.
+    fn resumed(&mut self) {
+        *self = Self {
+            pending: true,
+            ..Self::default()
+        };
+    }
+
+    /// Whether a keyframe is to be made at `now`, `interval` being the
+    /// safety interval.
+    fn due(&self, now: std::time::Instant, interval: std::time::Duration) -> bool {
+        let wanted = self.pending && self.hold_until.is_none_or(|t| now >= t);
+        wanted
+            || self
+                .last
+                .is_some_and(|t| now.saturating_duration_since(t) >= interval)
+    }
+
+    /// A keyframe went out at `now` (made for a request, the interval, or
+    /// the encoder's start): the requests waiting are answered by it.
+    fn made(&mut self, now: std::time::Instant) {
+        self.last = Some(now);
+        self.pending = false;
+        self.hold_until = None;
+    }
+
+    /// A picture is about to be encoded at `at` (the camera's, or a slow
+    /// camera's last one again): takes a request that came (`requested`)
+    /// and says whether it is to be a keyframe, and why (None: not). Both
+    /// of `send_loop`'s encodes go through it and [`Self::after_encode`].
+    fn before_encode(
+        &mut self,
+        requested: bool,
+        at: std::time::Instant,
+        one_receiver: bool,
+    ) -> Option<&'static str> {
+        if requested {
+            self.request(at, one_receiver);
+        }
+        if self.pending && self.hold_until.is_none_or(|t| at >= t) {
+            Some("request")
+        } else if self.due(at, keyframe_interval(one_receiver)) {
+            Some("interval")
+        } else {
+            None
+        }
+    }
+
+    /// The encode finished at `done` gave `nals`: an IDR among them
+    /// answers the requests waiting ([`Self::made`]). Whether it was one
+    /// (a failed encode never gets here, so its request stays).
+    fn after_encode(&mut self, nals: &[Vec<u8>], done: std::time::Instant) -> bool {
+        let idr = nals
+            .iter()
+            .any(|n| n.first().is_some_and(|b| b & 0x1f == 5));
+        if idr {
+            self.made(done);
+        }
+        idr
+    }
+}
+
 /// A video sender's want on its call's send side, withdrawn when the
 /// sender stops (whichever way its loop ends).
 struct VideoWant {
@@ -3512,6 +3662,8 @@ fn send_loop(
     // TASK-0342 research: the camera in X-H264UC once negotiated.
     let mut pacsi = NativePacsi::new(ssrc);
     let mut was_native = false;
+    let peer_to_peer = control.as_ref().is_some_and(|c| c.peer_to_peer);
+    let mut gate = KeyframeGate::default();
     // Test builds: the camera at a size and rate set from outside.
     let forced = if cfg.effects { forced_send() } else { None };
     // A 1:1 call's camera: a slow camera's gaps filled with its last
@@ -3648,7 +3800,7 @@ fn send_loop(
             continue;
         }
         if std::mem::take(&mut was_held) {
-            keyframe.store(true, Ordering::Relaxed);
+            gate.resumed();
             tracing::info!(ssrc, "call resumed: a keyframe first");
         }
         if f.data.len() < (f.width * f.height * 3 / 2) as usize {
@@ -3695,7 +3847,12 @@ fn send_loop(
             let Some((_, enc)) = encoder.as_mut() else {
                 continue;
             };
-            if keyframe.swap(false, Ordering::Relaxed) {
+            // Requests and the safety interval as for the camera's own
+            // pictures (`KeyframeGate`).
+            let one_receiver = coalesces(peer_to_peer, line.resending());
+            let why =
+                gate.before_encode(keyframe.swap(false, Ordering::Relaxed), now, one_receiver);
+            if why.is_some() {
                 enc.force_keyframe();
             }
             let encoding = std::time::Instant::now();
@@ -3706,6 +3863,9 @@ fn send_loop(
                     continue;
                 }
             };
+            if gate.after_encode(&nals, std::time::Instant::now()) {
+                tracing::debug!(why = why.unwrap_or("start"), filled = true, "keyframe sent");
+            }
             // Not in the CPU measure (overuse): logged on its own.
             stats.fill_encode += encoding.elapsed();
             // Turned off while it was encoded: it stays here.
@@ -3851,7 +4011,8 @@ fn send_loop(
                 f.height,
                 send_fps as f32,
                 kbps,
-                send_fps * 2,
+                // No periodic keyframes of the encoder's own: `gate` makes them.
+                0,
                 level_kbps,
             ) {
                 Ok(e) => {
@@ -3880,7 +4041,14 @@ fn send_loop(
         // X-H264UC starts with a keyframe: its first PACSI carries the full
         // stream layout.
         let native = cfg.effects && native_camera();
-        if keyframe.swap(false, Ordering::Relaxed) || (native && !was_native) {
+        // Whether the line has one receiver that resends (checked as RTX
+        // may come and go with a re-offer).
+        let one_receiver = coalesces(peer_to_peer, line.resending());
+        let at = std::time::Instant::now();
+        let why = gate
+            .before_encode(keyframe.swap(false, Ordering::Relaxed), at, one_receiver)
+            .or((native && !was_native).then_some("native"));
+        if why.is_some() {
             enc.force_keyframe();
         }
         was_native = native;
@@ -3893,6 +4061,11 @@ fn send_loop(
             }
         };
         let done = std::time::Instant::now();
+        // Only a keyframe that was made counts (a failed encode above
+        // leaves the request waiting).
+        if gate.after_encode(&nals, done) {
+            tracing::debug!(why = why.unwrap_or("start"), "keyframe sent");
+        }
         if enc.is_hardware() != shown_hw {
             shown_hw = enc.is_hardware();
             media.set_codec(cfg.health, if shown_hw { "H264 hw" } else { "H264 sw" });
@@ -4044,6 +4217,10 @@ pub fn pli(sender: u32, media: u32) -> Vec<u8> {
     p.extend_from_slice(&media.to_be_bytes());
     p
 }
+
+#[cfg(test)]
+#[path = "webrtc_video_keyframe_tests.rs"]
+mod keyframe_tests;
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
@@ -5140,7 +5317,7 @@ mod overuse_tests {
         assert_eq!(held_fs(false, 2040, 0, 3600), 2040);
         assert_eq!(held_fs(true, 0, 0, 3600), EFFICIENT_FS);
         assert_eq!(held_fs(false, 0, 0, 0), 0);
-        let c = SendControl::for_call(false);
+        let c = SendControl::for_call(false, false);
         c.set_ceiling(negotiated_limits("42c01e", "max-fs=3600"));
         let fs = held_fs(false, 0, 0, 40 * 30);
         assert_eq!(c.get_at(fs).unwrap().max_fps, 30);
@@ -5154,7 +5331,7 @@ mod overuse_tests {
     #[test]
     fn a_peers_subscription_never_lifts_the_negotiated_level() {
         use crate::calling::p2p_video_sub::Request;
-        let c = SendControl::for_call(false);
+        let c = SendControl::for_call(false, false);
         c.set(SendLimits::subscribed(Request {
             max_fs: 920,
             max_fps: 30,
@@ -5182,7 +5359,7 @@ mod overuse_tests {
             max_fs: 99,
             max_fps: 30,
         });
-        let c = SendControl::for_call(false);
+        let c = SendControl::for_call(false, false);
         c.set_ceiling(negotiated_limits("42c01e", ""));
         let negotiated = c.get();
         c.set_subscribed(Some(small));
@@ -5201,7 +5378,7 @@ mod overuse_tests {
         c.set_subscribed(None);
         assert_eq!(c.get().map(|l| l.max_fs), Some(920));
         // Moved to a processor: released, and later ones don't count.
-        let c = SendControl::for_call(false);
+        let c = SendControl::for_call(false, false);
         c.set_subscribed(Some(small));
         c.end_peer();
         assert_eq!(c.get(), None);
@@ -5211,7 +5388,7 @@ mod overuse_tests {
 
     #[test]
     fn a_layers_zero_never_lifts_the_peers_ceiling() {
-        let c = SendControl::for_call(true);
+        let c = SendControl::for_call(true, false);
         c.set_ceiling(negotiated_limits("42c01e", ""));
         let (layer, _) = parse_layer("max-fs=0;max-br=600;max-fps=3000").unwrap();
         c.set(layer);
@@ -5225,7 +5402,7 @@ mod overuse_tests {
 
     #[test]
     fn the_levels_rate_is_taken_at_the_size_sent() {
-        let c = SendControl::for_call(false);
+        let c = SendControl::for_call(false, false);
         c.set_ceiling(negotiated_limits("42c01e", "max-fs=3600"));
         assert_eq!(c.get().unwrap().max_fps, 11);
         let efficient = c.get_at(EFFICIENT_FS).unwrap();
@@ -5234,7 +5411,7 @@ mod overuse_tests {
         assert_eq!(c.get_at(2040).unwrap().max_fps, 19);
         c.set_ceiling(negotiated_limits("42c01e", "max-fs=3600;max-fps=1500"));
         assert_eq!(c.get_at(EFFICIENT_FS).unwrap().max_fps, 15);
-        let m = SendControl::for_call(true);
+        let m = SendControl::for_call(true, false);
         m.set_ceiling(negotiated_limits("42c01e", "max-fs=3600"));
         m.set(SendLimits {
             max_fs: 920,
