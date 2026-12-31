@@ -22,9 +22,10 @@ import QtQuick
 // writtenMs (when it was first kept), chat ("" for a chat not made yet),
 // people, topic, message (a NewChat.message() object: text, html, media,
 // importance, files, cloud, clip, heldId, heldBy; a clip's held message also
-// richExport, quote, scheduleAt), inBox (in its chat's box now: its text is
-// that chat's draft as you type, `draftText`), posting (sent from the box,
-// its files or pictures still going up: goesUp)}.
+// richExport, quote, scheduleAt; from a box also reshared: which files' older
+// one goes instead), inBox (in its chat's box now, or waiting there for its
+// clip: its text is that chat's draft as you type, `draftText`), posting
+// (sent from the box, its files or pictures still going up: goesUp)}.
 QtObject {
     id: root
     // chatBackend: currentChatId, heldJson(), setHeld(json), newHeldId(),
@@ -145,6 +146,15 @@ QtObject {
         if (root.restored.some(i => ids.indexOf(i.id) >= 0))
             root.restored = root.restored.filter(i => ids.indexOf(i.id) < 0)
         root.save()
+    }
+    // One of this run's (`i`, as in `live`) was saved as its chat's draft:
+    // written at once, also while OST quits, so the file names the draft
+    // that is its own. False when it isn't among them (yet).
+    function liveSaved(i) {
+        if (!root.live.some(x => x.id === i.id)) return false
+        root.live = root.live.map(x => x.id === i.id ? i : x)
+        root.save()
+        return true
     }
     property bool quitting: false
     property Connections quit: Connections {

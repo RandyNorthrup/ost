@@ -98,12 +98,33 @@ Item {
             if (!key || pending.some(c => c.key === key)) continue
             // (Its number: a late answer for an earlier card of the same
             // file, say in another chat, is told apart.)
-            const seq = ++ca.seq
-            pending = pending.concat([{ key: key, name: f.name, kind: f.kind || "", loading: true, seq: seq }])
-            Backends.files.driveAction(tag + seq + "|" + encodeURIComponent(key) + ":attach_prepare",
-                JSON.stringify({ name: f.name, web_url: f.web_url, drive_id: f.drive_id || "", id: f.id || "", kind: f.kind || "" }),
-                JSON.stringify({ check_chat: checkChat || "" }))
+            const c = { key: key, name: f.name, kind: f.kind || "", loading: true, seq: ++ca.seq, from: { drive_id: f.drive_id || "", id: f.id || "", check: checkChat || "" } }
+            pending = pending.concat([c])
+            read(c)
         }
+    }
+    /// The card `c`'s file is read (`from`: what to read it by).
+    function read(c) {
+        const from = c.from || {}
+        Backends.files.driveAction(tag + c.seq + "|" + encodeURIComponent(c.key) + ":attach_prepare",
+            JSON.stringify({ name: c.name, web_url: c.key, drive_id: from.drive_id || "", id: from.id || "", kind: c.kind || "" }),
+            JSON.stringify({ check_chat: from.check || "" }))
+    }
+    /// A held message's cards into the box as they were kept (TASK-1083).
+    /// Nothing answers what they still waited for then: one being read is
+    /// read again, and one whose link settings were being changed has those
+    /// it had before (false: you set them again).
+    function putBack(cards) {
+        const back = cards.map(c => {
+            if (c.loading) return Object.assign({}, c, { seq: ++ca.seq })
+            if (!c.linking) return c
+            const o = Object.assign({}, c, { linking: false })
+            delete o.link
+            return o
+        })
+        pending = back
+        for (const c of back) if (c.loading) read(c)
+        return !cards.some(c => c.linking)
     }
     /// A file linked in the message (a pasted address), as Teams takes it:
     /// a card, and whether the chat's people can open it (accessChecked).

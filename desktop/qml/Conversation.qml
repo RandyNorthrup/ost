@@ -1422,7 +1422,8 @@ Rectangle {
         root.heldStore.goesUp(id, root.chatId, {
             text: m.text || "", html: m.html || "", richExport: true, media: m.media || [],
             quote: m.quote || null, importance: m.importance || "", scheduleAt: m.scheduleAt || 0,
-            files: files ? (m.files || []) : [], cloud: files ? (m.cloud || []) : [], clip: path === "clip" ? m.clip : null
+            files: files ? (m.files || []) : [], reshared: files ? (m.reshared || {}) : {}, cloud: files ? (m.cloud || []) : [],
+            clip: path === "clip" ? m.clip : null
         })
     }
     function picturesGoUp(media) { return (media || []).some(m => (m.kind === "image" || m.kind === "pasted") && !m.id) }
@@ -1432,8 +1433,14 @@ Rectangle {
         return {
             text: text, html: text.trim() ? compose.formattedText() : "", media: compose.mediaInUse(),
             quote: root.quoting || null, importance: compose.importance || "", scheduleAt: compose.scheduleAt || 0,
-            files: root.pendingFiles, cloud: cloudAttach.pending, clip: compose.videoClip
+            files: root.pendingFiles, reshared: root.resharedOf(root.pendingFiles, root.reshared), cloud: cloudAttach.pending, clip: compose.videoClip
         }
+    }
+    // Of `files`, those whose older file goes instead (`reshared`'s).
+    function resharedOf(files, reshared) {
+        const o = {}
+        for (const p of files) if (reshared && reshared[p]) o[p] = reshared[p]
+        return o
     }
     /// One FirstMessageClip held for `chat` went from there: its pictures go
     /// up first, as heldWent's.
@@ -1444,19 +1451,25 @@ Rectangle {
     function clipMessage(m) {
         return { text: m.text || "", html: m.html, richExport: !!m.richExport, media: m.media || [], quote: m.quote || null, importance: m.importance || "", scheduleAt: m.scheduleAt || 0, clip: m.clip }
     }
-    /// The held message in the box: its files, cloud lines and clip as the
-    /// box has them now, kept with it on every change, as saveDraft keeps
-    /// its text and options. One you took out isn't back after a restart,
-    /// to go at the next Send. What the box couldn't show of it
-    /// (HeldMessages' `unshown`) stays with it.
+    /// The held message in the box: its files (with the older one that goes
+    /// instead, reshareOlder), cloud lines and clip as the box has them now,
+    /// kept with it on every change, as saveDraft keeps its text and
+    /// options. One you took out isn't back after a restart, to go at the
+    /// next Send. What the box couldn't show of it (HeldMessages' `unshown`)
+    /// stays with it. One that waits here to go by itself is among
+    /// heldLiveItems.
     function keepHeldAttachments() {
+        if (root.sendAfterClip) root.heldLiveChanged()
         if (root.popout || !root.boxIsHeld()) return
         const i = root.heldStore.item(root.boxHeldId)
         // (Leaving its chat, the box is emptied for the next one's.)
         if (i.chat !== root.chatId) return
         const u = root.heldStore.unshown[i.id] || { files: [], cloud: [], clip: null }
-        const now = { files: root.pendingFiles.concat(u.files), cloud: cloudAttach.pending.concat(u.cloud), clip: compose.videoClip || u.clip }
-        const key = m => JSON.stringify([m.files || [], m.cloud || [], root.clipKey(m.clip)])
+        const now = {
+            files: root.pendingFiles.concat(u.files), cloud: cloudAttach.pending.concat(u.cloud), clip: compose.videoClip || u.clip,
+            reshared: Object.assign(root.resharedOf(u.files, (i.message || {}).reshared), root.resharedOf(root.pendingFiles, root.reshared))
+        }
+        const key = m => JSON.stringify([m.files || [], m.reshared || {}, m.cloud || [], root.clipKey(m.clip)])
         if (key(now) !== key(i.message || {})) root.heldStore.update(i.id, { message: Object.assign({}, i.message, now) })
     }
     // (A clip's progress isn't written.)
@@ -1472,24 +1485,36 @@ Rectangle {
             if (i && root.clipKey(m.clip) !== root.clipKey((i.message || {}).clip)) root.heldStore.update(i.id, { message: Object.assign({}, i.message, { clip: m.clip }) })
         }
     }
-    // (One waiting in the box to go by itself is among heldLiveItems.)
-    Connections { target: compose; function onVideoClipChanged() { root.keepHeldAttachments(); if (root.sendAfterClip) root.heldLiveChanged() } }
+    Connections { target: compose; function onVideoClipChanged() { root.keepHeldAttachments() } }
     /// What this chat's box holds of a held message you pressed Send on
     /// (Main's heldLive): a first message waiting in the box for its clip,
-    /// and those FirstMessageClip holds for their chats.
+    /// and those FirstMessageClip holds for their chats. One in its box, or
+    /// left there, is its chat's draft too, as one that came back is: it
+    /// says so (`inBox`, `draftText`), so after a restart it's one message
+    /// again, never its text as a draft with the whole of it held behind.
+    /// The files attached beside its clip are there with it (the clip's
+    /// message goes without them: they stay in the box).
     signal heldLiveChanged()
     onSendAfterClipChanged: root.heldLiveChanged()
     Connections { target: firstClip; function onHeldChanged() { root.keepHeldClips(); root.heldLiveChanged() } }
     function heldLiveItems() {
         const out = []
         const me = String(Backends.core.userMri || "")
+        // (draftChat, not chatId: as you leave its chat the box still has it.)
         if (root.sendAfterClip && root.boxHeldId && compose.videoClip)
-            out.push({ id: root.boxHeldId, account: me, chat: root.clipChat,
-                       message: { html: compose.formattedText(), richExport: true, media: compose.mediaInUse(), quote: root.quoting || null, importance: compose.importance || "", scheduleAt: compose.scheduleAt || 0, clip: compose.videoClip } })
+            out.push({ id: root.boxHeldId, account: me, chat: root.draftChat, inBox: true, draftText: root.savedText(),
+                       message: Object.assign(root.boxMessage(), { html: compose.formattedText(), richExport: true }) })
         // (Beside the box also one that couldn't go, until its box has it.)
         for (const key in firstClip.held) {
             const m = firstClip.held[key]
-            if ((m.send || m.apart) && m.heldId) out.push({ id: m.heldId, account: m.account, chat: firstClip.chatOfKey(key), message: root.clipMessage(m) })
+            if (!(m.send || m.apart) || !m.heldId) continue
+            const i = { id: m.heldId, account: m.account, chat: firstClip.chatOfKey(key), message: root.clipMessage(m) }
+            if (!m.apart) {
+                const left = keptBoxes.boxes[key] || {}
+                Object.assign(i, { inBox: true, draftText: root.textOfDraft(m.draft) })
+                Object.assign(i.message, { files: left.files || [], reshared: left.reshared || {}, cloud: cloudAttach.kept[key] || [] })
+            }
+            out.push(i)
         }
         return out
     }
@@ -1514,7 +1539,9 @@ Rectangle {
         }
         if (!(i.inBox && draft)) {
             compose.setDraftState({ qtHtml: false, html: m.html || "", text: m.text || "", media: m.media || [] })
-            root.restoreSendOptions({ quote: m.quote || null, importance: m.importance || "", scheduleAt: m.scheduleAt || 0 }, false)
+            // (Its quote as the chat's meeting allows now, as arriveBox's.)
+            const quote = m.quote ? Backends.chat.shownQuote(root.draftChat, JSON.stringify(m.quote)) : ""
+            root.restoreSendOptions({ quote: quote ? JSON.parse(quote) : null, importance: m.importance || "", scheduleAt: m.scheduleAt || 0 }, false)
         }
         // (All of it, also where no file can go, as adoptAndSend has it:
         // Send refuses there until you take it out. Left out of the box, it
@@ -1522,8 +1549,11 @@ Rectangle {
         const clip = m.clip || null
         const paths = (m.files || []).concat(clip && !clip.id ? [clip.path || ""] : [])
         const gone = root.heldGone(i.id, paths)
+        root.reshared = root.resharedOf(m.files || [], m.reshared)
         root.pendingFiles = (m.files || []).filter(f => gone.indexOf(f) < 0)
-        cloudAttach.pending = m.cloud || []
+        root.linkedFiles = (m.cloud || []).filter(c => c.linked).map(c => c.key)
+        if (!cloudAttach.putBack(m.cloud || []))
+            compose.showBanner(qsTr("Couldn't update the link settings. Please try again."), true, 8000, true)
         const clipGone = !!clip && !clip.id && gone.indexOf(clip.path || "") >= 0
         if (clip && !clipGone) {
             // (Stored before the quit: as it was; else stored again:
@@ -1587,10 +1617,14 @@ Rectangle {
     // The chat's kept draft isn't the one saved with `i` in the box.
     function otherDraft(i) {
         const draft = Backends.chat.draftJson(root.draftChat) || ""
-        let text = ""
-        try { text = draft ? String(JSON.parse(draft).text || "") : "" } catch (e) { text = "" }
-        return !!draft && text !== i.draftText
+        return !!draft && root.textOfDraft(draft) !== i.draftText
     }
+    // A chat's draft's text (`draft`: draftJson's form).
+    function textOfDraft(draft) {
+        try { return draft ? String(JSON.parse(draft).text || "") : "" } catch (e) { return "" }
+    }
+    // The text of this chat's draft as the box last loaded or saved it.
+    function savedText() { return root.draftShown ? String(JSON.parse(root.draftShown)[0] || "") : "" }
     // The held message `i` in the box waits behind what comes there, as the
     // box had it: its files, cloud lines and clip leave the box with it,
     // never to go with that (the clip's recording stays, for when it's back).
@@ -1628,6 +1662,8 @@ Rectangle {
         root.heldShownKey = root.draftKey(compose.draftState())
         root.heldKeptKey = root.heldShownKey
         if (!i.inBox) root.heldStore.update(i.id, { inBox: true })
+        // (What was finished while you were in another chat, too.)
+        root.keepHeldAttachments()
     }
     /// The box has a message the held file still names (its clip too).
     function boxIsHeld() { return !!root.boxHeldId && !!root.heldStore && !!root.heldStore.item(root.boxHeldId) }
@@ -2429,7 +2465,12 @@ Rectangle {
             if (wrote || options(m) !== options(now) || held.draftText !== String(d.text || ""))
                 root.heldStore.update(held.id, { draftText: String(d.text || ""), message: Object.assign({}, m, now) })
         }
-        if (root.sendAfterClip) root.heldLiveChanged()
+        // (One waiting here for its clip: written with the draft that is its
+        // own now, also as OST quits.)
+        if (root.sendAfterClip) {
+            const waits = root.heldStore && !root.popout ? root.heldLiveItems().find(i => i.id === root.boxHeldId) : null
+            if (!waits || !root.heldStore.liveSaved(waits)) root.heldLiveChanged()
+        }
         // (A draft emptied, your own sent: a held one may go into the box.)
         root.pokeHeld()
         // A quote, flag or schedule set in the open chat is kept with its
@@ -8171,6 +8212,7 @@ Rectangle {
     // older file goes instead.
     property var fileConflicts: ({})
     property var reshared: ({})
+    onResharedChanged: root.keepHeldAttachments()
     property string conflictPath: ""
     readonly property string conflictTag: "conv-conflict-" + Math.floor(Math.random() * 1e9) + ":"
     function checkFileConflicts(paths) {
@@ -8238,6 +8280,8 @@ Rectangle {
         teamId: root.teamId
         onUploadRequested: filePicker.start()
         onFailed: text => compose.showBanner(text, false, 3000)
+        // (A first message's left in its box: heldLiveItems has them.)
+        onKeptChanged: if (Object.keys(firstClip.held).length) root.heldLiveChanged()
         // (A linked card that failed or went is a link that can come again.)
         onPendingChanged: {
             root.keepHeldAttachments()
