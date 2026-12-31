@@ -414,6 +414,11 @@ fn spelling_mark_centre(base: f64, dpr: f64) -> f64 {
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
+#[path = "rich_text_edit_format_tests.rs"]
+mod edit_format;
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 #[path = "rich_text_edit_table_tests.rs"]
 mod edit_table;
 
@@ -985,7 +990,7 @@ mod tests {
 
     /// A sent message read back as its sender's app reads it (Teams'
     /// HTML and its mentions, from this account).
-    fn received(
+    pub(super) fn received(
         content: &str,
         mentions: &[teams_cli::api::messages::OutMention],
     ) -> teams_cli::api::messages::MessageView {
@@ -1567,6 +1572,7 @@ mod tests {
     fn exported_code_blocks() {
         // One test (one thread) for everything needing Qt's GUI parts.
         formatting_commands();
+        super::edit_format::an_edited_message_keeps_its_formatting();
         super::edit_table::every_edit_form_saves_as_it_came();
         markdown_autoformat();
         a_table_gains_no_empty_line_however_often_it_is_edited();
