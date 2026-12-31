@@ -164,9 +164,11 @@ pub(crate) async fn sign_in(
 /// The account whose web pages want SharePoint's sign-in: the one of a work
 /// account's device-code sign-in (not of OST's web view, not a personal
 /// account), whose web profile has no Microsoft web session. None for any
-/// other session, and while nobody is signed in.
+/// other session, while nobody is signed in, and while another account's
+/// sign-in is stored than the window's: OST restarts for that one.
 pub(crate) fn wanted() -> Option<String> {
-    wanted_by(&teams_cli::config::Config::load().ok()?)
+    let config = teams_cli::config::Config::of_window().ok()?;
+    wanted_by(&config)
 }
 
 pub(crate) fn wanted_by(config: &teams_cli::config::Config) -> Option<String> {

@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-13T21:37:00Z'
-updated_date: '2026-12-28T09:08:00Z'
+updated_date: '2026-12-31T12:15:00Z'
 labels:
   - sign-in
 dependencies: []
@@ -53,4 +53,6 @@ Evidence, cloud run on 1927fed8f (2026-12-28 07:30–08:58 UTC): check, both cli
 - #4 ticked: tests for the cookie parsing (other_cookies_and_unsafe_or_spent_values_are_not_taken, the_spoidcrl_cookie_is_taken_with_its_path_and_httponly), the host checks (only_sharepoint_online_hosts_are_signed_in), the request (native_client_authenticate_is_asked_with_the_bearer_token) and the redacted Debug (the_cookie_is_never_printed), all passed. The packages install libost-websso.so in lib/ost-desktop (build-appimage.sh, install-user.sh, ost-desktop.spec, debian/rules, the flatpak and the AUR's PKGBUILD too); test-installed-app.sh, which CI's package runs call on the installed packages, fails when it isn't there.
 - #1, #2, #3 stay open: the code is there and tested, but no page has been opened with this version. The table of 2026-12-14 is from an earlier integration build; Stream didn't load signed in then. For #2: the pane's script in the page now runs whenever OST couldn't set the cookie itself, not only where the plugin is missing.
 - Open point for the live look: how long SPOIDCRL from NativeClient/Authenticate is good for isn't known. The wait between two fetches (30 minutes) stands still while the computer sleeps. If the cookie lives less than a night, pages can ask for a sign-in for up to 30 minutes after waking up. The way out then: fetch again at logind's PrepareForSleep(false), which desktop/src/lock_watch.rs already hears.
+
+2026-12-31 (shell): whose web pages get SharePoint's sign-in now goes by the window's own account (Config::of_window), not by whatever sign-in is stored. Main was red with #1284 and 389293a8a9 together: that commit's test lists every reader of the stored sign-in with its reason, and sp_session::wanted wasn't on the list. What changes: with another account's sign-in stored than the window's, for which OST restarts, no cookie is fetched for that account and the window's own are taken out. What stays: a fresh sign-in starts the fetch as before, both before anything was loaded (no account is recorded then, so none is refused) and once it was loaded for that account. Test: only_the_windows_own_account_wants_them.
 <!-- SECTION:NOTES:END -->
