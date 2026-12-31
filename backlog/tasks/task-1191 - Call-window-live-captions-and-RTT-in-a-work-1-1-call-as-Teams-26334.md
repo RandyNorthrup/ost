@@ -4,6 +4,7 @@ title: 'Call window: live captions and RTT in a work 1:1 call, as Teams 26334'
 status: To Do
 assignee: []
 created_date: '2026-12-26T04:16:00Z'
+updated_date: '2026-12-31T02:01:00Z'
 labels:
   - calls
 dependencies: []
@@ -22,3 +23,10 @@ Teams desktop 26334 offers More ▸ Language and speech ▸ (Show live captions 
 - [ ] #2 OST's More in a work 1:1 call has Language and speech ▸ (Show live captions, Turn on RTT for this call) where Teams does, and each works against Teams
 - [ ] #3 A unit test for the 1:1 rule and a red drill by name
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Read live 2026-12-29 03:37 UTC (slot w1229, leg M, Teams 26334 on winpc, a work 1:1): More's Language and speech holds two items, Show live captions (Alt+Shift+C, closed-captions-button-off) and Turn on RTT for this call (real-time-text-button-off), both off. Not pressed.
+#1 (the requests, a first-use question, what the other side sees) is booked for 2027-01-01 02:00 UTC (slot cb1231g).
+<!-- SECTION:NOTES:END -->

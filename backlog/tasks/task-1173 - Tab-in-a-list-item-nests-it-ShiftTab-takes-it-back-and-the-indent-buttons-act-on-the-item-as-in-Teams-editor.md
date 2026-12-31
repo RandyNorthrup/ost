@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-25T22:25:00Z'
-updated_date: '2026-12-28T02:52:00Z'
+updated_date: '2026-12-31T02:01:00Z'
 labels:
   - compose
   - rich-text
@@ -81,4 +81,12 @@ Codex's third finding (2026-12-28, f65a402f15): lists side by side under a moved
 - Found with it: after Shift+Tab, the items that followed in the same numbered list became a second list. They now go on in the list before them.
 - exported_code_blocks has 33 moves; five of the seven new ones are red on 3db7534a87. All 33 are right here on Qt 6.11 and 6.10.2. 3,600 random moves keep order, levels, kinds and numbers, and one undo takes each back.
 - CKEditor 5 itself (44.3.0, its list code run in node) puts such lists into one and drops the start of a list that goes along. Teams' box is built on CKEditor, so Teams may do so too: the reading for #4 has these cases (18 in all). If it does, keeping the numbers is OST's own choice.
+
+#4, the readings (slot tab1173, 2026-12-28 18:25-18:27 UTC, Teams 26334 on testpc2, OST Test 5's own box, nothing sent; 20 of 20 cases, the box's HTML read after each key). The indent buttons were read by compose5 on 2026-12-26 (in TASK-1171's notes).
+- In a table's cell the list comes first. Second item, first or second cell: Tab nests it, Shift+Tab takes it back a level, at the top one out of the list as a paragraph in the same cell. First item: Tab goes to the next cell, from the last cell it adds a row. (Shift+Tab in a first item of a cell wasn't read.)
+- Several items marked: b and c of four nest together and come back together; a second Shift+Tab makes both paragraphs. With the list's first item among them, Tab leaves the box and nothing moves. An item the marking only touches at its edge doesn't move: marked from the end of b into c, only c nests; from the start of b to the start of c, only b.
+- An item that nests under one with a list already there joins it and takes its kind (a bullet becomes 2., a number a bullet). Shift+Tab doesn't give the old kind back: it stays in a list of the other kind of its own.
+- The middle one of three taken out of a numbered list: the rest starts at 1 again, in a list from 3 at 3 again.
+- A list from 3 that goes along with its item keeps the 3, both ways. Lists of two kinds, or two numbered ones, side by side under an item: Teams' box makes one of them as soon as they are there.
+OST against it: the table's cells are the one change (PR of branch task-1173-table-lists; #4 is ticked once it's on main). Kept on purpose, in docs/parity/chat.md: lists side by side stay apart with their numbers, and an item that comes back joins its old list again. Two small differences go into a task of their own: the rest of a list from 3 (OST starts at 1), and items only touched by the marking's edge (not compared in OST yet).
 <!-- SECTION:NOTES:END -->
