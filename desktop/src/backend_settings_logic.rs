@@ -225,17 +225,6 @@ impl ShownSettings {
         self.settle();
     }
 
-    /// Manage delegates as the service has it now: read for a change to one,
-    /// or after one that wasn't saved.
-    pub(crate) fn delegation(&mut self, now: Value) {
-        let read = SettingChange {
-            kind: "mt".into(),
-            name: "delegate".into(),
-            value: Value::Null,
-        };
-        self.has(Since::Whole(read, now));
-    }
-
     /// The settings are asked for: this load's number.
     pub(crate) fn load(&mut self) -> u64 {
         self.begun += 1;
@@ -253,6 +242,23 @@ impl ShownSettings {
         self.loads.retain(|(m, _)| *m > n);
         self.service = since.iter().fold(settings, |all, new| new.over(&all));
         true
+    }
+
+    /// Load `n` was of the delegates only: `delegation` as it answered.
+    pub(crate) fn delegates_loaded(&mut self, n: u64, delegation: Value) {
+        let Some(at) = self.loads.iter().position(|(m, _)| *m == n) else {
+            return;
+        };
+        let (_, since) = self.loads.remove(at);
+        let read = SettingChange {
+            kind: "mt".into(),
+            name: "delegate".into(),
+            value: Value::Null,
+        };
+        self.has(Since::Whole(read, delegation));
+        for new in since {
+            self.has(new);
+        }
     }
 
     /// Load `n` failed: the settings stay as they are.
@@ -435,6 +441,35 @@ mod tests {
         assert_eq!(shown(&s)["mt"].get("bookings"), None);
     }
 
+    /// Manage delegates read again, on their own: what they are now, with a
+    /// delegate change saved meanwhile, and the rest as it was.
+    #[test]
+    fn delegates_read_again_on_their_own() {
+        let mut s = ShownSettings::default();
+        let load = s.load();
+        let gone = json!({ "userDelegates": { "delegates": [{ "userMri": "8:orgid:a" }] } });
+        let settings =
+            json!({ "props": { "a": "1" }, "mt": { "delegation": gone }, "loaded": true });
+        assert!(s.loaded(load, settings));
+        let again = s.load();
+        let tone = s.change("mt", "delegate", &json!({ "op": "tone", "on": true }));
+        s.saved(tone, None);
+        s.delegates_loaded(again, json!({ "userDelegates": { "delegates": [] } }));
+        assert_eq!(
+            shown(&s),
+            json!({
+                "props": { "a": "1" },
+                "mt": { "delegation": { "userDelegates": { "delegates": [] }, "playWarningTone": true } },
+                "loaded": true,
+            })
+        );
+        // One asked for before a later whole load is too late.
+        let (late, load) = (s.load(), s.load());
+        assert!(s.loaded(load, json!({ "props": {}, "mt": {}, "loaded": true })));
+        s.delegates_loaded(late, gone);
+        assert_eq!(shown(&s)["mt"], json!({}));
+    }
+
     /// A change that isn't saved takes only itself back: not one made after
     /// it, nor the settings loaded meanwhile.
     #[test]
@@ -542,8 +577,7 @@ mod tests {
         let calls = s.change("mt", "delegate", &click("makeCalls", true));
         let joins = s.change("mt", "delegate", &click("joinActiveCalls", true));
         // (Turned off elsewhere since: the change's own read says so.)
-        s.delegation(of(true, false));
-        s.saved(calls, None);
+        s.saved(calls, Some(of(true, false)));
         assert_eq!(shown(&s)["mt"]["delegation"], of(true, true));
         s.failed(joins);
         assert_eq!(shown(&s)["mt"]["delegation"], of(true, false));
