@@ -3673,6 +3673,13 @@ pub(super) fn file_line_names(lines: &[String]) -> Vec<String> {
 /// made then), sent as it is on the next Send, not uploaded again.
 pub(super) const UPLOADED_LINE: &str = "uploaded:";
 
+/// Whether a box's file line is a path on this device still to upload.
+pub(super) fn is_local_line(line: &str) -> bool {
+    !["cloud:", "reshare:", UPLOADED_LINE]
+        .iter()
+        .any(|p| line.starts_with(p))
+}
+
 /// A files message's plain text as the box's HTML would be ("" for
 /// none), for its quote to go before it.
 pub(super) fn plain_files_html(text: &str) -> String {
@@ -3693,13 +3700,7 @@ pub(super) fn pictures_failed_files_draft(
     importance: &str,
 ) -> serde_json::Value {
     let mut draft = files_back_draft("", Some(text), importance);
-    draft["files"] = json!(
-        paths
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
-            .collect::<Vec<_>>()
-    );
+    draft["files"] = json!(crate::link_gate::file_lines(paths).collect::<Vec<_>>());
     draft
 }
 
@@ -3783,9 +3784,7 @@ pub(super) fn returned_file_lines(
                 v["record"] = r.clone();
                 return format!("{UPLOADED_LINE}{v}");
             }
-            let local = !["cloud:", "reshare:", UPLOADED_LINE]
-                .iter()
-                .any(|p| l.starts_with(p));
+            let local = is_local_line(l);
             // (With the file's size and time as uploaded: changed since,
             // it's uploaded again. Unread then, it isn't kept.)
             match (records.get(i), stamps.get(i).copied().flatten()) {
@@ -8788,13 +8787,8 @@ impl qobject::ChatBackend {
             ) + &html;
             extras.ams_references = vec![clip_id];
         }
-        let lines: Vec<String> = x
-            .get("files")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
+        let files = x.get("files").and_then(|v| v.as_str());
+        let lines: Vec<String> = crate::link_gate::file_lines(files.unwrap_or_default())
             .map(str::to_string)
             .collect();
         let kept_files = x.get("keptFiles").and_then(|v| v.as_u64()).unwrap_or(0);
@@ -17395,11 +17389,7 @@ impl qobject::ChatBackend {
             Uploaded(serde_json::Value),
         }
         // (Each with its line, for the box it goes back to if it can't go.)
-        let parts: Vec<(String, Part)> = paths
-            .to_string()
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
+        let parts: Vec<(String, Part)> = crate::link_gate::file_lines(&paths.to_string())
             .filter_map(|l| {
                 let part = if let Some(j) = l.strip_prefix("cloud:") {
                     serde_json::from_str(j).ok().map(Part::Cloud)?
@@ -17598,7 +17588,10 @@ impl qobject::ChatBackend {
                 let (lines, gone): (Vec<String>, Vec<String>) =
                     returned_file_lines(&lines, &files, &stamps)
                         .into_iter()
-                        .partition(|l| held_id.as_ref().is_none_or(|id| held_file_stands(id, l)));
+                        .partition(|l| match &held_id {
+                            Some(id) if is_local_line(l) => held_file_stands(id, l),
+                            _ => true,
+                        });
                 let names = file_line_names(&lines);
                 let reply = is_reply_key(&conversation);
                 // (A reply's draft opens with its post: a threads channel's

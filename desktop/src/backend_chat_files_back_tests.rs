@@ -11,8 +11,9 @@
 use super::{
     FilesText, Returned, UPLOADED_LINE, box_beside_kept, current_upload, draft_row_name,
     file_line_names, file_stamp, files_back_draft, files_may_have_gone, files_not_sent_text,
-    is_reply_key, keep_returned_files, named_files, offer_ends, offer_starts, reply_channel,
-    returned_draft, returned_file_lines, returns_text, take_marker, take_returned_files_of,
+    is_local_line, is_reply_key, keep_returned_files, named_files, offer_ends, offer_starts,
+    reply_channel, returned_draft, returned_file_lines, returns_text, take_marker,
+    take_returned_files_of,
 };
 use serde_json::json;
 use std::collections::HashMap;
@@ -1322,6 +1323,39 @@ fn a_held_messages_file_is_asked_for_right_before_its_upload() {
         .find("held_file_stands(id, l)")
         .expect("left out of what comes back");
     assert!(left_out < body.find("draft[\"files\"] = json!(lines);").unwrap());
+}
+
+// A file goes by its whole name, a space at its end included: every way out
+// of a box or a picker (Send, its pictures failed, an edit, a channel's and
+// OneDrive's upload) reads its lines with link_gate::file_lines.
+#[test]
+fn every_way_a_picked_file_goes_keeps_its_whole_name() {
+    let chat = include_str!("backend_chat.rs");
+    let files = include_str!("backend_files.rs");
+    for (src, head, end) in [
+        (chat, "fn send_files_in(", "\n    }\n"),
+        (chat, "fn pictures_failed_files_draft(", "\n}\n"),
+        (chat, "    pub fn edit_message_with(", "\n    }\n"),
+        (files, "    pub fn channel_files_change(", "\n    }\n"),
+        (files, "    pub fn upload_to(", "\n    }\n"),
+    ] {
+        let at = src.find(head).unwrap_or_else(|| panic!("{head}"));
+        let body = &src[at..at + src[at..].find(end).unwrap()];
+        assert!(body.contains("link_gate::file_lines("), "{head}");
+        assert!(!body.contains(".lines()"), "{head}");
+    }
+}
+
+// What comes back of a held message: its own files' lines are asked, a
+// cloud file's, an older file's and one uploaded already aren't paths.
+#[test]
+fn only_a_path_on_this_device_is_a_local_line() {
+    for l in ["/x/report ", "file:///x/a", "/x/cloud:a"] {
+        assert!(is_local_line(l), "{l}");
+    }
+    for l in ["cloud:{}", "reshare:{}", "uploaded:{}"] {
+        assert!(!is_local_line(l), "{l}");
+    }
 }
 
 // A held message with pictures (TASK-1083): they go up before it, and until

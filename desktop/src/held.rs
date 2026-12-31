@@ -133,18 +133,22 @@ pub(crate) fn with_leads(json: &str, known: &mut Leads) -> String {
     serde_json::Value::Array(items).to_string()
 }
 
+/// Where the held item `id`'s file `path` led when it was held: "" where
+/// that isn't known, and for a path that isn't one of its files to the
+/// letter. None: no such item, so the message is this run's only, and its
+/// files are taken as any message's.
+fn led<'a>(known: &'a Leads, id: &str, path: &str) -> Option<&'a str> {
+    let files = known.get(id)?;
+    Some(files.get(path).map_or("", String::as_str))
+}
+
 /// Whether `path`, a file of the held item `id`, still leads where it did
 /// when it was held (the same link to the same place counts). Never where
 /// that isn't known: a file put there since, or a folder on the way to it
-/// that's a link now, can't be told from yours. True for a path the
-/// item doesn't have: that's its clip's, which only the recorder and the
-/// renderer name, in OST's own owner-only folder and never through a link
-/// (`recorder_file`, `render_own_clip`; TASK-0995).
+/// that's a link now, can't be told from yours. Nor a path the item doesn't
+/// have ([`led`]).
 pub(crate) fn stands(known: &Leads, id: &str, path: &str) -> bool {
-    match known.get(id).and_then(|files| files.get(path)) {
-        None => true,
-        Some(at) => !at.is_empty() && leads_to(path) == *at,
-    }
+    led(known, id, path).is_none_or(|at| !at.is_empty() && leads_to(path) == at)
 }
 
 /// The held item `id`'s file `path`, open for its upload: only if the file
@@ -154,7 +158,7 @@ pub(crate) fn stands(known: &Leads, id: &str, path: &str) -> bool {
 pub(crate) fn opened(known: &Leads, id: &str, path: &str) -> anyhow::Result<std::fs::File> {
     use anyhow::Context;
     use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
-    let led = known.get(id).and_then(|files| files.get(path));
+    let led = led(known, id, path);
     // (A pipe put in its place isn't waited for.)
     let file = std::fs::OpenOptions::new()
         .read(true)
@@ -165,7 +169,7 @@ pub(crate) fn opened(known: &Leads, id: &str, path: &str) -> anyhow::Result<std:
     if let Some(at) = led {
         let is = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))?;
         anyhow::ensure!(
-            !at.is_empty() && is.to_string_lossy() == at.as_str(),
+            !at.is_empty() && is.to_string_lossy() == at,
             "a held message's file is gone"
         );
     }
@@ -174,11 +178,16 @@ pub(crate) fn opened(known: &Leads, id: &str, path: &str) -> anyhow::Result<std:
 
 /// Of `paths` (the held item `id`'s local files and recording), those no
 /// longer there or leading elsewhere now ([`stands`]); empty ones are left
-/// out.
+/// out. One that isn't among its files is its recording, only asked for
+/// being there: the recorder and the renderer alone name it, in OST's own
+/// owner-only folder and never through a link (`recorder_file`,
+/// `render_own_clip`; TASK-0995).
 pub(crate) fn missing(known: &Leads, id: &str, paths: &[String]) -> Vec<String> {
+    let files = known.get(id);
+    let recording = |p: &str| files.and_then(|f| f.get(p)).is_none();
     let there = |p: &str| {
         std::fs::symlink_metadata(crate::link_gate::file_url_to_path(p)).is_ok()
-            && stands(known, id, p)
+            && (recording(p) || stands(known, id, p))
     };
     paths
         .iter()

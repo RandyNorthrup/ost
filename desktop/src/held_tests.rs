@@ -268,7 +268,9 @@ fn a_held_file_that_leads_elsewhere_doesnt_stand_before_its_upload() {
     assert!(!a.stands("link.pdf"), "its folder is another one now");
     std::fs::remove_file(a.dir.join("link.pdf")).unwrap();
     assert!(!a.stands("link.pdf"), "not there");
-    assert!(a.stands("secret"), "not one of its files");
+    assert!(!a.stands("secret"), "not one of its files");
+    // (Asked at the restore, that's its recording: only whether it's there.)
+    assert_eq!(a.missing(&["secret", "no.mp4"]), ["no.mp4"]);
 }
 
 // And between that check and the read: what's asked is the file that's open,
@@ -402,6 +404,31 @@ fn a_held_file_not_known_where_it_led_is_never_taken() {
     b.write(&[]);
     b.write(&late);
     assert!(b.missing(&late).is_empty(), "attached again as it is now");
+}
+
+// A name may end in a space. The message has "report ", and beside it is
+// "report", a link to another of your files: only the first goes, as the box
+// has it, and the second is neither read for it nor taken into its box. (A
+// message of this run only, held nowhere, has its files as any message.)
+#[test]
+fn a_held_file_is_known_by_its_whole_name() {
+    let mut a = Attached::new("leads-letter");
+    std::fs::write(a.dir.join("report "), "report ").unwrap();
+    std::os::unix::fs::symlink(a.dir.join("secret"), a.dir.join("report")).unwrap();
+    a.write(&["report ", "notes.pdf"]);
+    a.restart();
+    let sent = [a.path("report "), a.path("notes.pdf")].join("\n");
+    let read = |line: &str| {
+        let file = opened(&a.leads, "1", line).ok()?;
+        std::io::read_to_string(file).ok()
+    };
+    let went: Vec<_> = crate::link_gate::file_lines(&sent).map(read).collect();
+    assert_eq!(went, ["report ", "notes.pdf"].map(|f| Some(f.to_string())));
+    assert!(a.missing(&["report "]).is_empty() && a.stands("report "));
+    assert_eq!(a.read("report", |_| ()), None, "the link beside it is read");
+    assert!(!a.stands("report"), "the link beside it comes back");
+    let other = a.path("report");
+    assert!(opened(&a.leads, "2", &other).is_ok() && stands(&a.leads, "2", &other));
 }
 
 #[test]
