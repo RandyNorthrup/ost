@@ -5296,11 +5296,6 @@ const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
         NotMeeting("a video clip's backdrop"),
     ),
     (
-        "CloudAttach.qml",
-        &["pending"],
-        NotMeeting("files being attached"),
-    ),
-    (
         "CloudPicker.qml",
         &[
             "trail",
@@ -5900,6 +5895,11 @@ const QML_OPAQUE_COPIES: &[(&str, &[&str], QmlCopy)] = &[
         "CallWindow.qml",
         &["reactions"],
         Reloaded("reactions by the reacting person's id (no names), sent again with each update"),
+    ),
+    (
+        "CloudAttach.qml",
+        &["pending"],
+        NotMeeting("files being attached"),
     ),
     (
         "Conversation.qml",
