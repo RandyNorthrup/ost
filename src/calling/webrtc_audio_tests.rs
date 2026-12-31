@@ -2235,6 +2235,8 @@ async fn a_resending_lines_probe_pads_on_the_rtx_stream() {
 #[cfg(feature = "video")]
 #[tokio::test]
 async fn a_keyframe_leaves_the_forwarder_spread_not_as_one_burst() {
+    use super::super::abs_send_time;
+    let abs_id = abs_send_time::EXTENSION_ID;
     let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let peer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let (ours, theirs) = (material(9), material(10));
@@ -2245,6 +2247,12 @@ async fn a_keyframe_leaves_the_forwarder_spread_not_as_one_burst() {
     let line = super::super::webrtc_video::RtpLine::new(OUR_VIDEO);
     // 600 kbit/s: paced at 187.5 kB/s.
     line.set_target_kbps(600);
+    // Stamp each packet's own abs-send-time when sent (twcc=None, so no
+    // probes are scheduled). Pause after creating SendSide so Tokio's
+    // paused clock is never behind its epoch.
+    let bwe = super::super::send_bwe::shared_with(None, Some(abs_id), false);
+    let epoch = bwe.lock().unwrap().epoch();
+    tokio::time::pause();
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let fwd = tokio::spawn(forward_video(
         rx,
@@ -2253,12 +2261,17 @@ async fn a_keyframe_leaves_the_forwarder_spread_not_as_one_burst() {
         srtp,
         super::super::call_health::Kind::VideoSend,
         OUR_VIDEO,
-        None,
+        Some(bwe),
         Some(line.clone()),
         None,
         super::super::recv_report::shared(),
         HoldGate::new(Arc::new(AtomicBool::new(false)), None),
     ));
+    let stamp_of = |t: tokio::time::Instant| {
+        abs_send_time::timestamp(t.into_std().saturating_duration_since(epoch))
+    };
+    let handed = tokio::time::Instant::now();
+    let handed_ts = stamp_of(handed);
     // A 33 kB keyframe: 30 packets of 1100 bytes, handed over at once.
     for i in 0..30 {
         let mut p = rtp::encode(
@@ -2273,41 +2286,58 @@ async fn a_keyframe_leaves_the_forwarder_spread_not_as_one_burst() {
         }
         tx.send(p).unwrap();
     }
-    let handed = std::time::Instant::now();
     let mut buf = [0u8; 1500];
-    let mut arrivals = Vec::new();
-    // One deadline for them all: sender reports keep coming every second.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
-    while arrivals.len() < 30 {
-        let (n, _) = tokio::time::timeout_at(deadline, peer.recv_from(&mut buf))
-            .await
-            .expect("all 30 arrive")
-            .unwrap();
+    let mut send_times = Vec::new();
+    let real_deadline = std::time::Instant::now() + Duration::from_secs(15);
+    while send_times.len() < 30 {
+        let (n, _) = tokio::select! {
+            biased;
+            r = peer.recv_from(&mut buf) => r.unwrap(),
+            // Yield on the OS thread if loopback delivery lags behind the
+            // paused clock's auto-advance; fail only on a real-time hang.
+            _ = tokio::time::sleep(Duration::from_millis(200)) => {
+                assert!(
+                    std::time::Instant::now() < real_deadline,
+                    "timed out waiting for 30 packets (got {})",
+                    send_times.len()
+                );
+                std::thread::yield_now();
+                continue;
+            }
+        };
         if buf[1] == 200 {
             continue;
         }
-        peer_srtp.unprotect(&buf[..n]).unwrap();
-        arrivals.push(handed.elapsed());
+        let plain = peer_srtp.unprotect(&buf[..n]).unwrap();
+        let ts = abs_send_time::read(&plain, abs_id).expect("abs-send-time");
+        send_times.push(abs_send_time::delta_seconds(handed_ts, ts));
     }
-    // The first 20 kB (19 packets) at once; the last ~64 ms later at the
-    // pacing rate (unpaced, all 30 would take a millisecond or two).
+    // The first 20 kB (19 packets) leave at once; the rest spread at the
+    // pacing rate, the last ~63.5 ms later (unpaced, all 30 leave at 0 s).
     assert!(
-        arrivals[0] < Duration::from_millis(50),
-        "first {:?}",
-        arrivals[0]
+        send_times[0].abs() < 0.005,
+        "first sent at {:.4}s",
+        send_times[0]
     );
     assert!(
-        arrivals[18] - arrivals[0] < Duration::from_millis(20),
-        "the allowance took {:?}",
-        arrivals[18] - arrivals[0]
+        (send_times[18] - send_times[0]).abs() < 0.005,
+        "the allowance took {:.4}s",
+        send_times[18] - send_times[0]
     );
-    let spread = arrivals[29] - arrivals[0];
+    let spread = send_times[29] - send_times[0];
     assert!(
-        spread >= Duration::from_millis(40) && spread <= Duration::from_millis(200),
-        "keyframe spread over {spread:?}"
+        (0.050..=0.080).contains(&spread),
+        "keyframe spread over {spread:.4}s"
+    );
+    assert!(
+        send_times[19] > 0.001,
+        "packet past 20 kB allowance left at {:.4}s",
+        send_times[19]
     );
     // A small frame, once the keyframe is out: at once.
     tokio::time::sleep(Duration::from_millis(50)).await;
+    let small_handed = tokio::time::Instant::now();
+    let small_handed_ts = stamp_of(small_handed);
     tx.send(rtp::encode(
         PT_H264_OFFER,
         line.take_seq(),
@@ -2316,22 +2346,29 @@ async fn a_keyframe_leaves_the_forwarder_spread_not_as_one_burst() {
         &[0x41; 300],
     ))
     .unwrap();
-    let handed = std::time::Instant::now();
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
-    loop {
-        let (n, _) = tokio::time::timeout_at(deadline, peer.recv_from(&mut buf))
-            .await
-            .expect("the small frame arrives")
-            .unwrap();
+    let real_deadline = std::time::Instant::now() + Duration::from_secs(15);
+    let small_delay = loop {
+        let (n, _) = tokio::select! {
+            biased;
+            r = peer.recv_from(&mut buf) => r.unwrap(),
+            _ = tokio::time::sleep(Duration::from_millis(200)) => {
+                assert!(
+                    std::time::Instant::now() < real_deadline,
+                    "timed out waiting for the small frame"
+                );
+                std::thread::yield_now();
+                continue;
+            }
+        };
         if buf[1] != 200 {
-            peer_srtp.unprotect(&buf[..n]).unwrap();
-            break;
+            let plain = peer_srtp.unprotect(&buf[..n]).unwrap();
+            let ts = abs_send_time::read(&plain, abs_id).expect("abs-send-time");
+            break abs_send_time::delta_seconds(small_handed_ts, ts);
         }
-    }
+    };
     assert!(
-        handed.elapsed() < Duration::from_millis(50),
-        "small frame {:?}",
-        handed.elapsed()
+        small_delay.abs() < 0.005,
+        "small frame sent after {small_delay:.4}s"
     );
     drop(tx);
     tokio::time::timeout(Duration::from_secs(5), fwd)

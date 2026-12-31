@@ -319,6 +319,14 @@ impl SendSide {
         self.own_ssrcs = ssrcs.to_vec();
     }
 
+    /// When this send side's abs-send-time timestamps count from (for tests
+    /// reading stamped send times on a paused clock).
+    #[cfg(all(test, feature = "video"))]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub(crate) fn epoch(&self) -> Instant {
+        self.epoch
+    }
+
     /// Video sender `ssrc` would send `kbps` (0: it stopped).
     pub fn want_video(&mut self, ssrc: u32, kbps: u32) {
         if kbps == 0 {
