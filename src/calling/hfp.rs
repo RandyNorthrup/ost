@@ -157,8 +157,9 @@ static PREFS: Mutex<Prefs> = Mutex::new(Prefs {
     mic: None,
     sync: true,
 });
-/// The microphone whose gain OST zeroed for its mute, if any.
-static ZEROED: Mutex<Option<String>> = Mutex::new(None);
+/// The microphone whose gain OST sets: the call's, once you were muted in
+/// that call.
+static DRIVEN: Mutex<Option<String>> = Mutex::new(None);
 
 /// The selected microphone (`None`: the system default) and Teams' "Sync
 /// device buttons".
@@ -190,9 +191,12 @@ pub fn context() -> Context {
 
 /// The app's mute for the headset (Teams' reportMuteStateChange; Windows
 /// sends the headset +VGM: 0): in a call with the Bluetooth microphone
-/// selected, OST's mute zeroes its gain and unmuting puts it back; out of a
-/// call the gain goes back. Returns at once; a worker applies the latest.
+/// selected, OST's mute zeroes its gain and unmuting turns it up again,
+/// also after the headset's own mute; out of a call a zero of OST's own goes
+/// back. Returns at once: the mute is noted now, so that what the headset
+/// tells from here on is judged by it, and a worker applies the latest.
 pub fn sync_app_mute(in_call: bool, muted: bool) {
+    app_mute(in_call.then_some(muted));
     use std::sync::{OnceLock, mpsc};
     static WORKER: OnceLock<Mutex<mpsc::Sender<(bool, bool)>>> = OnceLock::new();
     let tx = WORKER.get_or_init(|| {
@@ -218,29 +222,34 @@ pub fn sync_app_mute(in_call: bool, muted: bool) {
 
 fn apply_app_mute(in_call: bool, muted: bool) {
     let ctx = context();
-    let mut zeroed = ZEROED.lock().unwrap_or_else(|e| e.into_inner());
-    let want = (in_call && muted && ctx.gate().is_ok())
-        .then(|| ctx.mic.clone())
-        .flatten();
-    if *zeroed == want {
-        return;
+    let mut driven = DRIVEN.lock().unwrap_or_else(|e| e.into_inner());
+    let mic = (in_call && ctx.gate().is_ok()).then_some(ctx.mic).flatten();
+    let next = drives(driven.as_deref(), mic, muted);
+    if let Some(old) = driven.take().filter(|old| next.as_ref() != Some(old)) {
+        drive(&old, false);
     }
-    if let Some(old) = zeroed.take() {
-        set_gain_muted(&old, false);
+    if let Some(mic) = &next {
+        drive(mic, true);
     }
-    if let Some(mic) = &want {
-        set_gain_muted(mic, true);
-    }
-    *zeroed = want;
+    *driven = next;
+}
+
+/// The microphone whose gain OST sets now: the call's (`mic`, if any) from
+/// your first mute in it on (`driven`: the one it set until now). Before
+/// that a gain at zero is the headset's own and stays.
+fn drives(driven: Option<&str>, mic: Option<String>, muted: bool) -> Option<String> {
+    mic.filter(|m| muted || driven == Some(m.as_str()))
 }
 
 // ---- The Bluetooth hands-free microphones (PipeWire) ----
 
-/// A headset's gain crossed zero: (microphone, muted).
+/// You muted or unmuted at the headset: (microphone, muted).
 pub type GainHandler = Box<dyn Fn(String, bool) + Send>;
 
 #[cfg(all(feature = "audio", target_os = "linux"))]
-pub use watch::{bt_mics, set_gain_muted, start, zeroed_by_ost};
+use watch::{app_mute, drive};
+#[cfg(all(feature = "audio", target_os = "linux"))]
+pub use watch::{bt_mics, start};
 
 #[cfg(not(all(feature = "audio", target_os = "linux")))]
 pub fn bt_mics() -> Vec<String> {
@@ -248,15 +257,16 @@ pub fn bt_mics() -> Vec<String> {
 }
 
 #[cfg(not(all(feature = "audio", target_os = "linux")))]
-pub fn set_gain_muted(_mic: &str, _muted: bool) {}
+fn app_mute(_muted: Option<bool>) {}
 
 #[cfg(not(all(feature = "audio", target_os = "linux")))]
-pub fn zeroed_by_ost(_mic: &str) -> bool {
-    false
-}
+fn drive(_mic: &str, _on: bool) {}
 
 #[cfg(not(all(feature = "audio", target_os = "linux")))]
 pub fn start(_on_gain: GainHandler) {}
+
+#[cfg(any(test, all(feature = "audio", target_os = "linux")))]
+mod gain;
 
 #[cfg(all(feature = "audio", target_os = "linux"))]
 mod watch {
@@ -264,12 +274,14 @@ mod watch {
     use std::collections::HashMap;
     use std::rc::Rc;
     use std::sync::{Mutex, OnceLock};
+    use std::time::Instant;
 
     use pipewire as pw;
     use pw::spa;
     use pw::types::ObjectType;
 
     use super::GainHandler;
+    use super::gain::Gain;
 
     /// A Bluetooth hands-free microphone (a bluez5 source node).
     #[derive(Debug, Clone, Default)]
@@ -280,33 +292,15 @@ mod watch {
         /// is set on the route (PipeWire then sends +VGM), as mixers do.
         device: u32,
         profile_device: i32,
-        /// Its channel volumes (PipeWire carries the headset's gain there).
-        volumes: Vec<f32>,
-        /// The volumes before OST zeroed them.
-        saved: Option<Vec<f32>>,
-    }
-
-    impl Mic {
-        fn zero(&self) -> Option<bool> {
-            (!self.volumes.is_empty()).then(|| self.volumes.iter().all(|v| *v <= 0.0))
-        }
-
-        /// PipeWire's word of its gain: the mute change in it, if any.
-        /// Turned up while OST had it at zero, the headset did that: its
-        /// next zero is a press again, not OST's own.
-        fn reported(&mut self, volumes: Vec<f32>) -> Option<bool> {
-            let was = self.zero();
-            self.volumes = volumes;
-            let change = super::gain_mute_change(was, self.zero().unwrap_or(false));
-            if change == Some(false) {
-                self.saved = None;
-            }
-            change
-        }
+        /// The headset's gain: PipeWire carries it as the channel volumes.
+        gain: Gain,
     }
 
     enum Cmd {
-        SetMuted(String, bool),
+        /// OST sets this microphone's gain, or lets it go.
+        Drive(String, bool),
+        /// Its last change is through: the next one, if any.
+        Next(String),
     }
 
     static MICS: Mutex<Vec<(u32, Mic)>> = Mutex::new(Vec::new());
@@ -320,48 +314,27 @@ mod watch {
             .collect()
     }
 
-    /// Whether `mic`'s gain is zero because OST set it so for its own mute.
-    pub fn zeroed_by_ost(mic: &str) -> bool {
-        MICS.lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .any(|(_, m)| m.name == mic && m.saved.is_some())
-    }
-
-    /// `mic` as the watcher keeps it, for the tests: PipeWire's word of its
-    /// gain (OST's own zero first, with `ours`), and the mute change in it.
-    #[cfg(test)]
-    #[cfg_attr(ost_coverage, coverage(off))]
-    pub(super) fn gain_for_tests(mic: &str, gain: f32, ours: bool) -> Option<bool> {
+    /// The app's mute noted for every headset microphone (`None`: no call).
+    pub(super) fn app_mute(muted: Option<bool>) {
         let mut mics = MICS.lock().unwrap_or_else(|e| e.into_inner());
-        if !mics.iter().any(|(_, m)| m.name == mic) {
-            let name = mic.to_string();
-            mics.push((
-                u32::MAX,
-                Mic {
-                    name,
-                    ..Mic::default()
-                },
-            ));
+        for (_, mic) in mics.iter_mut() {
+            mic.gain.app_mute(muted);
         }
-        let (_, mic) = mics.iter_mut().find(|(_, m)| m.name == mic)?;
-        if ours {
-            mic.saved = Some(mic.volumes.clone());
-        }
-        mic.reported(vec![gain])
     }
 
-    pub fn set_gain_muted(mic: &str, muted: bool) {
+    /// OST sets `mic`'s gain by the app's mute, or lets it go.
+    pub(super) fn drive(mic: &str, on: bool) {
+        send(Cmd::Drive(mic.to_string(), on));
+    }
+
+    fn send(cmd: Cmd) {
         if let Some(tx) = CMD.get() {
-            let _ = tx
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .send(Cmd::SetMuted(mic.to_string(), muted));
+            let _ = tx.lock().unwrap_or_else(|e| e.into_inner()).send(cmd);
         }
     }
 
     /// Watch PipeWire's Bluetooth hands-free microphones; `on_gain` runs
-    /// on the watcher's thread when one's gain crosses zero.
+    /// on the watcher's thread when you mute or unmute at one of them.
     pub fn start(on_gain: GainHandler) {
         if CMD.get().is_some() {
             return;
@@ -535,15 +508,19 @@ mod watch {
                             let Some(volumes) = pod.and_then(volumes_of) else { return };
                             let mut mics = MICS.lock().unwrap_or_else(|e| e.into_inner());
                             let Some((_, mic)) = mics.iter_mut().find(|(i, _)| *i == id) else { return };
-                            if mic.volumes == volumes {
+                            if mic.gain.volumes() == volumes {
                                 return;
                             }
-                            let change = mic.reported(volumes);
-                            tracing::info!(mic = %mic.name, volumes = ?mic.volumes, "hfp: headset gain");
-                            if let Some(muted) = change {
-                                let name = mic.name.clone();
-                                drop(mics);
-                                on_gain(name, muted);
+                            let now = Instant::now();
+                            let pressed = mic.gain.told(volumes, now);
+                            tracing::info!(mic = %mic.name, volumes = ?mic.gain.volumes(), ?pressed, "hfp: headset gain");
+                            let (name, due) = (mic.name.clone(), mic.gain.due(now).is_some());
+                            drop(mics);
+                            if let Some(muted) = pressed {
+                                on_gain(name.clone(), muted);
+                            }
+                            if due {
+                                send(Cmd::Next(name));
                             }
                         })
                         .register();
@@ -568,42 +545,40 @@ mod watch {
 
         let _rx = rx.attach(mainloop.loop_(), {
             let devices = devices.clone();
-            move |cmd| match cmd {
-                Cmd::SetMuted(name, muted) => {
-                    let (device, profile_device) = {
-                        let mics = MICS.lock().unwrap_or_else(|e| e.into_inner());
-                        let Some((_, mic)) = mics.iter().find(|(_, m)| m.name == name) else { return };
-                        (mic.device, mic.profile_device)
-                    };
-                    let devices = devices.borrow();
-                    let Some((proxy, _, routes)) = devices.get(&device) else {
-                        tracing::info!(mic = %name, device, "hfp: no device for the headset's gain");
-                        return;
-                    };
-                    let Some(&(route, _)) = routes.borrow().iter().find(|(_, d)| *d == profile_device) else {
-                        tracing::info!(mic = %name, device, "hfp: no input route for the headset's gain");
-                        return;
-                    };
-                    let target = {
-                        let mut mics = MICS.lock().unwrap_or_else(|e| e.into_inner());
-                        let Some((id, mic)) = mics.iter_mut().find(|(_, m)| m.name == name) else { return };
-                        let volumes = if muted {
-                            if mic.zero() != Some(false) {
-                                return;
-                            }
-                            mic.saved = Some(mic.volumes.clone());
-                            vec![0.0; mic.volumes.len()]
-                        } else {
-                            match mic.saved.take() {
-                                Some(v) if mic.zero() == Some(true) => v,
-                                _ => return,
-                            }
-                        };
-                        (*id, volumes)
-                    };
-                    tracing::info!(mic = %name, muted, volumes = ?target.1, route, "hfp: setting the headset's gain");
-                    let Some(bytes) = route_pod(route, profile_device, target.1) else { return };
-                    let Some(pod) = spa::pod::Pod::from_bytes(&bytes) else { return };
+            move |cmd| {
+                let now = Instant::now();
+                let mut mics = MICS.lock().unwrap_or_else(|e| e.into_inner());
+                let name = match &cmd {
+                    Cmd::Drive(name, _) | Cmd::Next(name) => name,
+                };
+                let Some((_, mic)) = mics.iter_mut().find(|(_, m)| m.name == *name) else {
+                    return;
+                };
+                if let Cmd::Drive(_, on) = cmd {
+                    mic.gain.drive(on);
+                }
+                let Some(volumes) = mic.gain.due(now) else {
+                    return;
+                };
+                let (device, profile_device) = (mic.device, mic.profile_device);
+                let devices = devices.borrow();
+                let Some((proxy, _, routes)) = devices.get(&device) else {
+                    tracing::info!(mic = %name, device, "hfp: no device for the headset's gain");
+                    return;
+                };
+                let route = routes
+                    .borrow()
+                    .iter()
+                    .find(|(_, d)| *d == profile_device)
+                    .map(|(route, _)| *route);
+                let Some(route) = route else {
+                    tracing::info!(mic = %name, device, "hfp: no input route for the headset's gain");
+                    return;
+                };
+                tracing::info!(mic = %name, ?volumes, route, "hfp: setting the headset's gain");
+                let bytes = route_pod(route, profile_device, volumes.clone());
+                if let Some(pod) = bytes.as_deref().and_then(spa::pod::Pod::from_bytes) {
+                    mic.gain.sending(&volumes, now);
                     proxy.set_param(spa::param::ParamType::Route, 0, pod);
                 }
             }
@@ -661,31 +636,41 @@ mod tests {
         assert_eq!(gain_mute_change(Some(false), false), None);
     }
 
-    /// OST's own mute zeroes the gain, which PipeWire tells back: nobody
-    /// pressed then. Turned up at the headset, its next zero is a press,
-    /// also while the call still shows muted (the meeting's answer to that
-    /// unmute may be on its way).
-    #[cfg(all(feature = "audio", target_os = "linux"))]
+    /// The app's mute is noted at the click, before the worker gets to it: a
+    /// gain told in between is judged by the newest one.
     #[test]
-    fn osts_own_zero_gain_is_told_from_the_headsets() {
-        use super::watch::gain_for_tests as gain;
-        let mic = "hands-free of this test";
-        assert!(!zeroed_by_ost(mic), "no such headset");
+    fn the_apps_mute_is_noted_at_once() {
+        let src = include_str!("hfp.rs");
         assert_eq!(
-            gain(mic, 0.8, false),
-            None,
-            "the first only sets the baseline"
+            src.matches(
+                "pub fn sync_app_mute(in_call: bool, muted: bool) {\n    \
+                 app_mute(in_call.then_some(muted));\n"
+            )
+            .count(),
+            1
         );
-        assert_eq!(gain(mic, 0.0, false), Some(true));
-        assert!(!zeroed_by_ost(mic), "the headset's mute");
-        assert_eq!(gain(mic, 0.8, false), Some(false));
-        assert_eq!(gain(mic, 0.0, true), Some(true));
-        assert!(zeroed_by_ost(mic) && !zeroed_by_ost("another headset"));
-        assert_eq!(gain(mic, 0.6, false), Some(false), "turned up there");
-        assert_eq!(gain(mic, 0.0, false), Some(true));
-        assert!(
-            !zeroed_by_ost(mic),
-            "the headset's mute taken for OST's own"
-        );
+    }
+
+    /// OST sets a headset's gain from your first mute in a call on: until
+    /// then a gain at zero is the headset's own mute and stays. Another
+    /// microphone, or none, lets it go.
+    #[test]
+    fn ost_sets_the_gain_from_your_first_mute_on() {
+        let mic = || Some("Headset".to_string());
+        for (was, mic, muted, now) in [
+            (None, mic(), false, None),
+            (None, mic(), true, mic()),
+            (mic(), mic(), false, mic()),
+            (mic(), mic(), true, mic()),
+            (mic(), Some("Another".into()), false, None),
+            (mic(), Some("Another".into()), true, Some("Another".into())),
+            (mic(), None, true, None),
+        ] {
+            assert_eq!(
+                drives(was.as_deref(), mic.clone(), muted),
+                now,
+                "{was:?} {mic:?} {muted}"
+            );
+        }
     }
 }
