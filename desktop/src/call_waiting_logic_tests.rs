@@ -182,26 +182,31 @@ fn the_held_calls_events_are_told_by_tag_then_call_id() {
     let meeting = Owner {
         tag: Some("held-tag".into()),
         call_id: Some("held-call".into()),
-        placed: true,
         ..Default::default()
     };
     let roster = json!({"callAgentPath": "conversation/rosterUpdate"});
     // A tag decides alone, a call id too.
-    assert!(owns(&meeting, &roster, Some("held-tag"), false));
-    assert!(!owns(&meeting, &roster, Some("shown-tag"), false));
+    assert!(owns(&meeting, &roster, Some("held-tag")));
+    assert!(!owns(&meeting, &roster, Some("shown-tag")));
     let with_id = json!({"body": {"debugContent": {"callId": "held-call"}}});
-    assert!(owns(&meeting, &with_id, None, false));
+    assert!(owns(&meeting, &with_id, None));
     let other_id = json!({"body": {"debugContent": {"callId": "shown-call"}}});
-    assert!(!owns(&meeting, &other_id, None, true));
+    assert!(!owns(&meeting, &other_id, None));
     let top_id = json!({"debugContent": {"callId": "held-call"}});
     assert_eq!(event_call_id(&top_id), Some("held-call"));
-    assert!(owns(&meeting, &top_id, None, false));
-    // Untagged with no call id: nothing of a held meeting's but its
-    // recording consent, while the call shown (answered) has none.
+    assert!(owns(&meeting, &top_id, None));
+    // Untagged with no call id: nothing of a held meeting's, its recording
+    // consent neither. It could be the call shown's, an answered one's too,
+    // which was then neither muted nor asked; so could the roster of its
+    // attach, which has an agreement in it when someone there agreed.
     let consent = json!({"recordingConsentDetails": {}});
-    assert!(owns(&meeting, &consent, None, false));
-    assert!(!owns(&meeting, &consent, None, true));
-    assert!(!owns(&meeting, &roster, None, false));
+    assert!(!owns(&meeting, &consent, None));
+    assert!(!owns(&meeting, &roster, None));
+    let agreed = json!({"callAgentPath": "conversation/rosterUpdate/", "body": {"participants": {
+        "8:orgid:ada": {"publishedStates": [{"stateType": "consentToRecording"}]},
+    }}});
+    assert!(is_consent_event(&agreed.to_string()));
+    assert!(!owns(&meeting, &agreed, None));
     for c in [
         "recordingConsentDetails",
         "meetingCapability",
@@ -226,18 +231,15 @@ fn a_held_answered_calls_untagged_events_are_told_by_its_other_side() {
         })
     };
     assert!(
-        owns(&call, &end("8:orgid:aaa"), None, false),
+        owns(&call, &end("8:orgid:aaa"), None),
         "they hung up the held call"
     );
     assert!(
-        !owns(&call, &end("8:orgid:me"), None, false),
+        !owns(&call, &end("8:orgid:me"), None),
         "the second call's end is ours"
     );
     let consent = json!({"recordingConsentDetails": {}});
-    assert!(
-        !owns(&call, &consent, None, false),
-        "a 1:1 call has no consent"
-    );
+    assert!(!owns(&call, &consent, None), "a 1:1 call has no consent");
     // A roster update naming only them (and the mixer's bots) is the held
     // call's; one naming anyone else, or nobody, isn't.
     let update = |p: serde_json::Value| json!({"callAgentPath": "conversation/rosterUpdate/", "body": {"participants": p}});
@@ -245,19 +247,19 @@ fn a_held_answered_calls_untagged_events_are_told_by_its_other_side() {
         "8:orgid:aaa": {"state": "active"},
         "28:bot": {"state": "active"},
     }));
-    assert!(owns(&call, &theirs, None, false));
+    assert!(owns(&call, &theirs, None));
     let others = update(json!({
         "8:orgid:aaa": {"state": "active"},
         "8:orgid:bbb": {"state": "active"},
     }));
-    assert!(!owns(&call, &others, None, false));
+    assert!(!owns(&call, &others, None));
     let bots = update(json!({"28:bot": {"state": "active"}}));
-    assert!(!owns(&call, &bots, None, false));
+    assert!(!owns(&call, &bots, None));
     let no_oid = Owner {
         answered_peer: Some("8:orgid:".into()),
         ..Default::default()
     };
-    assert!(!owns(&no_oid, &theirs, None, false));
+    assert!(!owns(&no_oid, &theirs, None));
 }
 
 /// Two calls with the same person (their Teams on two devices): a held
@@ -270,21 +272,17 @@ fn a_tagged_held_answered_call_owns_only_its_own_events() {
         tag: Some("aaaaaaaaaaaa".into()),
         call_id: Some("held-call".into()),
         answered_peer: Some("8:orgid:AAA".into()),
-        ..Default::default()
     };
     let theirs = json!({
         "callAgentPath": "conversation/conversationEnd",
         "body": {"code": 0, "callControllerTransactionEnd": {"sender": {"id": "8:orgid:aaa"}}}
     });
-    assert!(owns(&held, &theirs, Some("aaaaaaaaaaaa"), false));
+    assert!(owns(&held, &theirs, Some("aaaaaaaaaaaa")));
     assert!(
-        !owns(&held, &theirs, Some("bbbbbbbbbbbb"), false),
+        !owns(&held, &theirs, Some("bbbbbbbbbbbb")),
         "the other call with the same person"
     );
-    assert!(
-        owns(&held, &theirs, None, false),
-        "untagged: by its other side"
-    );
+    assert!(owns(&held, &theirs, None), "untagged: by its other side");
 }
 
 /// A held call's content sharing waits for the way back.

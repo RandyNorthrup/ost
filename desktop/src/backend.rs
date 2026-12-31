@@ -6630,12 +6630,21 @@ fn consent_event(
     teams_cli::calling::recording_consent::Details,
     teams_cli::calling::recording_consent::Consent,
 )> {
+    // Without a tag: what of it is the call here's (with another on hold it
+    // could be that one's).
+    let shown;
+    let v = if tag.is_none() {
+        shown = call_waiting::untagged_consent(slot, v)?;
+        &shown
+    } else {
+        v
+    };
     let empty = slot.outgoing.is_none() && slot.active.is_none();
     // Another call's (one answered or joined while this one is still in
     // the slot, such as a transfer's replacement): kept for it, never
-    // taken by the call here. One without a tag is taken here, as before:
-    // no call being set up has any, its callbacks carry its tag whether its
-    // invitation names a call id or not (IncomingCall::callback_tag).
+    // taken by the call here. One without a tag is no call's being set up:
+    // its callbacks carry its tag whether its invitation names a call id or
+    // not (IncomingCall::callback_tag).
     if empty || tag.as_deref().is_some_and(|t| !slot_owns_tag(slot, t)) {
         if let Some(tag) = tag
             && slot.keep_early_consent(tag, v, &user_mri_any_thread())
