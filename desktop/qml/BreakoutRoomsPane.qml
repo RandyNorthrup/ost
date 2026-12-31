@@ -45,6 +45,10 @@ Rectangle {
     /// {allow_select, room_duration, allow_return, auto_move, managers}
     property var settings: ({})
     property bool busy: false
+    /// The menu opened last (each is in a room's row or a field of its own):
+    /// it closes with the call shown (close_popups.mjs).
+    property var menuShown: null
+    readonly property var morePopups: [menuShown]
     signal closed()
     signal createRooms(int count, string mode)
     signal importCsv()
@@ -438,6 +442,7 @@ Rectangle {
                                 Accessible.name: qsTr("Open room options")
                                 MenuPopup {
                                     id: roomMenu
+                                    onAboutToShow: root.menuShown = roomMenu
                                     x: -96; y: parent.height + 4
                                     items: [
                                         { label: qsTr("Join"), enabled: roomBlock.modelData.open },
@@ -547,6 +552,7 @@ Rectangle {
                     Accessible.name: qsTr("Search for presenters")
                     MenuPopup {
                         id: presenterMenu
+                        onAboutToShow: root.menuShown = presenterMenu
                         y: parent.height + 4
                         items: settingsForm.presenters.length
                             ? settingsForm.presenters.map(p => ({ label: p.name, checked: settingsForm.managers.some(m => m.mri === p.id) }))
@@ -609,6 +615,7 @@ Rectangle {
                         Accessible.name: modelData.unit === "hours" ? qsTr("Set hours limit") : qsTr("Set minutes limit")
                         MenuPopup {
                             id: unitMenu
+                            onAboutToShow: root.menuShown = unitMenu
                             y: parent.height + 4
                             height: Math.min(implicitHeight, 300)
                             items: Array.from({ length: (hcFill6.modelData.unit === "hours" ? 24 : 12) }, (_, i) => {

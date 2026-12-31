@@ -596,6 +596,11 @@ Item {
         function openFor(i) { index = i; committed = false; titleInput.text = (root.sections[i] || {}).title || ""; error = ""; open(); focusInput() }
         function focusInput() { titleInput.forceActiveFocus(); titleInput.selectAll() }
         property string error: ""
+        /// What is typed.
+        property alias title: titleInput.text
+        /// Closed with its call: the title typed isn't saved, a new topic
+        /// not added (close_popups.mjs).
+        function drop() { committed = true; root.newIndex = -1; root.held = null; close() }
         onClosed: {
             if (!committed && index >= 0) root.commitTitle(index, titleInput.text, true)
             index = -1
