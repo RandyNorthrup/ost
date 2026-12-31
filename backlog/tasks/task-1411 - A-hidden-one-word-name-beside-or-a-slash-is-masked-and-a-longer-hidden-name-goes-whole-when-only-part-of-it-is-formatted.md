@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@compose-agent'
 created_date: '2026-12-28T13:35:00Z'
-updated_date: '2026-12-31T16:56:00Z'
+updated_date: '2026-12-31T21:35:00Z'
 labels:
   - bug
   - chat
@@ -52,3 +52,9 @@ The sample of messages from TASK-0928 has as many false hits as before: 44 of it
 
 An event's letters are at least 8 px high too, the same rule as in chat messages.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A hidden name of one word right beside an "@" or a "/" is masked where that is no address, and a longer hidden name goes whole before a shorter one inside it, in any spelling and across tags (#1287). As many false hits on the sample as before, and faster than main but for plain text in Cyrillic (numbers in TASK-0928).
+<!-- SECTION:FINAL_SUMMARY:END -->
