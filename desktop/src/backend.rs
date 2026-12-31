@@ -14359,6 +14359,9 @@ mod kept_timelines_tests {
 
     #[test]
     fn loading_past_the_cap_drops_the_oldest_chats_pages() {
+        // (Its chats push others' out of the kept timelines: the opens' tests
+        // wait.)
+        let _opens = super::KEPT_OPEN_TURN.blocking_lock();
         let key = |i: usize| format!("19:kept-test-{i}@thread.v2");
         let view = |id: &str| api::messages::MessageView {
             id: id.into(),
