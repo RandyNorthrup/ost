@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-26T12:49:00Z'
-updated_date: '2026-12-28T12:06:00Z'
+updated_date: '2026-12-31T17:44:00Z'
 labels:
   - calendar
   - reliability
@@ -65,4 +65,6 @@ Read live (2026-12-28, Test 5's own calendar and Test 3 as a guest; every event 
 - s1213j, Teams' part: after Teams' own edit of a Teams meeting the join text and both links are still in the body at both accounts (KEPT by text and both links); only the div class me-email-text is gone, by which the runner looked, so its LOST was the runner's mistake.
 
 Changed for it: a create with no clear answer is marked (CreateMaybeMade) and says the meeting may exist (#5, the coordinator's decision). The code that takes ErrorDuplicateTransactionId as made stays for Graph's create.
+
+Graph's own create sent again with one transactionId, measured in slot s1021 (2026-12-31 17:01-17:02 UTC, OST Test 5's own calendar, four creates of one event, both events deleted): the same body again: HTTP 201 with the same event, no second one; another body: HTTP 400 ErrorDuplicateTransactionId ("The TransactionId specified in the request has already been used to create a different event."), still one event; the event deleted and the same create again: HTTP 201, a new event. So a repeat can't make a second meeting on Graph's path, and OST, which goes by the error's code and not by its status, takes that 400 as made.
 <!-- SECTION:NOTES:END -->

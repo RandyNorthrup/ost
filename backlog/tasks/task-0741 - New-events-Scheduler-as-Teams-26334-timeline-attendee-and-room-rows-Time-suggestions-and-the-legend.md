@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-12T07:10:00Z'
+updated_date: '2026-12-31T17:44:00Z'
 labels:
   - calendar
   - event-form
@@ -26,3 +27,9 @@ Scheduler (on the New event window's time line) turns the window into Teams' sch
 - [ ] #3 Picking a time in the scheduler changes the event as in Teams
 - [ ] #4 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Read again in Teams 26334 in slot s1021 (2026-12-31, OST Test 5, a new event's Scheduler, 1516 x 796; pictures only, the elements' list was lost to a 64 KiB cut in the reader): empty in Light, Dark and High contrast; in Light with OST Test 2 as a guest and with Options open. Options has two checked items: Show only my working hours, Show detailed scheduling data. With only working hours shown, today ends after 4 PM and the next day begins at 8 AM beside it. With a guest, Save becomes Send with a menu, each guest's row has a remove x, and the time suggestions are the next half hours as dashed columns beside the proposed one. Captures: s1021/{light,dark,hc}-sched.png, guest-sched.png, guest-options.png with the calendar agent.
+<!-- SECTION:NOTES:END -->
