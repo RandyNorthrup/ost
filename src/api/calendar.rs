@@ -5524,6 +5524,39 @@ pub async fn send_event_update(client: &TeamsClient, id: &str, form: &MeetingFor
     Ok(())
 }
 
+/// A Teams meeting's own place, which the form hides.
+const TEAMS_PLACE: &str = "Microsoft Teams Meeting";
+
+/// The places in an event's location, by name ("Room 1; Cafe"), without a
+/// Teams meeting's own.
+fn place_names(location: &str) -> Vec<&str> {
+    location
+        .split(';')
+        .map(str::trim)
+        .filter(|n| !n.is_empty() && *n != TEAMS_PLACE)
+        .collect()
+}
+
+/// An event's place in an update, as Teams' form sends it (26334, read live
+/// 2026-12-31, TASK-1422): `Locations`, all of them, a Teams meeting's own
+/// first where the event has it (`had`, its location now), [] for none.
+/// Without its own a Teams meeting loses it, at the attendees too. A plain
+/// `Location` is accepted and changes nothing.
+fn places_sent(had: &str, location: &str) -> serde_json::Value {
+    let place =
+        |n: &str| serde_json::json!({ "__type": "EnhancedLocation:#Exchange", "DisplayName": n });
+    let mut places = Vec::new();
+    if had.split(';').any(|n| n.trim() == TEAMS_PLACE) {
+        let mut own = place(TEAMS_PLACE);
+        own["Id"] = TEAMS_PLACE.into();
+        own["IdType"] = "Private".into();
+        own["LocationType"] = "Unknown".into();
+        places.push(own);
+    }
+    places.extend(place_names(location).into_iter().map(place));
+    serde_json::json!({ "Locations": places })
+}
+
 /// The `UpdateCalendarEvent` request for [`send_event_update`]: the event as
 /// Graph has it (`cur`, times in UTC) against the form.
 fn update_event_request(
@@ -5637,11 +5670,9 @@ fn update_event_request(
         updates.push(set("Recurrence", serde_json::json!({ "Recurrence": r })));
     }
     // (A Teams meeting's "Microsoft Teams Meeting" isn't in the form.)
-    let cur_location = Some(cs("/location/displayName"))
-        .filter(|l| *l != "Microsoft Teams Meeting")
-        .unwrap_or_default();
-    if form.location.trim() != cur_location {
-        updates.push(set("Location", serde_json::json!({ "Location": { "__type": "EnhancedLocation:#Exchange", "DisplayName": form.location.trim() } })));
+    let had_place = cs("/location/displayName");
+    if place_names(&form.location) != place_names(had_place) {
+        updates.push(set("Locations", places_sent(had_place, &form.location)));
     }
     if form.body_changed {
         updates.push(set("Body", serde_json::json!({ "Body": { "__type": "BodyContentType:#Exchange", "BodyType": "HTML", "Value": form.body_html } })));
@@ -7941,6 +7972,65 @@ mod tests {
             super::cancel_event_request("x", "", "", "UTC")["Body"]["EventScope"],
             1
         );
+    }
+
+    /// TASK-1422: a place typed, changed or cleared goes as Teams sends an
+    /// event's places; a place left as it was isn't sent.
+    #[test]
+    fn a_changed_place_goes_as_the_events_places() {
+        let sent = |had: &str, typed: &str| {
+            let cur = serde_json::json!({
+                "subject": "Plan", "isAllDay": false, "showAs": "busy",
+                "start": { "dateTime": "2026-12-18T10:00:00.0000000", "timeZone": "UTC" },
+                "end": { "dateTime": "2026-12-18T10:30:00.0000000", "timeZone": "UTC" },
+                "location": { "displayName": had }, "attendees": []
+            });
+            let form = super::MeetingForm {
+                subject: "Plan".into(),
+                start: "2026-12-18T10:00:00Z".into(),
+                end: "2026-12-18T10:30:00Z".into(),
+                show_as: "Busy".into(),
+                location: typed.into(),
+                ..Default::default()
+            };
+            let r = super::update_event_request("ID/1=", &cur, &form, "UTC").unwrap();
+            let ups = r["Body"]["ItemChange"]["Updates"].clone();
+            assert_eq!(ups.as_array().unwrap().len(), 1, "{ups}");
+            // (Nothing changed: the title goes again.)
+            if ups[0]["Path"]["FieldURI"] == "Subject" {
+                return None;
+            }
+            assert_eq!(ups[0]["Path"]["FieldURI"], "Locations", "{ups}");
+            let places = ups[0]["Item"]["Locations"].as_array().unwrap();
+            Some(
+                places
+                    .iter()
+                    .map(|p| p["DisplayName"].as_str().unwrap().to_string())
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(sent("", " Room 1 "), Some(vec!["Room 1".to_string()]));
+        assert_eq!(sent("Room 1", "Room 2"), Some(vec!["Room 2".to_string()]));
+        assert_eq!(
+            sent("Room 1", "Room 1; Cafe"),
+            Some(vec!["Room 1".to_string(), "Cafe".to_string()])
+        );
+        assert_eq!(sent("Room 1", ""), Some(Vec::new()));
+        assert_eq!(sent("Room 1", "Room 1"), None);
+        // (A Teams meeting's own place isn't in the form, and stays.)
+        let own = "Microsoft Teams Meeting";
+        let with_own = |n: &[&str]| {
+            let all = std::iter::once(&own).chain(n);
+            Some(all.map(ToString::to_string).collect::<Vec<_>>())
+        };
+        assert_eq!(sent(own, ""), None);
+        assert_eq!(sent("Room 1; Microsoft Teams Meeting", "Room 1"), None);
+        assert_eq!(sent(own, "Cafe"), with_own(&["Cafe"]));
+        assert_eq!(
+            sent("Microsoft Teams Meeting; Cafe", "Room 1; Cafe"),
+            with_own(&["Room 1", "Cafe"])
+        );
+        assert_eq!(sent("Microsoft Teams Meeting; Cafe", ""), with_own(&[]));
     }
 
     #[test]
