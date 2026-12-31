@@ -5,7 +5,7 @@ status: To Do
 assignee:
   - '@compose-agent'
 created_date: '2026-12-24T12:52:00Z'
-updated_date: '2026-12-28T06:11:00Z'
+updated_date: '2026-12-31T10:27:00Z'
 labels:
   - performance
   - parity
@@ -35,4 +35,6 @@ Measured live on testpc2 on 2026-12-24 (TASK-0917 #4): OST makes about 4.4 reque
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-28, counted live (#1240 at 345b57c63, TASK-0917's note of that day): a warm open 2 requests, the read horizons and the write of where you have read to; the first open of a chat after a start 6, of which the thread's goes with the chat list read once more after the start's report of lost pushes (#1240). #2 (at most 2 for the first open) isn't met: the delta, the conversation and the saved marks remain, the last two once the messages are on screen while the chat list is current.
+
+2026-12-31 (#1240): the thread is still read once for each open of a group chat, for its tabs, meeting and picture (TASK-0935's note of that day). #1 and #3 stay open with #2 and #8 until the live look says which of them the service tells of.
 <!-- SECTION:NOTES:END -->
