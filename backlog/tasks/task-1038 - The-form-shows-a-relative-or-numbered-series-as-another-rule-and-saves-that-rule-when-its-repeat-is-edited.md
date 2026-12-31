@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-23T17:51:00Z'
-updated_date: '2026-12-27T17:36:00Z'
+updated_date: '2026-12-31T11:05:00Z'
 labels:
   - calendar
 dependencies: []
@@ -56,4 +56,6 @@ Left: the personal form's statement (#1), numbered words after tl1 (#2), words f
 - Built so far: #1, #3 and the tests of #4 are built; open are #2 (words for the count in the repeat box) and a live save on a team's calendar and a personal account.
 
 2026-12-27 (coordinator): #5 and #6 are the live halves of #4, each a line of its own. The live save planned for 2026-12-28 is on a work account's own calendar (for the this-and-following task's open point) and ticks neither.
+
+Read on 2026-12-31 (slot s1184): for a series of 12 Tuesdays Teams 26334's repeat box says "Occurs every Tuesday. Choose an end date.", with no count; its time line says "until Tue 3/23/2027", the twelfth meeting. Teams never says "12 times" in this form.
 <!-- SECTION:NOTES:END -->
