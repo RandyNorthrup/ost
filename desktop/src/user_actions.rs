@@ -333,10 +333,20 @@ impl EditRequest {
         })
     }
 
-    async fn send(&self, client: &TeamsClient, chat: &str, message: &str) -> anyhow::Result<()> {
-        use teams_cli::api::messages::{edit_message, edit_message_html, edit_message_with};
+    /// Only if the message is still as it was at its edit time `as_of`.
+    /// False: it isn't, and nothing was written.
+    async fn send(
+        &self,
+        client: &TeamsClient,
+        chat: &str,
+        message: &str,
+        as_of: i64,
+    ) -> anyhow::Result<bool> {
+        use teams_cli::api::messages::{EditTo, edit_message_as_of};
         let (content, quote, people, extras) = match self {
-            Self::Plain { text } => return edit_message(client, chat, message, text).await,
+            Self::Plain { text } => {
+                return edit_message_as_of(client, chat, message, EditTo::Plain(text), as_of).await;
+            }
             Self::Rich {
                 content,
                 quote,
@@ -348,13 +358,14 @@ impl EditRequest {
             .iter()
             .map(Person::mention)
             .collect::<anyhow::Result<Vec<_>>>()?;
-        match extras {
-            None => edit_message_html(client, chat, message, content, quote, Some(&people)).await,
-            Some(x) => {
-                let x = x.extras();
-                edit_message_with(client, chat, message, content, quote, Some(&people), &x).await
-            }
-        }
+        let extras = extras.as_ref().map(|x| x.extras());
+        let edit = EditTo::Rich {
+            content,
+            quote,
+            mentions: Some(&people),
+            extras: extras.as_ref(),
+        };
+        edit_message_as_of(client, chat, message, edit, as_of).await
     }
 }
 
@@ -1096,15 +1107,22 @@ fn has_reaction(m: &MessageView, key: &str) -> bool {
     m.reactions.iter().any(|r| r.mine && r.my_key == key)
 }
 
-/// Send a kept action's request, its message being `read` now.
-async fn send(client: &TeamsClient, w: &Waiting, read: Option<&MessageView>) -> anyhow::Result<()> {
+/// Send a kept action's request, its message being `read` now. False: an
+/// edit's message was changed after that read, and nothing was written.
+async fn send(
+    client: &TeamsClient,
+    w: &Waiting,
+    read: Option<&MessageView>,
+) -> anyhow::Result<bool> {
     use teams_cli::api::{emoticons::server_key, messages};
     let (chat, message) = (w.chat.as_str(), w.message.as_str());
-    match (&w.kind, &w.request) {
-        (Kind::Edit, Some(request)) => request.send(client, chat, message).await,
-        (Kind::Delete, _) => messages::delete_message(client, chat, message).await,
-        (Kind::Undelete, _) => messages::undelete_message(client, chat, message).await,
-        (Kind::Reaction, _) => {
+    match (&w.kind, &w.request, read) {
+        (Kind::Edit, Some(request), Some(m)) => {
+            return request.send(client, chat, message, m.edit_time).await;
+        }
+        (Kind::Delete, ..) => messages::delete_message(client, chat, message).await?,
+        (Kind::Undelete, ..) => messages::undelete_message(client, chat, message).await?,
+        (Kind::Reaction, ..) => {
             let _one = REACTIONS.lock().await;
             // (The tone it replaces, unless it's off by now.)
             if let Some(old) = &w.replaces
@@ -1112,10 +1130,11 @@ async fn send(client: &TeamsClient, w: &Waiting, read: Option<&MessageView>) -> 
             {
                 messages::set_reaction(client, chat, message, server_key(old), false).await?;
             }
-            messages::set_reaction(client, chat, message, server_key(&w.key), w.on).await
+            messages::set_reaction(client, chat, message, server_key(&w.key), w.on).await?;
         }
         _ => anyhow::bail!("not an action that is sent later"),
     }
+    Ok(true)
 }
 
 /// What a kept action came to at one go of it.
@@ -1154,37 +1173,46 @@ async fn go_left(token: Token, w: &Waiting) -> anyhow::Result<Came> {
                 return Ok(Came::Dropped(Settled::NotSaved));
             }
             let client = crate::backend::cancel_client(account).await?;
-            let read =
-                teams_cli::api::messages::read_message_if_shown(&client, &w.chat, &w.message).await;
-            if late {
-                // (No more tries: only whether its last one was saved.)
-                let read = read.ok().flatten();
-                return Ok(match settled(w, read.as_ref()) {
-                    Settled::Saved => Came::Saved(read.map(|m| m.edit_time)),
-                    known => Came::Dropped(known),
-                });
-            }
-            let read = read?;
-            match judge(w, read.as_ref()) {
-                Judged::Done => return Ok(Came::Saved(read.map(|m| m.edit_time))),
-                Judged::Changed => {
-                    return Ok(Came::Dropped(match w.kind {
-                        // (Its request went out, and the message isn't as it
-                        // leaves it in all the view shows: can't be told.)
-                        Kind::Edit if w.sent && read.is_some() => Settled::Unknown,
-                        _ => Settled::NotSaved,
-                    }));
+            // (Again when an edit's message changed between this read and the
+            // one its request is built from: judged by how it is then.)
+            for _ in 0..2 {
+                let read =
+                    teams_cli::api::messages::read_message_if_shown(&client, &w.chat, &w.message)
+                        .await;
+                if late {
+                    // (No more tries: only whether its last one was saved.)
+                    let read = read.ok().flatten();
+                    return Ok(match settled(w, read.as_ref()) {
+                        Settled::Saved => Came::Saved(read.map(|m| m.edit_time)),
+                        known => Came::Dropped(known),
+                    });
                 }
-                Judged::Send => {}
+                let read = read?;
+                match judge(w, read.as_ref()) {
+                    Judged::Done => return Ok(Came::Saved(read.map(|m| m.edit_time))),
+                    Judged::Changed => {
+                        return Ok(Came::Dropped(match w.kind {
+                            // (Its request went out, and the message isn't as it
+                            // leaves it in all the view shows: can't be told.)
+                            Kind::Edit if w.sent && read.is_some() => Settled::Unknown,
+                            _ => Settled::NotSaved,
+                        }));
+                    }
+                    Judged::Send => {}
+                }
+                let Some(_out) = Out::go(token) else {
+                    return Err(user_action::Stopped.into());
+                };
+                wrote.store(true, Ordering::SeqCst);
+                let from = now_ms();
+                if send(&client, w, read.as_ref()).await? {
+                    left_by_ours(token, account, from, now_ms()).await;
+                    return Ok(Came::Saved(None));
+                }
+                wrote.store(false, Ordering::SeqCst);
             }
-            let Some(_out) = Out::go(token) else {
-                return Err(user_action::Stopped.into());
-            };
-            wrote.store(true, Ordering::SeqCst);
-            let from = now_ms();
-            send(&client, w, read.as_ref()).await?;
-            left_by_ours(token, account, from, now_ms()).await;
-            Ok(Came::Saved(None))
+            // (No try of its: it waits, as with one that can't be read.)
+            anyhow::bail!("its message reads differently each time")
         }
     })
     .await;

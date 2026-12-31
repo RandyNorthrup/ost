@@ -3879,13 +3879,7 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         .and_then(|p| p.get("edittime"))
         .is_some_and(|e| !e.is_null() && e != "");
     // When (ms): Teams' "Edited" tooltip, "Edited {{editTime}}" (436560).
-    let edit_time = props
-        .and_then(|p| p.get("edittime"))
-        .and_then(|e| {
-            e.as_i64()
-                .or_else(|| e.as_str().and_then(|s| s.trim().parse().ok()))
-        })
-        .unwrap_or(0);
+    let edit_time = edit_time_of(props);
     // Card messages: the SWIFT payload's cards, with its text as the body.
     let (cards, carousel, content) = if kind == "RichText/Media_Card" {
         match swift_payload(&s("/content")) {
@@ -6489,6 +6483,20 @@ pub fn edit_body(
     body
 }
 
+/// What an edit makes of a message.
+pub enum EditTo<'a> {
+    /// Plain text; the message keeps its quote and people.
+    Plain(&'a str),
+    /// Teams HTML (the editor's, formatting kept), the quote it keeps, its
+    /// mentions (None: the message's), and what else the edit box changed.
+    Rich {
+        content: &'a str,
+        quote: Option<&'a Quote>,
+        mentions: Option<&'a [OutMention]>,
+        extras: Option<&'a EditExtras>,
+    },
+}
+
 /// Edit one of our messages as Teams does: `content` is Teams HTML (the
 /// editor's, formatting kept) and `quote` the quote it keeps, if any.
 pub async fn edit_message_html(
@@ -6499,6 +6507,39 @@ pub async fn edit_message_html(
     quote: Option<&Quote>,
     mentions: Option<&[OutMention]>,
 ) -> Result<()> {
+    let edit = EditTo::Rich {
+        content,
+        quote,
+        mentions,
+        extras: None,
+    };
+    save_edit(client, chat_id, message_id, edit, None).await?;
+    Ok(())
+}
+
+/// Edit one of our messages only if it's as it was when it was looked at:
+/// last edited at `as_of` ([`MessageView::edit_time`]) and not deleted. False:
+/// it isn't, in the read the request is built from, and nothing was written.
+/// A change between that read and the write can't be told: no condition is
+/// known that the service takes on this request.
+pub async fn edit_message_as_of(
+    client: &TeamsClient,
+    chat_id: &str,
+    message_id: &str,
+    edit: EditTo<'_>,
+    as_of: i64,
+) -> Result<bool> {
+    save_edit(client, chat_id, message_id, edit, Some(as_of)).await
+}
+
+/// Read the message, build Teams' edit from it and send it.
+async fn save_edit(
+    client: &TeamsClient,
+    chat_id: &str,
+    message_id: &str,
+    edit: EditTo<'_>,
+    as_of: Option<i64>,
+) -> Result<bool> {
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages/{}",
         client.chat_service_url(),
@@ -6506,21 +6547,58 @@ pub async fn edit_message_html(
         super::path_segment(message_id)
     );
     let original: serde_json::Value = client.chat_get(&url).await?.json().await?;
+    let props = original.get("properties");
+    let deleted = props.and_then(|p| p.get("deletetime")).is_some();
+    if as_of.is_some_and(|t| deleted || edit_time_of(props) != t) {
+        return Ok(false);
+    }
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or_default();
-    let mut body = edit_body(&original, content, quote, now);
-    // The edited text's own mentions (an edit can add or remove them).
-    if let Some(m) = mentions {
-        body["properties"]["mentions"] = serde_json::to_string(m)
-            .unwrap_or_else(|_| "[]".into())
-            .into();
+    let (mut body, extras) = match edit {
+        EditTo::Plain(text) => {
+            let (quote, _) = split_quote(original["content"].as_str().unwrap_or_default());
+            let content = plain_content(text);
+            (edit_body(&original, &content, quote.as_ref(), now), None)
+        }
+        EditTo::Rich {
+            content,
+            quote,
+            mentions,
+            extras,
+        } => {
+            let mut body = edit_body(&original, content, quote, now);
+            // The edited text's own mentions (an edit can add or remove them).
+            if let Some(m) = mentions {
+                body["properties"]["mentions"] = serde_json::to_string(m)
+                    .unwrap_or_else(|_| "[]".into())
+                    .into();
+            }
+            (body, extras)
+        }
+    };
+    if let Some(x) = extras {
+        apply_edit_extras(&mut body, &original, x);
+        save_post_edit(client, &url, chat_id, message_id, &original, body, x).await?;
+    } else {
+        client
+            .chat_request(reqwest::Method::PUT, &url, &body)
+            .await?;
     }
-    client
-        .chat_request(reqwest::Method::PUT, &url, &body)
-        .await?;
-    Ok(())
+    Ok(true)
+}
+
+/// When a message was last edited (its `properties.edittime`, ms; a number
+/// or a string), 0 when it wasn't.
+fn edit_time_of(props: Option<&serde_json::Value>) -> i64 {
+    props
+        .and_then(|p| p.get("edittime"))
+        .and_then(|e| {
+            e.as_i64()
+                .or_else(|| e.as_str().and_then(|s| s.trim().parse().ok()))
+        })
+        .unwrap_or(0)
 }
 
 /// What an edit changes besides its text: Teams' edit box keeps Attach
@@ -7019,25 +7097,14 @@ pub async fn edit_message_with(
     mentions: Option<&[OutMention]>,
     extras: &EditExtras,
 ) -> Result<()> {
-    let url = format!(
-        "{}/v1/users/ME/conversations/{}/messages/{}",
-        client.chat_service_url(),
-        super::path_segment(chat_id),
-        super::path_segment(message_id)
-    );
-    let original: serde_json::Value = client.chat_get(&url).await?.json().await?;
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or_default();
-    let mut body = edit_body(&original, content, quote, now);
-    if let Some(m) = mentions {
-        body["properties"]["mentions"] = serde_json::to_string(m)
-            .unwrap_or_else(|_| "[]".into())
-            .into();
-    }
-    apply_edit_extras(&mut body, &original, extras);
-    save_post_edit(client, &url, chat_id, message_id, &original, body, extras).await
+    let edit = EditTo::Rich {
+        content,
+        quote,
+        mentions,
+        extras: Some(extras),
+    };
+    save_edit(client, chat_id, message_id, edit, None).await?;
+    Ok(())
 }
 
 /// Edit one of our messages to plain text, keeping its quote.
@@ -7047,23 +7114,7 @@ pub async fn edit_message(
     message_id: &str,
     text: &str,
 ) -> Result<()> {
-    let url = format!(
-        "{}/v1/users/ME/conversations/{}/messages/{}",
-        client.chat_service_url(),
-        super::path_segment(chat_id),
-        super::path_segment(message_id)
-    );
-    let original: serde_json::Value = client.chat_get(&url).await?.json().await?;
-    let (quote, _) = split_quote(original["content"].as_str().unwrap_or_default());
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or_default();
-    let content = plain_content(text);
-    let body = edit_body(&original, &content, quote.as_ref(), now);
-    client
-        .chat_request(reqwest::Method::PUT, &url, &body)
-        .await?;
+    save_edit(client, chat_id, message_id, EditTo::Plain(text), None).await?;
     Ok(())
 }
 
