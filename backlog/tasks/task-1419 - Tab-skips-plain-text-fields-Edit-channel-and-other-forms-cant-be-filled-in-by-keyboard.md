@@ -52,3 +52,9 @@ Found by TASK-1271's test for its live look, against stand-in services.
 2. Then the dialogs with a plain form, a few files a PR, each with a test that presses Tab through them.
 3. The rest: search and picker fields, the panes, the call windows. A field that Teams reaches with the arrow keys gets its reason on the line.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far (#1655): Edit channel by keyboard with its test, the shared fields FieldLine and FieldLines, and the lint's rule with its baseline (147 fields in 89 files). #1 and #2 are ticked with the second PR; #3 to #6 are open.
+<!-- SECTION:NOTES:END -->
