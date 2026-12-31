@@ -616,6 +616,7 @@
 "You can't view this app right now."		AppDetailsDialog.qml:672	
 "You'll be able to chat separately with the co-organizers and presenters in the planning group. Once saved access it from chat list or Calendar"		MeetingOptionsDialog.qml:351 MeetingOptionsDialog.qml:360	
 "You're following"		MeetingForm.qml:2558	
+"You're in another call. Leave it to join this meeting."		PreJoin.qml:912	
 "You're presenting"		CallWindow.qml:3496	
 "You've hit the %1-person limit for group chats. You'll need to remove someone before you send your message."		NewChat.qml:395	
 "You've invited %1 to edit"		OneDriveShare.qml:670	

@@ -2911,7 +2911,7 @@ Window {
         && (!m.end || window.liveNow < new Date(new Date(m.end).getTime() + 5 * 60000)))
     Connections {
         target: callBackend
-        function onPrejoinRequested(url, title) { window.needPreJoin().openFor(url, title, "", "") }
+        function onPrejoinRequested(url, title) { window.needPreJoin().openOnce(url, title) }
         // A meeting that called us in asks before it lets anyone in (its
         // pre-meeting consent, a CAPTCHA) or is a protected one: not
         // answered, its pre-join asks, with Teams' alert (known already,
