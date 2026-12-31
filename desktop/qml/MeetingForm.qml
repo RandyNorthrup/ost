@@ -606,6 +606,10 @@ Item {
     /// shows in place of the answers ("" until you answer).
     readonly property string outlookAnswer: ({ accepted: qsTr("Accepted"), tentativelyAccepted: qsTr("Tentative"), declined: qsTr("Declined") })[event.response] || ""
     readonly property bool outlookRead: outlookPage && readOnly
+    /// Its answers and Propose new time: not on an invitation the organizer
+    /// canceled, which has Remove event in Delete's place (Outlook's code,
+    /// TASK-1429).
+    readonly property bool outlookAnswers: outlookRead && !event.is_cancelled
     readonly property bool outlookEdit: outlookPage && !readOnly
     readonly property bool readOnly: mode === "view"
     /// Outlook's personal settings of the event (Graph): the reminder
@@ -2181,7 +2185,7 @@ Item {
                     // RSVP with note and Propose new time).
                     OutlookBarButton {
                         id: obAnswer
-                        shown: root.outlookRead && !!root.outlookAnswer
+                        shown: root.outlookAnswers && !!root.outlookAnswer
                         icon: ({ accepted: "checkmark-20", tentativelyAccepted: "question-20", declined: "dismiss-20" })[root.event.response] || ""
                         iconColor: ({ accepted: theme.hc("#498205", "#3FF23F"), tentativelyAccepted: theme.textStrong, declined: theme.hc("#A4262C", "#FFFFFF") })[root.event.response] || theme.textStrong
                         label: root.outlookAnswer; chevron: true
@@ -2212,7 +2216,7 @@ Item {
                     // An invitation's answers.
                     Repeater {
                         id: obAnswers
-                        model: root.outlookRead && !root.outlookAnswer ? [
+                        model: root.outlookAnswers && !root.outlookAnswer ? [
                             { r: "Accept", t: qsTr("Accept"), icon: "checkmark-20", c: theme.hc("#498205", "#3FF23F") },
                             { r: "Decline", t: qsTr("Decline"), icon: "dismiss-20", c: theme.hc("#A4262C", "#FFFFFF") },
                             { r: "Follow", t: qsTr("Follow"), icon: "calendar-eye-20", c: theme.hc("#881798", "#FFFFFF") }
@@ -2227,11 +2231,11 @@ Item {
                             }
                         }
                     }
-                    OutlookBarButton { shown: root.outlookRead && !root.outlookAnswer && root.noteOffered; icon: "note-20"; accessible: qsTr("RSVP with note"); onClicked: rsvpDialog.openFor() }
-                    OutlookBarButton { shown: root.outlookRead && !root.outlookAnswer && root.event.allow_new_time_proposals !== false; icon: "calendar-clock-20"; accessible: qsTr("Propose new time"); onClicked: root.barCommand("owa:Propose new time") }
+                    OutlookBarButton { shown: root.outlookAnswers && !root.outlookAnswer && root.noteOffered; icon: "note-20"; accessible: qsTr("RSVP with note"); onClicked: rsvpDialog.openFor() }
+                    OutlookBarButton { shown: root.outlookAnswers && !root.outlookAnswer && root.event.allow_new_time_proposals !== false; icon: "calendar-clock-20"; accessible: qsTr("Propose new time"); onClicked: root.barCommand("owa:Propose new time") }
                     OutlookBarButton {
                         id: obRespMore
-                        shown: root.outlookRead && !root.outlookAnswer
+                        shown: root.outlookAnswers && !root.outlookAnswer
                         icon: "chevron-down-20"; accessible: qsTr("More options")
                         onClicked: obRespMoreMenu.open()
                         MenuPopup {
@@ -2242,8 +2246,9 @@ Item {
                             onPicked: i => { if (root.isSeries) { seriesMenu.response = "Tentative"; seriesMenu.parent = obRespMore; seriesMenu.y = obRespMore.height + 4; seriesMenu.open() } else root.answerInvite("Tentative", true, "", false) }
                         }
                     }
-                    ObSep { shown: root.outlookRead }
-                    OutlookBarButton { shown: root.outlookRead; icon: "delete-20"; accessible: qsTr("Delete"); onClicked: root.barCommand("delete") }
+                    ObSep { shown: root.outlookAnswers }
+                    OutlookBarButton { shown: root.outlookAnswers; icon: "delete-20"; accessible: qsTr("Delete"); onClicked: root.barCommand("delete") }
+                    OutlookBarButton { shown: root.outlookRead && !root.outlookAnswers; icon: "calendar-cancel-20"; accessible: qsTr("Remove event"); onClicked: root.barCommand("remove") }
                     // Your one-off event: Event | Series.
                     OutlookBarButton {
                         shown: root.outlookEdit && !root.isSeries

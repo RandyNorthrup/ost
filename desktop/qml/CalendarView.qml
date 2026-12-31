@@ -4806,7 +4806,9 @@ Item {
     // Decline, Tentative, Propose new time) and Forward when invited;
     // Charm, Show as, Categorize and Private; Duplicate event, Save as
     // .ics and Delete. Print, Propose new time, Forward, Duplicate and
-    // Save as .ics open Outlook's own forms, as Teams does.
+    // Save as .ics open Outlook's own forms, as Teams does. An invitation
+    // its organizer canceled takes no answer and no new time, and has
+    // Remove event in Delete's place (Outlook's code, TASK-1429).
     MenuPopup {
         id: tileMenu
         property var ev: ({})
@@ -4821,17 +4823,18 @@ Item {
         submenuMinWidth: 0
         function build(e) {
             const invited = e.is_organizer === false
+            const gone = invited && !!e.is_cancelled
             const r = e.response || ""
             const out = []
             if (e.join_url) out.push({ label: qsTr("Join Teams meeting"), icon: "video-20", act: "join" }, { label: qsTr("Chat with participants"), icon: "chat-20", act: "chat" }, { label: qsTr("Copy meeting link"), icon: "link-20", act: "copy" }, { separator: true })
             out.push({ label: qsTr("Print"), icon: "print-20", act: "owa:Print" }, { separator: true })
-            if (invited) {
+            if (invited && !gone) {
                 out.push({ label: qsTr("Accept"), icon: "checkmark-20", checked: r === "accepted", act: "rsvp:Accept" },
                          { label: qsTr("Decline"), icon: "dismiss-20", checked: r === "declined", act: "rsvp:Decline" },
                          { label: qsTr("Tentative"), icon: "question-20", checked: r === "tentativelyAccepted", act: "rsvp:Tentative" })
                 if (e.allow_new_time_proposals !== false) out.push({ label: qsTr("Propose new time"), icon: "calendar-arrow-right-20", act: "owa:Propose new time" })
-                out.push({ label: qsTr("Forward"), icon: "arrow-forward-20", act: "owa:Forward" }, { separator: true })
             }
+            if (invited) out.push({ label: qsTr("Forward"), icon: "arrow-forward-20", act: "owa:Forward" }, { separator: true })
             const shows = [["free", qsTr("Free")], ["workingElsewhere", qsTr("Working elsewhere")], ["tentative", qsTr("Tentative")], ["busy", qsTr("Busy")], ["oof", qsTr("Away")]]
             // Charm › opens the charm picker beside it (Outlook's CharmPicker).
             out.push({ label: qsTr("Charm"), icon: root.charmOf(e) ? root.charmMenuIcon(root.charmOf(e)) : "emoji-20", chevron: true, flyout: true },
@@ -4852,7 +4855,8 @@ Item {
             out.push({ separator: true },
                      { label: qsTr("Duplicate event"), icon: "copy-20", act: "owa:Duplicate" },
                      { label: qsTr("Save as .ics"), icon: "arrow-download-20", act: "owa:Save as .ics" },
-                     { label: qsTr("Delete"), icon: "delete-20", act: "delete" })
+                     gone ? { label: qsTr("Remove event"), icon: "calendar-cancel-20", act: "remove" }
+                          : { label: qsTr("Delete"), icon: "delete-20", act: "delete" })
             return out
         }
         onPicked: i => root.tileAct(ev, items[i].act)
@@ -4907,6 +4911,7 @@ Item {
         }
     }
     function tileCharmsForTest() { return tileCharms }
+    function tileMenuItemsForTest(e) { return tileMenu.build(e) }
     function tileAct(e, a) {
         if (!a) return
         const id = e.id
@@ -4927,6 +4932,7 @@ Item {
         }
         else if (a === "private") calendarAction("patchEvent", JSON.stringify({ id: id, patch: { sensitivity: e.sensitivity === "private" ? "normal" : "private" } }))
         else if (a === "delete") { details.show(e, null); if (details.cancels && e.is_organizer) details.beginCancel(details.series ? "occurrence" : "single"); else details.confirming = true }
+        else if (a === "remove") root.deleteEvent(id)
         else if (a === "instr:manage") openOutlookCommand(["Calendar settings", "Calendar instructions"])
         else if (a === "instr:create") {
             const verb = e.response === "tentativelyAccepted" ? "follow" : e.response === "declined" ? "decline" : "accept"

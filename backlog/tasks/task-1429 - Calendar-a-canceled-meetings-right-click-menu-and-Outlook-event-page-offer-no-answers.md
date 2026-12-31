@@ -7,6 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-31T10:51:00Z'
+updated_date: '2026-12-31T10:55:00Z'
 labels:
   - calendar
   - bug
@@ -28,3 +29,14 @@ When the organizer has canceled a meeting you were invited to, OST's card and Te
 - [ ] #4 An occurrence of a series canceled as a whole says Remove series in both places and removes the series
 - [ ] #5 Teams' real menu on a canceled invitation was seen and OST's has the same entries
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Teams' rule, from its own code (Outlook's hosted calendar, which draws both; public scripts owa.CalendarItemContextMenu and owa.CalendarReadingPaneRibbon; read 2026-12-31, not yet seen on a screen):
+- The answers show for a meeting that isn't yours, isn't in a group calendar and isn't canceled; Propose new time only where the answers do.
+- Forward has no condition on canceled, nor have Show as, Categorize, Private, Duplicate and Save as .ics.
+- Delete on someone else's meeting is only for one that isn't canceled. On a canceled one that isn't yours stands Remove event, or Remove series when the whole series was canceled (then the series goes, else the one event). On the page it runs at once, while Delete has a question with a Cancel; for the menu in the calendar the code behind the entry was not read.
+- Which of the page's buttons have a label and which only an icon was not read.
+Built: CalendarView's tileMenu.build and tileAct (remove), MeetingForm's outlookAnswers. Test desktop/tests/tst_calendar_canceled_invitation.qml, green on Qt 6.10 and the laptop's Qt; six faults put in one at a time each turned the expected checks red (with Delete left in the menu, the page's click test went red as well: the card's question lay over the page).
+<!-- SECTION:NOTES:END -->
