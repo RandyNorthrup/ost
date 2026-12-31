@@ -41,6 +41,8 @@ import "roving.mjs" as Roving
 // keyboard, the pane takes it, and Esc or Close gives it back there.
 FluentSurface {
     id: pane
+    /// Popups declared in an item of their own (close_popups.mjs).
+    readonly property var morePopups: [moreMenu]
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     /// "graphics" or "accessibility".

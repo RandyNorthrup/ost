@@ -83,7 +83,7 @@ Item {
             for (let i = 0; i < actions.count; i++) {
                 if (actions.signalArguments[i][0] !== op) continue
                 const a = JSON.parse(actions.signalArguments[i][1])
-                delete a.id
+                delete a.id; delete a._page
                 out.push(a)
             }
             return out
@@ -110,7 +110,13 @@ Item {
                 { name: "ProducerOption", type: "List", category: "PRODUCTION_TOOLS", currentValue: who || "OrganizersAndPresentersOnly" },
                 { name: "SpecifiedProducers", type: "PeopleSelection", category: "PRODUCTION_TOOLS", selectedPeople: producers }] }, more || {})
         }
-        function done(op, r, error) { view.actionDone(op, JSON.stringify(r), error || "") }
+        /// Its answer goes to the page that asked last, as Main.qml hands it on.
+        function done(op, r, error) {
+            let page
+            for (let i = 0; i < actions.count; i++)
+                if (actions.signalArguments[i][0] === op) page = JSON.parse(actions.signalArguments[i][1])._page
+            view.actionDone(op, JSON.stringify(r), error || "", page)
+        }
         // More options pressed, the meeting made and read.
         function opened(lobby, record, more) {
             const form = newForm()

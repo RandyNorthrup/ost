@@ -9,13 +9,17 @@
 // takes that out before running the action and gives it back as
 // calendarActionFrom while the answer is delivered. Answers without one
 // are the main window's calendar's (which also gets what the main window
-// asks for itself: Meet now, Join with an ID, an agent's meeting). Tested
-// by desktop/tests/calendar_place.test.mjs.
+// asks for itself: Meet now, Join with an ID, an agent's meeting). A
+// meeting's page names itself too ("_page", its number, sent along in
+// "_from"): the view shows one page after another, and an answer is only
+// taken by the page that asked (TASK-1358). Tested by
+// desktop/tests/calendar_place.test.mjs.
 
 let next = 0;
 
-/// A token for a new Calendar window (QML loads an ECMAScript module once
-/// per engine, so the count is shared by every window).
+/// A token for a new Calendar window, or a meeting's page as it opens (QML
+/// loads an ECMAScript module once per engine, so the count is shared by
+/// every window).
 export function newToken() {
     next += 1;
     return next;
@@ -27,12 +31,15 @@ export function windowKey(token) {
     return "calwin:" + token;
 }
 
-/// An action's args (JSON text) marked as asked for by the calendar `key`.
+/// An action's args (JSON text) marked as asked for by the calendar `key`
+/// ("": the main window's) and, with a "_page", by that page of it.
 export function tag(argsJson, key) {
     let a;
     try { a = JSON.parse(argsJson || "{}"); } catch (e) { a = {}; }
     if (!a || typeof a !== "object" || Array.isArray(a)) a = {};
-    if (key) a._from = key;
+    const from = (key || "") + (a._page ? "#" + a._page : "");
+    delete a._page;
+    if (from) a._from = from;
     return JSON.stringify(a);
 }
 
@@ -40,8 +47,14 @@ export function tag(argsJson, key) {
 /// Calendar window's key ("" when none is open): "window", "main", or
 /// "none" (a window that has closed since).
 export function route(from, openKey) {
-    if (!from) return "main";
-    return from === openKey ? "window" : "none";
+    const key = String(from || "").split("#")[0];
+    if (!key) return "main";
+    return key === openKey ? "window" : "none";
+}
+
+/// The page that asked, from calendarActionFrom (0: none did).
+export function pageOf(from) {
+    return Number(String(from || "").split("#")[1] || 0);
 }
 
 /// Whether an answer for a Calendar window closed since still has to be

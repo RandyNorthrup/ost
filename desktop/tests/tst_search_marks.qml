@@ -239,5 +239,18 @@ Item {
             keyClick(Qt.Key_Return)
             compare(bar.called, ["Dev"])
         }
+        function test_call_gone_only_marks_the_first() {
+            typed("/")
+            keyClick("c"); keyClick("a")
+            keyClick(Qt.Key_Return)
+            bar.topPeople = [topPerson("Dee"), topPerson("Dev")]
+            keyClick(Qt.Key_Down)
+            bar.topPeople = [topPerson("Dan"), topPerson("Dee")]
+            keyClick(Qt.Key_Return)
+            compare(bar.called, [], "Enter calls nobody")
+            compare(lit(), "Dan", "it marks the first")
+            keyClick(Qt.Key_Return)
+            compare(bar.called, ["Dan"])
+        }
     }
 }

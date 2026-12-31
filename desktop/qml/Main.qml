@@ -1854,7 +1854,7 @@ Window {
                 window.preJoin.finishConnecting()
             if (callBackend.callState === "connected" && window.muteOnJoin) {
                 window.muteOnJoin = false
-                if (!callBackend.callMuted) callBackend.toggleMute()
+                callBackend.muteMic()
             }
             if (window.calls.callState === "connected" && window.speakerOffOnJoin) {
                 window.speakerOffOnJoin = false
@@ -2013,6 +2013,7 @@ Window {
                 hasAudio: callBackend.callHasAudio
                 onLeave: { window.breakoutLeaving = true; window.breakoutMain = null; callBackend.hangUp() }
                 onToggleMute: callBackend.toggleMute()
+                onMuteMic: callBackend.muteMic()
                 onTurnAudioOn: callBackend.turnAudioOn()
                 canVideo: callBackend.callCanVideo
                 cameraOn: callBackend.callCameraOn
@@ -3772,7 +3773,7 @@ Window {
             if (CalPlace.outlivesWindow(op, result) && (to === "none" || !window.calendarView)) { const v = window.needCalendar(); if (v) v.noteMeetingOptions(JSON.parse(result), error); return }
             if (to === "none") return
             // (Not made yet: nothing of it waits for an answer.)
-            if (window.calendarView) window.calendarView.actionDone(op, result, error)
+            if (window.calendarView) window.calendarView.actionDone(op, result, error, CalPlace.pageOf(from))
         }
     }
     // Teams for personal use's failed call (teams.live.com, 2026-11-29): the
@@ -3909,7 +3910,7 @@ Window {
                 teams: chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
                 people: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
                 me: ({ name: backend.userName, mail: backend.userMail, mri: backend.userMri })
-                onCalendarAction: (op, args) => calendarBackend.calendarAction(op, args)
+                onCalendarAction: (op, args) => calendarBackend.calendarAction(op, CalPlace.tag(args, ""))
                 keptRepeatSource: Backends.calendar
                 onSearchPeople: q => chatBackend.searchPeople(q)
                 // Join with an ID: Teams' meeting link for the ID and passcode.

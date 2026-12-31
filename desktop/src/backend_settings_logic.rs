@@ -260,6 +260,12 @@ impl ShownSettings {
         self.settle();
     }
 
+    /// Manage delegates as the service has it now: read for a change to one,
+    /// or after one that wasn't saved.
+    pub(crate) fn delegation(&mut self, now: Value) {
+        self.has(Since::Whole("mt", "delegation".to_string(), now));
+    }
+
     /// The settings are asked for: this load's number.
     pub(crate) fn load(&mut self) -> u64 {
         self.begun += 1;
@@ -520,6 +526,34 @@ mod tests {
         assert_eq!(shown(&s), settings("first"));
         assert!(s.loaded(third, settings("third")));
         assert_eq!(shown(&s), settings("third"));
+    }
+
+    /// Manage delegates as a change's answer has it stays over a load asked
+    /// for before it, and a change still on its way stays over the answer.
+    #[test]
+    fn delegates_read_for_a_change_stay_under_the_next_one() {
+        let of = |calls: bool, joins: bool| {
+            json!({ "userDelegates": { "delegates": [{
+                "userMri": "8:orgid:b",
+                "allowedActions": { "makeCalls": calls, "joinActiveCalls": joins },
+            }] } })
+        };
+        let click = |action: &str, on: bool| json!({ "op": "action", "mri": "8:orgid:b", "action": action, "on": on });
+        let mut s = ShownSettings::default();
+        let load = s.load();
+        let calls = s.change("mt", "delegate", &click("makeCalls", true));
+        let joins = s.change("mt", "delegate", &click("joinActiveCalls", true));
+        // (Turned off elsewhere since: the change's own read says so.)
+        s.delegation(of(true, false));
+        s.saved(calls, None);
+        assert_eq!(shown(&s)["mt"]["delegation"], of(true, true));
+        s.failed(joins);
+        assert_eq!(shown(&s)["mt"]["delegation"], of(true, false));
+        assert!(s.loaded(
+            load,
+            json!({ "props": {}, "mt": { "delegation": of(false, true) }, "loaded": true })
+        ));
+        assert_eq!(shown(&s)["mt"]["delegation"], of(true, false));
     }
 
     /// The follow-up booking page, read when its card opens, stays over a

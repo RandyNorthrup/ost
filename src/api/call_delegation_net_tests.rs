@@ -4,6 +4,8 @@
 //! Delegates, intelligent call delegation and its Bookings page through the
 //! local test server.
 
+use std::sync::{Arc, Mutex as StdMutex};
+
 use super::*;
 use crate::test_support::{ME_OID, MockServer, Reply, signed_in_config};
 
@@ -34,7 +36,7 @@ async fn delegates_are_added_edited_and_removed_as_teams_does() {
     server.on("DELETE", &base, |_| Reply::status(204));
 
     add_delegate(&client, "8:orgid:del").await.unwrap();
-    let body = edit_body(&default_allowed_actions(), "joinActiveCalls", true);
+    let body = edit_body(&add_body("8:orgid:del", ""), "joinActiveCalls", true).unwrap();
     edit_delegate(&client, "8:orgid:del", &body).await.unwrap();
     remove_delegate(&client, "8:orgid:del").await.unwrap();
 
@@ -58,6 +60,262 @@ async fn delegates_are_added_edited_and_removed_as_teams_does() {
     assert_eq!(sent[2].method, "DELETE");
     assert_eq!(sent[2].url, format!("{base}/8:orgid:del"));
     assert!(sent[2].body.is_empty());
+}
+
+const SETTINGS: &str = "https://teams.microsoft.com/api/mt/amer/beta/users/useraggregatesettings";
+
+fn delegate_url() -> String {
+    format!("{MT}/beta/usersettings/{}/delegate", me_mri())
+}
+
+/// A delegate with these of [`ACTIONS`] allowed, the others not.
+fn delegate(mri: &str, allowed: &[&str]) -> Value {
+    let actions: Map<String, Value> = ACTIONS
+        .iter()
+        .map(|a| (a.to_string(), json!(allowed.contains(a))))
+        .collect();
+    json!({ "userMri": mri, "isActive": true, "allowedActions": actions })
+}
+
+fn answer(delegates: &Value) -> Reply {
+    let settings = json!({ "playWarningTone": true, "userDelegates": { "delegates": delegates } });
+    let admin = json!({ "isEvEnabled": true, "delegationSettings": settings });
+    Reply::json(200, json!({ "voiceAdminSettings": { "value": admin } }))
+}
+
+/// The service with `delegates`: it lists them, and takes a change of one.
+fn service(server: &MockServer, delegates: Value) -> Arc<StdMutex<Value>> {
+    mint(server);
+    let kept = Arc::new(StdMutex::new(delegates));
+    let list = kept.clone();
+    server.on("POST", SETTINGS, move |_| answer(&list.lock().unwrap()));
+    let list = kept.clone();
+    server.on("PATCH", &delegate_url(), move |r| {
+        let mri = r.url.rsplit('/').next().unwrap_or_default().to_string();
+        let mut list = list.lock().unwrap();
+        let mut all = list.as_array_mut().unwrap().iter_mut();
+        let Some(d) = all.find(|d| d["userMri"] == mri.as_str()) else {
+            return Reply::status(404);
+        };
+        for (k, v) in r.json()["allowedActions"].as_object().unwrap() {
+            d["allowedActions"][k] = v.clone();
+        }
+        Reply::json(200, json!({}))
+    });
+    kept
+}
+
+/// What was asked, in order: "read" or the body of a change.
+fn asked(server: &MockServer) -> Vec<Value> {
+    server
+        .requests()
+        .iter()
+        .filter(|r| r.url.starts_with(MT))
+        .map(|r| match r.method.as_str() {
+            "PATCH" => r.json(),
+            _ => json!("read"),
+        })
+        .collect()
+}
+
+/// A click and its change.
+async fn change(client: &TeamsClient, mri: &str, action: &str, on: bool) -> Result<Value> {
+    change_permission(client, want_permission(mri, action, on).unwrap()).await
+}
+
+/// A change carries the permissions as the service has them then, not as
+/// they were when Settings read them.
+#[tokio::test]
+async fn a_permission_taken_away_elsewhere_stays_away() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let mri = "8:orgid:elsewhere";
+    let all = [
+        "makeCalls",
+        "receiveCalls",
+        "manageSettings",
+        "pickUpHeldCalls",
+    ];
+    let kept = service(&server, json!([delegate(mri, &all)]));
+    let shown = change(&client, mri, "joinActiveCalls", true).await.unwrap();
+    assert_eq!(
+        shown["userDelegates"]["delegates"],
+        json!([delegate(mri, &ACTIONS)])
+    );
+    // Another device.
+    kept.lock().unwrap()[0]["allowedActions"]["makeCalls"] = json!(false);
+    let shown = change(&client, mri, "pickUpHeldCalls", false)
+        .await
+        .unwrap();
+    let now = delegate(mri, &["receiveCalls", "manageSettings", "joinActiveCalls"]);
+    assert_eq!(
+        asked(&server).last().unwrap(),
+        &json!({ "isActive": true, "allowedActions": now["allowedActions"] })
+    );
+    assert_eq!(
+        shown,
+        json!({ "playWarningTone": true, "userDelegates": { "delegates": [now] } })
+    );
+    assert_eq!(asked(&server).len(), 4);
+}
+
+#[tokio::test]
+async fn permissions_that_cant_be_read_arent_written() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let mri = "8:orgid:unread";
+    mint(&server);
+    let without = json!([{ "userMri": mri, "isActive": true, "allowedActions": null }]);
+    for (reply, why) in [
+        (Reply::status(500), "HTTP 500"),
+        (Reply::json(200, json!({})), "No longer a delegate"),
+        (answer(&without), "No permissions in the answer"),
+    ] {
+        server.on("POST", SETTINGS, move |_| reply.clone());
+        let e = change(&client, mri, "makeCalls", false).await.unwrap_err();
+        assert!(format!("{e:#}").contains(why), "{e:#}");
+    }
+    assert!(want_permission(mri, "everything", true).is_none());
+    // (An answered click is forgotten, a failed one too.)
+    assert!(wanted().iter().all(|w| w.mri != mri));
+    assert_eq!(
+        asked(&server),
+        [json!("read"), json!("read"), json!("read")]
+    );
+}
+
+#[tokio::test]
+async fn a_delegate_removed_elsewhere_isnt_written() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let other = delegate("8:orgid:stays", &["makeCalls"]);
+    let kept = service(&server, json!([other]));
+    let e = change(&client, "8:orgid:gone", "receiveCalls", true)
+        .await
+        .unwrap_err();
+    assert!(format!("{e:#}").contains("No longer a delegate"), "{e:#}");
+    assert_eq!(asked(&server), [json!("read")]);
+    assert_eq!(*kept.lock().unwrap(), json!([other]));
+}
+
+/// Two changes made at once go one after the other, the second from what
+/// the first left.
+#[tokio::test]
+async fn two_permissions_changed_at_once_are_both_saved() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let mri = "8:orgid:twice";
+    let kept = service(&server, json!([delegate(mri, &["makeCalls"])]));
+    let (one, two) = tokio::join!(
+        change(&client, mri, "makeCalls", false),
+        change(&client, mri, "receiveCalls", true),
+    );
+    one.unwrap();
+    two.unwrap();
+    assert_eq!(
+        *kept.lock().unwrap(),
+        json!([delegate(mri, &["receiveCalls"])])
+    );
+    let asked = asked(&server);
+    assert_eq!(asked.len(), 4, "{asked:?}");
+    assert_eq!((&asked[0], &asked[2]), (&json!("read"), &json!("read")));
+}
+
+/// Two clicks on the same permission: the last one's value stays, also
+/// when its change is written first.
+#[tokio::test]
+async fn the_last_click_on_a_permission_stays() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let mri = "8:orgid:clicks";
+    for (first, last) in [(true, false), (false, true)] {
+        for overtaken in [true, false] {
+            let kept = service(&server, json!([delegate(mri, &["makeCalls"])]));
+            let mut clicks =
+                [first, last].map(|on| want_permission(mri, "joinActiveCalls", on).unwrap());
+            if overtaken {
+                clicks.reverse();
+            }
+            for click in clicks {
+                change_permission(&client, click).await.unwrap();
+            }
+            assert_eq!(
+                kept.lock().unwrap()[0]["allowedActions"]["joinActiveCalls"],
+                last,
+                "{first} then {last}, overtaken: {overtaken}"
+            );
+        }
+    }
+    assert!(wanted().iter().all(|w| w.mri != mri));
+}
+
+/// The service lists a change a moment after it took it: the next change
+/// waits for it. Never listed, what was turned off isn't turned on again.
+#[tokio::test]
+async fn a_change_not_listed_yet_isnt_undone_by_the_next() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    mint(&server);
+    server.json("PATCH", &delegate_url(), 200, json!({}));
+    for (mri, listed) in [("8:orgid:late", true), ("8:orgid:never", false)] {
+        let before = answer(&json!([delegate(mri, &["makeCalls", "receiveCalls"])]));
+        let after = answer(&json!([delegate(
+            mri,
+            &["receiveCalls", "joinActiveCalls"]
+        )]));
+        let mut replies = vec![before; 4];
+        replies.extend(listed.then_some(after));
+        server.sequence("POST", SETTINGS, replies);
+        for (action, on) in [
+            ("makeCalls", false),
+            ("joinActiveCalls", true),
+            ("receiveCalls", false),
+        ] {
+            change(&client, mri, action, on).await.unwrap();
+        }
+        let sent = asked(&server);
+        let last = sent.last().unwrap();
+        assert_eq!(last["allowedActions"]["makeCalls"], false, "{mri}");
+        assert_eq!(last["allowedActions"]["receiveCalls"], false, "{mri}");
+        assert_eq!(last["allowedActions"]["joinActiveCalls"], listed, "{mri}");
+    }
+}
+
+#[tokio::test]
+async fn a_delegate_added_and_removed_here_is_changed_from_the_next_read() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let mri = "8:orgid:added";
+    mint(&server);
+    let url = delegate_url();
+    server.json("POST", &url, 200, json!({}));
+    server.json("PATCH", &url, 200, json!({}));
+    server.on("DELETE", &url, |_| Reply::status(204));
+    let new = add_body(mri, "");
+    server.sequence(
+        "POST",
+        SETTINGS,
+        vec![
+            answer(&json!([])),
+            answer(&json!([new])),
+            answer(&json!([])),
+        ],
+    );
+    add_delegate(&client, mri).await.unwrap();
+    // (Not listed yet the first time.)
+    change(&client, mri, "makeCalls", false).await.unwrap();
+    let late = want_permission(mri, "makeCalls", true).unwrap();
+    remove_delegate(&client, mri).await.unwrap();
+    // (Clicked before the removal: not even read.)
+    let e = change_permission(&client, late).await.unwrap_err();
+    assert!(format!("{e:#}").contains("No longer a delegate"), "{e:#}");
+    let e = change(&client, mri, "receiveCalls", false)
+        .await
+        .unwrap_err();
+    assert!(format!("{e:#}").contains("No longer a delegate"), "{e:#}");
+    // The add, two reads, the change, the removal and one read.
+    assert_eq!(server.requests_to(&url).len(), 3);
+    assert_eq!(server.requests_to(SETTINGS).len(), 3);
 }
 
 #[tokio::test]
@@ -210,22 +468,12 @@ fn an_empty_bookings_reply_reads_as_no_page() {
 
 #[test]
 fn delegate_permissions_and_the_bookings_turn_on() {
-    // A missing or odd permission set starts from Teams' defaults and
-    // drops keys Teams doesn't send.
-    let b = edit_body(&json!(null), "makeCalls", false);
-    assert_eq!(b["isActive"], true);
-    assert_eq!(b["allowedActions"]["makeCalls"], false);
-    assert_eq!(b["allowedActions"]["receiveCalls"], true);
-    let b = edit_body(
-        &json!({ "makeCalls": "yes", "extra": 1 }),
-        "joinActiveCalls",
-        true,
-    );
-    assert_eq!(b["allowedActions"]["makeCalls"], true);
-    assert!(b["allowedActions"].get("extra").is_none());
+    // A missing or odd permission isn't filled in, and keys Teams doesn't
+    // send are dropped.
+    let odd = json!({ "allowedActions": { "makeCalls": "yes", "receiveCalls": true, "extra": 1 } });
     assert_eq!(
-        b["allowedActions"].as_object().unwrap().len(),
-        ACTIONS.len()
+        edit_body(&odd, "joinActiveCalls", true),
+        Some(json!({ "allowedActions": { "receiveCalls": true, "joinActiveCalls": true } }))
     );
 
     let admin =

@@ -32,8 +32,8 @@ fn is_your_hold(counts: bool, held: bool) -> bool {
     counts && held
 }
 
-/// A replacement takes the place of the call shown, whichever that is: an
-/// answered one's person and id are noted (its end isn't the new call's),
+/// A replacement (told apart in call_replacement_logic.rs) takes the place
+/// of the call shown: an answered one's person and id are noted (its end isn't the new call's),
 /// and both kinds leave the slot, for the caller to hang up.
 pub(super) fn take_replaced(slot: &mut CallSlot) -> Dropped {
     let old = slot.active.as_ref().map(|c| (c.peer_id(), c.call_id()));
@@ -60,12 +60,6 @@ fn note_replaced(slot: &mut CallSlot, peer: Option<String>, id: Option<String>) 
     slot.left_calls.extend(id);
 }
 
-/// Whether there was a call to replace: its share ends, and it is left.
-/// (It may have ended while the replacement was on its way.)
-pub(super) fn replaces_a_call(replaced: &Dropped) -> bool {
-    replaced.active.is_some() || replaced.outgoing.is_some()
-}
-
 /// What `call` takes over from the call it replaces: its mic as it was
 /// shut there. (A replaced placed call's events are left behind.)
 pub(super) fn carry_over(slot: &mut CallSlot, replaced: &Dropped, call: &IncomingCall) {
@@ -76,7 +70,9 @@ pub(super) fn carry_over(slot: &mut CallSlot, replaced: &Dropped, call: &Incomin
         replaced.outgoing.as_ref().map(|c| c.mic_shut(hold)),
         call,
     );
-    if let Some(old) = &replaced.outgoing {
+    if let Some(old) = &replaced.outgoing
+        && !slot.is_left_call_event(Some(old.call_tag()))
+    {
         slot.left_tags.push(old.call_tag().to_string());
     }
 }

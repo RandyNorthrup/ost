@@ -102,6 +102,21 @@ Item {
             verify(grew > 0)
             compare(imported()[1], ["apply", 0, grew, "imported", ""])
         }
+        // The same for quoted lines, which Qt reads as plain indents
+        // (TASK-1255).
+        function test_html_put_in_keeps_its_quotes() {
+            const rich = fakeRich(box)
+            const quoted = "<p>a</p><blockquote><p>q</p></blockquote><p>b</p>"
+            const imported = () => rich.calls().filter(c => c[0] === "apply" && c[3] === "imported")
+            box.setMessage({ id: "1797900000030", edit_html: quoted, text: "a q b" })
+            const n = box.plainText().length
+            verify(n > 0)
+            compare(imported(), [["apply", 0, n, "imported", ""]])
+            box.insertHtmlAt(0, quoted)
+            const grew = box.plainText().length - n
+            verify(grew > 0)
+            compare(imported()[1], ["apply", 0, grew, "imported", ""])
+        }
 
         // What Done sends for an edit (Conversation.qml and the post views:
         // chatBackend.editMessageWith(id, formattedText(), quote, media,

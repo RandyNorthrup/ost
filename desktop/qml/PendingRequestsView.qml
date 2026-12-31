@@ -32,7 +32,10 @@ Item {
     readonly property bool allAnswered: requests.every(r => answered[r.mri] !== undefined)
 
     function load() { if (teamThread) { loaded = false; Backends.chat.channelAction("join-requests", teamId, teamThread, "") } }
-    function answer(mris, accept) { Backends.chat.channelAction("join-answer", teamId, teamThread, JSON.stringify({ mris: mris, accept: accept })) }
+    function answer(mris, accept, team) {
+        const t = team || { id: teamId, thread: teamThread }
+        Backends.chat.channelAction("join-answer", t.id, t.thread, JSON.stringify({ mris: mris, accept: accept }))
+    }
     onTeamThreadChanged: { requests = []; answered = ({}); search.text = ""; load() }
     Component.onCompleted: load()
     Connections {
@@ -172,7 +175,10 @@ Item {
 
     TeamActionDialog {
         id: denyAll
-        onConfirmed: view.answer(view.requests.filter(r => view.answered[r.mri] === undefined).map(r => r.mri), false)
+        /// The team it was opened for and who was still waiting to join it.
+        property var asked: ({ people: [] })
+        onAboutToShow: asked = { id: view.teamId, thread: view.teamThread, people: view.requests.map(r => r.mri).filter(m => view.answered[m] === undefined) }
+        onConfirmed: view.answer(asked.people.filter(m => view.answered[m] === undefined), false, asked)
     }
 
     component Btn: Rectangle {

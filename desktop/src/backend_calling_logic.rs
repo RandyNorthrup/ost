@@ -931,6 +931,121 @@ mod tests {
         );
     }
 
+    // Wherever OST wants the mic shut it mutes (`mute_mic`), whatever the
+    // window shows: an unmute may be on its way, or wait for the meeting.
+    // "Turn it over if it shows on" skipped the mute then.
+    #[test]
+    fn a_mute_never_asks_what_the_window_shows() {
+        let calling = include_str!("backend_calling.rs");
+        let backend = include_str!("backend.rs");
+        let part = |src: &'static str, from: &str, to: &str| {
+            let at = src.find(from).unwrap_or_else(|| panic!("no {from}"));
+            &src[at..at + src[at..].find(to).unwrap_or_else(|| panic!("no {to}"))]
+        };
+        let mut sometimes = Vec::new();
+        for (place, text, mutes) in [
+            (
+                "the screen's lock",
+                part(backend, "\npub fn machine_lock_changed(", "\n}\n"),
+                "        }\n        this.as_mut().mute_mic();",
+            ),
+            (
+                "the phone that joined",
+                part(backend, "\"call me: the phone joined\"", "use_no_audio();"),
+                "if connected {\n                    this.as_mut().mute_mic();",
+            ),
+            (
+                "a room's remote",
+                part(calling, "    pub fn room_remote_set_muted(", "\n    }\n"),
+                "if mute {\n            self.mute_mic();",
+            ),
+            (
+                "a room's remote where it shows muted",
+                part(
+                    include_str!("room_remote.rs"),
+                    "\nasync fn run_command(",
+                    "let act = act?;",
+                ),
+                "matches!(act, Err((\"STATE_ALREADY_SET\", _))) {\n        \
+                 h.act(RoomAct::Mute(true)).await;",
+            ),
+            (
+                "a headset",
+                part(
+                    calling,
+                    "Action::SetMuted(muted) => {",
+                    "headset_prejoin_mute(",
+                ),
+                "if muted {\n                        self.mute_mic();",
+            ),
+            (
+                "a join with the mic off",
+                part(
+                    include_str!("../qml/Main.qml"),
+                    "window.muteOnJoin) {",
+                    "window.speakerOffOnJoin) {",
+                ),
+                "callBackend.muteMic()",
+            ),
+        ] {
+            if !text.contains(mutes) {
+                sometimes.push(place);
+            }
+        }
+        assert!(sometimes.is_empty(), "mute only sometimes: {sometimes:?}");
+        // A hands-free headset's own gain at zero is its mute, but not the
+        // zero OST set for the call's: nobody pressed then.
+        let gain = part(
+            include_str!("backend_qobject.rs"),
+            "teams_cli::calling::hfp::start(Box::new(",
+            "Action::SetMuted(",
+        );
+        let ours = gain
+            .find("if muted && teams_cli::calling::hfp::zeroed_by_ost(&mic) {\n                return;")
+            .expect("OST's own zero comes back as a press");
+        assert!(ours < gain.find("CALL.queue(").unwrap());
+    }
+
+    // And no "mute if the window shows the mic on" is left anywhere (the
+    // harness's own steps aside).
+    #[test]
+    fn no_mute_waits_for_the_window_to_show_the_mic_on() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut turns = 0;
+        for dir in ["src", "qml"] {
+            for f in std::fs::read_dir(root.join(dir)).unwrap().flatten() {
+                let name = f.file_name().to_string_lossy().to_string();
+                if name.starts_with("Harness") || !(name.ends_with(".rs") || name.ends_with(".qml"))
+                {
+                    continue;
+                }
+                let src = std::fs::read_to_string(f.path()).unwrap();
+                for call in ["toggle_mute()", "toggleMute()"] {
+                    for (at, _) in src.match_indices(call) {
+                        turns += 1;
+                        let from = src[..at].rfind([';', '}']).map_or(0, |i| i + 1);
+                        let step = &src[from..at];
+                        for shown in ["call_muted()", "callMuted", "win.muted"] {
+                            let asks = step.find("if ").is_some_and(|i| {
+                                let test = &step[i..];
+                                let turned = test.find(shown).is_some_and(|m| {
+                                    let at = test[..m].rfind([' ', '(']).map_or(0, |s| s + 1);
+                                    test[at..m].starts_with('!')
+                                });
+                                turned || test.contains(&format!("{shown} != "))
+                            });
+                            assert!(
+                                !asks,
+                                "{name}: mutes only if the window shows it on: {step}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        assert!(turns >= 8, "only {turns} turns of the mic seen");
+    }
+
     // The lobby's switch takes a click's own work (recording consent, the
     // meeting's say, "Don't use audio" kept shut are mute_to's) and sets no
     // call's mic by itself; it is kept as the join's mic (a Rejoin starts
@@ -1011,16 +1126,13 @@ mod tests {
             switched.contains("if (step === \"taken\") window.muteOnJoin = !p.micOn"),
             "{switched}"
         );
-        // The admission mutes only a call not muted already, so a switch
-        // the call has taken isn't toggled a second time.
+        // The admission mutes whatever the call shows; a switch turned on in
+        // the lobby has cleared `muteOnJoin` (above).
         let admitted = &main[main
             .find(r#"if (callBackend.callState === "connected" && window.muteOnJoin) {"#)
             .unwrap()..];
         let admitted = &admitted[..admitted.find("\n            }\n").unwrap()];
-        assert!(
-            admitted.contains("if (!callBackend.callMuted) callBackend.toggleMute()"),
-            "{admitted}"
-        );
+        assert!(admitted.contains("callBackend.muteMic()"), "{admitted}");
     }
 
     // Codex on #981: a call that takes over (a transfer's new call, a
@@ -1058,10 +1170,13 @@ mod tests {
             carry.contains("replaced.outgoing.as_ref().map(|c| c.mic_shut(hold))"),
             "a replacement of a placed call: {carry}"
         );
-        // on_call_event applies it, before the replacement rings.
+        // The replacement applies it as it takes the call's place, before
+        // on_call_event lets it ring.
+        let logic = include_str!("call_replacement_logic.rs");
+        assert!(logic.contains("call_handover_logic::carry_over(slot, &replaced, call);"));
         let at = backend
-            .find("call_handover_logic::carry_over(&mut slot, &replaced, &call);")
-            .expect("the replacement carries the mic over");
+            .find("call_replacement::replacement(&mut slot, &call, ")
+            .expect("the replacement is decided");
         assert!(backend[at..].contains("call_handover_logic::ring_replacement(&mut slot, call);"));
         let own = &backend[backend
             .find("    fn own_hold_counts(&self) -> bool {")
@@ -1074,9 +1189,12 @@ mod tests {
         // The transfer's new call takes it from its first frame and again at
         // the hand-over.
         let calling = include_str!("backend_calling.rs");
-        let take = &calling[calling.find("pub(crate) async fn take_transfer(").unwrap()..];
+        let take = &calling[calling.find("pub(super) async fn take_transfer(").unwrap()..];
         let take = &take[..take.find("\n}\n").unwrap()];
-        assert!(take.contains("begin_mute(slot.shown_mute())"));
+        assert!(
+            include_str!("call_transfer_logic.rs")
+                .contains("let mute = begin_mute(slot.shown_mute());")
+        );
         assert!(
             take.contains("transfer_mute(slot.shown_mute(), mute.load(Ordering::SeqCst))"),
             "take_transfer keeps a mute clicked while the new call was placed"

@@ -536,7 +536,9 @@ impl OutgoingCall {
         self.join_preheated_told(muted, with_audio, answers).await
     }
 
-    /// The preheated join, telling the meeting `muted`.
+    /// The preheated join, telling the meeting `muted`. While our agreement
+    /// to the recording is needed and not given, it's joined and told muted
+    /// whatever the pre-join's mic or a click meanwhile said.
     async fn join_preheated_told(
         &mut self,
         muted: bool,
@@ -551,6 +553,8 @@ impl OutgoingCall {
             .as_ref()
             .context("The preheated call has no endpoint state link")?;
         let n = seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        let asks = self.recording_consent.required();
+        let muted = muted || asks;
         let mut body = preheat_join_body(&self.me.0, muted, n);
         if let Some(a) = answers {
             super::join_checks::apply_endpoint_state_answers(&mut body, a, 1);
@@ -590,6 +594,9 @@ impl OutgoingCall {
         // Muted (before the join), then without audio (or not), and only
         // then out of the preheat's hold: not a frame of the mic in between.
         if let Some(m) = &self.media {
+            if asks {
+                m.set_muted(true);
+            }
             m.set_no_audio(!with_audio);
             m.set_held(false);
         }
@@ -3936,10 +3943,12 @@ impl OutgoingCall {
     }
 
     /// End the meeting for everyone (Teams' End meeting: a DELETE of the
-    /// conversation controller saying ConversationEndForAllInitiated), then
-    /// stop our media.
+    /// conversation controller saying ConversationEndForAllInitiated). Our
+    /// media stops first, as when hanging up: the call's window has closed
+    /// by now, and the service's answer can take its time.
     pub async fn end_for_everyone(mut self) -> Result<()> {
         self.end_links();
+        self.media = None;
         let url = self
             .controller
             .clone()
@@ -3956,7 +3965,6 @@ impl OutgoingCall {
             .await
             .context("End meeting failed to send")?;
         let status = resp.status();
-        self.media = None;
         if !status.is_success() {
             bail!("End meeting failed: HTTP {status}");
         }
@@ -6560,11 +6568,26 @@ enum Target<'a> {
     Echo(tokio::task::JoinHandle<()>),
 }
 
+/// Our standing in the meeting's recording consent, as the service's answer
+/// to the create or join request (`response`) has it.
+fn consent_of_reply(response: &str, me: &str) -> super::recording_consent::Standing {
+    serde_json::from_str::<serde_json::Value>(response)
+        .map(|v| super::recording_consent::Standing::of_reply(&v, me))
+        .unwrap_or_default()
+}
+
 /// A join's media as it starts (before its first frame): held (preheated),
-/// without audio. (Its mute is the caller's flag: `with_call_mute`.)
-fn media_start(local: &mut super::webrtc_audio::LocalAudio, held: bool, no_audio: bool) {
+/// without audio. Its mute is the caller's flag (`with_call_mute`), shut
+/// here when the answer `asks` for our agreement to the recording.
+fn media_start(
+    local: &mut super::webrtc_audio::LocalAudio,
+    held: bool,
+    no_audio: bool,
+    asks: bool,
+) {
     local.start_held = held;
     local.start_no_audio = no_audio;
+    local.start_muted |= asks;
 }
 
 async fn start(
@@ -7564,8 +7587,10 @@ async fn start_tagged(
     );
     // Preheated: held from the first frame (as set_held below). Joined
     // without audio: without it from the first frame (it isn't a hold: a
-    // resume mustn't bring it back).
-    media_start(&mut local, preheat, without_audio);
+    // resume mustn't bring it back). Our agreement to the meeting's
+    // recording needed: muted from the first frame.
+    let asks = consent_of_reply(&created.response_body, params.caller_mri).required();
+    media_start(&mut local, preheat, without_audio, asks);
     // Ok(None): a stream's watcher, which has no media of its own. An
     // error: the call's media didn't connect, and the call is ended below.
     let media = async {
@@ -7586,6 +7611,11 @@ async fn start_tagged(
                     }
                     if without_audio {
                         m.set_no_audio(true);
+                    }
+                    // Our agreement needed: a click on the mic while it
+                    // connected doesn't open it.
+                    if asks {
+                        m.set_muted(true);
                     }
                     // We asked for E2EE and the callee's answer said yes.
                     m.set_e2ee(

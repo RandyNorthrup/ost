@@ -37,7 +37,10 @@ Item {
         menu.open()
     }
     function addMember() { root.needAddMembers().start(root.team.id, root.team.thread_id, root.team.name) }
-    function act(op) { Backends.chat.channelAction(op, root.team.id, root.team.thread_id, "") }
+    function act(op, team) { const t = team || root.team; Backends.chat.channelAction(op, t.id, t.thread_id, "") }
+    /// The team a question here was opened for: `team` may be another one by
+    /// the time it is answered.
+    property var asked: ({})
 
     MenuPopup {
         id: menu
@@ -76,10 +79,11 @@ Item {
     ConfirmDialog {
         id: hideAll
         width: 600
-        title: qsTr("Hide all channels in %1?").arg(root.team.name || "")
+        onAboutToShow: root.asked = root.team
+        title: qsTr("Hide all channels in %1?").arg(root.asked.name || "")
         body: qsTr("Channels will be removed from custom sections they're in, and if they're shared channels, hidden from teams they're shared with.")
         confirmText: qsTr("Hide")
-        onConfirmed: root.act("hide-all")
+        onConfirmed: root.act("hide-all", root.asked)
     }
 
     // Made when first opened (TASK-0492).
@@ -94,10 +98,11 @@ Item {
     function needAddMembers() { return addMembersHolder.get() }
     TeamActionDialog {
         id: teamAction
+        onAboutToShow: root.asked = root.team
         onConfirmed: checked => {
-            if (kind === "archive") Backends.chat.channelAction("team-archive", root.team.id, root.team.thread_id, JSON.stringify({ readOnly: checked }))
-            else if (kind === "leave") Backends.chat.channelAction("team-leave", root.team.id, root.team.thread_id, "")
-            else if (kind === "delete") Backends.chat.channelAction("team-delete", root.team.id, root.team.thread_id, "")
+            if (kind === "archive") Backends.chat.channelAction("team-archive", root.asked.id, root.asked.thread_id, JSON.stringify({ readOnly: checked }))
+            else if (kind === "leave") root.act("team-leave", root.asked)
+            else if (kind === "delete") root.act("team-delete", root.asked)
         }
     }
     // Leaving: Teams' answer for the last owner, a toast for other failures.

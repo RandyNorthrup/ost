@@ -93,6 +93,8 @@ Item {
             return d
         }
         // The one schedule the save sent.
+        // The Save's answer, for the page that sent it (TASK-1358).
+        function answerSave(result, error) { view.actionDone("schedule", result, error, view.form.page) }
         function scheduled(form) {
             actions.clear()
             form.primaryAction()
@@ -248,11 +250,11 @@ Item {
             return form
         }
         // What the save sends but the form's own TransactionId (TASK-1213;
-        // in the form and in its firstTry): each form has another, so with
-        // it no two saves were ever the same and the test below couldn't
-        // fail.
+        // in the form and in its firstTry) and its page's number
+        // (TASK-1358): each form has another, so with them no two saves
+        // were ever the same and the test below couldn't fail.
         function sentBy(form) {
-            return JSON.stringify(scheduled(form), (key, value) => key === "transactionId" ? undefined : value)
+            return JSON.stringify(scheduled(form), (key, value) => key === "transactionId" || key === "_page" ? undefined : value)
         }
         function test_no_control_in_the_options_pane_does_nothing() {
             for (const kind of ["meeting", "virtual appointment"]) {
@@ -318,7 +320,7 @@ Item {
             view.optionsNotSet = []
             const form = newForm()
             verify(form.visible)
-            view.actionDone("schedule", JSON.stringify({ id: "E", meetingOptions: { pending: ["AutoAdmittedUsers"], joinUrl: link("Plan"), subject: "Plan" } }), "")
+            answerSave(JSON.stringify({ id: "E", meetingOptions: { pending: ["AutoAdmittedUsers"], joinUrl: link("Plan"), subject: "Plan" } }), "")
             verify(!form.visible, "closed before the options are set")
             compare(view.optionsNotSet, [], "nothing said while they're being set")
         }
@@ -331,7 +333,7 @@ Item {
             const form = newForm()
             drop("lobbyBypassDropdown").chosen("Only organizers and co-organizers")
             compare(scheduled(form).options, { AutoAdmittedUsers: "OrganizerOnly" })
-            view.actionDone("schedule", "", "400 Bad Request: refused")
+            answerSave("", "400 Bad Request: refused")
             verify(form.visible, "still open")
             compare(form.optionPicks, { AutoAdmittedUsers: "OrganizerOnly" }, "still picked")
             compare(view.optionsNotSet, [], "nothing said about options")
@@ -349,7 +351,7 @@ Item {
             const first = scheduled(form)
             const sent = JSON.stringify(first)
             verify(["Plan", "Room 1", "ann@example.com", "bo@example.com"].every(t => sent.indexOf(t) >= 0), "the save sends what was typed: " + sent)
-            view.actionDone("schedule", "", "We could not schedule this meeting. Please try again.")
+            answerSave("", "We could not schedule this meeting. Please try again.")
             verify(form.visible, "still open")
             compare(form.location, "Room 1", "the place kept")
             compare(form.required.map(p => p.address), ["ann@example.com"], "the attendees kept")

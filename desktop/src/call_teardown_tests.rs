@@ -508,32 +508,30 @@ fn the_moments_without_a_call_hold_the_exits_guard() {
     let consult = body(calling, "pub fn consult_call(", "\n    }\n");
     let guard = consult.find("let running = call_teardown::running();");
     assert!(guard.unwrap() < consult.find("runtime().spawn(").unwrap());
-    // The transfer's cancel: in the slot while its call is placed.
-    let transfer = body(calling, "async fn take_transfer(", "\n}\n");
-    let kept = transfer
-        .find("slot.cancel_transfers.push(cancel_tx);")
-        .unwrap();
-    let placed = transfer.find("outgoing::place_transfer_call(").unwrap();
-    let gone = transfer.find("slot.cancel_transfers.retain(").unwrap();
-    assert!(kept < placed && placed < gone);
+    // A transfer being placed is withdrawn with its call (`Placing`), as
+    // the exit takes the slot's calls.
+    let exit = body(
+        include_str!("call_teardown.rs"),
+        "pub(crate) fn end_every_call_at_exit()",
+        "\n}\n",
+    );
+    let off = exit.find("call_transfer::call_off();").unwrap();
+    assert!(exit.find("call_slot().lock().await;").unwrap() < off);
+    assert!(off < exit.find("take_every_call(&mut guard)").unwrap());
 }
 
-/// The exit withdraws a consult and every transfer still being placed.
+/// The exit withdraws a consult still being placed. (A transfer:
+/// `call_transfer::call_off`, call_transfer_logic_tests.rs.)
 #[tokio::test]
-async fn an_exit_withdraws_a_consult_and_a_transfer_being_placed() {
-    let (consult, consult_told) = tokio::sync::oneshot::channel();
-    let (one, one_told) = tokio::sync::oneshot::channel();
-    let (two, two_told) = tokio::sync::oneshot::channel();
+async fn an_exit_withdraws_a_consult_being_placed() {
+    let (consult, told) = tokio::sync::oneshot::channel();
     let mut slot = CallSlot {
         cancel_consult: Some(consult),
-        cancel_transfers: vec![one, two],
         ..CallSlot::default()
     };
     assert!(take_every_call(&mut slot).is_empty());
-    assert!(slot.cancel_consult.is_none() && slot.cancel_transfers.is_empty());
-    for told in [consult_told, one_told, two_told] {
-        assert_eq!(told.await, Ok(()), "told to go, not dropped");
-    }
+    assert!(slot.cancel_consult.is_none());
+    assert_eq!(told.await, Ok(()), "told to go, not dropped");
 }
 
 /// The pre-join's call as it stands in the slot once it is placed.

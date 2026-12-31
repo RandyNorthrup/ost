@@ -5357,6 +5357,11 @@ const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
         &["leaveDialog.lastOwner"],
         NotMeeting("whether you're a team's last owner"),
     ),
+    (
+        "ChannelMenu.qml",
+        &["teamName"],
+        NotMeeting("the team whose channel a dialog was opened for"),
+    ),
     ("ChannelPageTab.qml", &["pageName"], NotMeeting("a page")),
     (
         "ChannelPosts.qml",
@@ -5805,6 +5810,11 @@ const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
         NotMeeting("your contacts"),
     ),
     (
+        "PendingRequestsView.qml",
+        &["asked"],
+        NotMeeting("the people who asked to join a team, by their ids"),
+    ),
+    (
         "PersonalCloudPicker.qml",
         &["path"],
         NotMeeting("a folder trail"),
@@ -5938,6 +5948,11 @@ const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
         NotMeeting("a tag's members"),
     ),
     ("TeamActionDialog.qml", &["teamName"], NotMeeting("a team")),
+    (
+        "TeamAppsView.qml",
+        &["from"],
+        NotMeeting("the team or chat an app belongs to"),
+    ),
     (
         "TeamSettingsView.qml",
         &["open"],

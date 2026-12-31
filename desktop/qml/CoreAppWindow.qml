@@ -97,7 +97,7 @@ Window {
     /// calendarBackend.calendarActionDone here when calendar_place.mjs says so).
     function calendarActionDone(op, result, error) {
         const v = calendarLoader.item as CalendarView
-        if (v) v.actionDone(op, result, error)
+        if (v) v.actionDone(op, result, error, CalPlace.pageOf(Backends.calendar.calendarActionFrom))
     }
     function showChat(id, name) {
         if (id === chatId) return

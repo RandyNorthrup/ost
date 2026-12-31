@@ -7,6 +7,7 @@
 // answers come back in any order. `node --test desktop/tests/`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import * as P from "../qml/calendar_place.mjs";
 
 test("a window's actions carry its key, the rest of the args untouched", () => {
@@ -48,4 +49,39 @@ test("a new meeting's options not set outlive its window", () => {
     assert.equal(P.outlivesWindow("update", failed), false);
     assert.equal(P.outlivesWindow("newMeetingOptions", "not json"), false);
     assert.equal(P.outlivesWindow("newMeetingOptions", ""), false);
+});
+
+// TASK-1358: the view shows one meeting's page after another, so what a
+// page asks for carries the page's number as well, and the answer names it.
+test("a page's actions carry its number, in the main window's calendar too", () => {
+    const win = P.windowKey(3);
+    assert.deepEqual(JSON.parse(P.tag(JSON.stringify({ id: "AAMk", _page: 7 }), win)), { id: "AAMk", _from: "calwin:3#7" });
+    assert.deepEqual(JSON.parse(P.tag(JSON.stringify({ id: "AAMk", _page: 7 }), "")), { id: "AAMk", _from: "#7" });
+    assert.deepEqual(JSON.parse(P.tag(JSON.stringify({ id: "AAMk" }), "")), { id: "AAMk" });
+    assert.equal(P.pageOf("calwin:3#7"), 7);
+    assert.equal(P.pageOf("#7"), 7);
+    // (Asked for by no page.)
+    assert.equal(P.pageOf("calwin:3"), 0);
+    assert.equal(P.pageOf(""), 0);
+    assert.equal(P.pageOf(undefined), 0);
+});
+
+test("the page doesn't change which calendar an answer goes to", () => {
+    const win = P.windowKey(1);
+    assert.equal(P.route("#7", win), "main");
+    assert.equal(P.route("#7", ""), "main");
+    assert.equal(P.route(win + "#7", win), "window");
+    assert.equal(P.route(win + "#7", ""), "none");
+    assert.equal(P.route(P.windowKey(2) + "#7", win), "none");
+});
+
+// Both windows' calendars send their actions through tag() and give the
+// answer's page on: without either, a page takes every answer again.
+test("both calendars tag what they ask for and pass the page on", () => {
+    const qml = f => readFileSync(new URL("../qml/" + f, import.meta.url), "utf8");
+    const main = qml("Main.qml"), win = qml("CoreAppWindow.qml");
+    assert.match(main, /onCalendarAction: \(op, args\) => calendarBackend\.calendarAction\(op, CalPlace\.tag\(args, ""\)\)/);
+    assert.match(main, /calendarView\.actionDone\(op, result, error, CalPlace\.pageOf\(from\)\)/);
+    assert.match(win, /onCalendarAction: \(op, args\) => Backends\.calendar\.calendarAction\(op, CalPlace\.tag\(args, win\.calendarKey\)\)/);
+    assert.match(win, /actionDone\(op, result, error, CalPlace\.pageOf\(Backends\.calendar\.calendarActionFrom\)\)/);
 });
