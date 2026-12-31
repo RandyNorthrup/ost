@@ -6,6 +6,9 @@ import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
+import "focus_within.mjs" as FocusWithin
+import "grid_keys.mjs" as GridKeys
+import "key_press.mjs" as KeyPress
 
 // Teams' Attach cloud files: OneDrive's file picker (FilePicker.aspx,
 // "files" mode, several at once, Attach and Cancel), measured on winpc
@@ -48,6 +51,10 @@ import QtQuick.Dialogs
 //   (12 px) under it.
 // - Shared folders carry OneDrive's people mark (#8F3900): 12 px at 15, 12
 //   on a 32 px folder, 7 px at 10, 6.7 on a 20 px one, 16 px on a tile.
+// By keyboard (TASK-0857.05): each of the rail's three lists, the trail, a
+// folder's commands, the files and a person's files are one Tab stop with
+// arrows, the rest a stop each. A folder opened by a key puts the focus on
+// its first file.
 // Not built yet: Media's layout menu (River, Waterfall, Square, Inline
 // dates, Show file names), its compact toggle, zoom and date headings, and
 // a person's own page; People lists who shared files with you in OneDrive's
@@ -239,7 +246,65 @@ Popup {
     // showing that file (ThumbFeed, TASK-0470).
     readonly property ThumbFeed thumbFeed: ThumbFeed { size: "c400x400" }
     function ask(op, args, item) { seq++; loading = true; Backends.files.driveAction(tag + seq + ":" + op, JSON.stringify(item || {}), JSON.stringify(args || {})) }
+    // ── by keyboard (TASK-0857.05) ──
+    /// The files shown now, or null (none, or not in a list of rows).
+    function files() { return [homeList, tableList, tiles].find(l => l.visible && l.count > 0) || null }
+    /// What is shown goes for another folder's: with the keyboard in it, the
+    /// focus waits (Esc closes the picker meanwhile) until that is there.
+    function hold() {
+        if ([homeList, tableList, tiles, crumbs, mediaKeys].some(v => FocusWithin.within(content.focusedItem, v)))
+            waiting.forceActiveFocus(Qt.OtherFocusReason)
+    }
+    /// It's there: on its first file, in an empty folder on the folder above.
+    function land() {
+        if (loading || !waiting.activeFocus) return
+        const l = files()
+        if (l) { l.currentIndex = 0; l.forceActiveFocus(Qt.TabFocusReason) }
+        else if (trail.length > 1) { crumbs.current = crumbItems.itemAt(trail.length - 2); crumbs.forceActiveFocus(Qt.TabFocusReason) }
+        else cancelButton.forceActiveFocus(Qt.TabFocusReason)
+    }
+    onLoadingChanged: if (!loading) Qt.callLater(dlg.land)
+    /// Where a range picked with Shift starts (-1: at the row the focus is on).
+    property int rangeFrom: -1
+    onRowsChanged: rangeFrom = -1
+    /// The files by keyboard, as Teams' list has them (read 2026-12-31): the
+    /// arrows, Home and End pick the file they go to in place of the others
+    /// shown; with Shift all from where it started; with Ctrl only the focus
+    /// moves. Ctrl+A picks all, Esc gives up what is picked (without any it
+    /// closes the picker). End and Enter on a file weren't read there.
+    /// What was picked in another folder stays.
+    function fileKey(view, e) {
+        const ctrl = !!(e.modifiers & Qt.ControlModifier), shift = !!(e.modifiers & Qt.ShiftModifier)
+        if (e.modifiers & (Qt.AltModifier | Qt.MetaModifier) || !view.count) return
+        if (e.key === Qt.Key_Escape) { e.accepted = selected.length > 0; if (e.accepted) selected = []; return }
+        if (ctrl && e.key === Qt.Key_A) { e.accepted = true; if (!single) pickShown(0, rows.length - 1); return }
+        const cols = view === tiles ? Math.max(1, Math.floor(view.width / view.cellWidth)) : 1
+        if (cols === 1 && (e.key === Qt.Key_Left || e.key === Qt.Key_Right)) return
+        const from = Math.max(0, view.currentIndex), to = GridKeys.step(e.key, { s: 0, i: from }, [view.count], cols)
+        if (!to) return
+        e.accepted = true
+        if (to.i === from) return
+        if (!shift || single) rangeFrom = to.i
+        else if (rangeFrom < 0) rangeFrom = from
+        view.currentIndex = to.i
+        if (!ctrl) pickShown(rangeFrom, to.i)
+    }
+    function shownFiles() { return rows.filter(r => !r.is_folder) }
+    /// Of the files shown, those from row `a` to row `b` picked and no others.
+    function pickShown(a, b) {
+        const picked = rows.slice(Math.min(a, b), Math.max(a, b) + 1), files = shownFiles()
+        selected = (single ? [] : selected.filter(s => !files.some(r => r.web_url === s.web_url)))
+            .concat(files.filter(r => picked.includes(r)).map(pickOf))
+    }
+    /// Row `i` of `view` clicked: the arrows go on from there.
+    function tapped(view, i) { view.currentIndex = rangeFrom = i; pressed(rows[i]) }
+    /// Enter opens a library or a folder and picks a file; only Space gives one back.
+    function openOrPick(it) { if (it.is_folder || !isSelected(it)) pressed(it) }
+    /// A row pressed: a library or a folder opens, a file is picked or not.
+    function pressed(it) { if (it.library) openLibrary(it.library); else toggle(it) }
+
     function openPlace(key) {
+        hold()
         navOpen = false; place = key; trail = []; rows = []; people = []
         if (key === "home") ask("attach_recent")
         else if (key === "myfiles") { trail = [{ name: qsTr("My files"), drive_id: "", item_id: "" }]; ask("folders", { drive_id: "", item_id: "" }) }
@@ -247,27 +312,30 @@ Popup {
         else ask("attach_place", { place: key })
     }
     function openLibrary(lib) {
+        hold()
         navOpen = false; place = "lib:" + lib.drive_id; rows = []
         trail = [{ name: lib.label || lib.name, drive_id: lib.drive_id, item_id: "", tile: lib }]
         ask("folders", { drive_id: lib.drive_id, item_id: "" })
     }
     function openFolder(it) {
+        hold()
         const t = trail.length ? trail : [{ name: placeTitles[place] || qsTr("My files"), drive_id: it.drive_id, item_id: "" }]
         trail = t.concat([{ name: it.name, drive_id: it.drive_id, item_id: it.id }])
         rows = []
         ask("folders", { drive_id: it.drive_id, item_id: it.id })
     }
     function back(i) {
+        hold()
         trail = trail.slice(0, i + 1)
         const t = trail[i]
         rows = []
         ask("folders", { drive_id: t.drive_id, item_id: t.item_id })
     }
     function isSelected(it) { return selected.some(s => s.web_url === it.web_url) }
+    function pickOf(it) { return { name: it.name, kind: it.kind || "", web_url: it.web_url, drive_id: it.drive_id || "", id: it.id || "" } }
     function toggle(it) {
         if (it.is_folder) { openFolder(it); return }
-        const pick = { name: it.name, kind: it.kind || "", web_url: it.web_url, drive_id: it.drive_id || "", id: it.id || "" }
-        selected = isSelected(it) ? selected.filter(s => s.web_url !== it.web_url) : single ? [pick] : selected.concat([pick])
+        selected = isSelected(it) ? selected.filter(s => s.web_url !== it.web_url) : single ? [pickOf(it)] : selected.concat([pickOf(it)])
     }
     /// One file at a time (Teams' selection mode "single").
     property bool single: false
@@ -288,9 +356,9 @@ Popup {
         return "picked"
     }
     /// The header's circle: every file shown picked, or none.
-    function allPicked() { const f = rows.filter(r => !r.is_folder); return f.length > 0 && f.every(r => isSelected(r)) }
+    function allPicked() { const f = shownFiles(); return f.length > 0 && f.every(r => isSelected(r)) }
     function pickAll() {
-        const f = rows.filter(r => !r.is_folder)
+        const f = shownFiles()
         if (allPicked()) selected = selected.filter(s => !f.some(r => r.web_url === s.web_url))
         else f.forEach(r => { if (!isSelected(r)) toggle(r) })
     }
@@ -339,51 +407,167 @@ Popup {
         }
     }
 
+    // Closing the wide pane: a click on the content.
+    // keyboard: the Navigation Pane button closes it
+    MouseArea { z: 1; visible: dlg.navOpen; x: 210; width: dlg.width - 210; height: dlg.height; onClicked: dlg.navOpen = false }
+
+    // The rail, or the Navigation Pane over the content.
+    Rectangle {
+        id: rail
+        z: 2
+        width: dlg.navOpen ? 210 : 68; height: dlg.height
+        color: dlg.th.pick("#F5F5F5", "#1F1F1F", "#000000")
+        topLeftRadius: 8; bottomLeftRadius: 8
+        FluentSurface { visible: dlg.navOpen; z: -1; anchors.fill: parent; depth: 16; radius: 8 }
+        Text {
+            visible: dlg.navOpen
+            x: 24; y: 14; height: 37.3; verticalAlignment: Text.AlignVCenter
+            text: qsTr("OneDrive")
+            font.family: dlg.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: dlg.th.text
+        }
+        RailItem { y: 18; icon: dlg.navOpen ? "panel-left-contract-20" : "panel-left-expand-20"; alone: true; label: dlg.navOpen ? qsTr("Navigation Pane") + qsTr(", expanded") : qsTr("Navigation Pane") + qsTr(", collapsed"); tip: qsTr("Navigation Pane"); iconX: dlg.navOpen ? 162 : 8; onClicked: dlg.navOpen = !dlg.navOpen }
+        // The places, three lists as in Teams: a Tab stop each, on the place shown.
+        PlaceList {
+            items: [homeItem, myFilesItem, sharedItem, favoritesItem]
+            RailItem { id: homeItem; y: 51.3; key: "home"; icon: "home-20"; text: qsTr("Home") }
+            RailItem { id: myFilesItem; y: 87.3; key: "myfiles"; icon: "folder-20"; text: qsTr("My files") }
+            RailItem { id: sharedItem; y: 123.3; key: "shared"; icon: "people-20"; text: qsTr("Shared") }
+            RailItem { id: favoritesItem; y: 159.3; key: "favorites"; icon: "star-20"; text: qsTr("Favorites") }
+        }
+        PlaceList {
+            items: [peopleItem, meetingsItem, mediaItem]
+            Item {
+                x: 16; y: 203.3; width: dlg.navOpen ? 190 : 36; height: 36
+                Text {
+                    visible: dlg.navOpen
+                    x: 8; anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Browse by")
+                    font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.text
+                }
+                FluentIcon { visible: !dlg.navOpen; x: 10; anchors.verticalCenter: parent.verticalCenter; size: 16; name: "chevron-down-16"; color: dlg.ink }
+                Accessible.role: Accessible.Heading
+                Accessible.name: qsTr("Browse by")
+            }
+            RailItem { id: peopleItem; y: 239.3; key: "people"; icon: "person-20"; text: qsTr("People") }
+            RailItem { id: meetingsItem; y: 275.3; key: "meetings"; icon: "calendar-ltr-20"; text: qsTr("Meetings") }
+            RailItem { id: mediaItem; y: 311.3; key: "media"; icon: "image-20"; text: qsTr("Media") }
+        }
+        PlaceList {
+            items: [quickItems, moreItem]
+            Rectangle { visible: !dlg.navOpen; x: 22; y: 366.8; width: 24; height: 1; radius: 1; color: dlg.th.pick("#D1D1D1", "#3D3D3D", "#000000") }
+            Row {
+                visible: dlg.navOpen
+                x: 24; y: 364; spacing: 6
+                Text { text: qsTr("Quick access"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.text }
+                FluentIcon { y: 1.3; size: 16; name: "info-16"; color: dlg.ink }
+            }
+            Column {
+                y: 391.3
+                Repeater {
+                    id: quickItems
+                    model: dlg.quickAccess.slice(0, 3)
+                    RailItem {
+                        required property var modelData
+                        key: "lib:" + modelData.drive_id
+                        text: modelData.label
+                        tile: modelData
+                        onClicked: dlg.openLibrary(modelData)
+                    }
+                }
+            }
+            KeyStop {
+                id: moreItem
+                readonly property string stopKey: "more"
+                th: dlg.th; label: qsTr("More places...")
+                activeFocusOnTab: false
+                x: 16; y: 499.3; width: dlg.navOpen ? 190 : 36; height: 36; radius: 4
+                onClicked: dlg.openPlace("more")
+                Accessible.role: Accessible.Link
+                FluentIcon { visible: !dlg.navOpen; x: 10; anchors.verticalCenter: parent.verticalCenter; size: 16; name: "more-horizontal-16"; color: dlg.railBlue }
+                Text {
+                    visible: dlg.navOpen
+                    y: 10; text: qsTr("More places...")
+                    font.family: dlg.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: dlg.railBlue
+                }
+            }
+        }
+    }
+
     // The content, white from x 82.
     Rectangle {
         id: content
         x: 82; width: dlg.width - 82; height: dlg.height
         color: dlg.th.surface
         topRightRadius: 8; bottomRightRadius: 8
+        readonly property Item focusedItem: Window.activeFocusItem
 
         // The title, or the folder's trail.
-        Row {
+        RovingRow {
             id: crumbs
             x: 15; y: 23.7; height: 36.7
             spacing: 0
+            items: [crumbItems]
+            activeFocusOnTab: dlg.trail.length > 1  // focus-stop: hands the focus on at once
             Repeater {
+                id: crumbItems
                 model: dlg.trail.length ? dlg.trail : [{ name: dlg.placeTitles[dlg.place] || "" }]
-                Row {
+                // (A focus scope: the arrows give it the focus, its name takes it.)
+                FocusScope {
                     id: crumb
                     required property var modelData
                     required property int index
                     readonly property bool last: index === (dlg.trail.length ? dlg.trail.length - 1 : 0)
-                    height: 36.7; spacing: 0
-                    FluentIcon { visible: crumb.index > 0; anchors.verticalCenter: parent.verticalCenter; width: 12; name: "chevron-right-12"; size: 12; color: dlg.label }
-                    Item {
-                        width: crumbText.x + crumbText.implicitWidth + 8; height: 36.7
-                        SiteTile {
-                            id: crumbTile
-                            visible: !!crumb.modelData.site || !!crumb.modelData.tile
-                            x: 8; anchors.verticalCenter: parent.verticalCenter
-                            acronym: crumb.modelData.tile ? crumb.modelData.tile.acronym : dlg.acronymOf(crumb.modelData.name)
-                            tint: crumb.modelData.tile ? crumb.modelData.tile.color : ""
+                    /// The folder shown: no stop, and it opens nothing.
+                    readonly property bool disabled: last
+                    width: crumbRow.width; height: 36.7
+                    Row {
+                        id: crumbRow
+                        height: 36.7; spacing: 0
+                        FluentIcon { visible: crumb.index > 0; anchors.verticalCenter: parent.verticalCenter; width: 12; name: "chevron-right-12"; size: 12; color: dlg.label }
+                        Item {
+                            focus: true
+                            width: crumbText.x + crumbText.implicitWidth + 8; height: 36.7
+                            SiteTile {
+                                id: crumbTile
+                                visible: !!crumb.modelData.site || !!crumb.modelData.tile
+                                x: 8; anchors.verticalCenter: parent.verticalCenter
+                                acronym: crumb.modelData.tile ? crumb.modelData.tile.acronym : dlg.acronymOf(crumb.modelData.name)
+                                tint: crumb.modelData.tile ? crumb.modelData.tile.color : ""
+                            }
+                            Text {
+                                id: crumbText
+                                x: crumbTile.visible ? 34 : 8; anchors.verticalCenter: parent.verticalCenter
+                                textFormat: Text.PlainText
+                                text: crumb.modelData.name
+                                font.family: dlg.th.font; font.pixelSize: 18; font.weight: crumb.last ? Font.DemiBold : Font.Normal; color: dlg.th.text
+                            }
+                            HoverHandler { enabled: !crumb.last; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { enabled: !crumb.last; onTapped: dlg.back(crumb.index) }
+                            FocusRing { th: dlg.th; radius: 4; anchors.margins: 0 }
+                            Accessible.role: crumb.last ? Accessible.Heading : Accessible.Link
+                            Accessible.name: crumb.modelData.name
+                            Accessible.focusable: !crumb.last
+                            Accessible.onPressAction: if (!crumb.last) dlg.back(crumb.index)
                         }
-                        Text {
-                            id: crumbText
-                            x: crumbTile.visible ? 34 : 8; anchors.verticalCenter: parent.verticalCenter
-                            textFormat: Text.PlainText
-                            text: crumb.modelData.name
-                            font.family: dlg.th.font; font.pixelSize: 18; font.weight: crumb.last ? Font.DemiBold : Font.Normal; color: dlg.th.text
-                        }
-                        HoverHandler { enabled: !crumb.last; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { enabled: !crumb.last && dlg.trail.length > 0; onTapped: dlg.back(crumb.index) }
-                        Accessible.role: crumb.last ? Accessible.Heading : Accessible.Link
-                        Accessible.name: crumb.modelData.name
+                        FluentIcon { visible: crumb.last && !!crumb.modelData.shared; anchors.verticalCenter: parent.verticalCenter; name: "people-16"; size: 16; color: dlg.label }
                     }
-                    FluentIcon { visible: crumb.last && !!crumb.modelData.shared; anchors.verticalCenter: parent.verticalCenter; name: "people-16"; size: 16; color: dlg.label }
                 }
             }
+        }
+
+        // The folder's command bar.
+        RovingRow {
+            id: commandBar
+            items: [newFolderItem, uploadItem, viewItem]
+            visible: dlg.folderView
+            x: content.width - 285.6 + 10; y: 20; height: 44
+            CmdItem { id: newFolderItem; icon: "folder-add-20"; label: qsTr("New folder"); text: label; w: 108.2; onClicked: dlg.openNewFolder() }
+            CmdItem { id: uploadItem; icon: "arrow-upload-16"; label: qsTr("Upload"); text: label; w: 100.8; chevron: true; onClicked: uploadMenu.open() }
+            Item {
+                width: 4.7; height: 44
+                Rectangle { x: 2; y: 10; width: dlg.th.tableBorder; height: 20; color: dlg.th.pick("#D2D0CE", "#605E5C", "#FFFFFF") }
+            }
+            CmdItem { id: viewItem; icon: dlg.view === "tiles" ? "grid-16" : dlg.view === "compact" ? "text-align-left-16" : "list-16"; label: qsTr("View options"); w: 48; chevron: true; onClicked: viewMenu.open() }
         }
 
         // Home: OneDrive's recent files.
@@ -409,14 +593,22 @@ Popup {
             Item {
                 x: 0; y: 0; width: parent.width; height: 48
                 HoverHandler { id: homeHead }
-                PickCircle { x: 21.7; y: 15; shown: homeHead.hovered; on: dlg.allPicked(); TapHandler { onTapped: dlg.pickAll() } }
+                AllFiles { x: 21.7; y: 15; shown: homeHead.hovered }
             }
             ListView {
+                id: homeList
+                // keyboard-group: one Tab stop; the arrows, Home and End go over the files (fileKey)
+                activeFocusOnTab: homeList.count > 0 || homeList.activeFocus
+                highlightMoveDuration: 0
+                Keys.onPressed: e => dlg.fileKey(homeList, e)
+                Accessible.role: Accessible.List
+                Accessible.name: dlg.placeTitles.home
                 x: 0.7; y: 48.7; width: parent.width - 1.4; height: parent.height - y - 1
                 clip: true; boundsBehavior: Flickable.StopAtBounds
                 model: dlg.place === "home" ? dlg.rows : []
                 delegate: Rectangle {
                     id: hr
+                    required property int index
                     required property var modelData
                     readonly property bool sel: dlg.isSelected(modelData)
                     width: ListView.view.width; height: 56
@@ -447,7 +639,14 @@ Popup {
                         font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.onFill(hr, dlg.ink)
                     }
                     HoverHandler { id: hrHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: dlg.toggle(hr.modelData) }
+                    TapHandler { onTapped: dlg.tapped(homeList, hr.index) }
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) dlg.openOrPick(hr.modelData) }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) dlg.openOrPick(hr.modelData) }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) dlg.pressed(hr.modelData) }
+                    FocusRing { th: dlg.th; radius: 4; anchors.margins: 0 }
+                    Accessible.focusable: true
+                    Accessible.onPressAction: dlg.pressed(hr.modelData)
+                    Accessible.onToggleAction: dlg.pressed(hr.modelData)
                     Accessible.role: Accessible.CheckBox
                     Accessible.name: modelData.name
                     Accessible.checked: sel
@@ -471,7 +670,7 @@ Popup {
                 color: dlg.th.pick("#F5F5F5", "#292929", "#000000")
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: dlg.th.tableBorder; color: dlg.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
                 HoverHandler { id: tableHead }
-                PickCircle { x: 23; anchors.verticalCenter: parent.verticalCenter; shown: tableHead.hovered; on: dlg.allPicked(); TapHandler { onTapped: dlg.pickAll() } }
+                AllFiles { label: qsTr("Toggle selection for all items"); x: 23; anchors.verticalCenter: parent.verticalCenter; shown: tableHead.hovered }
                 FluentIcon { x: 64; anchors.verticalCenter: parent.verticalCenter; size: 16; name: "document-16"; color: dlg.faint }
                 Repeater {
                     model: table.compact ? [[qsTr("Name"), 92.3], [qsTr("Modified"), 392.3], [qsTr("Modified By"), 542.3], [qsTr("File Size"), 692.3], [qsTr("Sharing"), 842.3]]
@@ -486,11 +685,19 @@ Popup {
                 }
             }
             ListView {
+                id: tableList
+                // keyboard-group: as Home's list
+                activeFocusOnTab: tableList.count > 0 || tableList.activeFocus
+                highlightMoveDuration: 0
+                Keys.onPressed: e => dlg.fileKey(tableList, e)
+                Accessible.role: Accessible.List
+                Accessible.name: dlg.trail.length ? dlg.trail[dlg.trail.length - 1].name : dlg.placeTitles[dlg.place] || ""
                 x: 0.7; y: 44.4; width: parent.width - 1.4; height: parent.height - y - 1
                 clip: true; boundsBehavior: Flickable.StopAtBounds
                 model: table.visible ? dlg.rows : []
                 delegate: Rectangle {
                     id: fr
+                    required property int index
                     required property var modelData
                     readonly property bool sel: dlg.isSelected(modelData)
                     readonly property color cell: sel ? dlg.ink : dlg.faint
@@ -566,7 +773,14 @@ Popup {
                         font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.onFill(fr, fr.cell)
                     }
                     HoverHandler { id: frHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: fr.modelData.library ? dlg.openLibrary(fr.modelData.library) : dlg.toggle(fr.modelData) }
+                    TapHandler { onTapped: dlg.tapped(tableList, fr.index) }
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) dlg.openOrPick(fr.modelData) }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) dlg.openOrPick(fr.modelData) }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) dlg.pressed(fr.modelData) }
+                    FocusRing { th: dlg.th; radius: 4; anchors.margins: 0 }
+                    Accessible.focusable: true
+                    Accessible.onPressAction: dlg.pressed(fr.modelData)
+                    Accessible.onToggleAction: dlg.pressed(fr.modelData)
                     Accessible.role: fr.modelData.is_folder ? Accessible.Button : Accessible.CheckBox
                     Accessible.name: modelData.name
                     Accessible.checkable: !fr.modelData.is_folder
@@ -582,9 +796,16 @@ Popup {
             x: 16; y: 88; width: content.width - 32; height: dlg.height - 80 - y
             clip: true; boundsBehavior: Flickable.StopAtBounds
             cellWidth: 171.5; cellHeight: 147
+            // keyboard-group: as the lists, with the arrows both ways
+            activeFocusOnTab: tiles.count > 0 || tiles.activeFocus
+            highlightMoveDuration: 0
+            Keys.onPressed: e => dlg.fileKey(tiles, e)
+            Accessible.role: Accessible.List
+            Accessible.name: dlg.trail.length ? dlg.trail[dlg.trail.length - 1].name : ""
             model: visible ? dlg.rows : []
             delegate: Item {
                 id: tl
+                required property int index
                 required property var modelData
                 readonly property bool sel: dlg.isSelected(modelData)
                 width: 159.5; height: 135
@@ -622,7 +843,14 @@ Popup {
                     font.family: dlg.th.font; font.pixelSize: 12; color: dlg.th.onFill(tl, dlg.faint)
                 }
                 HoverHandler { id: tlHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: dlg.toggle(tl.modelData) }
+                TapHandler { onTapped: dlg.tapped(tiles, tl.index) }
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) dlg.openOrPick(tl.modelData) }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) dlg.openOrPick(tl.modelData) }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) dlg.pressed(tl.modelData) }
+                FocusRing { th: dlg.th; radius: 4; anchors.margins: 0 }
+                Accessible.focusable: true
+                Accessible.onPressAction: dlg.pressed(tl.modelData)
+                Accessible.onToggleAction: dlg.pressed(tl.modelData)
                 Accessible.role: tl.modelData.is_folder ? Accessible.Button : Accessible.CheckBox
                 Accessible.name: modelData.name
                 Accessible.checkable: !tl.modelData.is_folder
@@ -630,19 +858,6 @@ Popup {
             }
         }
 
-        // The folder's command bar.
-        Row {
-            id: commandBar
-            visible: dlg.folderView
-            x: content.width - 285.6 + 10; y: 20; height: 44
-            CmdItem { icon: "folder-add-20"; label: qsTr("New folder"); w: 108.2; onClicked: dlg.openNewFolder() }
-            CmdItem { id: uploadItem; icon: "arrow-upload-16"; label: qsTr("Upload"); w: 100.8; chevron: true; onClicked: uploadMenu.open() }
-            Item {
-                width: 4.7; height: 44
-                Rectangle { x: 2; y: 10; width: dlg.th.tableBorder; height: 20; color: dlg.th.pick("#D2D0CE", "#605E5C", "#FFFFFF") }
-            }
-            CmdItem { id: viewItem; icon: dlg.view === "tiles" ? "grid-16" : dlg.view === "compact" ? "text-align-left-16" : "list-16"; label: ""; tip: qsTr("View options"); w: 48; chevron: true; onClicked: viewMenu.open() }
-        }
         MenuPopup {
             id: uploadMenu
             parent: uploadItem
@@ -708,10 +923,12 @@ Popup {
                         }
                         return { chips: out, more: 0 }
                     }
-                    Row {
+                    RovingRow {
                         x: 268; anchors.verticalCenter: parent.verticalCenter
                         spacing: 12
+                        items: [chipItems]
                         Repeater {
+                            id: chipItems
                             model: pr.fit.chips
                             Rectangle {
                                 id: chip
@@ -745,6 +962,10 @@ Popup {
                                 }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: dlg.toggle(chip.item) }
+                                FocusRing { th: dlg.th; radius: 8 }
+                                Accessible.focusable: true
+                                Accessible.onPressAction: dlg.toggle(chip.item)
+                                Accessible.onToggleAction: dlg.toggle(chip.item)
                                 Accessible.role: Accessible.CheckBox
                                 Accessible.name: item.name
                                 Accessible.checked: sel
@@ -768,10 +989,10 @@ Popup {
         Row {
             visible: dlg.place === "media"
             x: 714.7; y: 29.3; spacing: 8
-            MediaBtn { id: layoutItem; icon: dlg.mediaLayout === "masonry" ? "glance-20" : dlg.mediaLayout === "grid" ? "grid-20" : "glance-horizontal-20"; tip: qsTr("Select layout"); onClicked: layoutMenu.open() }
-            MediaBtn { icon: dlg.mediaCompact ? "arrow-maximize-vertical-20" : "arrow-minimize-vertical-20"; tip: qsTr("Toggle Compact View"); onClicked: dlg.mediaCompact = !dlg.mediaCompact }
+            MediaBtn { id: layoutItem; icon: dlg.mediaLayout === "masonry" ? "glance-20" : dlg.mediaLayout === "grid" ? "grid-20" : "glance-horizontal-20"; label: qsTr("Select layout"); onClicked: layoutMenu.open() }
+            MediaBtn { icon: dlg.mediaCompact ? "arrow-maximize-vertical-20" : "arrow-minimize-vertical-20"; label: qsTr("Toggle Compact View"); onClicked: dlg.mediaCompact = !dlg.mediaCompact }
             Item { width: 8.6; height: 31.3; Rectangle { x: 4; y: 5.6; width: dlg.th.tableBorder; height: 20; color: dlg.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") } }
-            MediaBtn { id: zoomItem; icon: "add-subtract-circle-20"; tip: qsTr("Zoom controls"); onClicked: zoomPop.open() }
+            MediaBtn { id: zoomItem; icon: "add-subtract-circle-20"; label: qsTr("Zoom controls"); onClicked: zoomPop.open() }
         }
         MenuPopup {
             id: layoutMenu
@@ -799,9 +1020,11 @@ Popup {
             parent: zoomItem
             x: zoomItem.width - width + 32; y: zoomItem.height
             width: 189.3; height: 48.7; padding: 0
+            focus: true
+            onOpened: zoomSlider.forceActiveFocus(Qt.TabFocusReason)
             background: FluentSurface { depth: 16; radius: 4; color: dlg.th.surface }
             contentItem: Item {
-                MediaBtn { x: 8.7; y: 8.6; icon: "subtract-circle-20"; tip: qsTr("Zoom out"); onClicked: dlg.setZoom(dlg.mediaZoom - 25) }
+                MediaBtn { x: 8.7; y: 8.6; icon: "subtract-circle-20"; label: qsTr("Zoom out"); onClicked: dlg.setZoom(dlg.mediaZoom - 25) }
                 Slider {
                     id: zoomSlider
                     x: 44.7; y: 16.3; width: 100; height: 16
@@ -810,7 +1033,7 @@ Popup {
                     onMoved: dlg.setZoom(Math.round(value) * 25)
                     Accessible.name: qsTr("Photo zoom level")
                 }
-                MediaBtn { x: 148.7; y: 8.6; icon: "add-circle-20"; tip: qsTr("Zoom in"); onClicked: dlg.setZoom(dlg.mediaZoom + 25) }
+                MediaBtn { x: 148.7; y: 8.6; icon: "add-circle-20"; label: qsTr("Zoom in"); onClicked: dlg.setZoom(dlg.mediaZoom + 25) }
             }
         }
         Rectangle {
@@ -829,79 +1052,94 @@ Popup {
             x: 22; y: dlg.mediaInline ? 142 - dlg.mediaHeader : 142; width: dlg.mediaWidth; height: dlg.height - 80 - y
             contentHeight: dlg.mediaTiles.height
             clip: true; boundsBehavior: Flickable.StopAtBounds
-            Repeater {
-                model: dlg.place === "media" ? dlg.mediaTiles.tiles : []
-                Item {
-                    id: mt
-                    required property var modelData
-                    readonly property var item: dlg.rows[modelData.i] || ({})
-                    readonly property bool sel: dlg.isSelected(item)
-                    x: modelData.x; y: modelData.y
-                    width: modelData.w; height: modelData.h + dlg.mediaName
-                    // A day's date (inline dates): over its first picture.
-                    Text {
-                        visible: mt.modelData.header
-                        y: -dlg.mediaHeader + 12
-                        textFormat: Text.PlainText
-                        text: { const d = new Date(mt.item.taken || mt.item.modified || 0); return d.toLocaleDateString(Qt.locale(), d.getFullYear() === new Date().getFullYear() ? "MMM d" : "MMM d, yyyy") }
-                        font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.text
-                    }
-                    Rectangle {
-                        width: mt.modelData.w; height: mt.modelData.h
-                        color: "#000000"
-                        border.color: mt.sel ? dlg.th.brand : "transparent"; border.width: 2
-                        Image { anchors.fill: parent; anchors.margins: mt.sel ? 4 : 0; fillMode: Image.PreserveAspectCrop; source: mt.thumb; asynchronous: true; sourceSize: Qt.size(Math.ceil(mt.modelData.w * 2), Math.ceil(mt.modelData.h * 2)) }
-                        // Videos: the play mark, with its length on hover or
-                        // when picked.
+            FocusFollow { view: mediaFlick }
+            RovingGrid {
+                id: mediaKeys
+                width: parent.width; height: mediaFlick.contentHeight
+                items: [mediaItems]
+                activeFocusOnTab: dlg.place === "media" && dlg.rows.length > 0 || activeFocus
+                step: (key, i, stops) => GridKeys.tileStep(key, i, stops)
+                Repeater {
+                    id: mediaItems
+                    model: dlg.place === "media" ? dlg.mediaTiles.tiles : []
+                    Item {
+                        id: mt
+                        required property var modelData
+                        readonly property var item: dlg.rows[modelData.i] || ({})
+                        readonly property string stopKey: item.web_url || ""
+                        readonly property bool sel: dlg.isSelected(item)
+                        x: modelData.x; y: modelData.y
+                        width: modelData.w; height: modelData.h + dlg.mediaName
+                        // A day's date (inline dates): over its first picture.
+                        Text {
+                            visible: mt.modelData.header
+                            y: -dlg.mediaHeader + 12
+                            textFormat: Text.PlainText
+                            text: { const d = new Date(mt.item.taken || mt.item.modified || 0); return d.toLocaleDateString(Qt.locale(), d.getFullYear() === new Date().getFullYear() ? "MMM d" : "MMM d, yyyy") }
+                            font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.text
+                        }
                         Rectangle {
-                            id: playMark
-                            visible: !!mt.item.video
-                            x: 12; y: 12; height: 28; radius: 4
-                            width: playRow.implicitWidth + 8
-                            color: Qt.rgba(0, 0, 0, 0.5)
-                            Row {
-                                id: playRow
-                                anchors.centerIn: parent; spacing: 4
-                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: "play-circle-20"; color: dlg.th.onFill(playMark, "white") }
-                                Text {
-                                    visible: (mtHover.hovered || mt.sel) && mt.item.duration > 0
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    textFormat: Text.PlainText
-                                    text: { const s = Math.round((mt.item.duration || 0) / 1000); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") }
-                                    font.family: dlg.th.font; font.pixelSize: 12; color: "white"
+                            width: mt.modelData.w; height: mt.modelData.h
+                            color: "#000000"
+                            border.color: mt.sel ? dlg.th.brand : "transparent"; border.width: 2
+                            Image { anchors.fill: parent; anchors.margins: mt.sel ? 4 : 0; fillMode: Image.PreserveAspectCrop; source: mt.thumb; asynchronous: true; sourceSize: Qt.size(Math.ceil(mt.modelData.w * 2), Math.ceil(mt.modelData.h * 2)) }
+                            // Videos: the play mark, with its length on hover or
+                            // when picked.
+                            Rectangle {
+                                id: playMark
+                                visible: !!mt.item.video
+                                x: 12; y: 12; height: 28; radius: 4
+                                width: playRow.implicitWidth + 8
+                                color: Qt.rgba(0, 0, 0, 0.5)
+                                Row {
+                                    id: playRow
+                                    anchors.centerIn: parent; spacing: 4
+                                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: "play-circle-20"; color: dlg.th.onFill(playMark, "white") }
+                                    Text {
+                                        visible: (mtHover.hovered || mt.sel) && mt.item.duration > 0
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        textFormat: Text.PlainText
+                                        text: { const s = Math.round((mt.item.duration || 0) / 1000); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") }
+                                        font.family: dlg.th.font; font.pixelSize: 12; color: "white"
+                                    }
                                 }
                             }
+                            Rectangle {
+                                id: tickBox
+                                visible: mt.sel
+                                anchors { right: parent.right; top: parent.top; margins: 12 }
+                                width: 20; height: 20; radius: 10
+                                color: dlg.th.brand; border.color: "white"; border.width: 1.33
+                                FluentIcon { anchors.centerIn: parent; size: 12; name: "checkmark-12"; color: dlg.th.onFill(tickBox, "white") }
+                            }
                         }
-                        Rectangle {
-                            id: tickBox
-                            visible: mt.sel
-                            anchors { right: parent.right; top: parent.top; margins: 12 }
-                            width: 20; height: 20; radius: 10
-                            color: dlg.th.brand; border.color: "white"; border.width: 1.33
-                            FluentIcon { anchors.centerIn: parent; size: 12; name: "checkmark-12"; color: dlg.th.onFill(tickBox, "white") }
+                        Text {
+                            visible: dlg.mediaNames
+                            x: 12; y: mt.modelData.h + 12; width: mt.modelData.w - 24; elide: Text.ElideRight
+                            textFormat: Text.PlainText
+                            text: mt.item.name || ""
+                            font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.text
                         }
+                        // Its picture is asked for once it comes near the view
+                        // (a few screens of pictures, not the whole library).
+                        property string thumb: ""
+                        property var stopThumb: null
+                        readonly property bool near: mt.modelData.y + mt.modelData.h >= mediaFlick.contentY - mediaFlick.height
+                                                     && mt.modelData.y <= mediaFlick.contentY + 2 * mediaFlick.height
+                        onNearChanged: if (near && !stopThumb && !thumb) stopThumb = dlg.thumbFeed.watch(item, p => mt.thumb = p)
+                        Component.onCompleted: if (near) stopThumb = dlg.thumbFeed.watch(item, p => mt.thumb = p)
+                        Component.onDestruction: if (stopThumb) stopThumb()
+                        HoverHandler { id: mtHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: dlg.toggle(mt.item) }
+                        // (Over its picture, whose own edges it lies on.)
+                        FocusRing { th: dlg.th; radius: 0; anchors.margins: 0; z: 1 }
+                        Accessible.focusable: true
+                        Accessible.onPressAction: dlg.toggle(mt.item)
+                        Accessible.onToggleAction: dlg.toggle(mt.item)
+                        Accessible.role: Accessible.CheckBox
+                        Accessible.name: item.name || ""
+                        Accessible.checked: sel
                     }
-                    Text {
-                        visible: dlg.mediaNames
-                        x: 12; y: mt.modelData.h + 12; width: mt.modelData.w - 24; elide: Text.ElideRight
-                        textFormat: Text.PlainText
-                        text: mt.item.name || ""
-                        font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.text
-                    }
-                    // Its picture is asked for once it comes near the view
-                    // (a few screens of pictures, not the whole library).
-                    property string thumb: ""
-                    property var stopThumb: null
-                    readonly property bool near: mt.modelData.y + mt.modelData.h >= mediaFlick.contentY - mediaFlick.height
-                                                 && mt.modelData.y <= mediaFlick.contentY + 2 * mediaFlick.height
-                    onNearChanged: if (near && !stopThumb && !thumb) stopThumb = dlg.thumbFeed.watch(item, p => mt.thumb = p)
-                    Component.onCompleted: if (near) stopThumb = dlg.thumbFeed.watch(item, p => mt.thumb = p)
-                    Component.onDestruction: if (stopThumb) stopThumb()
-                    HoverHandler { id: mtHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: dlg.toggle(mt.item) }
-                    Accessible.role: Accessible.CheckBox
-                    Accessible.name: item.name || ""
-                    Accessible.checked: sel
                 }
             }
         }
@@ -922,9 +1160,33 @@ Popup {
             property bool dragging: false
             property real pointY: -1
             readonly property bool hovering: chHover.hovered && pointY >= 0
-            opacity: scrubHover.hovered || dragging || mediaFlick.moving || dlg.scrubShown ? 1 : 0
+            opacity: scrubHover.hovered || dragging || mediaFlick.moving || dlg.scrubShown || activeFocus ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 250 } }
             Accessible.role: Accessible.ScrollBar; Accessible.name: qsTr("Timeline")
+            Accessible.focusable: true
+            Accessible.description: monthText.text
+            Accessible.onIncreaseAction: byMonth(1)
+            Accessible.onDecreaseAction: byMonth(-1)
+            // keyboard-group: a stop of its own; Up and Down go to the next month
+            // with pictures, Home and End to the newest and the oldest
+            activeFocusOnTab: visible
+            Keys.onUpPressed: byMonth(-1)
+            Keys.onDownPressed: byMonth(1)
+            Keys.onPressed: e => {
+                if (e.key !== Qt.Key_Home && e.key !== Qt.Key_End) return
+                if (e.key === Qt.Key_Home) mediaFlick.contentY = 0; else dlg.scrollToDate(oldest)
+                e.accepted = true
+            }
+            function monthOf(r) { const d = dlg.takenOf(r); return d.getFullYear() * 12 + d.getMonth() }
+            /// To the first picture of the next month after (1) or before (-1)
+            /// the one the pictures in view start with.
+            function byMonth(by) {
+                const months = [...new Set(dlg.rows.map(monthOf))]
+                const t = dlg.mediaTiles.tiles, first = t.find(x => x.y + x.h > mediaFlick.contentY) || t[0]
+                const to = months[Math.max(0, Math.min(months.length - 1, months.indexOf(monthOf(dlg.rows[first.i])) + by))]
+                dlg.scrollToDate(dlg.takenOf(dlg.rows.find(r => monthOf(r) === to)))
+            }
+            FocusRing { th: dlg.th; radius: 4; anchors.margins: 0 }
             function dateAt(yy) {
                 const f = Math.max(0, Math.min(1, yy / channel.height))
                 return new Date(newest.getTime() - (newest.getTime() - oldest.getTime()) * f)
@@ -938,6 +1200,7 @@ Popup {
                 textFormat: Text.PlainText
                 text: String(scrub.newest.getFullYear())
                 font.family: dlg.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: dlg.th.textSecondary
+                // keyboard: Home on the Timeline
                 TapHandler { onTapped: mediaFlick.contentY = 0 }
             }
             Item {
@@ -968,6 +1231,7 @@ Popup {
                     onActiveChanged: { scrub.dragging = active; if (!active && !chHover.hovered) scrub.pointY = -1 }
                     onCentroidChanged: if (active) { scrub.point(centroid.position.y); dlg.scrollToDate(scrub.dateAt(scrub.pointY)) }
                 }
+                // keyboard: Up and Down on the Timeline
                 TapHandler {
                     onTapped: ev => dlg.scrubTo(ev.position.y)
                 }
@@ -985,7 +1249,7 @@ Popup {
                 readonly property date markDate: markY >= 0 ? scrub.dateAt(markY) : new Date(0)
                 Rectangle {
                     id: mark
-                    visible: channel.markY >= 0 && (scrub.hovering || scrub.dragging || mediaFlick.moving || dlg.scrubShown)
+                    visible: channel.markY >= 0 && (scrub.hovering || scrub.dragging || mediaFlick.moving || dlg.scrubShown || scrub.activeFocus)
                     x: scrub.dragging ? 16 : 8; width: scrub.dragging ? 8 : channel.width - 16
                     height: scrub.dragging ? 24 : 4; radius: 4
                     y: channel.markY - height / 2
@@ -1013,6 +1277,7 @@ Popup {
                 textFormat: Text.PlainText
                 text: String(scrub.oldest.getFullYear())
                 font.family: dlg.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: dlg.th.textSecondary
+                // keyboard: End on the Timeline
                 TapHandler { onTapped: dlg.scrollToDate(scrub.oldest) }
             }
         }
@@ -1040,19 +1305,33 @@ Popup {
                 source: parent.es[1] ? "../assets/illustrations/" + parent.es[1] : ""
             }
         }
-        BusyIndicator { anchors.centerIn: parent; running: dlg.loading; visible: dlg.loading }
+        // (Has the keyboard while a folder it opened loads: hold. A stop
+        // then, so that Tab goes on from here.)
+        Item {
+            id: waiting
+            activeFocusOnTab: waiting.activeFocus
+            anchors.centerIn: parent
+            width: busy.width; height: busy.height
+            Accessible.role: Accessible.StaticText
+            Accessible.name: qsTr("Loading…")
+            Accessible.ignored: !dlg.loading
+            BusyIndicator { id: busy; running: dlg.loading; visible: dlg.loading }
+        }
 
         // The footer.
         Rectangle {
             y: dlg.height - 80; width: content.width; height: 80
             color: dlg.th.surface
             bottomRightRadius: 8
-            Rectangle {
+            KeyStop {
                 id: hcFill2
+                th: dlg.th; label: qsTr("Clear selected items")
                 visible: dlg.selected.length > 0
                 x: 24; y: 24; height: 32; width: selText.implicitWidth + 47.8; radius: 18
-                color: clearHover.hovered ? dlg.th.menuHover : "transparent"
+                color: hovered ? dlg.th.menuHover : "transparent"
                 border.color: dlg.th.pick("#605E5C", "#A19F9D", "#FFFFFF"); border.width: 0.67
+                // (It goes with the selection: the keyboard to the files.)
+                onClicked: { if (activeFocus) (dlg.files() || cancelButton).forceActiveFocus(Qt.OtherFocusReason); dlg.selected = [] }
                 Text {
                     id: selText
                     x: 12.7; anchors.verticalCenter: parent.verticalCenter
@@ -1061,108 +1340,29 @@ Popup {
                     font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.onFill(hcFill2, dlg.th.text)
                 }
                 FluentIcon { x: selText.x + selText.implicitWidth + 8; anchors.verticalCenter: parent.verticalCenter; size: 12; name: "dismiss-12"; color: dlg.th.onFill(hcFill2, dlg.th.text) }
-                HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: dlg.selected = [] }
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Clear selected items")
             }
-            Rectangle {
+            KeyStop {
                 id: hcFill3
+                th: dlg.th; label: dlg.confirmLabel
+                enabledState: dlg.selected.length > 0
                 x: parent.width - 192; y: 24; width: 80; height: 32; radius: 2
-                readonly property bool on: dlg.selected.length > 0
-                color: on ? (attachHover.hovered ? dlg.th.brandHover : dlg.th.brand) : dlg.th.pick("#F5F5F5", "#2E2E2E", "#000000")
+                color: enabledState ? (hovered ? dlg.th.brandHover : dlg.th.brand) : dlg.th.pick("#F5F5F5", "#2E2E2E", "#000000")
+                onClicked: dlg.attach()
                 Text {
                     anchors.centerIn: parent; textFormat: Text.PlainText; text: dlg.confirmLabel
                     font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                    color: dlg.th.onFill(hcFill3, parent.on ? "white" : dlg.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F"))
+                    color: dlg.th.onFill(hcFill3, hcFill3.enabledState ? "white" : dlg.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F"))
                 }
-                HoverHandler { id: attachHover; enabled: parent.on; cursorShape: Qt.PointingHandCursor }
-                TapHandler { enabled: parent.on; onTapped: dlg.attach() }
-                Accessible.role: Accessible.Button
-                Accessible.name: dlg.confirmLabel
             }
-            Rectangle {
-                id: hcFill4
+            KeyStop {
+                id: cancelButton
+                th: dlg.th; label: qsTr("Cancel")
                 x: parent.width - 104; y: 24; width: 80; height: 32; radius: 2
-                color: cancelHover.hovered ? dlg.th.menuHover : dlg.th.surface
+                color: hovered ? dlg.th.menuHover : dlg.th.surface
                 border.color: dlg.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
-                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(hcFill4, dlg.th.text) }
-                HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: dlg.close() }
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Cancel")
+                onClicked: dlg.close()
+                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(cancelButton, dlg.th.text) }
             }
-        }
-    }
-
-    // Closing the wide pane: a click on the content.
-    MouseArea { visible: dlg.navOpen; x: 210; width: dlg.width - 210; height: dlg.height; onClicked: dlg.navOpen = false }
-
-    // The rail, or the Navigation Pane over the content.
-    Rectangle {
-        id: rail
-        width: dlg.navOpen ? 210 : 68; height: dlg.height
-        color: dlg.th.pick("#F5F5F5", "#1F1F1F", "#000000")
-        topLeftRadius: 8; bottomLeftRadius: 8
-        FluentSurface { visible: dlg.navOpen; z: -1; anchors.fill: parent; depth: 16; radius: 8 }
-        Text {
-            visible: dlg.navOpen
-            x: 24; y: 14; height: 37.3; verticalAlignment: Text.AlignVCenter
-            text: qsTr("OneDrive")
-            font.family: dlg.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: dlg.th.text
-        }
-        RailItem { y: 18; icon: dlg.navOpen ? "panel-left-contract-20" : "panel-left-expand-20"; tip: qsTr("Navigation Pane"); iconX: dlg.navOpen ? 162 : 8; onClicked: dlg.navOpen = !dlg.navOpen }
-        RailItem { y: 51.3; key: "home"; icon: "home-20"; text: qsTr("Home") }
-        RailItem { y: 87.3; key: "myfiles"; icon: "folder-20"; text: qsTr("My files") }
-        RailItem { y: 123.3; key: "shared"; icon: "people-20"; text: qsTr("Shared") }
-        RailItem { y: 159.3; key: "favorites"; icon: "star-20"; text: qsTr("Favorites") }
-        Item {
-            x: 16; y: 203.3; width: dlg.navOpen ? 190 : 36; height: 36
-            Text {
-                visible: dlg.navOpen
-                x: 8; anchors.verticalCenter: parent.verticalCenter
-                text: qsTr("Browse by")
-                font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.text
-            }
-            FluentIcon { visible: !dlg.navOpen; x: 10; anchors.verticalCenter: parent.verticalCenter; size: 16; name: "chevron-down-16"; color: dlg.ink }
-            Accessible.role: Accessible.Heading
-            Accessible.name: qsTr("Browse by")
-        }
-        RailItem { y: 239.3; key: "people"; icon: "person-20"; text: qsTr("People") }
-        RailItem { y: 275.3; key: "meetings"; icon: "calendar-ltr-20"; text: qsTr("Meetings") }
-        RailItem { y: 311.3; key: "media"; icon: "image-20"; text: qsTr("Media") }
-        Rectangle { visible: !dlg.navOpen; x: 22; y: 366.8; width: 24; height: 1; radius: 1; color: dlg.th.pick("#D1D1D1", "#3D3D3D", "#000000") }
-        Row {
-            visible: dlg.navOpen
-            x: 24; y: 364; spacing: 6
-            Text { text: qsTr("Quick access"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.text }
-            FluentIcon { y: 1.3; size: 16; name: "info-16"; color: dlg.ink }
-        }
-        Column {
-            y: 391.3
-            Repeater {
-                model: dlg.quickAccess.slice(0, 3)
-                RailItem {
-                    required property var modelData
-                    key: "lib:" + modelData.drive_id
-                    text: modelData.label
-                    tile: modelData
-                    onClicked: dlg.openLibrary(modelData)
-                }
-            }
-        }
-        Item {
-            x: 16; y: 499.3; width: dlg.navOpen ? 190 : 36; height: 36
-            FluentIcon { visible: !dlg.navOpen; x: 10; anchors.verticalCenter: parent.verticalCenter; size: 16; name: "more-horizontal-16"; color: dlg.railBlue }
-            Text {
-                visible: dlg.navOpen
-                y: 10; text: qsTr("More places...")
-                font.family: dlg.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: dlg.railBlue
-            }
-            HoverHandler { cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: dlg.openPlace("more") }
-            Accessible.role: Accessible.Link
-            Accessible.name: qsTr("More places...")
         }
     }
 
@@ -1206,15 +1406,13 @@ Popup {
             Item {
                 width: parent.width; height: 28
                 Text { text: qsTr("Create a folder"); font.family: dlg.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: dlg.th.text; lineHeight: 28; lineHeightMode: Text.FixedHeight }
-                Rectangle {
+                KeyStop {
                     id: nfClose
+                    th: dlg.th; label: qsTr("Close")
                     x: 374.7; y: -12; width: 32; height: 30; radius: 4
-                    color: nfCloseHover.hovered ? dlg.th.menuHover : "transparent"
+                    color: hovered ? dlg.th.menuHover : "transparent"
+                    onClicked: newFolderDialog.close()
                     FluentIcon { anchors.centerIn: parent; size: 20; name: "dismiss-20"; color: dlg.th.onFill(nfClose, dlg.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
-                    HoverHandler { id: nfCloseHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: newFolderDialog.close() }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Close")
                 }
             }
             Item { width: 1; height: 8 }
@@ -1228,7 +1426,9 @@ Popup {
                     id: newFolderName
                     x: 8.7; width: parent.width - 17.4; anchors.verticalCenter: parent.verticalCenter
                     font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.text; clip: true; selectByMouse: true
+                    activeFocusOnTab: true
                     Keys.onReturnPressed: dlg.createFolder()
+                    Keys.onEnterPressed: dlg.createFolder()
                     Text { visible: !newFolderName.text; text: qsTr("Enter your folder name"); font: newFolderName.font; color: dlg.th.textSecondary }
                     Accessible.role: Accessible.EditableText
                     Accessible.name: qsTr("Name")
@@ -1237,23 +1437,35 @@ Popup {
             Item { width: 1; height: 28 }
             Text { text: qsTr("Folder color"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.text; lineHeight: 20; lineHeightMode: Text.FixedHeight }
             Item { width: 1; height: 6 }
-            Grid {
-                columns: 8; columnSpacing: 27; rowSpacing: 18
-                x: 4; topPadding: 6
-                Repeater {
-                    model: dlg.th.folderColors.slice().sort((a, b) => Number(a.code) - Number(b.code))
-                    Item {
-                        id: sw
-                        required property var modelData
-                        readonly property bool on: dlg.newFolderColor === Number(modelData.code)
-                        width: 24; height: 24
-                        Rectangle { visible: sw.on; anchors.centerIn: parent; width: 32; height: 32; radius: 16; color: "transparent"; border.width: 2; border.color: dlg.th.pick("#0078D4", "#479EF5", "#FFFFFF") }
-                        Rectangle { anchors.centerIn: parent; width: 24; height: 24; radius: 12; color: sw.modelData.hex }
-                        HoverHandler { cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: dlg.newFolderColor = Number(sw.modelData.code) }
-                        Accessible.role: Accessible.RadioButton
-                        Accessible.name: modelData.name
-                        Accessible.checked: on
+            // (A radio group: the arrows choose.)
+            RovingGrid {
+                width: 390.7; height: colorGrid.height
+                cols: 8; items: [colorItems]; chooses: true; chosen: dlg.newFolderColor
+                Grid {
+                    id: colorGrid
+                    columns: 8; columnSpacing: 27; rowSpacing: 18
+                    x: 4; topPadding: 6
+                    Repeater {
+                        id: colorItems
+                        model: dlg.th.folderColors.slice().sort((a, b) => Number(a.code) - Number(b.code))
+                        Item {
+                            id: sw
+                            required property var modelData
+                            readonly property int stopKey: Number(modelData.code)
+                            readonly property bool on: dlg.newFolderColor === stopKey
+                            width: 24; height: 24
+                            Rectangle { visible: sw.on; anchors.centerIn: parent; width: 32; height: 32; radius: 16; color: "transparent"; border.width: 2; border.color: dlg.th.pick("#0078D4", "#479EF5", "#FFFFFF") }
+                            Rectangle { anchors.centerIn: parent; width: 24; height: 24; radius: 12; color: sw.modelData.hex }
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: dlg.newFolderColor = sw.stopKey }
+                            FocusRing { th: dlg.th; radius: 18; anchors.margins: -6 }
+                            Accessible.focusable: true
+                            Accessible.onPressAction: dlg.newFolderColor = sw.stopKey
+                            Accessible.onToggleAction: dlg.newFolderColor = sw.stopKey
+                            Accessible.role: Accessible.RadioButton
+                            Accessible.name: modelData.name
+                            Accessible.checked: on
+                        }
                     }
                 }
             }
@@ -1261,27 +1473,23 @@ Popup {
             Row {
                 anchors.right: parent.right
                 spacing: 12
-                Rectangle {
+                KeyStop {
                     id: nfCreate
-                    readonly property bool on: !!newFolderName.text.trim()
+                    th: dlg.th; label: qsTr("Create")
+                    enabledState: !!newFolderName.text.trim()
                     width: 121; height: 32; radius: 2
-                    color: on ? (nfCreateHover.hovered ? dlg.th.brandHover : dlg.th.brand) : dlg.th.pick("#F5F5F5", "#2E2E2E", "#000000")
-                    Text { anchors.centerIn: parent; text: qsTr("Create"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(nfCreate, parent.on ? "white" : dlg.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
-                    HoverHandler { id: nfCreateHover; enabled: parent.on; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { enabled: parent.on; onTapped: dlg.createFolder() }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Create")
+                    color: enabledState ? (hovered ? dlg.th.brandHover : dlg.th.brand) : dlg.th.pick("#F5F5F5", "#2E2E2E", "#000000")
+                    onClicked: dlg.createFolder()
+                    Text { anchors.centerIn: parent; text: qsTr("Create"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(nfCreate, nfCreate.enabledState ? "white" : dlg.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
                 }
-                Rectangle {
+                KeyStop {
                     id: nfCancel
+                    th: dlg.th; label: qsTr("Cancel")
                     width: 83.3; height: 32; radius: 2
-                    color: nfCancelHover.hovered ? dlg.th.menuHover : dlg.th.surface
+                    color: hovered ? dlg.th.menuHover : dlg.th.surface
                     border.width: 0.67; border.color: dlg.th.pick("#8A8886", "#666666", "#FFFFFF")
+                    onClicked: newFolderDialog.close()
                     Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(nfCancel, dlg.th.text) }
-                    HoverHandler { id: nfCancelHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: newFolderDialog.close() }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Cancel")
                 }
             }
         }
@@ -1303,58 +1511,59 @@ Popup {
         Backends.files.driveAction(tag + "picker_upload", "{}", JSON.stringify({ drive_id: here.drive_id, item_id: here.item_id, paths: paths }))
     }
     // Media's bar buttons (Fluent subtle, 32 x 31.3, 20 px icons).
-    component MediaBtn: Rectangle {
+    component MediaBtn: KeyStop {
         id: mb
         property string icon
-        property string tip
-        signal clicked()
+        th: dlg.th
         width: 32; height: 31.3; radius: 4
-        color: mbHover.hovered ? dlg.th.rowHover : "transparent"
+        color: hovered ? dlg.th.rowHover : "transparent"
         FluentIcon { anchors.centerIn: parent; size: 20; name: mb.icon; color: dlg.th.onFill(mb, dlg.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
-        HoverHandler { id: mbHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: mb.clicked() }
-        ToolTip.visible: mbHover.hovered && !!tip; ToolTip.text: tip; ToolTip.delay: 500
-        Accessible.role: Accessible.Button; Accessible.name: tip
+        ToolTip.visible: (hovered || activeFocus) && !!label; ToolTip.text: label; ToolTip.delay: 500
     }
-    component CmdItem: Item {
+    // A folder's command: `text` is shown, else its `label` is its tooltip.
+    component CmdItem: KeyStop {
         id: ci
         property string icon
-        property string label
-        property string tip: label
+        property string text
         property real w: 100
         property bool chevron: false
-        signal clicked()
+        /// A Tab stop of its own, not one of a RovingRow.
+        property bool alone: false
+        th: dlg.th
+        activeFocusOnTab: alone  // focus-stop: fixed per use, not a state
         width: w; height: 44
-        Rectangle { id: commandFill; anchors.fill: parent; color: ciHover.hovered ? dlg.th.pick("#F3F2F1", "#2E2E2E", "#1AEBFF") : "transparent" }
-        FluentIcon { x: 8; y: 14; size: 16; name: ci.icon; color: dlg.th.onFill(commandFill, dlg.th.pick("#5B5FC7", "#7F85F5", "#FFFFFF")) }
+        color: hovered ? dlg.th.pick("#F3F2F1", "#2E2E2E", "#1AEBFF") : "transparent"
+        FluentIcon { x: 8; y: 14; size: 16; name: ci.icon; color: dlg.th.onFill(ci, dlg.th.pick("#5B5FC7", "#7F85F5", "#FFFFFF")) }
         Text {
-            visible: !!ci.label
-            x: 32; y: 15; textFormat: Text.PlainText; text: ci.label
-            font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.onFill(commandFill, dlg.th.pick("#424242", "#D6D6D6", "#FFFFFF"))
+            visible: !!ci.text
+            x: 32; y: 15; textFormat: Text.PlainText; text: ci.text
+            font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.onFill(ci, dlg.th.pick("#424242", "#D6D6D6", "#FFFFFF"))
         }
-        FluentIcon { visible: ci.chevron; x: ci.label ? ci.width - 16 : 32; y: 18; size: 8; name: "chevron-down-12"; color: dlg.th.onFill(commandFill, dlg.th.pick("#8A8A8A", "#ADADAD", "#FFFFFF")) }
-        HoverHandler { id: ciHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: ci.clicked() }
-        ToolTip.visible: !ci.label && ciHover.hovered; ToolTip.delay: 500; ToolTip.text: ci.tip
-        Accessible.role: Accessible.Button
-        Accessible.name: ci.tip || ci.label
+        FluentIcon { visible: ci.chevron; x: ci.text ? ci.width - 16 : 32; y: 18; size: 8; name: "chevron-down-12"; color: dlg.th.onFill(ci, dlg.th.pick("#8A8A8A", "#ADADAD", "#FFFFFF")) }
+        ToolTip.visible: !ci.text && (hovered || activeFocus); ToolTip.delay: 500; ToolTip.text: ci.label
     }
-    component RailItem: Item {
+    component PlaceList: RovingGrid {
+        anchors.fill: parent
+        chosen: dlg.place
+        step: (key, i, stops) => key === Qt.Key_Left || key === Qt.Key_Right ? -1 : (p => p ? p.i : -1)(GridKeys.step(key, i < 0 ? null : { s: 0, i: i }, [stops.length], 1))
+    }
+    component RailItem: KeyStop {
         id: ri
         property string key: ""
+        readonly property string stopKey: key
         property string icon: ""
         property string text: ""
         property string tip: ""
         property var tile: null
         property real iconX: 8
-        signal clicked()
-        readonly property bool open: !!key && (dlg.place === key || (key === "myfiles" && dlg.place === "myfiles"))
-        x: 16; width: dlg.navOpen ? (tile ? 160 : 190) : 36; height: 36
-        Rectangle {
-            visible: ri.open || riHover.hovered
-            width: dlg.navOpen ? ri.width : 36; height: 36; radius: 4
-            color: dlg.th.pick("#EBEBEB", "#2E2E2E", "#000000")
-        }
+        /// A Tab stop of its own, not one of the places.
+        property bool alone: false
+        readonly property bool open: !!key && dlg.place === key
+        th: dlg.th; label: text
+        activeFocusOnTab: alone  // focus-stop: fixed per use, not a state
+        x: 16; width: dlg.navOpen ? (tile ? 160 : 190) : 36; height: 36; radius: 4
+        color: open || hovered ? dlg.th.pick("#EBEBEB", "#2E2E2E", "#000000") : "transparent"
+        onClicked: if (key && !tile) dlg.openPlace(key)
         Rectangle { visible: ri.open; x: -12; y: 10; width: 4; height: 16; radius: 2; color: dlg.railBlue }
         FluentIcon {
             visible: !ri.tile
@@ -1371,13 +1580,26 @@ Popup {
             text: ri.text
             font.family: dlg.th.font; font.pixelSize: 14; font.weight: ri.open ? Font.DemiBold : Font.Normal; color: dlg.label
         }
-        HoverHandler { id: riHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: { if (ri.key && !ri.tile) dlg.openPlace(ri.key); ri.clicked() } }
-        ToolTip.visible: !dlg.navOpen && riHover.hovered && !!(ri.text || ri.tip)
+        ToolTip.visible: !dlg.navOpen && (hovered || activeFocus) && !!(ri.text || ri.tip)
         ToolTip.delay: 500
         ToolTip.text: ri.text || ri.tip
-        Accessible.role: Accessible.Link
-        Accessible.name: ri.text || ri.tip
+        Accessible.role: alone ? Accessible.Button : Accessible.Link
+        Accessible.selected: ri.open
+    }
+    // The header's circle: every file shown picked, or none (one file at a
+    // time: none to pick them all).
+    component AllFiles: KeyStop {
+        id: af
+        property bool shown: false
+        th: dlg.th; label: qsTr("Select all rows")
+        visible: !dlg.single
+        width: 18; height: 18; radius: 9
+        onClicked: dlg.pickAll()
+        PickCircle { shown: af.shown || af.activeFocus; on: dlg.allPicked() }
+        Accessible.role: Accessible.CheckBox
+        Accessible.checkable: true
+        Accessible.checked: dlg.allPicked()
+        Accessible.onToggleAction: dlg.pickAll()
     }
     component PickCircle: Item {
         id: pickCircle
