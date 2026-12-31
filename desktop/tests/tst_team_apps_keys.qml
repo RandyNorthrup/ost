@@ -20,6 +20,7 @@ Item {
     ChatBackend { id: chatBackend }
     Component.onCompleted: { Backends.core = backend; Backends.chat = chatBackend; made.active = true }
 
+    Rectangle { anchors.fill: parent; color: theme.surface }
     Rectangle { id: before; objectName: "before"; width: 20; height: 20; activeFocusOnTab: true }
     Loader {
         id: made
@@ -197,6 +198,21 @@ Item {
             before.forceActiveFocus()
             tabs(["Open app store"])
             ringSeenOn(focused().color)
+        }
+
+        // An app's ··· on its row under the mouse: #1AEBFF, where the icon was
+        // white (1.5 to 1, TASK-1280).
+        function test_an_apps_button_on_its_row_in_high_contrast() {
+            theme.highContrast = true
+            toApps()
+            const more = focused(), row = more.parent
+            compare(faintInk(more), [], "at rest")
+            mouseMove(row, row.width / 2, 32)
+            tryVerify(() => Qt.colorEqual(row.color, theme.menuHover))
+            compare(faintInk(more), [], "the row under the mouse")
+            mouseMove(more, 16, 16)
+            wait(30)
+            compare(faintInk(more), [], "the button under the mouse")
         }
 
         function test_scrolls_to_the_focus() {

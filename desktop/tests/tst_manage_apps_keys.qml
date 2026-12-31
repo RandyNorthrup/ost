@@ -53,6 +53,7 @@ Item {
         function at() { const d = focused().Accessible.description; return focusName() + (d ? " / " + d : "") }
         function init() {
             guard()
+            theme.highContrast = false
             made.active = false
             made.active = true
             backs = stores = 0
@@ -194,6 +195,35 @@ Item {
             tabs(["Close"])
             keyClick(Qt.Key_Escape)
             on("Upload an app")
+        }
+
+        // High contrast fills a button and an app's row under the mouse with
+        // #1AEBFF, where their icons and texts were white (1.5 to 1,
+        // TASK-1280).
+        function test_icons_and_texts_under_the_mouse_in_high_contrast() {
+            theme.highContrast = true
+            const faint = []
+            const look = (it, what) => {
+                mouseMove(it, 10, it.height / 2)
+                wait(30)
+                for (const ink of faintInk(it)) faint.push(what + ": " + ink)
+            }
+            const button = name => named(v, name)[0]
+            for (const name of ["Back", "Upload an app", "Sort"]) look(button(name), name)
+            toApps()
+            keyClick(Qt.Key_Return)
+            look(focused(), "an app")
+            look(button("More options"), "its ···")
+            look(button("Remove"), "a place's Remove")
+            keyClick(Qt.Key_Tab, Qt.ShiftModifier)
+            before.forceActiveFocus()
+            tabs(["Back", "Get more apps", "Upload an app"])
+            keyClick(Qt.Key_Return)
+            tabs(["Close"])
+            look(focused(), "Close")
+            tabs(["Submit an app to your org"])
+            look(focused(), "Submit an app")
+            compare(faint, [], "under 3 to 1")
         }
 
         function test_scrolls_to_the_focus() {

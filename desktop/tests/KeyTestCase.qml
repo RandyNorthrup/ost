@@ -64,6 +64,21 @@ TestCase {
         }, 1000, what + ": its outline is drawn")
         return contrast(at(1), at(around ? -2 : 4))
     }
+    /// The icons and texts of `it` that stand out less than 3 to 1 from the
+    /// fill drawn behind them (read at its left edge, inside an outline; a
+    /// text's above its letters). One on a tile of its own isn't on that fill.
+    function faintInk(it) {
+        const all = scene.Window.contentItem, p = it.mapToItem(all, 0, 0), out = []
+        const fill = grabImage(all).pixel(Math.ceil(p.x) + 3, Math.round(p.y + (it.font !== undefined ? 2 : it.height / 2)))
+        const go = i => {
+            if (!i.visible || i.opacity === 0 || i !== it && i.border && i.color.a > 0.5) return
+            const ink = i.color === undefined ? "" : i.font !== undefined ? i.text : i.sourceSize !== undefined ? i.name : ""
+            if (ink && contrast(i.color, fill) < 3) out.push(ink + " " + contrast(i.color, fill).toFixed(1))
+            for (const c of i.children) go(c)
+        }
+        go(it)
+        return out
+    }
     /// The focus is on `name`, and shows.
     function on(name, why) {
         tryVerify(() => focusName() === name, 1000, (why ? why + ": " : "") + "on \"" + name + "\"")

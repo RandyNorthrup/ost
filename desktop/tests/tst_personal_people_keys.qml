@@ -105,6 +105,7 @@ Item {
             for (const name of ["View profile", "Chat", "Call", "More options", "ann@example.com", "Copy"]) {
                 inRow("ann", name)
                 ringSeenOn(row.color)
+                compare(faintInk(focused()), [], name + " on the row (TASK-1280)")
                 keyClick(Qt.Key_Right)
             }
         }
