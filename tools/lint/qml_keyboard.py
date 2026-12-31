@@ -75,9 +75,21 @@ the row, which hands the focus back to it.)
 
     activeFocusOnTab: root.paged  // focus-stop: <why it never keeps it>
 
-Usage: tools/lint/qml_keyboard.py            check against the baseline
+A text field must be a Tab stop (TASK-1419): Qt makes a TextField and a
+TextArea one, but not a TextInput or a TextEdit, which only take the keys once
+they have the focus. Without `activeFocusOnTab: true` Tab passes them over,
+and a form can't be filled in by keyboard. One with a literal `readOnly: true`
+(a text to select) or `enabled: false` is no field to type in. One the
+keyboard reaches another way says how, on its line or in it:
+
+    TextEdit {  // field-stop: <how the keyboard gets there>
+
+tools/lint/qml-field-baseline.json holds the count per file of those not
+fixed yet, which may only shrink, as for the buttons.
+
+Usage: tools/lint/qml_keyboard.py            check against the baselines
        tools/lint/qml_keyboard.py --report   every finding, and the count by file
-       tools/lint/qml_keyboard.py --update   write the baseline from the tree
+       tools/lint/qml_keyboard.py --update   write the baselines from the tree
 """
 
 import argparse
@@ -90,6 +102,7 @@ import sys
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 QML = os.path.join(ROOT, "desktop", "qml")
 BASELINE = os.path.join(ROOT, "tools", "lint", "qml-keyboard-baseline.json")
+FIELD_BASELINE = os.path.join(ROOT, "tools", "lint", "qml-field-baseline.json")
 
 # Qt Quick Controls that handle focus and keys themselves (or aren't buttons).
 CONTROLS = {
@@ -1040,6 +1053,44 @@ def stops_that_stick(tree):
     return out
 
 
+PLAIN_FIELDS = {"TextInput", "TextEdit"}
+FIELD_STOP = re.compile(r"//\s*field-stop:\s*(\S.{2,})")
+
+
+def fields_without_stop(tree):
+    """[(path, line, type)]: each text field a person can type in that Tab
+    passes over. A component's is named once, at the component, unless every
+    use of it is a Tab stop itself."""
+
+    def said(src, o):
+        first = src[src.rfind("\n", 0, o["start"]) + 1 :].split("\n", 1)[0]
+        return FIELD_STOP.search(o["comments"]) or FIELD_STOP.search(first)
+
+    def value(text, name):
+        return (binding(text, name) or "").split(";")[0].strip()
+
+    out = []
+    for path, (src, objs) in sorted(tree.files.items()):
+        for o in objs:
+            base, text = tree.base(path, o)
+            if base.rsplit(".", 1)[-1] not in PLAIN_FIELDS or is_set(text, "activeFocusOnTab") or said(src, o):
+                continue
+            if value(text, "readOnly") == "true" or value(text, "enabled") == "false":
+                continue
+            made_here = tree.definition(path, o["type"])
+            if (
+                made_here
+                and made_here[1] is not o
+                and not any(binding(o["text"], name) for name in ("activeFocusOnTab", "readOnly", "enabled"))
+            ):
+                continue  # (its component's finding)
+            uses = tree.instances(o) if o["parent"] is None or o["inline"] else []
+            if uses and all(is_set(tree.base(p, u)[1], "activeFocusOnTab") for p, _objs, u in uses):
+                continue
+            out.append((path, line_of(src, o["start"]), o["type"]))
+    return out
+
+
 def load_tree(folder=QML):
     files = {}
     for dirpath, _dirs, names in os.walk(folder):
@@ -1058,17 +1109,20 @@ def counts(found):
     return dict(sorted(c.items()))
 
 
-def compare(current, baseline):
+def compare(current, baseline, what="pointer-only buttons"):
     """(failures, notices): a line per file above its baseline count (those
     fail), and one per file below it (the baseline can drop; those pass)."""
     over, under = [], []
     for path in sorted(set(current) | set(baseline)):
         now, was = current.get(path, 0), baseline.get(path, 0)
         if now > was:
-            over.append(f"{path}: {now} pointer-only buttons, the baseline allows {was}")
+            over.append(f"{path}: {now} {what}, the baseline allows {was}")
         elif now < was:
-            under.append(f"{path}: {now} pointer-only buttons, the baseline can drop to {now} (it has {was})")
+            under.append(f"{path}: {now} {what}, the baseline can drop to {now} (it has {was})")
     return "\n".join(over), "\n".join(under)
+
+
+FIELDS_SAID = "text fields that Tab passes over"
 
 
 def main(argv=None):
@@ -1079,18 +1133,25 @@ def main(argv=None):
     tree = load_tree()
     found = findings(tree)
     current = counts(found)
+    fields = fields_without_stop(tree)
+    kinds = ((BASELINE, found, current, "pointer-only buttons"), (FIELD_BASELINE, fields, counts(fields), FIELDS_SAID))
     if args.report:
         for path, line, _kind, detail in found:
             print(f"{path}:{line}: {detail}")
-        for path, n in sorted(current.items(), key=lambda x: -x[1]):
-            print(f"{n:5d} {path}")
-        print(f"{len(found)} in {len(current)} files")
+        for path, line, typ in fields:
+            print(f"{path}:{line}: a {typ} that Tab passes over")
+        for _file, all_, by_file, what in kinds:
+            print(f"{what}:")
+            for path, n in sorted(by_file.items(), key=lambda x: -x[1]):
+                print(f"{n:5d} {path}")
+            print(f"{len(all_)} in {len(by_file)} files")
         return 0
     if args.update:
-        with open(BASELINE, "w", encoding="utf-8") as f:
-            json.dump(current, f, indent=1)
-            f.write("\n")
-        print(f"qml_keyboard: baseline written, {len(found)} in {len(current)} files")
+        for file, all_, by_file, what in kinds:
+            with open(file, "w", encoding="utf-8") as f:
+                json.dump(by_file, f, indent=1)
+                f.write("\n")
+            print(f"qml_keyboard: {os.path.basename(file)} written, {len(all_)} {what} in {len(by_file)} files")
         return 0
     unfocused = modals_without_focus(tree)
     for path, line, typ in unfocused:
@@ -1104,8 +1165,10 @@ def main(argv=None):
         print("    `|| <id>.activeFocus` lets it go (TASK-1223);")
         print("    in a RovingRow or RovingColumn say `// focus-stop: <why>` instead")
     with open(BASELINE, encoding="utf-8") as f:
-        baseline = json.load(f)
-    over, under = compare(current, baseline)
+        over, under = compare(current, json.load(f))
+    with open(FIELD_BASELINE, encoding="utf-8") as f:
+        fields_over, fields_under = compare(counts(fields), json.load(f), FIELDS_SAID)
+    under = "\n".join(x for x in (under, fields_under) if x)
     if under:
         print(under)
         print("qml_keyboard: notice: the baseline can drop for these files (tools/lint/qml_keyboard.py --update)")
@@ -1113,9 +1176,13 @@ def main(argv=None):
         print(over)
         print("qml_keyboard: pointer-only buttons need focus, Enter/Space and an accessible role and name (TASK-0857);")
         print("  a focus ring bound to visualFocus or focusReason needs a Control (TASK-0870). --report lists each")
-    if over or unfocused or kept or stuck:
+    if fields_over:
+        print(fields_over)
+        print("qml_keyboard: a TextInput or TextEdit is no Tab stop by itself: `activeFocusOnTab: true`, or")
+        print("  `// field-stop: <how the keyboard gets there>` (TASK-1419). --report lists each")
+    if over or fields_over or unfocused or kept or stuck:
         return 1
-    print(f"qml_keyboard: {len(found)} pointer-only buttons, none above the baseline")
+    print(f"qml_keyboard: {len(found)} pointer-only buttons, {len(fields)} {FIELDS_SAID}, none above the baselines")
     return 0
 
 
