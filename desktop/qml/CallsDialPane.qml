@@ -388,7 +388,8 @@ Flickable {
     // forwards all calls there at once (Immediate), or stops forwarding.
     readonly property var redir: (mt.voice || {}).callRedirectionSettings || null
     readonly property var cf: (redir || {}).callForwardingSettings || {}
-    readonly property bool forwardShown: !!redir && policy.forwarding === true && !root.attendantOn
+    // (Empty: they couldn't be read.)
+    readonly property bool forwardShown: Object.keys(redir || {}).length > 0 && policy.forwarding === true && !root.attendantOn
     readonly property bool vmAllowed: policy.pstn === true && policy.allowVoicemail !== "AlwaysDisabled"
     readonly property string currentKey: cf.isEnabled === true ? ((cf.targetType === "SingleTarget" && cf.target) ? cf.target : (cf.targetType || "DoNothing")) : "DoNothing"
     readonly property var names: backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({})

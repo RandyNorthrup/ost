@@ -17,6 +17,11 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   settings. Before, a choice made in the first seconds after the start, or
   while they couldn't be read, could empty your call group and reset where
   your calls are forwarded.
+- Settings > Calls: the same for voicemail, ringtones, the call group,
+  intelligent call delegation and the hours for follow-ups. They can be
+  changed only once OST has read them.
+- Settings > Calls: the voicemail settings no longer show where your
+  organization has turned voicemail off, as in Teams.
 
 ## [0.6.15] - 2026-12-31
 

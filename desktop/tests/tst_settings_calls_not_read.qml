@@ -18,7 +18,7 @@ Item {
 
     // What SettingsView reads from Main.qml's context.
     Ost.Theme { id: theme }
-    Backend { id: backend; mockReturns: ({ ecsSetting: "", numericDate: "", picture: "", appPicture: "" }) }
+    Backend { id: backend; mockReturns: ({ ecsSetting: (ns, key) => key === "enablePersonalAttendant" ? "true" : "", numericDate: "", picture: "", appPicture: "" }) }
     SettingsBackend { id: settingsBackend; mockReturns: ({ settingsSearch: "[]" }) }
     ChatBackend { id: chatBackend }
     CallBackend { id: callBackend; mockReturns: ({ audioDevices: "{\"inputs\":[],\"outputs\":[]}", betterTogetherDevices: "[]" }) }
@@ -85,13 +85,16 @@ Item {
             compare(c.length, 1, title)
             return c[0]
         }
-        /// The switches, check boxes and lists offered in a card, by name.
+        /// The switches, lists, check boxes and buttons offered in a card.
         function offered(card) {
-            return all(card, i => i.accessibleName && (i.on !== undefined || i.checked !== undefined || i.options !== undefined), [])
+            return all(card, i => name(i) && (i.on !== undefined || i.checked !== undefined || i.options !== undefined || i.buttonText !== undefined), [])
         }
+        function name(i) { return i.accessibleName || i.buttonText || (i.checked !== undefined ? i.label : "") || "" }
+        // (The incoming call's window, two pictures, is this computer's.)
         function forwarding(v) {
-            return offered(card(v, "Call handling and forwarding")).filter(i => !/ringtone/.test(i.accessibleName))
+            return offered(card(v, "Call handling and forwarding")).filter(i => i.accessibleName && !/ringtone/.test(i.accessibleName))
         }
+        function tones(v) { return offered(card(v, "Call handling and forwarding")).filter(i => /^Choose a ringtone/.test(name(i))) }
         function says(card, text) { return all(card, i => i.text === text, []).length === 1 }
 
         function test_forwarding_rows_data() {
@@ -129,6 +132,115 @@ Item {
                 v.destroy()
                 wait(0)
             }
+        }
+
+        // What comes from the voice admin settings: the ringtones and both
+        // voicemail cards. (Recording a greeting is a call: always there.)
+        function test_voicemail_and_ringtones_data() {
+            const voicemail = ["Choose a language for your default greeting", "Choose what happens when the call is redirected to voicemail", "Write a custom greeting"]
+            const away = ["All the time", "When Outlook automatic replies are on", "Write a custom greeting"]
+            const voice = { callRedirectionSettings: rules, ringtoneSettings: null }
+            return [
+                { tag: "nothing yet", mt: null, line: "Loading…", tones: 0, voicemail: [], away: [] },
+                { tag: "not read", mt: { voice: { callRedirectionSettings: rules } }, line: failed, tones: 0, voicemail: [], away: [] },
+                { tag: "read", mt: { voice: voice, vm: {}, callingPolicy: { ev: false } }, tones: 1, voicemail: voicemail, away: away },
+                { tag: "read, Teams Phone", mt: { voice: voice, vm: { vmUseOof: true }, callingPolicy: { ev: true } }, tones: 3, voicemail: voicemail, away: away }
+            ]
+        }
+        function test_voicemail_and_ringtones(d) {
+            const v = calls(d.mt)
+            compare(tones(v).length, d.tones)
+            const [vm, away] = ["Voicemail", "Out-of-office voicemail"].map(t => card(v, t))
+            compare(offered(vm).map(name), ["Record a greeting"].concat(d.voicemail))
+            compare(offered(away).map(name), d.away)
+            for (const c of [vm, away]) {
+                compare(says(c, "Loading…"), d.line === "Loading…")
+                compare(says(c, failed), d.line === failed)
+            }
+        }
+
+        // Where the calling policy has voicemail off, Teams shows neither
+        // card, with their headings: nor is anything said to be missing.
+        function test_no_voicemail() {
+            const cards = v => ["Voicemail", "Out-of-office voicemail"].map(t => all(v, i => i.title === t || i.text === t, []).length)
+            const mt = allowed => ({ voice: { callRedirectionSettings: rules, ringtoneSettings: null }, vm: {}, callingPolicy: { ev: false, allowVoicemail: allowed } })
+            const v = calls(mt("UserOverride"))
+            verify(cards(v).every(n => n > 1), cards(v))
+            const off = calls(mt("AlwaysDisabled"))
+            compare(cards(off), [0, 0])
+            compare(all(off, i => i.text === failed || i.text === "Loading…", []).length, 0)
+        }
+
+        // The call group is part of the forwarding settings.
+        function test_call_group() {
+            const policy = { ev: true, allowCallGroups: true }
+            const group = v => all(v, i => i.title === "Call group" && i.icon !== undefined, []).length
+            compare(group(calls({ voice: { ringtoneSettings: null }, callingPolicy: policy })), 0)
+            const v = calls({ voice: { callRedirectionSettings: rules }, callingPolicy: policy })
+            compare(group(v), 1)
+            verify(v.searchContext().flags.includes("callGroup"))
+            // Its page is open when a later load can't read it.
+            v.subPage = "callGroup"
+            const picker = () => all(v, i => i.phoneSuggestions !== undefined, []).length
+            tryVerify(() => picker() === 1)
+            settingsBackend.settingsJson = JSON.stringify({ props: {}, loaded: true, mt: { callingPolicy: policy } })
+            tryVerify(() => picker() === 0)
+            verify(!v.searchContext().flags.includes("callGroup"))
+        }
+
+        // Intelligent call delegation: allowed, its settings not read (null:
+        // read, and none saved yet), here and in the Calls app.
+        function test_call_delegation_data() {
+            const mt = { attendantPolicy: { personalAttendant: "EnabledUserOverride" }, copilot: true, callingPolicy: { ev: true, forwarding: true } }
+            return [
+                { tag: "not read", mt: mt, offered: 0 },
+                { tag: "none saved", mt: Object.assign({ attendant: null }, mt), offered: 1 },
+                { tag: "off", mt: Object.assign({ attendant: { isEnabled: false } }, mt), offered: 1 }
+            ]
+        }
+        function test_call_delegation(d) {
+            const v = calls(d.mt)
+            const cards = () => all(v, i => i.title === "Intelligent call delegation" && i.icon !== undefined, []).length
+            compare(cards(), d.offered)
+            v.subPage = "attendant"
+            waitForRendering(v)
+            compare(all(v, i => i.accessibleName === "Intelligent call delegation" && i.on !== undefined, []).length, d.offered)
+            const app = createTemporaryObject(callsApp, top)
+            verify(app)
+            compare(app.paEligible, d.offered === 1)
+        }
+        Component { id: callsApp; Ost.CallsView { width: 900; height: 700 } }
+
+        // The Calls app's own forwarding menu.
+        function test_forwarding_in_the_calls_app() {
+            const pane = createTemporaryObject(dialPane, top)
+            verify(pane)
+            for (const [saved, shown] of [[undefined, false], [{}, false], [rules, true]]) {
+                pane.mt = { voice: { callRedirectionSettings: saved }, callingPolicy: { forwarding: true } }
+                compare(pane.forwardShown, shown)
+            }
+        }
+        Component { id: dialPane; Ost.CallsDialPane { width: 320; height: 700 } }
+
+        // The follow-ups' booking page is read when its page opens.
+        function test_follow_ups() {
+            const mt = {
+                voice: { callRedirectionSettings: rules },
+                callingPolicy: { ev: true },
+                attendantPolicy: { personalAttendant: "Enabled", calendarBookings: "EnabledUserOverride" },
+                attendant: { isEnabled: true, enableBookingCalendar: true }
+            }
+            const v = calls(mt)
+            v.subPage = "attendantHours"
+            const c = card(v, "Follow-ups")
+            compare(offered(c).map(name), ["Enable scheduling follow-ups"])
+            verify(says(c, "Loading…"))
+            settingsBackend.settingsError = "bookings"
+            tryVerify(() => says(c, failed))
+            settingsBackend.settingsError = ""
+            settingsBackend.settingsJson = JSON.stringify({ props: {}, loaded: true, mt: Object.assign({ bookings: { defaultDuration: "PT30M", minimumLeadTime: "PT1H", maximumAdvanceTime: "P60D" } }, mt) })
+            tryVerify(() => offered(c).length === 5)
+            verify(!says(c, "Loading…") && !says(c, failed))
         }
 
         // They come once the load has answered, with the page open.

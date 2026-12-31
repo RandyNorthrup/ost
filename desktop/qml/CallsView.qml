@@ -91,15 +91,17 @@ Item {
         if (sla.length) backend.resolveNames(JSON.stringify(sla))
         if (lineTab !== "" && !lineTabs.some(t => t.id === lineTab)) lineTab = ""
     }
+    // Its settings are saved as one whole: offered once they were read.
+    readonly property bool paEligible: mt.attendant !== undefined && paAllowed
     // (The settings are read first: ECS lookups notify nothing, so a
     // binding that stopped at them would never be evaluated again.)
-    readonly property bool paEligible: {
+    readonly property bool paAllowed: {
         const policy = paPolicy.personalAttendant, copilot = mt.copilot === true
         return (policy === "Enabled" || policy === "EnabledUserOverride")
             && backend.ecsSetting("calling", "enablePersonalAttendant") === "true"
             && (copilot || backend.ecsSetting("calling", "disablePALicenseCheck") === "true")
     }
-    readonly property bool paOn: paEligible && (paPolicy.personalAttendant === "Enabled" || (paPolicy.personalAttendant === "EnabledUserOverride" && (mt.attendant || {}).isEnabled === true))
+    readonly property bool paOn: paAllowed && (paPolicy.personalAttendant === "Enabled" || (paPolicy.personalAttendant === "EnabledUserOverride" && (mt.attendant || {}).isEnabled === true))
     readonly property bool paCompleted: (((((synced.props || {}).userPersonalSettings) || {}).callingUserSettings) || {}).paOnboardingCompleted === true
     readonly property string paStatus: paOn ? "active" : paCompleted ? "inactive" : "requiresSetup"
     property bool paOpen: false
