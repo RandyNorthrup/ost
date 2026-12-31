@@ -54,6 +54,12 @@ impl Whole {
         })
     }
 
+    /// Those whose changes are saved here, one after the other. (Delegates
+    /// are changed one by one, each with a request of its own.)
+    pub(super) fn in_line(kind: &str, name: &str) -> Option<Self> {
+        Self::of(kind, name).filter(|w| *w != Self::Delegates)
+    }
+
     /// Where settings_json has it.
     fn path(self) -> &'static [&'static str] {
         match self {
@@ -232,7 +238,7 @@ impl Change {
         value: &Value,
         shown: &str,
     ) -> Option<Self> {
-        let whole = Whole::of(kind, name).filter(|w| *w != Whole::Delegates)?;
+        let whole = Whole::in_line(kind, name)?;
         Some(Self {
             whole,
             name: name.to_string(),
@@ -295,15 +301,18 @@ impl Change {
     /// The settings as the service has them, what was saved here a moment
     /// ago included.
     async fn now(&self, client: &TeamsClient) -> Result<Value> {
-        let mut now = self.read(client).await?;
-        for _ in 0..READS_AGAIN {
-            if self.saved_since(&now).is_none() {
-                break;
+        let mut again = 0;
+        loop {
+            let now = self.read(client).await?;
+            let Some(saved) = self.saved_since(&now) else {
+                return self.none_saved_or(now);
+            };
+            if again == READS_AGAIN {
+                return Ok(saved);
             }
+            again += 1;
             tokio::time::sleep(READ_AGAIN).await;
-            now = self.read(client).await?;
         }
-        Ok(self.saved_since(&now).unwrap_or(now))
     }
 
     /// What was saved here a moment ago, when `read` is from before it.
@@ -319,10 +328,9 @@ impl Change {
         let admin = match self.whole {
             Whole::Forwarding => {
                 let voice = preferences::voice_settings(client).await?;
-                let now = (voice.get("callRedirectionSettings").cloned())
+                return (voice.get("callRedirectionSettings").cloned())
                     .filter(|v| *v != json!({}))
-                    .context("No call handling in the answer")?;
-                return self.none_saved_or(now);
+                    .context("No call handling in the answer");
             }
             Whole::Bookings => {
                 let [email, service, code] = self.page(client).await?;
@@ -340,7 +348,7 @@ impl Change {
         };
         let all = preferences::voice_admin_settings(client).await?;
         ensure!(all.is_object(), "No calling settings in the answer");
-        self.none_saved_or(all[admin].clone())
+        Ok(all[admin].clone())
     }
 
     /// `now` as read; none saved is taken for true only when Settings read

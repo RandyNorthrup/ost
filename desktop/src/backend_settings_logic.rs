@@ -214,6 +214,12 @@ impl ShownSettings {
         *saved = true;
         let change = change.clone();
         if let Some(whole) = whole {
+            // The changes before it in its line are in `whole` already: over
+            // it, two moves in the call group would each move someone again.
+            if let Some(part) = Whole::in_line(&change.kind, &change.name) {
+                self.changes
+                    .retain(|(m, c, _)| *m > n || Whole::in_line(&c.kind, &c.name) != Some(part));
+            }
             self.has(Since::Whole(change, whole));
         }
         self.settle();
@@ -439,6 +445,70 @@ mod tests {
         // The booking page only read, not there yet: still not there.
         s.change("mt", "bookings", &json!({ "op": "load" }));
         assert_eq!(shown(&s)["mt"].get("bookings"), None);
+    }
+
+    /// Two moves in the call group, saved while another setting's change is
+    /// still on its way: each moves someone once, also over a load asked for
+    /// before them.
+    #[test]
+    fn a_saved_move_isnt_made_again() {
+        let settings = |targets: Value| {
+            let group = json!({ "callGroupDetails": { "targets": targets } });
+            json!({ "props": {}, "mt": { "voice": { "callRedirectionSettings": group } }, "loaded": true })
+        };
+        let whole = |targets| settings(targets)["mt"]["voice"]["callRedirectionSettings"].clone();
+        let group = |s: &ShownSettings| {
+            shown(s)["mt"]["voice"]["callRedirectionSettings"]["callGroupDetails"]["targets"]
+                .clone()
+        };
+        let mut s = ShownSettings::default();
+        let load = s.load();
+        assert!(s.loaded(load, settings(json!(["a", "b", "c", "d"]))));
+        let other = s.change("prop", "messageDensity", &json!("COMPACT"));
+        let mv = |member: &str, to: u32| json!({ "op": "move", "member": member, "to": to });
+        let first = s.change("mt", "callGroup", &mv("a", 1));
+        let second = s.change("mt", "callGroup", &mv("b", 2));
+        let both = json!(["a", "c", "b", "d"]);
+        assert_eq!(group(&s), both);
+        let load = s.load();
+        s.saved(first, Some(whole(json!(["b", "a", "c", "d"]))));
+        assert_eq!(group(&s), both, "the first saved");
+        s.saved(second, Some(whole(both.clone())));
+        assert_eq!(group(&s), both, "both saved");
+        s.saved(other, Some(json!("COMPACT")));
+        assert_eq!(group(&s), both, "the other one saved too");
+        assert!(s.loaded(load, settings(json!(["a", "b", "c", "d"]))));
+        assert_eq!(group(&s), both, "the older load");
+    }
+
+    /// Delegates are changed one by one: a delegate being added stays shown
+    /// when another one's permission is saved first.
+    #[test]
+    fn a_delegate_being_added_stays_when_another_ones_permission_is_saved() {
+        let mut s = ShownSettings::default();
+        let mris = |s: &ShownSettings| {
+            let all = shown(s)["mt"]["delegation"]["userDelegates"]["delegates"].clone();
+            let all = all.as_array().unwrap().iter();
+            all.map(|d| d["userMri"].clone()).collect::<Vec<_>>()
+        };
+        let b = json!({ "userDelegates": { "delegates": [{ "userMri": "8:orgid:b" }] } });
+        let load = s.load();
+        assert!(s.loaded(
+            load,
+            json!({ "props": {}, "mt": { "delegation": b }, "loaded": true })
+        ));
+        let add = s.change(
+            "mt",
+            "delegate",
+            &json!({ "op": "add", "mri": "8:orgid:a" }),
+        );
+        let action =
+            json!({ "op": "action", "mri": "8:orgid:b", "action": "makeCalls", "on": true });
+        let action = s.change("mt", "delegate", &action);
+        s.saved(action, Some(b));
+        assert_eq!(mris(&s), ["8:orgid:b", "8:orgid:a"]);
+        s.failed(add);
+        assert_eq!(mris(&s), ["8:orgid:b"]);
     }
 
     /// Manage delegates read again, on their own: what they are now, with a
