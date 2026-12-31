@@ -50,7 +50,7 @@
    "unqualified": 1
   },
   "desktop/qml/AppDetailsDialog.qml": {
-   "missing-property": 4,
+   "missing-property": 1,
    "unqualified": 1
   },
   "desktop/qml/AppIcon.qml": {
@@ -144,7 +144,7 @@
   },
   "desktop/qml/CalendarView.qml": {
    "missing-property": 30,
-   "unqualified": 602
+   "unqualified": 601
   },
   "desktop/qml/CallAlert.qml": {
    "unqualified": 1
@@ -438,7 +438,6 @@
    "unqualified": 1
   },
   "desktop/qml/FindPane.qml": {
-   "missing-property": 1,
    "unqualified": 1
   },
   "desktop/qml/FluentIcon.qml": {
@@ -557,8 +556,8 @@
    "unqualified": 1
   },
   "desktop/qml/MeetingForm.qml": {
-   "missing-property": 13,
-   "unqualified": 916,
+   "missing-property": 10,
+   "unqualified": 912,
    "use-proper-function": 1
   },
   "desktop/qml/MeetingInfoPane.qml": {
@@ -900,7 +899,6 @@
    "unqualified": 1
   },
   "desktop/qml/SharingControlBar.qml": {
-   "missing-property": 3,
    "unqualified": 1
   },
   "desktop/qml/SignIn.qml": {
