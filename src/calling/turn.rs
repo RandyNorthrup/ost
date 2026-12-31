@@ -395,6 +395,41 @@ impl TurnClient {
         })
     }
 
+    /// A client over an in-memory stream (for paused-clock tests, without
+    /// OS threads or loopback sockets).
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    fn over_stream<S>(stream: S, username: &str, credential: &str) -> Self
+    where
+        S: AsyncRead + AsyncWrite + Send + 'static,
+    {
+        let (data_tx, data_rx) = mpsc::channel(DATA_QUEUE);
+        let inbox = Arc::new(Inbox {
+            waiting: Mutex::default(),
+            channels: Mutex::default(),
+            data: data_tx,
+        });
+        let (tx, tasks) = run_stream(stream, inbox.clone());
+        let addr: SocketAddr = "127.0.0.1:3478".parse().unwrap();
+        TurnClient {
+            link: Link::Stream(tx),
+            server_addr: addr,
+            transport: TurnTransport::Tcp,
+            local: "127.0.0.1:50000".parse().unwrap(),
+            username: username.to_string(),
+            credential: credential.to_string(),
+            auth: Mutex::default(),
+            allocation: Mutex::new(Allocation {
+                lifetime: 600,
+                ..Allocation::default()
+            }),
+            permitted: Mutex::default(),
+            inbox,
+            data: tokio::sync::Mutex::new(data_rx),
+            _tasks: tasks,
+        }
+    }
+
     /// The local address of this client's socket or connection.
     pub fn local_addr(&self) -> Result<SocketAddr> {
         Ok(self.local)

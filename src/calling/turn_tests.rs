@@ -815,60 +815,143 @@ async fn allocations_are_kept_alive_then_released() {
     assert_eq!(relay.counts().refreshes.last(), Some(&0));
 }
 
+/// An allocated TURN client over an in-memory duplex stream (runs on the
+/// test's Tokio runtime, so a paused clock steps straight through its
+/// refresh schedule with no OS-thread races). Each Refresh request sends
+/// `(when, lifetime_asked)` on the returned receiver; the first
+/// `refuse_refreshes` positive ones are refused with 500.
+async fn paused_turn_client(
+    lifetime: u32,
+    refuse_refreshes: usize,
+) -> (
+    Arc<TurnClient>,
+    mpsc::UnboundedReceiver<(tokio::time::Instant, u32)>,
+    AbortOnDrop<()>,
+) {
+    let (client_io, mut server_io) = tokio::io::duplex(65536);
+    let (tx, rx) = mpsc::unbounded_channel();
+    let server = AbortOnDrop::spawn(async move {
+        let key = compute_long_term_key(USER, REALM, pass());
+        let mut seen_refreshes = 0usize;
+        let mut head = [0u8; 4];
+        while server_io.read_exact(&mut head).await.is_ok() {
+            let len = usize::from(u16::from_be_bytes([head[2], head[3]]));
+            let mut msg = vec![0u8; STUN_HEADER_SIZE + len];
+            msg[..4].copy_from_slice(&head);
+            if server_io.read_exact(&mut msg[4..]).await.is_err() {
+                break;
+            }
+            let ty = u16::from_be_bytes([msg[0], msg[1]]);
+            let mut txn = [0u8; 12];
+            txn.copy_from_slice(&msg[8..20]);
+            let reply = if attr(&msg, ATTR_USERNAME).is_none() {
+                message(
+                    ty | 0x0110,
+                    &txn,
+                    &[
+                        (ATTR_ERROR_CODE, error_code(401, "Unauthorized")),
+                        (ATTR_REALM, REALM.as_bytes().to_vec()),
+                        (ATTR_NONCE, NONCE.as_bytes().to_vec()),
+                    ],
+                )
+            } else {
+                assert!(signed_correctly(&msg), "unsigned TURN request {ty:#06x}");
+                match ty {
+                    ALLOCATE_REQUEST => add_message_integrity_and_fingerprint(
+                        message(
+                            ALLOCATE_RESPONSE,
+                            &txn,
+                            &[
+                                (
+                                    ATTR_XOR_RELAYED_ADDRESS,
+                                    encode_xor_address(relayed(), &txn),
+                                ),
+                                (ATTR_XOR_MAPPED_ADDRESS, encode_xor_address(peer(), &txn)),
+                                (ATTR_LIFETIME, lifetime.to_be_bytes().to_vec()),
+                            ],
+                        ),
+                        &key,
+                    ),
+                    REFRESH_REQUEST => {
+                        let asked = attr(&msg, ATTR_LIFETIME)
+                            .and_then(|v| {
+                                v.get(..4)
+                                    .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+                            })
+                            .unwrap_or(600);
+                        seen_refreshes += 1;
+                        let _ = tx.send((tokio::time::Instant::now(), asked));
+                        if asked > 0 && seen_refreshes <= refuse_refreshes {
+                            message(
+                                ty | 0x0110,
+                                &txn,
+                                &[(ATTR_ERROR_CODE, error_code(500, "Server Error"))],
+                            )
+                        } else {
+                            add_message_integrity_and_fingerprint(
+                                message(
+                                    REFRESH_RESPONSE,
+                                    &txn,
+                                    &[(ATTR_LIFETIME, asked.to_be_bytes().to_vec())],
+                                ),
+                                &key,
+                            )
+                        }
+                    }
+                    _ => continue,
+                }
+            };
+            if server_io.write_all(&reply).await.is_err() {
+                break;
+            }
+        }
+    });
+    let client = Arc::new(TurnClient::over_stream(client_io, USER, pass()));
+    client.allocate().await.unwrap();
+    (client, rx, server)
+}
+
 /// A refresh the relay refuses renewed nothing: it is tried again within
 /// the allocation's remaining lifetime, not a whole lifetime later.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_refused_refresh_is_tried_again_before_the_allocation_ends() {
-    let relay = LoopbackTurn::with(loopback::Options {
-        lifetime: Some(4),
-        refuse_refreshes: 1,
-        ..Default::default()
-    });
-    let client = Arc::new(
-        allocate_at(&relay.udp(), loopback::USER, loopback::pass())
-            .await
-            .unwrap(),
-    );
-    let started = std::time::Instant::now();
+    let (client, mut refreshes, _server) = paused_turn_client(4, 1).await;
+    let granted = tokio::time::Instant::now();
     let _keep = AbortOnDrop::spawn(client.clone().keep_alive(Duration::from_secs(60)));
-    // Refused at 2 s, asked again a second later (half the 2 s left).
-    while relay.counts().refreshes.len() < 2 {
-        assert!(
-            started.elapsed() < Duration::from_secs(4),
-            "{:?}",
-            relay.counts()
-        );
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    assert_eq!(relay.counts().refreshes, [4, 4]);
+    // Refused at 2 s, asked again a second later (half the 2 s left), then
+    // back to the normal 2 s schedule once granted.
+    let (t1, l1) = refreshes.recv().await.unwrap();
+    assert_eq!(l1, 4);
+    assert_eq!(t1.duration_since(granted), Duration::from_secs(2));
+    let (t2, l2) = refreshes.recv().await.unwrap();
+    assert_eq!(l2, 4);
+    let retry_at = t2.duration_since(granted);
+    assert!(
+        retry_at < Duration::from_secs(4),
+        "retry happened after allocation ended: {retry_at:?}"
+    );
+    assert_eq!(retry_at, Duration::from_secs(3));
+    let (t3, l3) = refreshes.recv().await.unwrap();
+    assert_eq!(l3, 4);
+    assert_eq!(t3.duration_since(granted), Duration::from_secs(5));
     assert_eq!(client.lifetime(), 4);
 }
 
 /// The allocation is refreshed on time from when it was granted, though
 /// the call starts keeping it alive later (after ringing).
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn refreshes_count_from_the_grant_not_from_the_call() {
-    let relay = LoopbackTurn::with(loopback::Options {
-        lifetime: Some(4),
-        ..Default::default()
-    });
-    let client = Arc::new(
-        allocate_at(&relay.udp(), loopback::USER, loopback::pass())
-            .await
-            .unwrap(),
-    );
-    let granted = std::time::Instant::now();
+    let (client, mut refreshes, _server) = paused_turn_client(4, 0).await;
+    let granted = tokio::time::Instant::now();
     // The call rings for 1.5 s before its media starts.
     tokio::time::sleep(Duration::from_millis(1500)).await;
     let _keep = AbortOnDrop::spawn(client.clone().keep_alive(Duration::from_secs(60)));
     // Refreshed half way through the four seconds granted (2 s after the
     // grant), not 2 s after the keep-alive started.
-    while relay.counts().refreshes.is_empty() {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    let at = granted.elapsed();
-    assert!(at < Duration::from_millis(3200), "{at:?}");
-    assert!(at >= Duration::from_millis(1900), "{at:?}");
+    let (t1, l1) = refreshes.recv().await.unwrap();
+    assert_eq!(l1, 4);
+    let at = t1.duration_since(granted);
+    assert_eq!(at, Duration::from_secs(2), "{at:?}");
 }
 
 /// A peer naming many addresses gets permissions for the first
