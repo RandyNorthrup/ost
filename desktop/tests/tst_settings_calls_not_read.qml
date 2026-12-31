@@ -189,6 +189,20 @@ Item {
             }
         }
 
+        // Where the calling policy has voicemail off, Teams shows neither
+        // card, with their headings: nor is anything said to be missing.
+        function test_no_voicemail() {
+            const cards = v => ["Voicemail", "Out-of-office voicemail"].map(t => all(v, i => i.title === t || i.text === t, []).length)
+            const mt = allowed => ({ voice: { callRedirectionSettings: rules, ringtoneSettings: null }, vm: {}, callingPolicy: { ev: false, allowVoicemail: allowed } })
+            const v = calls(mt("UserOverride"))
+            verify(cards(v).every(n => n > 1), cards(v))
+            verify(v.searchContext().flags.includes("voicemail"))
+            const off = calls(mt("AlwaysDisabled"))
+            compare(cards(off), [0, 0])
+            compare(all(off, i => i.text === failed || i.text === "Loading…", []).length, 0)
+            verify(!off.searchContext().flags.includes("voicemail"))
+        }
+
         // The call group is part of the forwarding settings.
         function test_call_group() {
             const policy = { ev: true, allowCallGroups: true }

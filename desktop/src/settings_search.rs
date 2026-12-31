@@ -281,16 +281,16 @@ static INDEX: &[Entry] = &[
     e("calls", "juno-dropdown-call_handling_and_forwarding_also_ring", "calls-settings-manage-call-handling-and-forwarding-section", "", T("When you receive a call"), N, Flag("alsoRing")),
     e("calls", "juno-dropdown-call_handling_and_forwarding_unanswered_setting", "calls-settings-manage-call-handling-and-forwarding-section", "", T("When you can't answer a call"), N, Flag("unanswered")),
     e("calls", "juno-dropdown-calling_forwarding_settings_delay_seconds_description", "calls-settings-manage-call-handling-and-forwarding-section", "", T("Ring for this many seconds before redirecting"), N, Flag("ringDelay")),
-    e("calls", "calls-settings-manage-voicemail", "calls-settings-manage-voicemail-section", "", T("Voicemail"), N, W),
-    e("calls", "calls-settings-manage-voicemail-section", "calls-settings-manage-voicemail-section", "", T("Voicemail"), N, W),
-    e("calls", "record-greeting-button", "calls-settings-manage-voicemail-section", "", T("Record a custom greeting"), N, W),
-    e("calls", "voicemail-greeting-language", "calls-settings-manage-voicemail-section", "", T("Choose a language for your default greeting"), N, W),
-    e("calls", "voicemail-call-redirection", "calls-settings-manage-voicemail-section", "", T("Choose what happens when the call is redirected to voicemail"), N, W),
-    e("calls", "text-to-speech-greeting-button", "calls-settings-manage-voicemail-section", "", T("Set up text-to-speech customized greeting option"), T("If you’ve recorded a greeting, it’ll override this option."), W),
-    e("calls", "calls-settings-manage-oof-voicemail-section", "calls-settings-manage-oof-voicemail-section", "", T("Out-of-office voicemail"), N, W),
-    e("calls", "calls-settings-manage-oof-voicemail-vmUseOof", "calls-settings-manage-oof-voicemail-section", "", T("All the time"), N, W),
-    e("calls", "calls-settings-manage-oof-voicemail-vmUseAutoRepliesForOof", "calls-settings-manage-oof-voicemail-section", "", T("When Outlook automatic replies are on"), N, W),
-    e("calls", "vmDefaultOofGreetingPromptOverwrite", "calls-settings-manage-oof-voicemail-section", "", T("Your custom greeting"), N, W),
+    e("calls", "calls-settings-manage-voicemail", "calls-settings-manage-voicemail-section", "", T("Voicemail"), N, Flag("voicemail")),
+    e("calls", "calls-settings-manage-voicemail-section", "calls-settings-manage-voicemail-section", "", T("Voicemail"), N, Flag("voicemail")),
+    e("calls", "record-greeting-button", "calls-settings-manage-voicemail-section", "", T("Record a custom greeting"), N, Flag("voicemail")),
+    e("calls", "voicemail-greeting-language", "calls-settings-manage-voicemail-section", "", T("Choose a language for your default greeting"), N, Flag("voicemail")),
+    e("calls", "voicemail-call-redirection", "calls-settings-manage-voicemail-section", "", T("Choose what happens when the call is redirected to voicemail"), N, Flag("voicemail")),
+    e("calls", "text-to-speech-greeting-button", "calls-settings-manage-voicemail-section", "", T("Set up text-to-speech customized greeting option"), T("If you’ve recorded a greeting, it’ll override this option."), Flag("voicemail")),
+    e("calls", "calls-settings-manage-oof-voicemail-section", "calls-settings-manage-oof-voicemail-section", "", T("Out-of-office voicemail"), N, Flag("voicemail")),
+    e("calls", "calls-settings-manage-oof-voicemail-vmUseOof", "calls-settings-manage-oof-voicemail-section", "", T("All the time"), N, Flag("voicemail")),
+    e("calls", "calls-settings-manage-oof-voicemail-vmUseAutoRepliesForOof", "calls-settings-manage-oof-voicemail-section", "", T("When Outlook automatic replies are on"), N, Flag("voicemail")),
+    e("calls", "vmDefaultOofGreetingPromptOverwrite", "calls-settings-manage-oof-voicemail-section", "", T("Your custom greeting"), N, Flag("voicemail")),
     e("calls", "calls-settings-manage-call-group-section", "calls-settings-manage-call-group-section", "", T("Call group"), T("Call group members can receive calls on your behalf."), Flag("callGroup")),
     e("calls", "calls-settings-manage-delegation-section", "calls-settings-manage-delegation-section", "", T("Delegates"), T("Delegates can make and receive calls on your behalf. They'll be notified when you change call settings to send your calls to them."), Flag("delegates")),
     // (the regional formats' own controls, then the ringtones)
@@ -311,8 +311,8 @@ pub struct Context {
     pub personal: bool,
     /// The conditional settings OST shows right now: "copilot",
     /// "copilotHistory", "earlyAccess", "attendant", "callGroup",
-    /// "delegates", "forwardAll", "alsoRing", "unanswered", "ringDelay",
-    /// "moreRingtones", "ownBanners", and General's window cards:
+    /// "delegates", "voicemail", "forwardAll", "alsoRing", "unanswered",
+    /// "ringDelay", "moreRingtones", "ownBanners", and General's window cards:
     /// "windowConsolidated", or "windowContent", "windowPages" and
     /// "windowChats" for the separate cards ("apps" follows from `apps`).
     pub flags: Vec<String>,
@@ -503,6 +503,7 @@ mod tests {
             flags: [
                 "copilot",
                 "earlyAccess",
+                "voicemail",
                 "forwardAll",
                 "alsoRing",
                 "unanswered",
@@ -639,9 +640,17 @@ mod tests {
         let mut more = work();
         more.flags.push("callGroup".into());
         assert_eq!(labels("call group", &more), ["Calls > Call group"]);
+        // Nor voicemail where the calling policy has it off.
+        let none = Context {
+            flags: vec![],
+            ..work()
+        };
+        assert!(labels("greeting", &none).is_empty());
+        assert!(!labels("greeting", &cx).is_empty());
         // A personal account: none of the work-only settings, its own words.
         let p = Context {
             personal: true,
+            flags: vec![],
             ..work()
         };
         assert!(labels("efficiency", &p).is_empty());
