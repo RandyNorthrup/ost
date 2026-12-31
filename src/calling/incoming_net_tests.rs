@@ -2973,6 +2973,76 @@ async fn an_answer_keeps_a_mute_clicked_while_it_connects() {
     }
 }
 
+/// [`an_answer_keeps_a_mute_clicked_while_it_connects`] for an offer with
+/// SDES keys (Codex on #1131): its media takes the mute handed in, so what
+/// shuts it while the answer connects (a click, a recording that asks)
+/// counts from the first frame; answered without the mic, it starts shut.
+#[tokio::test]
+async fn an_sdes_answer_takes_the_mute_handed_in() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+    let server = MockServer::start();
+    server.sign_in();
+    let _ep = Endpoint::set();
+    accept_with_leg(&server);
+    let peer = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let port = peer.local_addr().unwrap().port();
+    let offer = format!(
+        "{}a=candidate:1 1 UDP 100 127.0.0.1 {port} typ host\r\n",
+        sdes_offer()
+    );
+    tokio::spawn(async move {
+        let mut buf = [0u8; 1500];
+        while let Ok((n, from)) = peer.recv_from(&mut buf).await {
+            if ice::is_stun_request(&buf[..n]) {
+                ice::answer_check(&peer, &buf[..n], from, "0123456789012345678901").await;
+            }
+        }
+    });
+    // (microphone on, shut while it connects)
+    for (n, (microphone_on, shut)) in [(true, true), (false, false), (true, false)]
+        .into_iter()
+        .enumerate()
+    {
+        let answer_url = cc(&format!("answer-sdes-{n}"));
+        server.json("POST", &answer_url, 200, json!({}));
+        let mut invitation = legacy(Some(&offer));
+        invitation["callInvitation"]["links"]["mediaAnswer"] = json!(answer_url);
+        let call = IncomingCall::parse(&invitation.to_string()).unwrap();
+        let mute = Arc::new(AtomicBool::new(false));
+        let handed = mute.clone();
+        let answering = tokio::spawn(async move {
+            webrtc_audio::with_call_mute(handed, auth().answer(call, false, microphone_on)).await
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            while server.requests_to(&answer_url).is_empty() {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("our answer is posted");
+        if shut {
+            mute.store(true, SeqCst);
+        }
+        let active = tokio::time::timeout(std::time::Duration::from_secs(30), answering)
+            .await
+            .expect("answered in time")
+            .unwrap()
+            .expect("the call is answered");
+        let sends = |c: &ActiveCall| !c.audio.as_ref().expect("its SDES media").is_muted();
+        let open = microphone_on && !shut;
+        assert_eq!(
+            sends(&active),
+            open,
+            "case {n}: the mic as the media has it"
+        );
+        assert_eq!(active.is_muted(), !open, "case {n}: your mute");
+        // One flag: what is set on the one handed in, the media has.
+        mute.store(open, SeqCst);
+        assert_eq!(sends(&active), !open, "case {n}: a mute of its own");
+    }
+}
+
 /// An answered call whose audio is SDES media (an offer without DTLS),
 /// its mic as the answer left it (`muted`). A peer answers its checks.
 async fn sdes_call(muted: bool) -> ActiveCall {
@@ -3017,11 +3087,17 @@ async fn sdes_call_at(muted: bool) -> (ActiveCall, std::net::SocketAddr) {
     };
     let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let from = socket.local_addr().unwrap();
-    let media =
-        MediaSession::start_with_ice_on(socket, &[candidate], &ours, &theirs, &keys(3), &keys(5))
-            .await
-            .unwrap();
-    media.set_muted(muted);
+    let media = MediaSession::start_with_ice_on(
+        socket,
+        &[candidate],
+        &ours,
+        &theirs,
+        &keys(3),
+        &keys(5),
+        std::sync::Arc::new(muted.into()),
+    )
+    .await
+    .unwrap();
     let mut call = active(notification(legacy(None)), None);
     call.audio = Some(media);
     call.sdes_mic = SdesMic::muted_at_start(muted);

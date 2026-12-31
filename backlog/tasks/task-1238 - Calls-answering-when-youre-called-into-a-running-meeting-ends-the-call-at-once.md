@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-27T01:23:00Z'
-updated_date: '2026-12-31T10:28:00Z'
+updated_date: '2026-12-31T14:32:00Z'
 labels:
   - bug
   - calling
@@ -69,4 +69,6 @@ A recording's question that comes before the answered call is stored (while the 
 
 Left for AC #5: the lobby list of an answered call.
 Left for later: Sign language mode on an answered meeting. The published role (Signer or Interpreter, with its pairing) and the "is signing" events go over a join's links today; the answered call has a publishState link of its own (Raise hand uses it), so both can be sent over that, and the mode offered again.
+
+An offer with SDES keys (no DTLS) is answered the same way: its media has the answer's mute from its first frame, so a question that comes while the answer is out shuts it before anything is sent.
 <!-- SECTION:NOTES:END -->
