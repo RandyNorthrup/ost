@@ -1,10 +1,11 @@
 ---
 id: TASK-1426
 title: 'Meetings: "Invite people to join you" closes when its meeting ends'
-status: To Do
+status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-31T09:08:00Z'
+updated_date: '2026-12-31T15:18:00Z'
 labels:
   - desktop
   - calls
@@ -32,8 +33,18 @@ Not part of this: whether the box closes when somebody joins (TASK-1040).
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The box closes when its call ends, however it ends (Leave, End meeting, the other side, an error), and when another call takes the window
-- [ ] #2 In the next meeting the window isn't dimmed, push-to-talk and the other shortcuts work at once, and the box, opened again there, shows that meeting's link
+- [x] #1 The box closes when its call ends, however it ends (Leave, End meeting, the other side, an error), and when another call takes the window
+- [x] #2 In the next meeting the window isn't dimmed, push-to-talk and the other shortcuts work at once, and the box, opened again there, shows that meeting's link
 - [ ] #3 It still opens by itself in a meeting of your own that nobody else is in, and stays open while that meeting goes on
-- [ ] #4 A QML test covers the end of a call with the box open and fails without the fix
+- [x] #4 A QML test covers the end of a call with the box open and fails without the fix
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far (#1651): the box closes whenever the window's call is no longer connected (CallWindow.qml: Leave, End meeting, the other side, an error, a new call placed, answered or joined) and when its link changes (InviteDialog.qml: a held call that comes back takes the window while it stays connected, so the first rule doesn't see it). When it opens hasn't changed.
+
+Evidence for #1, #2 and #4: desktop/tests/tst_call_invite_closes.qml opens the box in the real call window with stand-in backends, ends the call in each of these ways, brings a held call back and starts a next meeting: the window isn't dimmed, push-to-talk works at once, and the box opened again shows the new link. 12 of 12 pass on Qt 6.10 and on OST's own Qt. Without the first change 6 fail, without the second 2, without both 9.
+
+Open: #3, a look in a live meeting. A Meet now alone: the box opens by itself, stays 10 s, and goes with its meeting, once by Leave and once by End meeting.
+<!-- SECTION:NOTES:END -->
