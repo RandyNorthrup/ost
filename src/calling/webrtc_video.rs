@@ -4465,6 +4465,7 @@ mod tests {
     /// One test, as the slot is one for the process.
     #[test]
     fn a_still_goes_to_its_request_and_a_dropped_request_keeps_nothing() {
+        let _guard = still_test_lock();
         // A 4 x 2 I420 picture: 8 luma bytes, 2 + 2 chroma.
         let pic = &[16u8; 12][..];
         // Nobody asked: nothing is taken.
@@ -5125,6 +5126,17 @@ mod more_tests;
 #[cfg(test)]
 #[path = "webrtc_video_qp_tests.rs"]
 mod qp_tests;
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+fn still_test_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[cfg(test)]
+#[path = "webrtc_video_loop_tests.rs"]
+mod loop_tests;
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
