@@ -48,15 +48,13 @@ Popup {
         Accessible.role: Accessible.Heading
         Accessible.name: text
     }
-    Rectangle {
-        id: hcFill1
+    KeyStop {
+        id: closeStop
+        th: root.th; label: qsTr("Close")
         x: root.width - 56.67; y: 24.67; width: 32; height: 31.33; radius: 4
-        color: closeHover.hovered ? root.th.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
-        HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: root.close() }
-        Accessible.role: Accessible.Button
-        Accessible.name: qsTr("Close")
+        color: hovered ? root.th.menuHover : "transparent"
+        onClicked: root.close()
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(closeStop, root.th.textStrong) }
     }
     Text {
         id: subtitle
@@ -69,6 +67,7 @@ Popup {
         font.family: root.th.font; font.pixelSize: 12
         color: root.th.textStrong
         onLinkActivated: link => root.core.openExternal(link)
+        LinkStop { th: root.th; label: qsTr("Learn more"); onFollowed: root.core.openExternal("https://aka.ms/edit-participant-name-documentation") }
         HoverHandler { cursorShape: subtitle.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
     }
     Text {
@@ -88,23 +87,17 @@ Popup {
             width: parent.width - 2; height: field.activeFocus ? 2 : root.th.tableBorder
             color: root.error ? root.th.danger : field.activeFocus ? root.th.brand : root.th.textSecondary
         }
-        TextInput {
+        FieldLine {
             id: field
+            th: root.th
             x: 12; width: parent.width - 24 - (root.error ? 20 : 0); height: 32
-            verticalAlignment: TextInput.AlignVCenter
+            label: qsTr("Display name")
+            hint: qsTr("New Name")
+            hintColor: root.th.onFill(hcFill2, root.th.textSecondary)
+            color: root.th.onFill(hcFill2, root.th.text)
             maximumLength: 100
-            font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill2, root.th.text)
-            selectByMouse: true; clip: true
             onAccepted: root.save()
-            Accessible.role: Accessible.EditableText
-            Accessible.name: label.text
             Accessible.description: root.error ? errorText.text : ""
-            Text {
-                visible: !field.text.length
-                anchors.verticalCenter: parent.verticalCenter
-                text: qsTr("New Name")
-                font: field.font; color: root.th.onFill(hcFill2, root.th.textSecondary)
-            }
         }
         FluentIcon {
             visible: root.error
@@ -124,26 +117,7 @@ Popup {
     }
     Row {
         x: root.width - 24.67 - width; y: root.height - 24.67 - 31.33; spacing: 8
-        Rectangle {
-            id: hcFill3
-            width: 96; height: 31.33; radius: 4
-            color: cancelHover.hovered ? root.th.menuHover : root.th.surface
-            border.color: root.th.stroke; border.width: 0.67
-            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, root.th.text) }
-            HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.close() }
-            Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Cancel")
-        }
-        Rectangle {
-            id: hcFill4
-            width: 96; height: 31.33; radius: 4
-            color: root.error ? root.th.bgDisabled : okHover.hovered ? root.th.brandHover : root.th.brandFill
-            Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill4, root.error ? root.th.disabled : root.th.textOnBrand) }
-            HoverHandler { id: okHover; cursorShape: root.error ? Qt.ArrowCursor : Qt.PointingHandCursor }
-            TapHandler { enabled: !root.error; onTapped: root.save() }
-            Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Save")
-        }
+        DialogStop { th: root.th; label: qsTr("Cancel"); height: 31.33; onClicked: root.close() }
+        DialogStop { th: root.th; label: qsTr("Save"); primary: true; enabledState: !root.error; height: 31.33; onClicked: root.save() }
     }
 }

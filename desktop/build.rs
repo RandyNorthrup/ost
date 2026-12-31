@@ -268,6 +268,8 @@ fn main() {
         "qml/FieldLine.qml",
         "qml/FieldLines.qml",
         "qml/FieldUnderline.qml",
+        "qml/DialogStop.qml",
+        "qml/LinkStop.qml",
         "qml/TabConfigDialog.qml",
         "qml/TaskModuleDialog.qml",
         "qml/ShareToOutlookDialog.qml",
