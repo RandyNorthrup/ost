@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-31T03:38:00Z'
-updated_date: '2026-12-31T13:14:00Z'
+updated_date: '2026-12-31T14:16:00Z'
 labels:
   - calendar
   - bug
@@ -47,4 +47,6 @@ Read live on 2026-12-31, 12:55 to 13:12 UTC (slot s1422, Teams 26334 on testpc2,
 - OST with title, times, text, show as and a cleared place in one save: all saved at both, with the update mail.
 - The answer of UpdateCalendarEvent holds only the id, a new ChangeKey and an empty Charm, never the event. The ChangeKey is new even when nothing was saved. So #3 needs a read after the save.
 Not measured: Show as in Teams' own request (the slot didn't find Tentative in the open list). The slot's last step typed its text into the middle of the join link; the service then made it an ordinary event. That was the slot's mistake, not Teams' doing.
+
+Tests (cloud, 2026-12-31): 322 engine tests around the calendar and the event form pass, cargo check and both clippys clean. Five drills, all red: the plain Location again, a cleared place sent as one without a name, the places sent twice when a room goes, Teams' own entry counted as a typed place, and Teams' own entry left out. The second and the fourth also turn six tests of a repeated Save red, because each one then sees a changed place.
 <!-- SECTION:NOTES:END -->
