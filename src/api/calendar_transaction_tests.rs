@@ -308,7 +308,7 @@ async fn a_meeting_made_already_by_an_older_version_of_the_form_is_updated() {
     for want in ["Subject", "Start", "End", "Body", "OptionalAttendees"] {
         assert!(got.iter().any(|g| g == want), "{want}: {got:?}");
     }
-    assert!(!got.iter().any(|g| g == "Location"), "{got:?}");
+    assert!(!got.iter().any(|g| g == "Locations"), "{got:?}");
     // (The read-back id, IMM-1, in EWS's spelling: ews_id.)
     assert_eq!(sent[0]["Body"]["EventId"]["Id"], "IMM/1===");
     let added = &sent[0]["Body"]["AddedOptionalAttendees"];
