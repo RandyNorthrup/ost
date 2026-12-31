@@ -14,7 +14,7 @@ const Q = (globalThis.Qt = {
     ShiftModifier: 0x02000000, ControlModifier: 0x04000000, AltModifier: 0x08000000, MetaModifier: 0x10000000,
     TabFocusReason: 1, BacktabFocusReason: 2, OtherFocusReason: 7,
 });
-const { step, turned, entered, settled, keyPressed } = await import("../qml/grid_keys.mjs");
+const { step, tileStep, turned, entered, settled, keyPressed } = await import("../qml/grid_keys.mjs");
 
 /// Where the keys go from `at`, one after the other.
 function walk(keys, at, counts, cols) {
@@ -134,4 +134,27 @@ test("a grid's own step, and Left for Right where the items run right to left", 
     assert.equal(turned(Q.Key_Up, rtl, 2), Q.Key_Up);
     assert.equal(turned(Q.Key_Left, rtl, 1), Q.Key_Left);
     assert.equal(turned(Q.Key_Left, rtl.reverse(), 2), Q.Key_Left);
+});
+test("pictures of any size: Up and Down go to the one above or below the middle", () => {
+    const t = (x, y, width, height) => ({ x, y, width, height });
+    const go = (s, key, i) => tileStep(Q["Key_" + key], i, s);
+    // Rows of their own widths: 0 1 / 2 3 4 / 5
+    const river = [t(0, 0, 60, 50), t(62, 0, 138, 50), t(0, 52, 40, 70), t(42, 52, 100, 70), t(144, 52, 56, 70), t(0, 124, 50, 60)];
+    assert.equal(go(river, "Down", 0), 2);
+    assert.equal(go(river, "Down", 1), 3);
+    assert.equal(go(river, "Up", 4), 1);
+    assert.equal(go(river, "Down", 2), 5);
+    assert.equal(go(river, "Down", 4), 5, "nothing below it: the last");
+    assert.equal(go(river, "Down", 5), 5);
+    assert.equal(go(river, "Up", 0), 0);
+    assert.deepEqual(["Right", "Left", "Home", "End"].map(k => go(river, k, 3)), [4, 2, 0, 5]);
+    assert.deepEqual([go(river, "Left", 0), go(river, "Right", 5)], [0, 5]);
+    // Columns: 0, 3, 4 and 1, 2
+    const columns = [t(0, 0, 50, 80), t(52, 0, 50, 30), t(52, 32, 50, 90), t(0, 82, 50, 20), t(0, 104, 50, 40)];
+    assert.equal(go(columns, "Down", 0), 3, "its own column, not the nearest in the order");
+    assert.equal(go(columns, "Down", 1), 2);
+    assert.equal(go(columns, "Up", 4), 3);
+    assert.equal(go(columns, "Down", 2), 2, "the last one is higher than its end");
+    assert.equal(go(river, "Tab", 3), -1, "another key isn't the pictures'");
+    assert.equal(go(river, "Down", -1), 0, "nowhere yet: the first");
 });

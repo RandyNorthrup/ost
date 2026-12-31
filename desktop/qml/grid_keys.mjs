@@ -43,6 +43,29 @@ export function step(key, at, counts, cols) {
     return { s: next, i: Math.min((Math.ceil(m / cols) - 1) * cols + col, m - 1) };
 }
 
+/// Pictures of any size laid out in rows or columns, for RovingGrid's `step`:
+/// `s` are their items ({ x, y, width, height }), in order. Left and Right go
+/// along that order, Home and End to the first and last, Up and Down to the
+/// nearest one above or below its middle (none below: the last, if it lies lower).
+export function tileStep(key, i, s) {
+    if (key === Qt.Key_Home) return 0;
+    if (key === Qt.Key_End) return s.length - 1;
+    if (key !== Qt.Key_Left && key !== Qt.Key_Right && key !== Qt.Key_Up && key !== Qt.Key_Down) return -1;
+    if (i < 0) return 0;
+    if (key === Qt.Key_Left) return Math.max(0, i - 1);
+    if (key === Qt.Key_Right) return Math.min(s.length - 1, i + 1);
+    const at = s[i], mid = at.x + at.width / 2, down = key === Qt.Key_Down;
+    let to = -1;
+    s.forEach((t, k) => {
+        if (mid < t.x || mid > t.x + t.width) return;
+        // (Half a pixel: rows are laid out in fractions.)
+        if (down ? t.y < at.y + at.height - 0.5 : t.y + t.height > at.y + 0.5) return;
+        if (to < 0 || (down ? t.y < s[to].y : t.y > s[to].y)) to = k;
+    });
+    if (to >= 0) return to;
+    return down && s[s.length - 1].y >= at.y + at.height - 0.5 ? s.length - 1 : i;
+}
+
 /// Left for Right where the items run from right to left on the screen.
 export function turned(key, s, cols) {
     if (key !== Qt.Key_Left && key !== Qt.Key_Right) return key;

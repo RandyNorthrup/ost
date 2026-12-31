@@ -68,7 +68,6 @@
  "desktop/qml/ChildWindowTitleBar.qml": 1,
  "desktop/qml/ClipDrawer.qml": 1,
  "desktop/qml/ClipEditOverlay.qml": 2,
- "desktop/qml/CloudPicker.qml": 23,
  "desktop/qml/CodeCard.qml": 1,
  "desktop/qml/CompactCallWindow.qml": 4,
  "desktop/qml/ComposeAppPanel.qml": 2,

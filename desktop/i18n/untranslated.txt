@@ -566,6 +566,7 @@
 "Today %1"		Main.qml:16999	
 "Todo"		CalendarView.qml:269	
 "Together mode"	x.roomremote:app_remote_layout_option_together_mode	RoomRemotePane.qml:63	unknown id
+"Toggle selection for all items"		CloudPicker.qml:670	
 "Transcriptions of Teams meetings are retained by default for 90 days unless manually deleted earlier by the meeting organizer. The generated audio recap is exclusively accessible to you and will expire after 60 days. You can manage your audio recaps in OneDrive, where you have the option to delete any audio recap that is no longer needed. Please note that once an audio recap is deleted from OneDrive, it will no longer be available on your Teams audio recap listing page."		MeetingRecapsView.qml:1386	
 "Transfer to %1"		CallWindow.qml:5548 CallWindow.qml:5622	
 "Travel"		EmojiPicker.qml:49	
