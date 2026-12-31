@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-27T20:35:00Z'
-updated_date: '2026-12-28T08:39:00Z'
+updated_date: '2026-12-31T12:30:00Z'
 labels:
   - desktop
   - bug
@@ -53,4 +53,6 @@ Stays English (1): "Assign" (the key of a shortcut): Teams' two ids are for seat
 Still open, all in calendar pages another branch is changing (5): "Remove from calendar", "Open meeting chat", "Add a title", "RSVP", "%1, %2 - %3".
 
 Found on the way: "Your microphone is muted", when announced, had the id of a notice's title (calling:k3sj8ulve); the announcement is calling:k5x0kstf2 now, the notice keeps the old one.
+
+Built so far (#1645): portion 1, 52 of the 57 undecided texts, with their rows in ids.json. Portions 2 and 3 (texts that had another place's id) are built and follow in a pull request of their own; the calendar pages come last.
 <!-- SECTION:NOTES:END -->
