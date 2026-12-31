@@ -44,63 +44,268 @@ fn a_packet_held_twice_goes_on_once() {
     assert_eq!(r.counts.gaps, 0);
 }
 
-/// An access unit takes NAL units only while they fit in
-/// `MAX_ACCESS_UNIT`: five units of 1 MiB leave three and their start
-/// codes.
+/// A picture that loses a NAL unit to `MAX_ACCESS_UNIT` (single NAL or
+/// STAP-A) is reported as a loss, even when an IDR slice came before the
+/// cut, so the receiver asks for a keyframe and skips non-IDR pictures
+/// until a whole keyframe arrives (TASK-1163).
 #[test]
-fn an_access_unit_stops_growing_at_its_limit() {
+fn an_access_unit_past_the_limit_is_reported_as_a_loss() {
     let mib = 1usize << 20;
-    let mut sei = vec![0xab; mib];
+    let mut idr = vec![0xab; mib];
+    idr[0] = 0x65;
+    let mut sei = vec![0xcd; mib];
     sei[0] = 0x06;
     let mut d = Depacketizer::default();
-    for seq in 0..4 {
-        assert_eq!(d.push(&pkt(seq, 90, false, &sei)), Output::Pending);
-    }
-    let Output::AccessUnit(au, idr) = d.push(&pkt(4, 90, true, &sei)) else {
-        panic!("no access unit");
-    };
-    assert!(!idr);
-    assert_eq!(au.len(), 3 * (4 + mib));
-    assert!(au.len() <= MAX_ACCESS_UNIT);
-    assert_eq!(au[4..4 + mib], sei[..]);
+    // Three 1 MiB units (3 MiB + 12 B) fit; the fourth crosses 4 MiB.
+    assert_eq!(d.push(&pkt(0, 90, false, &idr)), Output::Pending);
+    assert_eq!(d.push(&pkt(1, 90, false, &sei)), Output::Pending);
+    assert_eq!(d.push(&pkt(2, 90, false, &sei)), Output::Pending);
+    assert_eq!(d.push(&pkt(3, 90, false, &sei)), Output::Lost);
+    // The rest of that picture stays lost, a whole IDR slice in it too,
+    // and also when packets go missing in it.
+    assert_eq!(d.push(&pkt(4, 90, false, &[0x65, 0x88])), Output::Pending);
+    assert_eq!(d.push(&pkt(6, 90, true, &[0x65, 0x88])), Output::Lost);
+    // A following P picture is dropped until a whole keyframe arrives.
+    assert_eq!(d.push(&pkt(7, 180, true, &[0x41, 0x98])), Output::Lost);
+    assert_eq!(
+        d.push(&pkt(8, 270, true, &[0x65, 0x88])),
+        Output::AccessUnit(vec![0, 0, 0, 1, 0x65, 0x88], true)
+    );
+    assert_eq!(
+        d.push(&pkt(9, 360, true, &[0x41, 0x98])),
+        Output::AccessUnit(vec![0, 0, 0, 1, 0x41, 0x98], false)
+    );
+
+    // STAP-A: a unit that crosses the limit by one byte cuts the picture
+    // even when an IDR came first and another follows in the same STAP-A.
+    let mut d = Depacketizer::default();
+    let mut near = vec![0x11; MAX_ACCESS_UNIT - 10];
+    near[0] = 0x65;
+    // au now holds MAX_ACCESS_UNIT - 6 bytes; a 3-byte NAL needs 7 bytes.
+    assert_eq!(d.push(&pkt(10, 90, false, &near)), Output::Pending);
+    let stap = [24u8, 0, 3, 0x06, 1, 2, 0, 2, 0x65, 0x88];
+    assert_eq!(d.push(&pkt(11, 90, true, &stap)), Output::Lost);
+    assert_eq!(d.push(&pkt(12, 180, true, &[0x41, 0x98])), Output::Lost);
+    assert_eq!(
+        d.push(&pkt(13, 270, true, &[0x65, 0x88])),
+        Output::AccessUnit(vec![0, 0, 0, 1, 0x65, 0x88], true)
+    );
+
+    // A cut picture whose marker never arrives: a later timestamp with a
+    // whole keyframe still recovers, while a non-IDR picture stays lost.
+    let mut d = Depacketizer::default();
+    assert_eq!(d.push(&pkt(20, 90, false, &near)), Output::Pending);
+    assert_eq!(d.push(&pkt(21, 90, false, &[0x06, 1, 2])), Output::Lost);
+    assert_eq!(d.push(&pkt(22, 180, true, &[0x41, 0x98])), Output::Lost);
+    assert_eq!(d.push(&pkt(23, 270, false, &near)), Output::Pending);
+    assert_eq!(d.push(&pkt(24, 270, false, &[0x06, 1, 2])), Output::Lost);
+    assert_eq!(
+        d.push(&pkt(25, 360, true, &[0x65, 0x88])),
+        Output::AccessUnit(vec![0, 0, 0, 1, 0x65, 0x88], true)
+    );
 }
 
-/// A fragmented unit (FU-A) stops growing before it would pass
-/// `MAX_ACCESS_UNIT`: its start and the two middles that fit are kept, the
-/// rest left out, and what was kept is the access unit.
+/// A fragmented unit (FU-A) that would pass `MAX_ACCESS_UNIT` — on a
+/// middle fragment, by one byte on its end fragment, or at its start
+/// after an earlier NAL — is reported as a loss and waits for a keyframe
+/// (TASK-1163).
 #[test]
-fn a_fragmented_unit_stops_growing_at_its_limit() {
+fn a_fragmented_unit_past_the_limit_is_reported_as_a_loss() {
     let mib = 1usize << 20;
-    let fragment = |hdr: u8, fill: u8| {
-        let mut p = vec![fill; mib + 2];
+    let fragment = |hdr: u8, len: usize, fill: u8| {
+        let mut p = vec![fill; len + 2];
         p[0] = 0x7c; // FU-A, NRI 3
         p[1] = hdr;
         p
     };
     let mut d = Depacketizer::default();
-    // Start (S, type 6), three middles, end (E).
-    let parts = [
-        fragment(0x86, 1),
-        fragment(0x06, 2),
-        fragment(0x06, 3),
-        fragment(0x06, 4),
-        fragment(0x46, 5),
-    ];
-    let mut last = Output::Pending;
-    for (i, p) in parts.iter().enumerate() {
-        last = d.push(&pkt(i as u16, 90, i == 4, p));
+    // Start (S, IDR type 5), three middles, end (E).
+    assert_eq!(
+        d.push(&pkt(0, 90, false, &fragment(0x85, mib, 1))),
+        Output::Pending
+    );
+    assert_eq!(
+        d.push(&pkt(1, 90, false, &fragment(0x05, mib, 2))),
+        Output::Pending
+    );
+    assert_eq!(
+        d.push(&pkt(2, 90, false, &fragment(0x05, mib, 3))),
+        Output::Pending
+    );
+    // Piece 3 would take the NAL + start code past 4 MiB.
+    assert_eq!(
+        d.push(&pkt(3, 90, false, &fragment(0x05, mib, 4))),
+        Output::Lost
+    );
+    assert_eq!(
+        d.push(&pkt(4, 90, true, &fragment(0x45, mib, 5))),
+        Output::Lost
+    );
+    // Wait for a keyframe holds until a whole IDR arrives.
+    assert_eq!(d.push(&pkt(5, 180, true, &[0x41, 0x98])), Output::Lost);
+    assert_eq!(
+        d.push(&pkt(6, 270, true, &[0x65, 0x88])),
+        Output::AccessUnit(vec![0, 0, 0, 1, 0x65, 0x88], true)
+    );
+
+    // One byte over the limit on the end fragment (4 + 1 + 4 MiB - 4).
+    let mut d = Depacketizer::default();
+    assert_eq!(
+        d.push(&pkt(10, 90, false, &fragment(0x85, mib, 1))),
+        Output::Pending
+    );
+    assert_eq!(
+        d.push(&pkt(11, 90, false, &fragment(0x05, mib, 2))),
+        Output::Pending
+    );
+    assert_eq!(
+        d.push(&pkt(12, 90, false, &fragment(0x05, mib, 3))),
+        Output::Pending
+    );
+    assert_eq!(
+        d.push(&pkt(13, 90, true, &fragment(0x45, mib - 4, 4))),
+        Output::Lost
+    );
+    assert_eq!(d.push(&pkt(14, 180, true, &[0x41, 0x98])), Output::Lost);
+
+    // A FU-A start fragment after an earlier NAL already filled the limit.
+    let mut d = Depacketizer::default();
+    let mut full = vec![0x22; MAX_ACCESS_UNIT - 4];
+    full[0] = 0x65;
+    assert_eq!(d.push(&pkt(20, 90, false, &full)), Output::Pending);
+    assert_eq!(
+        d.push(&pkt(21, 90, true, &fragment(0xc6, 1, 9))),
+        Output::Lost
+    );
+    assert_eq!(d.push(&pkt(22, 180, true, &[0x41, 0x98])), Output::Lost);
+}
+
+/// A picture that fits `MAX_ACCESS_UNIT` to the byte — across single NAL
+/// units, a fragmented unit (FU-A), or both — is handed on whole and
+/// unchanged, while one byte more is reported as a loss (TASK-1163).
+#[test]
+fn a_picture_that_fits_the_access_unit_limit_exactly_is_handed_on_whole() {
+    let mib = 1usize << 20;
+    // Four single NAL units of (1 MiB - 4) bytes each: 4 * 1 MiB == MAX_ACCESS_UNIT.
+    let mut units = Vec::new();
+    for (idx, fill) in [1u8, 2, 3, 4].into_iter().enumerate() {
+        let mut nal = vec![fill; mib - 4];
+        nal[0] = if idx == 0 { 0x65 } else { 0x06 };
+        units.push(nal);
     }
-    let Output::AccessUnit(au, _) = last else {
-        panic!("no access unit: {last:?}");
+    let mut d = Depacketizer::default();
+    for (seq, nal) in units.iter().enumerate() {
+        let out = d.push(&pkt(seq as u16, 90, seq == 3, nal));
+        if seq < 3 {
+            assert_eq!(out, Output::Pending);
+        } else {
+            let Output::AccessUnit(au, idr) = out else {
+                panic!("exact-limit single NALs dropped: {out:?}");
+            };
+            assert!(idr);
+            assert_eq!(au.len(), MAX_ACCESS_UNIT);
+            for (k, want) in units.iter().enumerate() {
+                let off = k * mib;
+                assert_eq!(&au[off..off + 4], &START);
+                assert_eq!(&au[off + 4..off + mib], want.as_slice());
+            }
+        }
+    }
+    // Ignored SVC NALs (single and FU-A) don't trip the limit on a full picture.
+    let mut d = Depacketizer::default();
+    let mut exact = vec![0x33; MAX_ACCESS_UNIT - 4];
+    exact[0] = 0x65;
+    assert_eq!(d.push(&pkt(0, 90, false, &exact)), Output::Pending);
+    assert_eq!(d.push(&pkt(1, 90, false, &[0x6e, 1, 2])), Output::Pending);
+    assert_eq!(
+        d.push(&pkt(2, 90, false, &[0x7c, 0x94, 1, 2])),
+        Output::Pending
+    );
+    let Output::AccessUnit(au, idr) = d.push(&pkt(3, 90, true, &[0x7c, 0x54, 3, 4])) else {
+        panic!("SVC NAL tripped the limit");
     };
-    // The start code, the unit's header (NRI 3, type 6) and three bodies.
-    assert_eq!(au.len(), 4 + 1 + 3 * mib);
-    assert!(au.len() <= MAX_ACCESS_UNIT);
-    assert_eq!(au[..5], [0, 0, 0, 1, 0x66]);
-    for (k, fill) in [1u8, 2, 3].into_iter().enumerate() {
-        let body = &au[5 + k * mib..5 + (k + 1) * mib];
-        assert!(body.iter().all(|&b| b == fill), "body {k}");
+    assert!(idr);
+    assert_eq!(au.len(), MAX_ACCESS_UNIT);
+    assert_eq!(&au[4..], exact.as_slice());
+    // One byte over the limit with single NALs: lost.
+    let mut over = units[3].clone();
+    over.push(9);
+    let mut d = Depacketizer::default();
+    for (seq, nal) in units[..3].iter().enumerate() {
+        assert_eq!(d.push(&pkt(seq as u16, 90, false, nal)), Output::Pending);
     }
+    assert_eq!(d.push(&pkt(3, 90, true, &over)), Output::Lost);
+
+    // FU-A fitting MAX_ACCESS_UNIT to the byte: 4-byte start code + 1-byte
+    // NAL header + (3 * 1 MiB) + (1 MiB - 5) == MAX_ACCESS_UNIT.
+    let fragment = |hdr: u8, len: usize, fill: u8| {
+        let mut p = vec![fill; len + 2];
+        p[0] = 0x7c;
+        p[1] = hdr;
+        p
+    };
+    let mut d = Depacketizer::default();
+    assert_eq!(
+        d.push(&pkt(0, 90, false, &fragment(0x85, mib, 1))),
+        Output::Pending
+    );
+    assert_eq!(
+        d.push(&pkt(1, 90, false, &fragment(0x05, mib, 2))),
+        Output::Pending
+    );
+    assert_eq!(
+        d.push(&pkt(2, 90, false, &fragment(0x05, mib, 3))),
+        Output::Pending
+    );
+    let Output::AccessUnit(au, idr) = d.push(&pkt(3, 90, true, &fragment(0x45, mib - 5, 4))) else {
+        panic!("exact-limit FU-A dropped");
+    };
+    assert!(idr);
+    assert_eq!(au.len(), MAX_ACCESS_UNIT);
+    assert_eq!(&au[..5], &[0, 0, 0, 1, 0x65]);
+    for (k, (len, fill)) in [(mib, 1u8), (mib, 2), (mib, 3), (mib - 5, 4)]
+        .into_iter()
+        .enumerate()
+    {
+        let start = 5 + k * mib;
+        assert!(
+            au[start..start + len].iter().all(|&b| b == fill),
+            "FU-A body {k}"
+        );
+    }
+
+    // Preceding SPS (7 bytes with start code) + FU-A filling the rest to the byte.
+    let sps = [0x67u8, 0x42, 0xe0];
+    let fu_body = MAX_ACCESS_UNIT - (4 + sps.len()) - 4 - 1;
+    let first_half = fu_body / 2;
+    let second_half = fu_body - first_half;
+    let mut d = Depacketizer::default();
+    assert_eq!(d.push(&pkt(0, 90, false, &sps)), Output::Pending);
+    assert_eq!(
+        d.push(&pkt(1, 90, false, &fragment(0x85, first_half, 7))),
+        Output::Pending
+    );
+    let Output::AccessUnit(au, idr) = d.push(&pkt(2, 90, true, &fragment(0x45, second_half, 8)))
+    else {
+        panic!("exact-limit SPS + FU-A dropped");
+    };
+    assert!(idr);
+    assert_eq!(au.len(), MAX_ACCESS_UNIT);
+    assert_eq!(&au[..7], &[0, 0, 0, 1, 0x67, 0x42, 0xe0]);
+    assert_eq!(&au[7..12], &[0, 0, 0, 1, 0x65]);
+    assert!(au[12..12 + first_half].iter().all(|&b| b == 7));
+    assert!(au[12 + first_half..].iter().all(|&b| b == 8));
+    // One byte more in that FU-A: lost.
+    let mut d = Depacketizer::default();
+    assert_eq!(d.push(&pkt(0, 90, false, &sps)), Output::Pending);
+    assert_eq!(
+        d.push(&pkt(1, 90, false, &fragment(0x85, first_half, 7))),
+        Output::Pending
+    );
+    assert_eq!(
+        d.push(&pkt(2, 90, true, &fragment(0x45, second_half + 1, 8))),
+        Output::Lost
+    );
 }
 
 /// A picture that left nothing (only an SVC prefix, which is left out)
