@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-27T15:54:00Z'
-updated_date: '2026-12-27T17:54:00Z'
+updated_date: '2026-12-31T17:32:00Z'
 labels:
   - desktop
   - channels
@@ -40,4 +40,6 @@ Backend sends that returned without a word, and what happens to them:
 
 <!-- SECTION:NOTES:BEGIN -->
 Built so far: every send that returned without a word in a chat's window, a channel's window and a post's replies says why, and the box keeps its text and files (backend_chat.rs, ComposeSend.qml, ComposeBox.qml, ChannelWindow.qml, ChatSharedTab.qml); a channel's notification opens the channel's window (Main.qml). Tests: two in backend_chat_refusal_tests.rs, six in send_says_no.test.mjs and conversation_window.test.mjs, and tst_compose_box_refusal.qml and tst_compose_send.qml; each red on the code before, and red with a fault put in: a chat's window that takes a channel, a window's file send without its answer, a channel's post that doesn't ask. Open: #4, the look in the running app.
+
+#4, two tries (2026-12-29 and 2026-12-31, OST Test 2 writes in OST test channel and mentions OST Test 3, whose OST shows Notes and has Opening content on New window): NOT RUN, OST Test 3 got no notification in 40 s, so there was nothing to click. On 2026-12-31 its log shows three chat pushes 2 s after the post, at least one of them for the channel, none with a new message from somebody else (new=0): the code that makes the notification was never given the post. Not known yet: what those pushes held, whether the service took the mention, and how that account has the channel set (hidden, notifications). A next try logs the pushes (debug, "chat push classes") and reads the channel settings of the account first.
 <!-- SECTION:NOTES:END -->
