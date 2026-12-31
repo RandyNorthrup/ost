@@ -1957,6 +1957,10 @@ Window {
         // opens a new call window), so the chat pane never shows the last
         // meeting's chat.
         if (state === "") { side = ""; closeAllPrivateTabs(); pendingPrivateChat = null; chatTab = "everyone"; releaseParts() }
+        // "Invite people to join you" goes with its meeting, however that
+        // ends (Teams' dialog is in the call's own window, which closes),
+        // and isn't left over the next call (TASK-1426).
+        if (state !== "connected") inviteDialog.close()
         // A new call: lobby notifications are on again.
         if (state === "calling") lobbyToast.resetForCall()
         if (state === "calling" || state === "connecting") { transcriptRan = false; openTranscriptWhenStarted = false; hoistedControls = [] }
