@@ -813,6 +813,87 @@ class Baseline(unittest.TestCase):
         self.assertEqual(qk.compare(qk.counts(qk.findings(qk.load_tree())), baseline)[0], "")
 
 
+class Fields(unittest.TestCase):
+    """A text field is a Tab stop (TASK-1419)."""
+
+    def fields(self, files):
+        tree = qk.Tree({f"desktop/qml/{name}.qml": src for name, src in files.items()})
+        return [(os.path.basename(p), line, typ) for p, line, typ in qk.fields_without_stop(tree)]
+
+    def test_a_plain_field_is_none_by_itself(self):
+        src = (
+            "import QtQuick\nItem {\n    TextInput { id: a; OWN }\n    TextEdit { id: b; activeFocusOnTab: true }\n}\n"
+        )
+        for own in ("text: x", "activeFocusOnTab: false", "focus: true", "readOnly: root.locked", "readOnly: false"):
+            self.assertEqual(self.fields({"A": src.replace("OWN", own)}), [("A.qml", 3, "TextInput")], own)
+        for own in ("activeFocusOnTab: true", "activeFocusOnTab: root.on", "readOnly: true", "enabled: false"):
+            self.assertEqual(self.fields({"A": src.replace("OWN", own)}), [], own)
+
+    def test_a_qualifier_and_the_controls_that_are_one(self):
+        self.assertEqual([t for *_, t in self.fields({"A": "Item { QQ.TextEdit { } }\n"})], ["QQ.TextEdit"])
+        self.assertEqual(self.fields({"A": "Item { TextField { } TextArea { } Text { } }\n"}), [])
+
+    def test_one_the_keyboard_reaches_another_way_says_how(self):
+        on_its_line = "Item {\n    TextInput {  // field-stop: the list's arrow keys\n        id: a\n    }\n}\n"
+        self.assertEqual(self.fields({"A": on_its_line}), [])
+        self.assertEqual(
+            self.fields(
+                {
+                    "A": on_its_line.replace("        id: a", "        // field-stop: Edit focuses it").replace(
+                        "  // field-stop: the list's arrow keys", ""
+                    )
+                }
+            ),
+            [],
+        )
+        self.assertEqual(len(self.fields({"A": on_its_line.replace(" the list's arrow keys", "")})), 1)
+        # (The reason of the field above isn't this one's.)
+        two = "Item {\n    TextInput { }  // field-stop: the list's arrow keys\n    TextInput { }\n}\n"
+        self.assertEqual(self.fields({"A": two}), [("A.qml", 3, "TextInput")])
+
+    def test_a_component_is_named_once_and_one_that_is_a_stop_is_enough(self):
+        use = "Item { Field { id: a } Field { id: b } }\n"
+        self.assertEqual(
+            self.fields({"Field": "TextInput {\n    clip: true\n}\n", "B": use}), [("Field.qml", 1, "TextInput")]
+        )
+        stop = "TextInput {\n    activeFocusOnTab: true\n}\n"
+        self.assertEqual(self.fields({"Field": stop, "B": use}), [])
+        off = "Item { Field { activeFocusOnTab: false } }\n"
+        self.assertEqual(self.fields({"Field": stop, "B": off}), [("B.qml", 1, "Field")])
+        every = "Item { Field { activeFocusOnTab: true } Field { activeFocusOnTab: true } }\n"
+        self.assertEqual(self.fields({"Field": "TextInput {\n    clip: true\n}\n", "B": every}), [])
+
+    def test_the_tree_is_within_its_baseline_and_one_more_fails(self):
+        import contextlib
+        import io
+        import json
+        import tempfile
+
+        with open(qk.FIELD_BASELINE, encoding="utf-8") as f:
+            baseline = json.load(f)
+        current = qk.counts(qk.fields_without_stop(qk.load_tree()))
+        self.assertEqual(qk.compare(current, baseline)[0], "")
+        keep = qk.FIELD_BASELINE
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                qk.FIELD_BASELINE = os.path.join(d, "fields.json")
+                path = "desktop/qml/New.qml"
+                for allowed, rc in (({path: 1}, 0), ({path: 0}, 1)):
+                    with open(qk.FIELD_BASELINE, "w", encoding="utf-8") as f:
+                        json.dump(allowed, f)
+                    load, qk.load_tree = qk.load_tree, lambda: qk.Tree({path: "Item { TextInput { } }\n"})
+                    out = io.StringIO()
+                    try:
+                        with contextlib.redirect_stdout(out):
+                            self.assertEqual(qk.main([]), rc, out.getvalue())
+                    finally:
+                        qk.load_tree = load
+                    if rc:
+                        self.assertIn("1 text fields that Tab passes over, the baseline allows 0", out.getvalue())
+        finally:
+            qk.FIELD_BASELINE = keep
+
+
 class Modals(unittest.TestCase):
     """A modal popup takes the keyboard (TASK-1271)."""
 
