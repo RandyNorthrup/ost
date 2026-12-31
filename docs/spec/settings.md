@@ -132,6 +132,8 @@ Middle tier (`{mt}`):
     the read fails, or answers without them, nothing is written. Settings ▸ Calls offers each of
     them only once it was read.
 - **Voicemail** (settings-app `$a`/`bA`/`rg`, 527114 getVoicemailSettings; read 2026-11-19):
+  - Neither card shows where the calling policy's allowVoicemail is `AlwaysDisabled` (read
+    2026-12-31, not seen live). Teams also asks that the account may make calls.
   - Read: the voice admin settings' `electedSettings` (`POST {mt}/beta/users/useraggregatesettings
     {"voiceAdminSettings": true}` → voiceAdminSettings.value.electedSettings).
   - Save: `POST …/voicemailsettings` with the nine VoicemailSettingsInput keys (vmEnabled, vmUseOof,

@@ -151,6 +151,7 @@ Rectangle {
             attendant: pa.offered && work,
             callGroup: calls.known && fwd.ev && fwd.pol.allowCallGroups === true && work,
             delegates: fwd.ev && fwd.pol.allowDelegation === true && work,
+            voicemail: fwd.vmAllowed && work,
             forwardAll: fwd.controls && work,
             alsoRing: fwd.controls && !fwd.immediate && work,
             unanswered: ((fwd.controls && (!fwd.immediate || fwd.cf.targetType === "MyDelegates")) || (fwd.plain && !fwd.immediate)) && work,
@@ -4734,7 +4735,8 @@ Rectangle {
                 }
             }
             Text {
-                visible: root.page === "calls" && !root.subPage
+                // (As Teams: neither card where the calling policy has voicemail off.)
+                visible: root.page === "calls" && !root.subPage && fwd.vmAllowed
                 text: qsTr("Voicemail")
                 font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; lineHeight: 22; lineHeightMode: Text.FixedHeight
                 color: root.th.text
@@ -4742,7 +4744,7 @@ Rectangle {
                 Accessible.name: text
             }
             SettingsParts.Card {
-                visible: root.page === "calls" && !root.subPage
+                visible: root.page === "calls" && !root.subPage && fwd.vmAllowed
                 icon: "voicemail-20"; title: qsTr("Voicemail")
                 // Teams' "Record a custom greeting" (measured on winpc
                 // 2026-11-10: its button at the body's top, a divider 15 under
@@ -4816,7 +4818,7 @@ Rectangle {
                 }
             }
             Text {
-                visible: root.page === "calls" && !root.subPage
+                visible: root.page === "calls" && !root.subPage && fwd.vmAllowed
                 text: qsTr("Out-of-office voicemail")
                 font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; lineHeight: 22; lineHeightMode: Text.FixedHeight
                 color: root.th.text
@@ -4824,7 +4826,7 @@ Rectangle {
                 Accessible.name: text
             }
             SettingsParts.Card {
-                visible: root.page === "calls" && !root.subPage
+                visible: root.page === "calls" && !root.subPage && fwd.vmAllowed
                 icon: "voicemail-20"; title: qsTr("Out-of-office voicemail")
                 UnreadLine { visible: !calls.vmKnown; text: calls.unread }
                 Column {
