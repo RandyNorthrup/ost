@@ -259,6 +259,9 @@ Window {
     Connections {
         target: callBackend
         function onPrejoinInfoJsonChanged() { win.takeDetails() }
+        // The screen locked: the microphone's level meter and its test
+        // close, which lets go of the microphone.
+        function onMediaOffByLock() { deviceFlyout.close(); audioTest.close() }
     }
     /// The preheated meeting's type ("Scheduled", "Recurring", "MeetNow"…)
     /// and who's in it ({present, organizers, lobby, people}).

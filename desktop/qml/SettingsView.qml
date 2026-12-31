@@ -3731,6 +3731,10 @@ Rectangle {
                 icon: "video-20"; title: qsTr("Video settings")
                 readonly property bool showing: visible && root.visible
                 property bool previewing: false
+                /// The screen's lock ended the preview: it doesn't come back
+                /// by itself, only with a camera picked or a new look at
+                /// this page.
+                property bool offByLock: false
                 property bool picking: false
                 property var cameras: []
                 /// The camera that opens (its preview and controls): "" while
@@ -3743,6 +3747,7 @@ Rectangle {
                     return currentCamera !== "" && callBackend.cameraAutoControls(currentCamera) === "true"
                 }
                 onShowingChanged: {
+                    offByLock = false
                     if (showing) {
                         const d = JSON.parse(callBackend.videoDevices())
                         cameras = d.devices || []
@@ -3758,10 +3763,11 @@ Rectangle {
                 // comes back once the call is over.
                 Connections {
                     target: callBackend
+                    function onMediaOffByLock() { videoCard.previewing = false; videoCard.offByLock = true }
                     function onCallStateChanged() {
                         const inCall = callBackend.callState !== "" && callBackend.callState !== "ended"
                         if (inCall && videoCard.previewing) { videoCard.previewing = false; callBackend.setCameraPreview(false) }
-                        else if (callBackend.callState === "" && videoCard.showing && !videoCard.previewing && videoCard.cameras.length > 0)
+                        else if (callBackend.callState === "" && videoCard.showing && !videoCard.previewing && !videoCard.offByLock && videoCard.cameras.length > 0)
                             videoCard.previewing = callBackend.setCameraPreview(true)
                     }
                 }
@@ -3775,7 +3781,7 @@ Rectangle {
                         if (!(d.devices || []).length) return
                         videoCard.cameras = d.devices
                         videoCard.currentCamera = d.opens || ""
-                        videoCard.previewing = callBackend.callState !== "connected" && callBackend.setCameraPreview(true)
+                        videoCard.previewing = callBackend.callState !== "connected" && !videoCard.offByLock && callBackend.setCameraPreview(true)
                     }
                 }
                 // A camera plugged in or removed while the page shows: the
@@ -3801,7 +3807,7 @@ Rectangle {
                         }
                         // (Not behind the locked screen, which ended it.)
                         const be = callBackend
-                        if (!videoCard.previewing && (d.opens || "") !== "" && !be.cameraPreviewRunning() && !be.cameraOffByLock())
+                        if (!videoCard.previewing && !videoCard.offByLock && (d.opens || "") !== "" && !be.cameraPreviewRunning() && !be.cameraOffByLock())
                             videoCard.previewing = callBackend.setCameraPreview(true)
                     }
                 }
@@ -3897,6 +3903,7 @@ Rectangle {
                         if (!c || c.path === videoCard.currentCamera) return
                         videoCard.currentCamera = c.path
                         callBackend.setCameraDevice(c.path)
+                        videoCard.offByLock = false
                         if (videoCard.previewing) { callBackend.setCameraPreview(false); callBackend.setCameraPreview(true) }
                         autoCamRow.on = videoCard.autoCamera()
                     }

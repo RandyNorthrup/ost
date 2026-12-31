@@ -20,6 +20,8 @@ Item {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
+    /// The call backend: the preview's camera and its end at the lock.
+    readonly property var calls: callBackend
     property bool inCall: false
     property bool cameraOn: false
     /// Teams turns your video on (Apply with an avatar) or off (Apply
@@ -38,9 +40,11 @@ Item {
     function setPreview(on) {
         if (on === previewing) return
         previewing = on
-        callBackend.setCameraPreview(on)
+        root.calls.setCameraPreview(on)
     }
     onVisibleChanged: if (!visible) setPreview(false)
+    // (The screen locked: it has ended.)
+    Connections { target: root.calls; function onMediaOffByLock() { root.previewing = false } }
 
     AvatarNotice { id: notice; width: root.width }
 
