@@ -4782,9 +4782,9 @@ impl qobject::CallBackend {
             }
             let Some(call) = slot.ringing.take() else {
                 clear_cancel_placing(answering_id);
-                // A waiting call accepted that ended meanwhile: back to the
+                // A waiting call accepted that went meanwhile: back to the
                 // call it was accepted over.
-                if call_waiting::restore(&qt, &mut slot) {
+                if call_waiting::back_to_first(&mut slot, |slot| call_waiting::restore(&qt, slot)) {
                     tracing::info!("call waiting: the second call went before it was answered");
                 }
                 return;
@@ -13872,7 +13872,7 @@ pub(crate) async fn room_incoming(
     let _ = qt.queue(move |mut this| {
         // Gone while its title was looked up: what was decided for it isn't
         // for a call that rings in its place.
-        if this.rust().call_ids.ringing != Some(key) {
+        if !this.rust().call_ids.rings(key) {
             tracing::info!("room mode: the call is gone; not accepted");
             return;
         }

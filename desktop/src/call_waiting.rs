@@ -23,7 +23,7 @@ use super::*;
 #[path = "call_waiting_logic.rs"]
 mod logic;
 use logic::*;
-pub(super) use logic::{left_before_it_was_on, still_answering, window_is_anothers};
+pub(super) use logic::{back_to_first, left_before_it_was_on, still_answering, window_is_anothers};
 
 /// The call or meeting put on hold to answer a waiting call.
 pub(super) struct Held {
@@ -918,7 +918,11 @@ pub(super) async fn ring_out(
         }
         Some(RangOut::Ringing) => {
             tracing::info!("call missed");
-            end_window(&qt, &slot);
+            // (One accepted over a call, its answer not begun yet: back to
+            // that call, as when its caller gives up then.)
+            if !back_to_first(&mut slot, |slot| restore(&qt, slot)) {
+                end_window(&qt, &slot);
+            }
             drop(slot);
             teams_cli::calling::hid_telephony::push_notification(
                 teams_cli::calling::hid_telephony::AspEvent::MissedCall,
@@ -2106,21 +2110,26 @@ impl calling::qobject::CallBackend {
             // content_of finds it there by this).
             let held_for = first_id.clone().unwrap_or_default();
             let _ = qt.queue(move |mut this| {
-                // (Its caller hung up already, and another call rings.)
-                if this.rust().call_ids.rings_another(clicked) {
-                    tracing::info!("call waiting: the accepted call is gone; another rings");
-                    return;
-                }
+                // The call accepted may be gone already. Its end brought the
+                // first call back then, on hold (or closed the window, with
+                // no first call): that stays as it is, and a call that rings
+                // by now isn't answered for it.
+                let ids = &this.rust().call_ids;
+                let rings = ids.rings(clicked);
                 // The held call's content sharing (Whiteboard, PowerPoint
                 // Live, Excel Live, Annotate) waits with it; the second
                 // call starts with none.
-                if first {
+                if first && (rings || ids.held_waiting.contains(&held_for)) {
                     let recent = this.rust().content.recent.clone();
                     let mut content = std::mem::take(&mut this.as_mut().rust_mut().content);
                     content.held_for = held_for;
                     this.as_mut().rust_mut().held_content.push(content);
                     this.as_mut().rust_mut().content.recent = recent;
                     this.as_mut().show_content();
+                }
+                if !rings {
+                    tracing::info!("call waiting: the accepted call went before its answer");
+                    return;
                 }
                 calling::set_call_camera_on(false);
                 calling::set_call_sharing(false);

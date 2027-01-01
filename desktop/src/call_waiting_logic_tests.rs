@@ -263,9 +263,10 @@ fn a_call_without_an_id_is_never_taken_for_another() {
     assert!(still_answering(&slot, b) && !still_answering(&slot, a));
 }
 
-/// A call that was to be answered and ended just before its answer began:
-/// the one that waited rings in its place by then, and isn't answered for it
-/// (a waiting call accepted, a transfer's replacement, a room's call).
+/// A call that was to be answered and ended just before its answer began
+/// (a waiting call accepted, a transfer's replacement, a room's call): the
+/// window doesn't connect to it, and the one that waited and rings in its
+/// place by then isn't answered for it.
 #[test]
 fn an_answer_about_to_begin_is_not_another_calls() {
     let mut slot = CallSlot {
@@ -274,15 +275,16 @@ fn an_answer_about_to_begin_is_not_another_calls() {
         ..Default::default()
     };
     let a = key_of(&slot.ringing);
-    assert!(!CallIds::of(&slot).rings_another(a));
+    assert!(CallIds::of(&slot).rings(a));
     slot.ringing = None;
-    assert!(!CallIds::of(&slot).rings_another(a), "none: as it was");
+    assert!(!CallIds::of(&slot).rings(a), "nothing rings");
     assert!(ring_the_waiting(&mut slot, false));
-    assert!(CallIds::of(&slot).rings_another(a));
+    assert!(!CallIds::of(&slot).rings(a), "another rings");
     // Looked at on the Qt thread, before anything of the window changes.
     let accept = include_str!("call_waiting.rs");
     let begins = [
-        "if this.rust().call_ids.rings_another(clicked) {",
+        "let rings = ids.rings(clicked);",
+        "if !rings {",
         "return;",
         "calling::set_call_peer(QString::from(peer.as_str()));",
         "this.as_mut().answer_rung(with_video);",
@@ -292,7 +294,7 @@ fn an_answer_about_to_begin_is_not_another_calls() {
         &begins,
     );
     let begins = [
-        "if this.rust().call_ids.rings_another(key) {",
+        "if !this.rust().call_ids.rings(key) {",
         "return;",
         "calling::set_call_peer(QString::from(peer.as_str()));",
         "this.as_mut().accept_call(false);",
@@ -306,7 +308,7 @@ fn an_answer_about_to_begin_is_not_another_calls() {
         &begins,
     );
     let begins = [
-        "if this.rust().call_ids.ringing != Some(key) {",
+        "if !this.rust().call_ids.rings(key) {",
         "return;",
         "calling::set_call_peer(QString::from(peer.as_str()));",
         "this.as_mut().accept_call(video);",
@@ -318,6 +320,84 @@ fn an_answer_about_to_begin_is_not_another_calls() {
             "\n}\n",
         ),
         &begins,
+    );
+}
+
+/// B was accepted over A, which went on hold for it behind another one, and
+/// is gone before its answer began: given up, or its ring's time was up.
+/// A comes back, on hold, once: the answer's own look finds it there, and the
+/// one held below stays held. What A shared moves out of the window only
+/// while A is on hold.
+#[test]
+fn a_call_gone_before_its_answer_brings_the_first_back() {
+    use teams_cli::calling::outgoing::test_call;
+    let shown = || ActiveCall::answered_for_tests(json!({}));
+    let accepted = || {
+        let mut slot = CallSlot {
+            active: Some(shown()),
+            ..Default::default()
+        };
+        Held::hold_shown_for_tests(&mut slot);
+        slot.outgoing = Some(test_call::call());
+        Held::hold_shown_for_tests(&mut slot);
+        slot.ringing = Some(nameless(1));
+        slot
+    };
+    let first = test_call::CALL_ID.to_string();
+    let mut slot = accepted();
+    let b = key_of(&slot.ringing);
+    let ids = CallIds::of(&slot);
+    assert!(ids.rings(b) && ids.held_waiting.contains(&first));
+    assert_eq!(rang_out(&mut slot, b), Some(RangOut::Ringing));
+    assert!(back_to_first(&mut slot, restore_in_slot), "nothing shown");
+    let ids = CallIds::of(&slot);
+    assert!(!ids.rings(b) && !ids.held_waiting.contains(&first));
+    assert!(slot.outgoing.is_some() && held_count(&slot) == 1);
+    // (A call that comes now waits beside it, and doesn't ring as the
+    // window's.)
+    assert!(slot.busy());
+    assert!(!back_to_first(&mut slot, restore_in_slot), "a second time");
+    assert!(slot.outgoing.is_some() && held_count(&slot) == 1);
+
+    let waiting = include_str!("call_waiting.rs");
+    in_order(
+        body(waiting, "pub(super) async fn ring_out(", "\n}\n"),
+        &[
+            "Some(RangOut::Ringing) => {",
+            "if !back_to_first(&mut slot, |slot| restore(&qt, slot)) {",
+            "end_window(&qt, &slot);",
+        ],
+    );
+    in_order(
+        body(waiting, "pub fn accept_waiting_call(", "\n    }\n"),
+        &[
+            "let rings = ids.rings(clicked);",
+            "if first && (rings || ids.held_waiting.contains(&held_for)) {",
+            "held_content.push(content);",
+            "if !rings {",
+        ],
+    );
+    let answer = include_str!("backend_calling.rs");
+    in_order(
+        body(answer, "pub(super) fn answer_rung(", "\n    }\n"),
+        &[
+            "let Some(call) = slot.ringing.take() else {",
+            "call_waiting::back_to_first(&mut slot, |slot| call_waiting::restore(&qt, slot))",
+            "return;",
+        ],
+    );
+    // Its caller gave up: the end brings A back in the same step.
+    in_order(
+        body(
+            include_str!("backend.rs"),
+            "\nasync fn on_call_event(",
+            "\n}\n",
+        ),
+        &[
+            "let ringing = slot.take_rung(|_| true);",
+            "if was_active || (was_ringing && slot.waiting_held.is_some()) {",
+            "if call_waiting::restore(qt, &mut slot) {",
+        ],
     );
 }
 

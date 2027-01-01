@@ -257,6 +257,16 @@ pub(super) fn rang_out(slot: &mut CallSlot, key: InviteKey) -> Option<RangOut> {
     Some(out)
 }
 
+/// A call accepted over another went before its answer began: back to the
+/// one held for it (`restore`). Not when a call is on: its end brought that
+/// one back already, and one held below it stays there. Whether it did.
+pub(crate) fn back_to_first(
+    slot: &mut CallSlot,
+    restore: impl FnOnce(&mut CallSlot) -> bool,
+) -> bool {
+    slot.active.is_none() && slot.outgoing.is_none() && restore(slot)
+}
+
 /// What an event is to the waiting call ([`super::waiting_event`]).
 #[derive(Debug, PartialEq)]
 pub(super) enum WaitingEvent {

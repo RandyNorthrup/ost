@@ -7171,10 +7171,10 @@ impl CallIds {
         }
     }
 
-    /// Another call rings than `key`, which was to be answered: that one
-    /// ended meanwhile, and the other has its place.
-    fn rings_another(&self, key: InviteKey) -> bool {
-        self.ringing.is_some_and(|ringing| ringing != key)
+    /// Whether `key` is the call that rings: one about to be answered may
+    /// have ended meanwhile (and another may ring in its place).
+    fn rings(&self, key: InviteKey) -> bool {
+        self.ringing == Some(key)
     }
 
     /// The call shown is one we answered (its id may be missing). Not so
@@ -17316,8 +17316,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 runtime().spawn(ring_unanswered(qt_thread, key, announced));
                 return;
             }
-            // (It ended already, and a call that waited rings: not that one.)
-            if this.rust().call_ids.rings_another(key) {
+            // It ended already, and the window with it: nothing connects, nor
+            // is a call that rings by now answered for it.
+            if !this.rust().call_ids.rings(key) {
                 return;
             }
             calling::set_call_peer(QString::from(peer.as_str()));
