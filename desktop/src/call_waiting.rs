@@ -2208,8 +2208,19 @@ mod tests {
             &[
                 "if !muted && consult_blocks(&slot) {",
                 "show_consult_muted(&qt, &slot);",
+                "if call_generation() == generation {",
+                "recording_consent_failed(false, QString::from(\"consult\"));",
                 "return;",
                 "call.set_muted(muted);",
+            ],
+        );
+        // Leave ends it, and the window is told (TASK-1455).
+        in_order(
+            body(calling, "    pub fn hang_up(", "\n    }\n"),
+            &[
+                "slot.consult_state = Default::default();",
+                "publish_consult(&qt, &slot);",
+                "slot.consult.take()",
             ],
         );
         // It becomes the call: merged, or the held call ended.
@@ -2375,7 +2386,7 @@ mod tests {
         let prompt = &window[window.find("id: recordingConsent").unwrap()..];
         let visible = prompt.lines().nth(1).unwrap();
         assert!(
-            visible.contains("(win.meeting || win.calls.callRecordingConsentEnabled)"),
+            visible.contains("(win.meeting || win.calls.callRecordingConsentEnabled ||"),
             "{visible}"
         );
     }
@@ -2612,7 +2623,7 @@ mod tests {
                 .lines()
                 .nth(1)
                 .unwrap()
-                .contains("visible: (win.meeting || win.calls.callRecordingConsentEnabled) &&")
+                .contains("visible: (win.meeting || win.calls.callRecordingConsentEnabled ||")
         );
     }
 

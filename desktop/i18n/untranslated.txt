@@ -531,6 +531,7 @@
 "Stock images"		OutlookFormPane.qml:145 OutlookFormPane.qml:271	
 "Stop consulting and resume"		CallWindow.qml:5630	
 "This call can't take your answer, so your mic, camera and sharing stay off."		RecordingConsent.qml:265	
+"This call needs you to agree to being recorded or transcribed first, and OST can't ask that during a consult. Merge the calls to agree, or end the consult to go back to the first call."		RecordingConsent.qml:273	
 "Stroke menu."		ClipEditOverlay.qml:309	
 "This message wasn't sent before OST closed."		NewChat.qml:510	
 "This message's video clip is no longer on this device."		Conversation.qml:1301	

@@ -45,6 +45,45 @@ Item {
             compare(consent.stateForTest().pending, "mic")
         }
 
+        function shown(item, text) {
+            if (item.text === text && item.visible) return item
+            for (const c of item.children) {
+                const found = shown(c, text)
+                if (found) return found
+            }
+            return null
+        }
+
+        // Unmute pressed in a consult that needs our agreement (TASK-1455):
+        // why nothing opened, and where to agree, until the mic is open, or
+        // the consult or the call is over (left, its consult may still show).
+        function test_an_unmute_that_opened_nothing_says_why() {
+            for (const over of [() => callBackend.callMuted = false, () => callBackend.callConsultJson = "",
+                                () => callBackend.callState = "ended", () => callBackend.callState = ""]) {
+                callBackend.callState = "connected"
+                callBackend.callMuted = true
+                callBackend.callConsultJson = JSON.stringify({ state: "connected", name: "OST Test 3" })
+                verify(!consent.stateForTest().notice && !consent.heldBack)
+                callBackend.recordingConsentFailed(false, "consult")
+                tryVerify(() => consent.stateForTest().notice)
+                const heading = shown(consent, "Your microphone is muted")
+                verify(heading && !heading.truncated, "the title is missing or cut off")
+                verify(shown(consent, consent.failure.text), "the reason isn't drawn")
+                verify(consent.failure.text.includes("Merge the calls to agree"), consent.failure.text)
+                // The consult's own news leaves it.
+                callBackend.callConsultJson = JSON.stringify({ state: "merging", name: "OST Test 3" })
+                verify(consent.heldBack)
+                over()
+                tryVerify(() => !consent.stateForTest().notice)
+            }
+            // The failed answer's alert isn't the consult's: it stays.
+            callBackend.recordingConsentFailed(true, "")
+            callBackend.callMuted = true
+            callBackend.callMuted = false
+            verify(consent.stateForTest().notice && !consent.heldBack)
+            consent.failure = null
+        }
+
         function test_the_call_ends_the_question_closes() {
             ask()
             callBackend.callState = "ended"

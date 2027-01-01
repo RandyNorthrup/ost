@@ -9293,12 +9293,14 @@ Window {
         onEndedChanged: if (ended) win.greenRoomAlertClosed = false
     }
     // The recording notice and its consent prompt (TASK-0513): a meeting
-    // we were invited into (answered, not joined: TASK-1200) asks too.
+    // we were invited into (answered, not joined: TASK-1200) asks too. An
+    // unmute that opened nothing in a consult says so in every call, under
+    // the consult's banner, whose buttons it names.
     RecordingConsent {
         id: recordingConsent
-        visible: (win.meeting || win.calls.callRecordingConsentEnabled) && !win.streaming && !win.breakoutAlert && !greenRoomAlert.visible
+        visible: (win.meeting || win.calls.callRecordingConsentEnabled || recordingConsent.heldBack) && !win.streaming && !win.breakoutAlert && !greenRoomAlert.visible
         x: stage.x + (stage.width - width) / 2
-        y: win.belowBar + 10.7
+        y: Math.max(win.belowBar, consultBanner.visible ? consultBanner.y + consultBanner.height : 0) + 10.7
         z: 6
     }
     function recordingConsentForTest() { return recordingConsent.stateForTest() }

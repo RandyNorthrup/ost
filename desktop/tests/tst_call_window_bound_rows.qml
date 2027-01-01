@@ -67,5 +67,31 @@ Item {
             tryVerify(() => all().indexOf("PQRS") >= 0, 3000, "the dial pad's keys")
             verify(all().indexOf("#") >= 0)
         }
+
+        // An unmute that opened nothing in a consult says why in a 1:1 call
+        // too, under the banner whose buttons it names (TASK-1455).
+        function test_a_consults_held_unmute_is_told_under_its_banner() {
+            const c = Qt.createComponent(Qt.resolvedUrl("../qml/CallWindow.qml"))
+            compare(c.status, Component.Ready, c.errorString())
+            const w = createTemporaryObject(c, top, { meeting: false, state: "connected" })
+            verify(w)
+            const find = (it, is) => {
+                if (is(it)) return it
+                for (const k of it.children) { const f = find(k, is); if (f) return f }
+                return null
+            }
+            w.consultCall = { name: "OST Test 3", state: "connected" }
+            callBackend.callMuted = true
+            callBackend.recordingConsentFailed(false, "consult")
+            tryVerify(() => w.recordingConsentForTest().title === "Your microphone is muted")
+            tryVerify(() => w.recordingConsentForTest().notice, 3000, "the card isn't drawn in a 1:1 call")
+            const card = find(w.contentItem, it => it.heldBack === true)
+            let banner = find(w.contentItem, it => it.text === "Consulting with OST Test 3")
+            while (!("consultState" in banner)) banner = banner.parent
+            verify(banner.visible && card.y > banner.y + banner.height, card.y + " is over the banner, " + banner.y + " + " + banner.height)
+            w.consultCall = null
+            tryVerify(() => card.y < banner.y + banner.height, 3000, "the card's place without a banner")
+            callBackend.callMuted = false
+        }
     }
 }

@@ -1368,7 +1368,9 @@ pub mod qobject {
         fn recording_consent_asked(self: Pin<&mut CallBackend>, action: QString);
         /// Sending our answer failed (Teams' ConsentToRecordingError /
         /// DenyConsentToRecordingError alerts); `reason` "no-link": the
-        /// call can't take it at all (TASK-1200), else "".
+        /// call can't take it at all (TASK-1200), else "". "consult": an
+        /// unmute opened nothing, as the consult needs our agreement and
+        /// can't ask for it (TASK-1455).
         #[qsignal]
         fn recording_consent_failed(self: Pin<&mut CallBackend>, agree: bool, reason: QString);
         /// Someone's PowerPoint Live pointer (a LiveInking message):
@@ -6995,9 +6997,10 @@ impl qobject::CallBackend {
             slot.superseded_untagged = false;
             slot.replaced_peer = None;
             slot.roster_legs.clear();
-            // Leaving ends a consult too.
+            // Leaving ends a consult too: the next call shows no banner of it.
             slot.consult_state = Default::default();
             slot.consult_tag = None;
+            publish_consult(&qt, &slot);
             if let Some(cancel) = slot.cancel_consult.take() {
                 let _ = cancel.send(());
             }
@@ -9590,6 +9593,12 @@ impl qobject::CallBackend {
             if !muted && consult_blocks(&slot) {
                 tracing::info!("unmute held back: the consult's recording asks for consent");
                 show_consult_muted(&qt, &slot);
+                // (The press says why, and where you can agree.)
+                let _ = qt.queue(move |this| {
+                    if call_generation() == generation {
+                        this.recording_consent_failed(false, QString::from("consult"));
+                    }
+                });
                 return;
             }
             // And with that of a call being answered: its window asks once
