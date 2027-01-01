@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-31T09:08:00Z'
-updated_date: '2026-12-31T15:18:00Z'
+updated_date: '2027-01-01T02:12:00Z'
 labels:
   - desktop
   - calls
@@ -47,4 +47,6 @@ Built so far (#1651): the box closes whenever the window's call is no longer con
 Evidence for #1, #2 and #4: desktop/tests/tst_call_invite_closes.qml opens the box in the real call window with stand-in backends, ends the call in each of these ways, brings a held call back and starts a next meeting: the window isn't dimmed, push-to-talk works at once, and the box opened again shows the new link. 12 of 12 pass on Qt 6.10 and on OST's own Qt. Without the first change 6 fail, without the second 2, without both 9.
 
 Open: #3, a look in a live meeting. A Meet now alone: the box opens by itself, stays 10 s, and goes with its meeting, once by Leave and once by End meeting.
+
+#3 stays open. Not checked live: needs OST signed in to a test account.
 <!-- SECTION:NOTES:END -->

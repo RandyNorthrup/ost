@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-27T17:50:00Z'
-updated_date: '2026-12-31T11:52:00Z'
+updated_date: '2027-01-01T02:13:00Z'
 labels:
   - audio
   - desktop
@@ -40,5 +40,5 @@ Built so far (#1647) on task-1333-devices-open (8a18c5900d): the speaker test's 
 - #2: a device that doesn't open is said as before: a_device_that_does_not_open_is_said, and tst_voice_capture_dialog.qml for the recording (Teams' text for the microphone).
 - #3: a_late_device_holds_nobody, stopped_while_it_opens_it_closes_again_unsaid and another_start_takes_the_place_of_the_one_before. Three faults put back one at a time in a cloud run of 2026-12-28 each turned them red: waiting for the device in the button, keeping a device that opens after its stop, opening it under the lock.
 - On main with #1270 (cloud run of 2026-12-31): 1920 desktop, 5311 engine and 157 video-effects tests, both clippy runs, the QML tests; the late-device tests 20 times.
-- #1 is open: no version was measured in the app with the sound server stopped. Booked for 2027-01-01 05:40 UTC (slot av1367, test mode --late-sound-test).
+- #1 is open: no version was measured in the app with the sound server stopped. To be measured without an account: against the mock services, in the test mode --late-sound-test.
 <!-- SECTION:NOTES:END -->
