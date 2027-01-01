@@ -29,7 +29,8 @@ Item {
     property var toasted: []
     property var ignored: []
     /// The toasts saying who took the call, each with the timer that ends it.
-    readonly property var answered: ({})
+    /// (Written in place: no object literal, see qml_maps.test.mjs.)
+    readonly property var answered: Object.create(null)
 
     /// Teams' ringtone while a call rings (Settings ▸ Calls ▸ Choose a
     /// ringtone for you; Ring by default).
