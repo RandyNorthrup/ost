@@ -293,7 +293,8 @@ integration flows in [`tools/coverage/flows`](../../tools/coverage/flows).
   drive the app with harness commands (`rc js …`), wait for log lines,
   check values the app shows (`expect … == <JSON>`) and check the requests
   the services got (`request`; `norequest` for one that must not be sent,
-  `nolog` for a log line that must not appear). `rc watch <backend>
+  `nolog` for a log line that must not appear, `logs` for how many times one
+  must). `rc watch <backend>
   <signal>,…` logs a backend's signals (an action's answer) for a wait.
   Any miss fails the flow, and any failed flow fails the job; the job
   keeps each failed flow's app log, the mock services' log, the requests

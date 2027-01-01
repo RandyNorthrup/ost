@@ -9283,8 +9283,9 @@ fn face_session() -> &'static FaceSession {
 
 /// Whether a pushed message gets a desktop notification, as Teams decides
 /// by default: never your own, nor in the chat you're looking at; chat
-/// messages unless you asked for mentions only; channel posts and muted
-/// chats ("You're only notified of @Mentions") only when they mention you.
+/// messages unless you asked for mentions only; muted chats ("You're only
+/// notified of @Mentions") only when they mention you. (A channel's comes
+/// with its Activity item: TASK-1465.)
 fn should_notify(
     mine: bool,
     open: bool,
@@ -10329,6 +10330,9 @@ struct Overview {
     /// the list wasn't read). Noted ([`note_list_read`]) once its rows are the
     /// window's: until then an open goes by the rows before it (TASK-1376).
     losses: Option<u64>,
+    /// Whether the list names an Activity item newer than what the feed's
+    /// last read brought (TASK-1465).
+    feed_behind: bool,
 }
 
 async fn load_overview() -> anyhow::Result<Overview> {
@@ -10496,6 +10500,7 @@ async fn load_overview_as(after_loss: bool) -> anyhow::Result<Overview> {
         name: me.display_name,
         chats: list,
         losses,
+        feed_behind: api::activity::feed_read::behind(&client),
     })
 }
 

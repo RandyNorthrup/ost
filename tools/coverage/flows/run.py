@@ -49,6 +49,9 @@ Each flow is a directory with:
                                         read that waits for a throttle's end, say)
                  nolog <regex>          checked once the app has quit: no line of the app's
                                         log matches it
+                 logs <==|<=|>=> <N> <regex>
+                                        checked once the app has quit: how many lines of the
+                                        app's log match it (one banner, not two: TASK-1465)
                  phase <name>           the mock services' routes for that phase answer from now
                                         on (routes.json "phase"; something that changed while
                                         the app was closed, say)
@@ -134,6 +137,7 @@ class Flow:
         self.counted = []
         self.spaced = []
         self.unlogged = list(ALWAYS_UNLOGGED)
+        self.logged = []
         self.same = []
         self.once = []
         self.pushes = 0
@@ -424,6 +428,11 @@ class Flow:
                     self.spaced.append((float(low), float(high), (method, prefix), (other, first)))
                 elif word == "nolog":
                     self.unlogged.append(rest)
+                elif word == "logs":
+                    op, n, regex = rest.split(" ", 2)
+                    if op not in ("==", "<=", ">="):
+                        raise FlowFailed(f"logs: unknown comparison {op!r}")
+                    self.logged.append((op, int(n), regex))
                 elif word == "phase":
                     open(os.path.join(self.state, f"phase-{rest.strip()}"), "w").close()
                 elif word == "restart":
@@ -511,6 +520,11 @@ class Flow:
             hit = next((line for line in self.lines() if pat.search(line)), None)
             if hit:
                 raise FlowFailed(f"nolog /{regex}/: {hit[:200]}")
+        for op, n, regex in self.logged:
+            pat = re.compile(regex)
+            got = sum(1 for line in self.lines() if pat.search(line))
+            if not {"==": got == n, "<=": got <= n, ">=": got >= n}[op]:
+                raise FlowFailed(f"logs /{regex}/: {got} lines, wanted {op} {n}")
 
 
 def main(argv=None):

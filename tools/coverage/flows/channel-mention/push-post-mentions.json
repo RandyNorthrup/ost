@@ -1,0 +1,28 @@
+{
+ "path": "messaging",
+ "body": {
+  "time": "2026-12-15T10:00:00.000Z",
+  "type": "EventMessage",
+  "resourceType": "NewMessage",
+  "resourceLink": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:mentions/messages/1797500000001",
+  "resource": {
+   "id": "1797500000001",
+   "clientmessageid": "c1797500000001",
+   "messagetype": "RichText/Html",
+   "contenttype": "Text",
+   "content": "<p><span itemtype=\"http://schema.skype.com/Mention\" itemscope itemid=\"0\">Test User</span> Flow check: a post</p>",
+   "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:11111111-2222-3333-4444-555555555555",
+   "imdisplayname": "Flow Colleague",
+   "version": "1797500000001",
+   "originalarrivaltime": "2026-12-15T10:00:00.000Z",
+   "composetime": "2026-12-15T10:00:00.000Z",
+   "type": "Message",
+   "rootMessageId": "1797500000001",
+   "properties": {
+    "mentions": "[{\"@type\": \"http://schema.skype.com/Mention\", \"itemid\": 0, \"mri\": \"8:orgid:11111111-2222-3333-4444-555555555555\", \"mentionType\": \"person\", \"displayName\": \"Test User\"}]"
+   },
+   "conversationid": "48:mentions",
+   "conversationLink": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:mentions"
+  }
+ }
+}

@@ -1518,6 +1518,7 @@ pub mod qobject {
     impl cxx_qt::Constructor<()> for ChatBackend {}
 }
 
+use super::delivered::MentionBy;
 use super::*;
 
 domain::domain_slot!(CHAT, qobject::ChatBackend);
@@ -1969,6 +1970,14 @@ pub struct ChatRust {
     /// or reaction folded into an item banners as Teams' does. Reads only:
     /// the kept feed shown at start isn't in it (TASK-0909).
     activity_seen: super::kept_start::FeedSeen,
+    /// The notifications pushes named that no read has brought yet.
+    pub(super) activity_awaited: super::kept_start::FeedAwaited,
+    /// How many times pushes had been lost when the chat list last told
+    /// whether the feed moved on meanwhile.
+    activity_losses: u64,
+    /// The @mentions of you a banner was made for, each by what made it:
+    /// one of them never gets two (TASK-1465).
+    mention_banners: super::delivered::Delivered,
     reminders_set_at: HashMap<String, i64>,
     chats_json: QString,
     messages_json: QString,
@@ -5424,7 +5433,9 @@ impl qobject::ChatBackend {
         });
     }
 
-    pub fn load_activity(self: Pin<&mut Self>) {
+    pub fn load_activity(mut self: Pin<&mut Self>) {
+        let now = teams_cli::clock::now_ms();
+        self.as_mut().rust_mut().activity_seen.asked(now);
         // (One read of the feed at a time: the notifications that come
         // while one waits or runs are read once more after it. Codex on
         // #694: during a long throttle every feed push queued a read of its
@@ -5436,6 +5447,7 @@ impl qobject::ChatBackend {
         // (The sign-in this read is for: its page is kept for that one
         // only, and shown only while it lasts, TASK-0909.)
         let session = super::kept_start::session();
+        let waiting = self.rust().activity_awaited.waiting();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -5470,12 +5482,13 @@ impl qobject::ChatBackend {
                     },
                     None => Some(0),
                 };
-                anyhow::Ok((items, seen, older))
+                let brought = api::activity::feed_read::brought(&client);
+                anyhow::Ok((items, seen, older, brought))
             }
             .await;
             let again = ACTIVITY_READ.finish();
             match result {
-                Ok((items, seen, older)) => {
+                Ok((items, seen, older, brought)) => {
                     let ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
                     let _ = qt.queue(move |mut this| {
                         if !super::kept_start::lands(session) {
@@ -5539,9 +5552,17 @@ impl qobject::ChatBackend {
                         this.as_mut().set_activity_more(older.is_some());
                         this.as_mut().rust_mut().activity_older = older;
                         this.as_mut().banner_new_activity(&items);
+                        this.as_mut().read_activity_again(&waiting, Some(&brought));
                     });
                 }
-                Err(e) => tracing::warn!("activity failed: {}", short_error(&e)),
+                Err(e) => {
+                    tracing::warn!("activity failed: {}", short_error(&e));
+                    let _ = qt.queue(move |mut this| {
+                        if super::kept_start::lands(session) {
+                            this.as_mut().read_activity_again(&waiting, None);
+                        }
+                    });
+                }
             }
             // (Notifications that came while it ran: read once their burst
             // is in, as a push's read is; the cold start read the feed again
@@ -5552,17 +5573,69 @@ impl qobject::ChatBackend {
         });
     }
 
+    /// A read of the feed that began with the notifications `waiting` to
+    /// bring ended with `page`'s ids (None: it failed). Made once more,
+    /// [`ACTIVITY_AGAIN_WAIT`] later, if it failed or one of them is
+    /// missing (TASK-1465).
+    fn read_activity_again(mut self: Pin<&mut Self>, waiting: &[String], page: Option<&[String]>) {
+        let again = self
+            .as_mut()
+            .rust_mut()
+            .activity_awaited
+            .read(waiting, page);
+        if !again {
+            return;
+        }
+        tracing::info!(
+            failed = page.is_none(),
+            "activity feed: read once more for what it didn't bring"
+        );
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            tokio::time::sleep(ACTIVITY_AGAIN_WAIT).await;
+            // (Not the kept page.)
+            api::activity::feed_read::changed();
+            let _ = qt.queue(|this| this.load_activity());
+        });
+    }
+
+    /// The chat list was read again after `losses` reports of lost pushes:
+    /// with a newer Activity item than the feed's last read brought
+    /// (`behind`), the feed is read too, for its badge and banner, as Teams
+    /// syncs a feed gone stale (TASK-1465).
+    fn read_activity_if_behind(mut self: Pin<&mut Self>, losses: u64, behind: bool) {
+        if losses <= self.rust().activity_losses {
+            return;
+        }
+        self.as_mut().rust_mut().activity_losses = losses;
+        if behind {
+            tracing::info!("activity feed: read again, it moved on while pushes were lost");
+            api::activity::feed_read::changed();
+            self.load_activity_soon();
+        }
+    }
+
     /// Teams' banner for each new Activity item whose type's setting is
     /// "Show in Activity and banner" (api::activity::banner_wanted): the
     /// headline over where it happened and the preview; clicking opens the
-    /// item in Activity. The first read only notes what's there.
+    /// item in Activity, an @mention of you in a channel its message there.
+    /// The first read only notes what's there.
     pub(super) fn banner_new_activity(
         mut self: Pin<&mut Self>,
         items: &[api::activity::ActivityItem],
     ) {
         // (Only what reads bring: the kept feed shown at start isn't read,
         // so it announces nothing, and changes nothing after; TASK-0909.)
-        let keys: Vec<String> = items.iter().map(api::activity::banner_key).collect();
+        let keys: Vec<(String, Option<i64>)> = items
+            .iter()
+            .map(|i| {
+                let at = i.time.parse::<jiff::Timestamp>().ok();
+                (
+                    api::activity::banner_key(i),
+                    at.map(teams_cli::clock::millis),
+                )
+            })
+            .collect();
         let announce: HashSet<String> = self
             .as_mut()
             .rust_mut()
@@ -5635,6 +5708,18 @@ impl qobject::ChatBackend {
             if open_chat.as_deref() == Some(it.thread_id.as_str()) {
                 continue;
             }
+            // (Nor for a mention whose message made one: a channel OST
+            // didn't know for one yet, TASK-1465.)
+            if api::activity::mentions_you_in_channel(it)
+                && !self.as_mut().rust_mut().mention_banners.mention_from(
+                    MentionBy::Item,
+                    &it.thread_id,
+                    &it.message_id,
+                    std::time::Instant::now(),
+                )
+            {
+                continue;
+            }
             tracing::info!(kind = %it.activity_type, sub = %it.activity_subtype, "activity banner");
             // Who did it and what it says, as the chat's meeting allows
             // (TASK-0642).
@@ -5676,6 +5761,10 @@ impl qobject::ChatBackend {
                     preview,
                 )
             };
+            // (An @mention of you flashes the taskbar as a chat message's.)
+            if prefs.flash && api::activity::mentions_you_in_channel(it) {
+                with_core(|b| b.flash_requested());
+            }
             if banners_available() {
                 let banner = serde_json::json!({
                     "id": format!("activity:{}", it.id),
@@ -5696,7 +5785,7 @@ impl qobject::ChatBackend {
                 with_core(|b| b.banner_requested(QString::from(banner.to_string().as_str())));
             } else {
                 // No banner window: the desktop's notification, whose
-                // click opens the item in Activity.
+                // click opens what the banner's would.
                 // (Its place first and the sound and time as Settings
                 // say, as a chat message's.)
                 let qt = self.qt_thread();
@@ -7386,12 +7475,21 @@ impl qobject::ChatBackend {
     /// Show a desktop notification for someone else's message, unless its
     /// chat is open in the focused window. `session`: the session it came
     /// in, whose sign-in an urgent message's reminders stay with.
+    ///
+    /// A channel's message makes none: what it is to you (an @mention, a
+    /// reply, a followed channel's post) comes with its Activity item, whose
+    /// flags and settings decide, as Teams' channel toasts hear the feed
+    /// alone (`banner_new_activity`, TASK-1465).
     pub(super) fn maybe_notify(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
         mut m: teams_cli::event_hub::PushedMessage,
         session: u64,
         qt: cxx_qt::CxxQtThread<qobject::ChatBackend>,
     ) {
+        // (A listed legacy channel's posts too.)
+        if self.is_channel_conversation(&m.conversation_id) {
+            return;
+        }
         let own = core_user_name();
         let mine = (!m.sender_name.is_empty() && m.sender_name == own)
             || my_mri()
@@ -7444,12 +7542,9 @@ impl qobject::ChatBackend {
         let banners_on = (!prefs.mute_all
             || ((m.urgent || priority) && prefs.allow_urgent_when_muted))
             && !(in_call && (calling::call_notifications_muted() || !prefs.during_calls));
-        // (A listed legacy channel's posts too.)
-        let channel = self.is_channel_conversation(&m.conversation_id);
         let muted = chat_muted(&self.rust().chats, &m.conversation_id);
         // A personal @mention banners unless that's off; a chat message
-        // banners when chat banners are on; channel posts and muted chats
-        // only for mentions.
+        // banners when chat banners are on; muted chats only for mentions.
         let mention_banner = mentioned && prefs.personal_mention_banners;
         if !should_notify(
             mine,
@@ -7457,7 +7552,7 @@ impl qobject::ChatBackend {
             m.text.is_empty(),
             banners_on,
             !prefs.chat_banners,
-            channel || muted,
+            muted,
             mention_banner,
         ) {
             return;
@@ -7473,17 +7568,27 @@ impl qobject::ChatBackend {
         if decision == Toast::Drop || desktop_dnd_holds(m.urgent || priority) {
             return;
         }
-        let chat_name = if channel {
-            self.channel_label(&m.conversation_id)
-        } else {
-            listed_chat_name(&self.rust().chats, &Value::Null, &m.conversation_id)
-                .unwrap_or_default()
-        };
+        // (Nor one for a mention whose Activity item made it: a channel OST
+        // didn't know for one yet. An urgent chat message's repeats come
+        // here again, and no item makes theirs.)
+        if mentioned
+            && !self.as_mut().rust_mut().mention_banners.mention_from(
+                MentionBy::Message,
+                &m.conversation_id,
+                &m.message_id,
+                std::time::Instant::now(),
+            )
+        {
+            return;
+        }
+        tracing::info!(mention = mentioned, "message banner");
+        let chat_name = listed_chat_name(&self.rust().chats, &Value::Null, &m.conversation_id)
+            .unwrap_or_default();
         // Teams' wording (react-web-client 1920 `ir`): a 1:1 chat's
         // banner is the sender (or "<sender> sent an urgent message") and
         // the message; a group chat's is its name and "<sender>: <text>";
         // an @mention is "<sender> @mentioned you" (in a thread, for a
-        // channel reply) over where it was said. Previews off: "Message
+        // reply) over where it was said. Previews off: "Message
         // preview hidden".
         let one_on_one = m.conversation_id.ends_with("@unq.gbl.spaces");
         let sender = if m.sender_name.is_empty() {
@@ -7547,8 +7652,8 @@ impl qobject::ChatBackend {
         }
         if banners_available() {
             // Teams offers a quick reply on chat messages it previews
-            // (not on @mentions, nor in channels).
-            let quick_reply = !mention && !channel && prefs.previews && decision != Toast::Redacted;
+            // (not on @mentions).
+            let quick_reply = !mention && prefs.previews && decision != Toast::Redacted;
             let banner = serde_json::json!({
                 "id": format!("msg:{}:{}", m.conversation_id, m.message_id),
                 "kind": "standard",
@@ -7996,13 +8101,6 @@ impl qobject::ChatBackend {
         true
     }
 
-    /// "Team > Channel" for a channel id, from the teams list.
-    pub(super) fn channel_label(&self, id: &str) -> String {
-        let teams: serde_json::Value =
-            serde_json::from_str(&self.rust().teams_json.to_string()).unwrap_or_default();
-        channel_label_in(&teams, id)
-    }
-
     pub(super) fn on_typing(mut self: Pin<&mut Self>, t: teams_cli::event_hub::Typing) {
         tracing::info!(
             stopped = t.stopped,
@@ -8216,6 +8314,8 @@ impl qobject::ChatBackend {
             r.activity_older = None;
             r.activity_paged = false;
             r.activity_seen = super::kept_start::FeedSeen::default();
+            r.activity_awaited = super::kept_start::FeedAwaited::default();
+            r.mention_banners = super::delivered::Delivered::default();
         }
         self.as_mut().show_activity("[]");
     }
@@ -10080,9 +10180,17 @@ impl qobject::ChatBackend {
                     super::loss_read::over();
                 }
                 match result {
-                    Ok(super::Overview { chats, losses, .. }) => {
+                    Ok(super::Overview {
+                        chats,
+                        losses,
+                        feed_behind,
+                        ..
+                    }) => {
                         let shown = std::time::Instant::now();
                         clear_status_after_success();
+                        if let Some(n) = losses {
+                            this.as_mut().read_activity_if_behind(n, feed_behind);
+                        }
                         // (Untitled chats a throttle left unnamed: named by
                         // a read after the hold, TASK-0868, TASK-1031.)
                         this.as_mut().reload_chats_after_hold();
@@ -18168,6 +18276,10 @@ pub(super) struct ListReadPlan {
 pub(super) const LIST_READ_QUIET_MS: u64 = 2_000;
 pub(super) const LIST_READ_MAX_WAIT_MS: u64 = 10_000;
 pub(super) const LIST_READ_GAP_SOON_MS: u64 = 10_000;
+
+/// How long the Activity feed waits before it's read once more for a
+/// notification it didn't bring.
+const ACTIVITY_AGAIN_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// How long the Activity feed's read waits after a push names it, for the
 /// rest of the burst (TASK-0893).

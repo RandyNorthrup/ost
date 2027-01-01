@@ -1255,7 +1255,7 @@ Window {
     ChatBackend {
         id: chatBackend
         onRemindersRequested: { rail.current = "chat"; chatList.openQuick("reminders") }
-        onActivityItemRequested: id => { rail.current = "activity"; activityView.openById(id) }
+        onActivityItemRequested: id => window.openActivityBanner(id)
     }
     CallBackend { id: callBackend }
 
@@ -1368,6 +1368,20 @@ Window {
         case "unsupported": cant(qsTr("OST can't open this kind of Teams link yet."), l.url); return true
         }
         return false
+    }
+    /// An Activity banner picked: its item opens in Activity; an @mention of
+    /// you in a channel opens the channel at the message, in its thread when
+    /// it's a reply, as Teams' channel toasts do (TASK-1465).
+    function openActivityBanner(id) {
+        const it = activityView.items.find(i => i.id === id)
+        if (it && it.activity_type === "mention" && it.activity_subtype === "person" && it.message_id && window.isChannelId(it.thread_id)) {
+            const reply = !!it.reply_chain && it.reply_chain !== it.message_id
+            chatBackend.markActivityItemRead(id)
+            window.openTeamsLink(JSON.stringify({ kind: "message", thread: it.thread_id, message: it.message_id, parent: reply ? it.reply_chain : "" }))
+            return
+        }
+        rail.current = "activity"
+        activityView.openById(id)
     }
     /// A chat's or channel's name from OST's own lists ("" when they don't
     /// have it).
@@ -1521,8 +1535,7 @@ Window {
         onOpenView: view => {
             if (view !== "reminders" && view.indexOf("activity:") !== 0) return
             window.show(); window.raise(); window.requestActivate()
-            // An Activity banner opens its item in Activity, as Teams does.
-            if (view !== "reminders") { rail.current = "activity"; activityView.openById(view.slice(9)); return }
+            if (view !== "reminders") { window.openActivityBanner(view.slice(9)); return }
             rail.current = "chat"; chatList.openQuick("reminders")
         }
         onJoinMeeting: (chatId, chatName) => backend.joinFromNotification(chatId, chatName)

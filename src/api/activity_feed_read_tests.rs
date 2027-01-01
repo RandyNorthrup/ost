@@ -47,6 +47,37 @@ async fn the_starts_readers_share_the_feeds_page() {
     assert_eq!(reads(&server), 2);
 }
 
+/// A feed gone stale while pushes were lost shows in the chat list, whose
+/// row for it names an item the last read didn't bring (TASK-1465). An item
+/// OST doesn't show was brought all the same.
+#[tokio::test]
+async fn the_chat_lists_row_tells_a_feed_gone_stale() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let listed = |id: &str| {
+        let chat = json!({"id": "19:c@thread.v2", "lastMessage": {"id": "9"}});
+        [
+            chat,
+            json!({"id": "48:notifications", "lastMessage": {"id": id}}),
+        ]
+    };
+    feed_read::note_listed(&client, &listed("2"));
+    assert!(!feed_read::behind(&client), "the first read is on its way");
+    let page = json!({"messages": [{"id": "2"}, {"id": "1"}]});
+    server.json("GET", FEED, 200, page);
+    let (items, _) = feed_page(&client, 200, None).await.unwrap();
+    assert!(items.is_empty());
+    assert_eq!(feed_read::brought(&client), ["2", "1"]);
+    assert!(!feed_read::behind(&client));
+    feed_read::note_listed(&client, &listed("3"));
+    assert!(feed_read::behind(&client));
+    // (A list without a row for it says nothing new.)
+    feed_read::note_listed(&client, &[]);
+    assert!(feed_read::behind(&client));
+    feed_read::forget();
+    assert!(!feed_read::behind(&client), "an ended sign-in's");
+}
+
 /// A push that names the feed while a read is on its way: that read may be
 /// older than it, so the next one asks.
 #[tokio::test]
