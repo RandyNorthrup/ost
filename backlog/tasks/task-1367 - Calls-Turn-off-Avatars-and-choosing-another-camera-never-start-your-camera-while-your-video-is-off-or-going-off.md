@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-28T10:30:00Z'
-updated_date: '2026-12-28T11:35:00Z'
+updated_date: '2027-01-01T02:12:00Z'
 labels:
   - calls
 dependencies: []
@@ -41,4 +41,6 @@ Built so far (#1270): the same for main, on the recording-consent code of TASK-1
 - #3: a_switch_the_consent_gate_blocks_stops_the_camera_and_starts_nothing and a_camera_switch_while_consent_is_asked_starts_nothing. That the question comes only if your video was on is read in the source, by the test named last in #2.
 - #4: seven faults put back one at a time, each red in the test for it. In the cloud: a turn off under way not looked at, another camera going by the window, the button's two steps. On the laptop, with the logic file's own tests: the chosen camera instead of your avatar, the question also with your video off, the consent not looked at, a camera that is off not looked at.
 - #5: open. No version was measured in a live call.
+
+- #5 stays open. Not checked live: needs OST signed in to a test account. The look is written down for whoever does it: a Meet now with your avatar as the video, then "Turn off Avatars" and another camera chosen, with every open of a camera device logged beside it.
 <!-- SECTION:NOTES:END -->
