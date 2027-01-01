@@ -335,6 +335,14 @@ MOCK_TYPES = {
 }
 
 
+# Theme.qml formats every date and time with these; a test may name some of
+# them, and the others are English (United States)'s.
+REGIONAL = (
+    '({ shortDate: "M/d/yyyy", shortDateNoYear: "M/d", longDate: "dddd, MMMM d, yyyy", '
+    'longDateNoYear: "dddd, MMMM d", shortTime: "h:mm AP", longTime: "h:mm:ss AP" })'
+)
+
+
 def mock_qml(o):
     """A QML stand-in for one bridge object, for the QML unit tests
     (TASK-0818): the same properties, signals and methods with the same names
@@ -388,6 +396,10 @@ def mock_qml(o):
         names = ", ".join(pn for pn, _ in params)
         if ret:
             qt, empty = t(ret)
+            if name == "regionalFormatsJson":
+                all_of = f'Object.assign({REGIONAL}, JSON.parse(mockCall("{name}", [], "{{}}")))'
+                lines.append(f"    function {name}(): {qt} {{ return JSON.stringify({all_of}) }}")
+                continue
             lines.append(f'    function {name}({args}): {qt} {{ return mockCall("{name}", [{names}], {empty}) }}')
         else:
             lines.append(f'    function {name}({args}) {{ mockCall("{name}", [{names}]) }}')

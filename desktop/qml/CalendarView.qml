@@ -3493,7 +3493,7 @@ Item {
                 Text {
                     id: mbTime
                     visible: !mb.allDay
-                    x: 11; width: visible ? implicitWidth : 0
+                    x: 11; width: visible ? undefined : 0
                     anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: theme.time(root.evStart(mb.ev)).replace(":00", "") + " "

@@ -32,7 +32,11 @@ fi
 # one folder and goes with it. A run that is killed leaves it, by a name that
 # says whose it is.
 work=$(mktemp -d "${TMPDIR:-/tmp}/ost-tmp-qmltests.XXXXXX")
-trap 'rm -rf "$work"' EXIT
+# The icons' stand-in (below), seen only by a runner asked for this selector.
+# One run at a time in a checkout: each makes this folder anew and removes it
+# at the end, as each makes target/qml-test-mocks anew.
+icons=desktop/qml/+qmltests
+trap 'rm -rf "$work" "$icons"' EXIT
 list=$work/list out=$work/out qcache=$work/qmlcache
 mkdir "$work/tmp" "$qcache"
 # The Rust backends' QML stand-ins (TASK-0818): a com.ost.desktop module made
@@ -44,6 +48,14 @@ mocks=$PWD/target/qml-test-mocks
 # The app's singletons (EmojiNames, IconCache, Mri, Presence) are ones in the tests too:
 # desktop/qml gets the qmldir the lint uses (git ignores it; TASK-1275).
 python3 tools/lint/qmllint.py --write-qmldir
+# The icons' picture provider ("fluent") is the app's own, in C++: here each
+# icon would warn that it isn't there, most of what this printed (TASK-1468).
+# So FluentIcon is an Item here with the same properties, its source too, and
+# loads no picture. Made from the real file; Qt's file selector puts it in.
+mkdir -p "$icons"
+sed -e 's/^import QtQuick$/import QtQuick\nimport ".."/' -e 's/^Image {$/Item {\n    property url source\n    property size sourceSize\n    property int fillMode\n    property bool mirror/' \
+  desktop/qml/FluentIcon.qml > "$icons/FluentIcon.qml"
+grep -q '^Item {$' "$icons/FluentIcon.qml" || { echo "::error file=desktop/qml/FluentIcon.qml::no stand-in made of it: its root isn't a line \"Image {\""; exit 1; }
 if [ $# -gt 0 ]; then
   printf '%s\n' "$@" > "$list"
 else
@@ -84,9 +96,9 @@ while IFS= read -r f; do
   # by itself, and a binding loop after them was not seen; TASK-1468.)
   set +e
   if [ -n "$tz" ]; then
-    TZ=$tz timeout 120 "$runner" -import "$mocks" -input "$f" -maxwarnings 0 -o -,txt > "$out" 2>&1
+    TZ=$tz timeout 120 "$runner" -import "$mocks" -input "$f" -maxwarnings 0 -file-selector qmltests -o -,txt > "$out" 2>&1
   else
-    timeout 120 "$runner" -import "$mocks" -input "$f" -maxwarnings 0 -o -,txt > "$out" 2>&1
+    timeout 120 "$runner" -import "$mocks" -input "$f" -maxwarnings 0 -file-selector qmltests -o -,txt > "$out" 2>&1
   fi
   status=$?
   set -e

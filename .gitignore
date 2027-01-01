@@ -26,6 +26,7 @@ tmp/
 # Written for the QML tests (tools/ci/qml-tests.sh)
 /desktop/qml/qmldir
 /desktop/qml/.qmldir-*
+/desktop/qml/+qmltests/
 
 # Python bytecode (desktop/assets/make_logo.py)
 __pycache__/
