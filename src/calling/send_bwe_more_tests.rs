@@ -124,6 +124,8 @@ fn feedback_of_losses_only_cuts_the_estimate_at_once() {
         s.estimate(at + Duration::from_secs(2)).map(|e| e.0),
         Some(s.bps())
     );
+    // And the `send estimate` line says so.
+    assert_eq!(s.logged.map(|(b, _)| b as u64), Some(s.bps()));
 }
 
 /// A peer that agreed to transport-wide feedback but sends none: SETTLE
@@ -1052,4 +1054,44 @@ fn a_camera_far_under_the_estimate_is_still_cut_down_to_the_link() {
     }
     let est = s.estimate_bps();
     assert!(est < 700_000.0, "{est}");
+}
+
+/// A sender that follows the cap but stays 10 % over it (an encoder
+/// overshooting, under the scaler's 135 %), behind a 1500 kbit/s link with
+/// the loss reported 0.5-1.5 s late: it never counts as having taken a
+/// cut, and cutting from what it sends would settle over the link (about
+/// 1812 kbit/s sent, 17 % lost). As it came down since each cut, the next
+/// is from the cap: the loss ends under 10 %.
+#[test]
+fn a_sender_that_follows_the_cap_but_overshoots_it_is_cut_under_the_link() {
+    const LINK: f64 = 1_500_000.0;
+    let t0 = Instant::now();
+    let mut s = SendSide::with(None, Some(1), true);
+    s.set_ssrcs(&[10]);
+    s.on_rtcp(&crate::calling::remb::build(5, 4_000_000, &[9]), t0);
+    let mut sent: Vec<(u64, f64)> = Vec::new();
+    let mut seq = 0u16;
+    let mut last_rate = 0.0;
+    for tick in 0..900u64 {
+        let at = t0 + Duration::from_millis(tick * 100);
+        let rate = (1.1 * s.estimate_bps()).min(4_000_000.0);
+        last_rate = rate;
+        sent.push((tick, (1.0 - LINK / rate).max(0.0)));
+        for _ in 0..(rate / 8.0 / 10.0 / 1250.0) as usize {
+            let mut p = crate::calling::rtp::encode(96, seq, 0, 10, &[0; 1238]);
+            seq = seq.wrapping_add(1);
+            s.stamp(&mut p, at);
+        }
+        if tick % 10 == 0 && tick >= 15 {
+            let window: Vec<f64> = sent
+                .iter()
+                .filter(|(t, _)| *t + 15 > tick && *t + 5 <= tick)
+                .map(|(_, l)| *l)
+                .collect();
+            let loss = window.iter().sum::<f64>() / window.len() as f64;
+            s.on_rtcp(&report_of(&[(10, (loss * 256.0) as u8)]), at);
+        }
+    }
+    let loss = 1.0 - LINK / last_rate;
+    assert!(loss < 0.10, "{loss} at {last_rate}");
 }
