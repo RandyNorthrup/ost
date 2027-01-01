@@ -3425,7 +3425,9 @@ Item {
                 // Today: a calendar-colour circle (#5B5FC7, dark #7F85F5).
                 Rectangle { id: todayDot; visible: cell.today; x: 4; y: 6; width: 22; height: 22; radius: 11; color: root.calPrimary }
                 Text {
-                    x: cell.today ? 4 : 8; y: 6; width: cell.today ? 22 : implicitWidth; height: cell.today ? 22 : 19
+                    // (Else its own width, by not setting one: asking for its
+                    // implicit width was a binding loop at the next month.)
+                    x: cell.today ? 4 : 8; y: 6; width: cell.today ? 22 : undefined; height: cell.today ? 22 : 19
                     horizontalAlignment: cell.today ? Text.AlignHCenter : Text.AlignLeft; verticalAlignment: Text.AlignVCenter
                     textFormat: Text.PlainText
                     text: cell.day.getDate() === 1 || cell.index === 0 ? theme.fmtDate(cell.day, "MMM d") : cell.day.getDate()
@@ -3492,16 +3494,19 @@ Item {
                 // an all-day item's title centred.
                 Text {
                     id: mbTime
+                    // (What it takes from the title: its own width can't ask
+                    // for its implicit width, that was a binding loop.)
+                    readonly property real room: mb.allDay ? 0 : width
                     visible: !mb.allDay
-                    x: 11; width: visible ? implicitWidth : 0
+                    x: 11
                     anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: theme.time(root.evStart(mb.ev)).replace(":00", "") + " "
                     font.family: theme.font; font.pixelSize: 12; color: root.textOf(mb.ev, true)
                 }
                 Text {
-                    readonly property real room: parent.width - 11 - mbTime.width - (mbSeries.visible ? 26 : 9)
-                    x: mb.allDay ? Math.max(11, (parent.width - implicitWidth) / 2) : 11 + mbTime.width
+                    readonly property real room: parent.width - 11 - mbTime.room - (mbSeries.visible ? 26 : 9)
+                    x: mb.allDay ? Math.max(11, (parent.width - implicitWidth) / 2) : 11 + mbTime.room
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.max(0, Math.min(implicitWidth, room)); clip: true
                     textFormat: Text.PlainText
@@ -3596,6 +3601,33 @@ Item {
     /// meanwhile, whatever had the keyboard: Enter in the grid there opened
     /// another event over the one being written (TASK-1347).
     readonly property bool covered: formLayer.visible || composeLayer.visible || owaItemLayer.visible || personalLayer.visible
+    /// What had the keyboard in the calendar last, before a page came over
+    /// it: it gets the keyboard back when the page closes (TASK-0857.02). An
+    /// event by its id too: the tiles are made anew when the events change.
+    property Item lastFocus: null
+    property var lastTile: null
+    Connections {
+        target: root.Window.window
+        function onActiveFocusItemChanged() {
+            const f = root.Window.activeFocusItem
+            if (root.covered || !f || ![pane, bar, gridArea, monthArea].some(a => SectionCycle.within(f, a))) return
+            root.lastFocus = f
+            root.lastTile = f.ev && f.modelData && f.modelData.col !== undefined ? { id: f.ev.id, col: f.modelData.col } : null
+        }
+    }
+    onCoveredChanged: if (!covered) Qt.callLater(root.focusBack)
+    function focusBack() {
+        // (Another page came at once, or the keyboard is somewhere else by
+        // now: in Search, in a menu.)
+        const f = root.Window.activeFocusItem
+        if (root.covered || !root.visible || (f && ![formLayer, composeLayer, owaItemLayer, personalLayer].some(a => SectionCycle.within(f, a)))) return
+        const t = lastTile ? tileFor(lastTile.id, lastTile.col) : null
+        if (t) t.forceActiveFocus()
+        else if (!lastTile && lastFocus && lastFocus.visible && lastFocus.enabled) lastFocus.forceActiveFocus()
+        // (The month's events take no focus yet.)
+        else if (monthView) root.forceActiveFocus()
+        else enterGrid()
+    }
     property var pendingHosted: null
     /// The pending event isn't in its week as read (Teams' "Couldn't find
     /// event"); it shows still if a later read has it.

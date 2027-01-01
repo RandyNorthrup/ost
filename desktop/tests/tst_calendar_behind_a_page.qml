@@ -90,7 +90,26 @@ Item {
             compare(form.startAt.getTime(), start)
         }
 
-        // Opened without taking the keyboard: what had it lets go of it.
+        // From an event's card: the card gives the keyboard back to its
+        // event as it shuts, and the page has it all the same.
+        function test_a_page_opened_from_an_events_card_has_the_keyboard() {
+            backend.personalAccount = false
+            const tile = find(root.cal, i => i.ev && i.ev.subject === "Tile" && i.visible)
+            tile.forceActiveFocus()
+            root.cal.peek(tile.ev, tile)
+            const card = root.cal.detailsForTest
+            tryVerify(() => card.opened, 3000, "the card is open")
+            const view = find(card.contentItem, i => i.icon === "arrow-maximize-20")
+            verify(view, "its Open event")
+            view.clicked()
+            backend.personalAccount = true
+            const form = root.cal.pageFormForTest()
+            tryVerify(() => root.cal.formShownForTest() && !card.visible, 3000)
+            tryVerify(() => SectionCycle.within(focused(), form), 3000, "the page has the keyboard: " + focused())
+            wait(400)
+            verify(SectionCycle.within(focused(), form), "and keeps it: " + focused())
+        }
+
         function test_the_grid_lets_go_when_a_page_opens_data() {
             return [
                 { tag: "an event's form", page: () => root.cal.formLayerForTest },
