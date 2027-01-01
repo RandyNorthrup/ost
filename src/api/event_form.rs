@@ -807,6 +807,13 @@ async fn attachments_on(id: &str) -> Result<Vec<Value>> {
     Ok(event["attachments"].as_array().cloned().unwrap_or_default())
 }
 
+/// How long a file of `len` bytes may take to go onto an event: 32 KB/s is
+/// enough. (The upload's own client has no limit, and the page waits.)
+fn upload_limit(len: usize) -> std::time::Duration {
+    let grace = if cfg!(test) { 3 } else { 60 };
+    std::time::Duration::from_secs(grace + len as u64 / (32 * 1024))
+}
+
 /// `save` the event `id` with the picked `files` on it (TASK-1456): they go
 /// onto it right before the save. All are read first, so one that is gone or
 /// changed stops it with nothing written. When one can't be attached or the
@@ -829,7 +836,9 @@ pub(crate) async fn with_files(
     let mut tried: Vec<Value> = Vec::new();
     let mut trouble = None;
     for (file, bytes) in ready {
-        match attach_file(id, &file.name, bytes).await {
+        let limit = upload_limit(bytes.len());
+        let upload = tokio::time::timeout(limit, attach_file(id, &file.name, bytes));
+        match upload.await.unwrap_or_else(|late| Err(late.into())) {
             Ok(on) => tried.push(on),
             Err(e) => {
                 tried.push(json!({ "id": "", "name": file.name, "size": file.size, "contentType": file.content_type }));

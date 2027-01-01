@@ -635,7 +635,7 @@ impl qobject::CalendarBackend {
         let change_args = args.clone();
         runtime().spawn(async move {
             let s = |k: &str| args[k].as_str().unwrap_or_default().to_string();
-            let result: anyhow::Result<serde_json::Value> = async {
+            let result = calendar_logic::answered(async {
                 let client = TeamsClient::new().await?;
                 match op.as_str() {
                     "detail" => api::calendar::event_detail(&client, &s("calendar"), &s("id")).await,
@@ -1116,7 +1116,7 @@ impl qobject::CalendarBackend {
                     }
                     other => anyhow::bail!("Unknown calendar action {other}"),
                 }
-            }
+            })
             .await;
             let _ = qt.queue(move |mut this| {
                 let (text, error) = match result {

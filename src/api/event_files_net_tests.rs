@@ -23,6 +23,8 @@ enum Fault {
     Refused,
     /// It is attached, and the answer is lost.
     AnswerLost,
+    /// It is attached, and the service never answers.
+    Silent,
     /// It is attached, and the answer doesn't name it.
     NoId,
     /// It can't be taken off.
@@ -98,6 +100,11 @@ fn event() -> (MockServer, TeamsClient, Arc<Mutex<Event>>) {
             e.made += 1;
             let id = format!("new-{}", e.made);
             e.files.push((id.clone(), name.clone()));
+            if e.has(&name, Fault::Silent) {
+                drop(e);
+                std::thread::sleep(std::time::Duration::from_secs(8));
+                return Reply::status(504);
+            }
             if e.has(&name, Fault::AnswerLost) {
                 return Reply::status(504);
             }
@@ -311,6 +318,22 @@ async fn a_file_outlook_refuses_takes_the_others_off_and_nothing_is_sent() {
     let (a, b) = (TempFile::new("a.txt", b"aaa"), TempFile::new("b.pdf", b"b"));
     let files = picked(&[&a, &b]).await;
     let t = trouble(send_event_update_with(&client, "EV1", &form(), &files).await);
+    assert_eq!((t.why, t.name.as_str()), (FileWhy::Refused, "b.pdf"));
+    assert!(t.left.is_empty());
+    assert_eq!(on_it(&event), ["old.txt"]);
+    assert!(!log(&event).iter().any(|l| l.starts_with("update")));
+}
+
+/// The page waits for the save: an upload without an end would hold it.
+#[tokio::test]
+async fn an_upload_nobody_answers_ends_by_itself() {
+    let (_server, client, event) = event();
+    event.lock().unwrap().faults = vec![("b.pdf", Fault::Silent)];
+    let b = TempFile::new("b.pdf", b"b");
+    let files = picked(&[&b]).await;
+    let began = std::time::Instant::now();
+    let t = trouble(send_event_update_with(&client, "EV1", &form(), &files).await);
+    assert!(began.elapsed().as_secs() < 7, "{:?}", began.elapsed());
     assert_eq!((t.why, t.name.as_str()), (FileWhy::Refused, "b.pdf"));
     assert!(t.left.is_empty());
     assert_eq!(on_it(&event), ["old.txt"]);

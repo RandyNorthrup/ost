@@ -5,7 +5,9 @@
 //! (backend_calendar.rs), so they're unit-tested.
 
 use std::collections::HashMap;
+use std::panic::AssertUnwindSafe;
 
+use futures::FutureExt;
 use serde_json::{Value, json};
 use teams_cli::api::event_form::{FileTrouble, FileWhy};
 
@@ -33,6 +35,22 @@ pub(crate) fn busy_text(op: &str) -> String {
         "propose" => tr("Sending your proposal…"),
         _ => String::new(),
     }
+}
+
+/// Run a calendar action so that it always ends in an answer: an event's page
+/// waits for its save's, and one that panics would leave Send dead
+/// (TASK-1456). (What it panicked with isn't told: it may quote the event.)
+pub(crate) async fn answered(
+    action: impl Future<Output = anyhow::Result<Value>>,
+) -> anyhow::Result<Value> {
+    AssertUnwindSafe(action)
+        .catch_unwind()
+        .await
+        .unwrap_or_else(|_| {
+            Err(anyhow::anyhow!(tr(
+                "No answer came. Look at the event before you send again."
+            )))
+        })
 }
 
 /// Why an event with picked files wasn't saved, by the file's name, and which
@@ -559,6 +577,19 @@ mod tests {
         assert_eq!(c, json!({}));
         let mut d = json!([1]);
         assert_eq!(take_from(&mut d), "");
+    }
+
+    #[tokio::test]
+    async fn a_calendar_action_always_answers() {
+        let e = answered(async { panic!("the event's title") }).await;
+        assert_eq!(
+            e.unwrap_err().to_string(),
+            "No answer came. Look at the event before you send again."
+        );
+        let made = answered(async { Ok(json!({ "id": "A" })) }).await;
+        assert_eq!(made.unwrap()["id"], "A");
+        let e = answered(async { anyhow::bail!("no") }).await;
+        assert_eq!(e.unwrap_err().to_string(), "no");
     }
 
     #[test]
