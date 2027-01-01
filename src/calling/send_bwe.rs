@@ -83,9 +83,11 @@ const REMB_PUSH: f64 = 0.8;
 const CUT_TAKEN: f64 = 1.05;
 /// A cut not taken by then is followed by the next anyway (`report_loss`).
 const CUT_WAIT_MAX: Duration = Duration::from_secs(4);
-/// A sender sending under this share of what it sent at the last cut has
-/// followed it (`report_loss`).
-const CUT_FOLLOWED: f64 = 0.95;
+/// That next cut goes no lower than this share of what arrives (what we
+/// send less the loss), which is what the link takes. A sender over its
+/// target by up to a third (the video scaler steps in at 135 %) is under
+/// 10 % loss there: 1 / (1.35 * 0.9) is 0.82.
+const CUT_UNTAKEN_LEAST: f64 = 0.75;
 /// With transport-wide feedback, a REMB older than this no longer bounds
 /// the estimate (a peer that stopped sending them).
 const REMB_STALE: Duration = Duration::from_secs(5);
@@ -292,9 +294,8 @@ pub struct SendSide {
     /// What we sent has come down to the cap since its last cut (a report
     /// after that measures the rate the cut left).
     cut_taken: bool,
-    /// When the cap was last cut, and what we sent then.
+    /// When the cap was last cut.
     last_cut: Option<Instant>,
-    sent_at_cut: Option<f64>,
     last_report_loss: Option<Instant>,
     /// The worst loss reported since the cap last took one.
     report_loss_worst: f64,
@@ -365,7 +366,6 @@ impl SendSide {
             report_loss_cap: None,
             cut_taken: false,
             last_cut: None,
-            sent_at_cut: None,
             last_report_loss: None,
             report_loss_worst: 0.0,
             own_ssrcs: Vec::new(),
@@ -674,10 +674,10 @@ impl SendSide {
     /// followed yet (a 1:1 sender below its floor) only compounds: live
     /// behind a 1500 kbit/s uplink that took the estimate from 4000 to the
     /// 80 kbit/s floor in 15 s. A sender that doesn't come down to it
-    /// is cut again after CUT_WAIT_MAX: from the cap when it came down since
-    /// the cut (an encoder over its target, which would otherwise settle
-    /// over the link), from what it sends when it didn't (it doesn't
-    /// follow the cap, and cutting that would only compound).
+    /// is cut again every CUT_WAIT_MAX while the loss lasts, from the cap: an
+    /// encoder over its target follows it, only over it, and would otherwise
+    /// settle over the link. Never under CUT_UNTAKEN_LEAST of what arrives,
+    /// so one that follows nothing doesn't compound.
     ///
     /// A call sending no video (`video_wants` empty: audio only) and well
     /// under the estimate (ALR_RATIO) gets the first cut and no more until
@@ -723,14 +723,11 @@ impl SendSide {
                 Some(cut(from))
             } else if waited && !self.cut_taken {
                 // Not followed in time (one that just came down waits for
-                // the next report). A sender that came down since the cut
-                // follows it, only over it (an encoder overshooting):
-                // cut on from the cap, or it would settle over the link.
-                // One that didn't (a 1:1 camera below its floor): from
-                // what goes, not compounding.
-                let followed = self.sent_at_cut.is_some_and(|b| sent < CUT_FOLLOWED * b);
-                self.report_loss_cap
-                    .map(|cap| cap.min(cut(if followed { cap } else { sent })))
+                // the next report). One cut can move a sender by very
+                // little (one near its top rate), so that says nothing
+                // about whether it follows.
+                let least = CUT_UNTAKEN_LEAST * sent * (1.0 - loss);
+                self.report_loss_cap.map(|cap| cap.min(cut(cap).max(least)))
             } else {
                 None
             };
@@ -738,7 +735,6 @@ impl SendSide {
                 self.report_loss_cap = Some(cap);
                 self.cut_taken = false;
                 self.last_cut = Some(now);
-                self.sent_at_cut = Some(sent);
             }
         } else if loss < 0.02
             && let Some(cap) = self.report_loss_cap.as_mut()

@@ -943,8 +943,7 @@ fn a_report_loss_cut_waits_for_the_one_before_it_to_take_effect() {
 }
 
 /// A sender that stays over the cap (an encoder over its target): the
-/// next cut comes CUT_WAIT_MAX after the last, from what it sends (and not
-/// before; nor compounding from the cap while it sends no more).
+/// next cut comes CUT_WAIT_MAX after the last, and not before.
 #[test]
 fn a_cut_not_taken_is_followed_by_the_next_after_cut_wait_max() {
     let t0 = Instant::now();
@@ -963,10 +962,76 @@ fn a_cut_not_taken_is_followed_by_the_next_after_cut_wait_max() {
     send_for(&mut s, t0, 10, 1950, secs(5));
     s.on_rtcp(&report_of(&[(10, 64)]), t0 + secs(5));
     let next = s.estimate_bps();
-    assert!(
-        next < cap && next > 0.95 * 1_950_000.0 * 0.875,
-        "{cap} {next}"
-    );
+    assert!((next - cap * 0.875).abs() < 1.0, "{cap} {next}");
+}
+
+/// A call behind `link` (bit/s) for two minutes, the REMB steady at 4000,
+/// sending what `rate` makes of the estimate, all of it through or lost at
+/// the link. The estimate and the loss at its end.
+fn behind(link: f64, rate: impl Fn(f64) -> f64) -> (f64, f64) {
+    let t0 = Instant::now();
+    let mut s = SendSide::with(None, Some(1), true);
+    s.set_ssrcs(&[10]);
+    s.want_video(10, 2500);
+    let mut loss = 0.0;
+    for at in 1..=120u64 {
+        let now = t0 + Duration::from_secs(at);
+        s.on_rtcp(
+            &crate::calling::remb::build(5, 4_000_000, &[9]),
+            now - Duration::from_millis(1),
+        );
+        let kbps = (rate(s.estimate_bps()) / 1000.0) as u64;
+        send_for(&mut s, t0, 10, kbps, Duration::from_secs(at));
+        loss = (1.0 - link / (kbps as f64 * 1000.0)).max(0.0);
+        s.on_rtcp(&report_of(&[(10, (loss * 256.0) as u8)]), now);
+    }
+    (s.estimate_bps(), loss)
+}
+
+/// A sender that follows each cut but stays over it, by more than
+/// CUT_TAKEN (an encoder up to a third over its target, or 50 kbit/s of
+/// audio on top of a small video), is cut on until the link takes what it
+/// sends: its loss doesn't stay for the rest of the call. So is one whose
+/// picture needs no more than its top rate: the first cut hardly moves it.
+#[test]
+fn a_sender_a_little_over_every_cap_is_cut_until_the_link_takes_it() {
+    let ended = |link: f64, what: &str, rate: &dyn Fn(f64) -> f64| {
+        let (est, loss) = behind(link, rate);
+        assert!(loss <= 0.11, "{what}: {loss} lost at {est}");
+        assert!(est > 0.7 * link, "{what}: down to {est}");
+    };
+    for over in [1.1, 1.2, 1.3, 1.34] {
+        let what = format!("{over} times its target");
+        ended(1_500_000.0, &what, &|e| over * e.min(2_500_000.0));
+        let what = format!("{what}, 2500 at most");
+        ended(1_500_000.0, &what, &|e| (over * e).min(2_500_000.0));
+    }
+    ended(400_000.0, "audio", &|e| e.min(575_000.0) + 50_000.0);
+}
+
+/// One that follows no cut at all (an encoder at its floor, or a picture
+/// it can't keep to its rate) doesn't take the estimate down with it: it
+/// stays near what the link takes. Nor does one whose rate swings a
+/// little: its dips aren't cuts it followed.
+#[test]
+fn a_sender_that_follows_no_cut_keeps_an_estimate_near_the_link() {
+    for (link, sends, swing) in [
+        (1_500_000.0, 2_200_000.0, 0.0),
+        (1_500_000.0, 4_600_000.0, 0.0),
+        (400_000.0, 4_600_000.0, 0.0),
+        (1_500_000.0, 2_200_000.0, 0.03),
+        (1_500_000.0, 2_200_000.0, 0.1),
+    ] {
+        // Five seconds over, five under.
+        let second = std::cell::Cell::new(0u64);
+        let (est, _) = behind(link, |_| {
+            second.set(second.get() + 1);
+            let up = (second.get() / 5).is_multiple_of(2);
+            sends * if up { 1.0 + swing } else { 1.0 - swing }
+        });
+        let share = est / link;
+        assert!((0.7..0.85).contains(&share), "{sends} +-{swing}: {est}");
+    }
 }
 
 /// Loss while we send far under the estimate (a still screen, audio): the
