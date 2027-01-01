@@ -10,12 +10,15 @@ import "../qml" as Ost
 // call and by whether drafts roam; Add another account and the tip only out
 // of a call and where allowed; Sign out has the focus, Tab goes Learn more,
 // Add another account, Cancel, Sign out; Escape and Cancel sign nobody out.
+// In OST's own font, as the app has it: a wider one needs another line of text.
 // Offscreen (tools/ci/qml-tests.sh).
 Item {
     id: top
     width: 800
     height: 600
 
+    FontLoader { id: regular; source: "../assets/fonts/OSTSans-Regular.ttf" }
+    FontLoader { id: semibold; source: "../assets/fonts/OSTSans-Semibold.ttf" }
     Ost.Theme { id: theme }
     Backend { id: backend }
     Component.onCompleted: Backends.core = backend
@@ -36,6 +39,10 @@ Item {
         name: "SignOutDialog"
         when: windowShown
 
+        function initTestCase() {
+            tryCompare(regular, "status", FontLoader.Ready)
+            tryCompare(semibold, "status", FontLoader.Ready)
+        }
         function part(name, item) {
             const at = item || dialog.contentItem
             if (at.objectName === name) return at
@@ -269,6 +276,7 @@ Item {
             compare(dialog.height, 253)
             cleanup()
             ask(true, false, true)
+            compare(part("signOutBody").lineCount, 2)
             compare([dialog.width, dialog.height], [500, 224])
             compare(at("signOutTitle"), [32, 27, 32])
             compare(at("signOutBody").slice(0, 2), [30, 85])
