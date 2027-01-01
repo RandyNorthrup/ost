@@ -318,7 +318,7 @@ integration flows in [`tools/coverage/flows`](../../tools/coverage/flows).
   winning.
 - **Time.** Each flow names its own limit (`timeout <secs>`, its first
   step; 120 s when it names none) and fails past it. The workflow gives
-  all the flows 10 minutes together (`run.py --budget 600`): a flow that
+  all the flows 15 minutes together (`run.py --budget 900`): a flow that
   would start after that fails instead. The job's summary reports the time
   spent building and running them.
 - **Files.** The app's downloads go to the flow's own folder

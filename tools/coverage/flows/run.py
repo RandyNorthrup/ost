@@ -77,7 +77,7 @@ against ost-mock-services; every other HTTP proxy is a dead port. At the end it
 quits through the harness (so a coverage build writes its profile). A flow fails
 on the first wait that times out, on a request that wasn't sent, if the app
 doesn't quit, or past its timeout; the run exits 1 if any flow failed. --budget
-caps all the flows together (the Coverage workflow's 10 minutes): once it's spent,
+caps all the flows together (the Coverage workflow's 15 minutes): once it's spent,
 the flows still to run fail without starting.
 
   run.py --app target/debug/ost-desktop --mock target/debug/ost-mock-services \\
