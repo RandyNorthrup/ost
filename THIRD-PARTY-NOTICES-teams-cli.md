@@ -355,10 +355,10 @@ the packages build it):
 | xattr | 1.7.0 | MIT OR Apache-2.0 | https://github.com/Stebalien/xattr |
 | yoke | 0.8.4 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | yoke-derive | 0.8.4 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
-| zbus | 6.10.0 | MIT | https://github.com/z-galaxy/zbus/ |
+| zbus | 6.12.0 | MIT | https://github.com/z-galaxy/zbus/ |
 | zbus-secret-service-keyring-store | 1.0.1 | MIT OR Apache-2.0 | https://github.com/distronode-corporation/zbus-secret-service-keyring-store |
-| zbus_macros | 6.10.0 | MIT | https://github.com/z-galaxy/zbus/ |
-| zbus_utils | 6.2.1 | MIT | https://github.com/z-galaxy/zbus/ |
+| zbus_macros | 6.12.0 | MIT | https://github.com/z-galaxy/zbus/ |
+| zbus_utils | 6.3.0 | MIT | https://github.com/z-galaxy/zbus/ |
 | zcheapstr | 1.4.0 | MIT | https://github.com/z-galaxy/zcheapstr/ |
 | zerocopy | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT | https://github.com/google/zerocopy |
 | zerocopy-derive | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT | https://github.com/google/zerocopy |
@@ -370,9 +370,9 @@ the packages build it):
 | zerovec-derive | 0.11.7 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | zlib-rs | 0.6.8 | Zlib | https://github.com/trifectatechfoundation/zlib-rs |
 | zmij | 1.0.23 | MIT | https://github.com/dtolnay/zmij |
-| zocket | 0.2.2 | MIT | https://github.com/z-galaxy/zocket |
+| zocket | 0.3.0 | MIT | https://github.com/z-galaxy/zocket |
 | zruntime | 0.2.5 | MIT | https://github.com/z-galaxy/zruntime |
-| zruntime | 0.3.0 | MIT | https://github.com/z-galaxy/zruntime |
+| zruntime | 0.3.1 | MIT | https://github.com/z-galaxy/zruntime |
 | zune-core | 0.5.6 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image |
 | zune-jpeg | 0.5.17 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg |
 
@@ -8129,9 +8129,9 @@ DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- zbus 6.10.0 (by Zeeshan Ali Khan)
-- zbus_macros 6.10.0 (by Marc-André Lureau, Zeeshan Ali Khan)
-- zbus_utils 6.2.1 (by Zeeshan Ali Khan, turbocooler)
+- zbus 6.12.0 (by Zeeshan Ali Khan)
+- zbus_macros 6.12.0 (by Marc-André Lureau, Zeeshan Ali Khan)
+- zbus_utils 6.3.0 (by Zeeshan Ali Khan, turbocooler)
 
 ````text
 Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
@@ -8260,7 +8260,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- zocket 0.2.2 (by Zeeshan Ali Khan)
+- zocket 0.3.0 (by Zeeshan Ali Khan)
 
 ````text
 Copyright (c) 2026 Zeeshan Ali Khan & zocket contributors
@@ -8330,7 +8330,7 @@ Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
 
 #### MIT License (MIT)
 
-- zruntime 0.3.0 (by Zeeshan Ali Khan)
+- zruntime 0.3.1 (by Zeeshan Ali Khan)
 
 ````text
 Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors
