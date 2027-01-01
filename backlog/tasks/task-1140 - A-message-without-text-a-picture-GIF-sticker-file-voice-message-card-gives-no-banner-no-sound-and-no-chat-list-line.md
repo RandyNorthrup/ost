@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-25T07:30:00Z'
-updated_date: '2026-12-28T05:05:00Z'
+updated_date: '2027-01-01T04:22:00Z'
 labels:
   - notifications
   - chat
@@ -29,10 +29,10 @@ Found by compose, read in the code of 0.6.5 and main (coordinator, 2026-12-25). 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A 1:1 or priority message that is only a picture, a GIF, a sticker, a video clip, a file, a voice message, a Loop component or a card shows a banner and plays the sound as Teams does, in Teams' words for its kind
+- [x] #1 A 1:1 or priority message that is only a picture, a GIF, a sticker, a video clip, a file, a voice message, a Loop component or a card shows a banner and plays the sound as Teams does, in Teams' words for its kind
 - [x] #2 The in-call chat bubble shows Teams' own words for such a message, which it makes in a function of its own (calling-app, onChatServiceEvent): "Sent a file", "🎙 Audio message" or "📍 Location"; a picture, a video, a card or an empty message gives no bubble, as in Teams; a message with text shows its text
-- [ ] #3 The chat list's last-message line shows Teams' list words for such a message (namespace messaging; the text first, the words only when it is empty: shared worker offsets 8156198, 544677, 838596), from the same kind detector as the banner, with its own word table: Teams' toast and list are two functions (toast: pre-warm-jobs offset 42386)
-- [ ] #4 With previews off, text and content words (a bot card's summary, "📷 GIF", "Message has no preview") show "Message preview hidden", while the labels for a file, a picture, a voice message, a location and a video stay (pre-warm-jobs offset 42386); a message with no content at all gets "Message has no preview" (Teams' default fallback), only for the types Teams toasts, never for a deleted or edited message or your own
+- [x] #3 The chat list's last-message line shows Teams' list words for such a message (namespace messaging; the text first, the words only when it is empty: shared worker offsets 8156198, 544677, 838596), from the same kind detector as the banner, with its own word table: Teams' toast and list are two functions (toast: pre-warm-jobs offset 42386)
+- [x] #4 With previews off, text and content words (a bot card's summary, "📷 GIF", "Message has no preview") show "Message preview hidden", while the labels for a file, a picture, a voice message, a location and a video stay (pre-warm-jobs offset 42386); a message with no content at all gets "Message has no preview" (Teams' default fallback), only for the types Teams toasts, never for a deleted or edited message or your own
 - [x] #5 Teams 26334's words for each kind, and which contents give no banner, are read from its code and written down; a live check in a chat slot follows
 - [ ] #6 Each kind has a behaviour test, red-drilled
 - [ ] #7 A picture or a file sent with text: the banner shows what Teams shows, measured live first (Teams' toast puts the label before the text by its prod default); changed on main in its own commit only if Teams does
@@ -69,4 +69,11 @@ Built on main (2026-12-28), one commit each:
 
 2026-12-28 (shell), the whole run on another machine, on this branch's code (bdc6666ad): 7005 tests pass, none fails; both clippy runs and the format are clean. 16 changes to the code, tried in four batches, each made the test named for it fail: the words for a GIF, a picture, a bot's card, a file, a video, a voice message, a location and an empty message; the label before the text; the exceptions (a mention, a forward, a message to everyone); a mention with previews off; a reminder's masked names; the bubble's length and its silence for a picture.
 #6 stays open: a Loop component has no test, and a sticker is tested only as the picture it is to Teams' toast, with no change of its own tried. #7 stays open until a file with text is read live.
+
+Measured 2027-01-01 04:11-04:15 UTC with the real program against ost-mock-services (commit 7f7fc5f3db, main f3593b13b1's code for this task; headless sway, Qt 6.10.2, PipeWire, OST's own banners; each message pushed into a 1:1 chat that wasn't open, once with previews on, once with them off). Teams' words are those of docs/spec/message-types.md §26, read from its code and, for the picture, GIF, sticker and emoticon, in its own banner on 2026-12-28.
+- #1, previews on, each with a banner and its sound (recorded at the speaker: 0.7 to 0.8 s): a picture and a sticker "Sent an image", a GIF "📷 GIF", a video clip "🎥 Video", a file "Sent a file", a voice message "🎙 Audio message", a location "📍 Location", a Loop component "Message has no preview", a bot's card its summary ("Build passed"), without one "Sent a card", an emoticon "🙂", an empty message "Message has no preview". An urgent picture: "Flow Colleague sent an urgent message", "Sent an image".
+- #3, the chat list's line: "Sent an image" for a picture and a sticker, "📷 GIF", "🎥 Video", "Sent a file", "🎙 Audio message", "📍 Location", "Loop component", "🙂"; an empty message has none. A message with text shows its text. A bot's card has no line: Teams takes its content's text, which was empty here; the row kept the line before it until the list was read again, about 6 s later.
+- #4, previews off: the picture, the sticker, the file, the voice message, the location, the video and the urgent picture keep their label; the GIF, the emoticon, the text, the Loop component, both bot's cards and the empty message read "Message preview hidden". No banner and no sound in either run for an edited picture, an edit sent as new, a deleted one, your own picture and an old voice type; a plain message after them came through.
+- The container has no emoji font: the emoji are boxes in its pictures, the words were read from the window's own texts.
+Open: #6, whose two missing tests (a sticker's list line, a Loop component) are written and red-drilled and come with a pull request of their own; #7, a file with text read in Teams; #8.
 <!-- SECTION:NOTES:END -->
