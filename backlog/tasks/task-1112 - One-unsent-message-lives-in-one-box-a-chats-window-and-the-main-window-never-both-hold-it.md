@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@compose-agent'
 created_date: '2026-12-24T16:40:00Z'
-updated_date: '2026-12-28T13:22:00Z'
+updated_date: '2027-01-01T01:34:00Z'
 labels:
   - compose
   - drafts
@@ -73,6 +73,8 @@ Evidence for the ticks (cloud run of 2026-12-28 on this change; QML tests in tst
 - #4: the same two, with the chat shown and with another one shown; test_what_cant_move_whole_stays, test_a_clip_left_with_its_chat_stays and test_a_draft_that_cant_move_leaves_the_box_whole for what stays.
 - #5: test_the_message_goes_back_whole, test_typed_in_both_neither_replaces_the_other, test_a_box_with_no_text_is_not_written_over; its own row that opens the window: chat_window_boxes.test.mjs; after a restart: a_start_gives_a_windows_draft_to_the_main_window_if_it_has_none and a_chat_has_one_place_at_a_start (backend_draft_boxes_tests.rs).
 - Drills, predicted before the run: 13 faults in the QML half and 8 in the Rust half, each red in its own tests only.
+
+Not checked live: the two boxes in the running app. OST would have to be signed in with a test account, which takes a person. What is shown here rests on the tests above, with two real chat views and their boxes, and on what was measured in Teams.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
