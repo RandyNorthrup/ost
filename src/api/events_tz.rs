@@ -1482,6 +1482,7 @@ mod tests {
             ("America/Vancouver", "PacificSt"),
             ("America/Tijuana", "PacificStMexico"),
             ("America/Denver", "MountainSt"),
+            ("America/Edmonton", "MountainSt"),
             ("America/Boise", "MountainSt"),
             ("America/Phoenix", "UsMountainSt"),
             ("America/Chicago", "CentralSt"),
@@ -1532,24 +1533,26 @@ mod tests {
             ("Etc/UTC", "Utc"),
             ("Etc/GMT+5", "SaPacificSt"),
         ] {
-            assert_eq!(key_for_iana(iana), key, "{iana}");
+            let got = key_for_iana(iana);
+            if got == key {
+                continue;
+            }
+            // (As on main.) Another key only where this system's tzdata has
+            // the zone keep another time than the listed key's zone does
+            // (Alberta from tzdata 2026d, Manitoba from 2026e), and then one
+            // whose zone keeps its time.
+            let zone = iana_zone(iana).unwrap();
+            assert!(
+                !same_offsets(&zone, &zone_for_key(key).unwrap()),
+                "{iana}: {got}, not {key}"
+            );
+            assert!(
+                same_offsets(&zone, &zone_for_key(got).unwrap()),
+                "{iana} -> {got}"
+            );
         }
-        // Alberta by this year's offsets, as this system's tzdata has them:
-        // Mountain's with daylight saving, else (UTC-6 all year since
-        // November 2026) never MountainStMexico (TASK-1463).
-        let edmonton = jiff::tz::TimeZone::get("America/Edmonton").unwrap();
-        let year = crate::clock::local_now().year();
-        let off = |m: i8| {
-            let noon = jiff::civil::date(year, m, 15).at(12, 0, 0, 0);
-            let noon = noon.to_zoned_datetime(jiff::tz::TimeZone::UTC).unwrap();
-            edmonton.to_offset(noon.timestamp())
-        };
-        let key = if off(1) == off(7) {
-            "CentralAmericaSt"
-        } else {
-            "MountainSt"
-        };
-        assert_eq!(key_for_iana("America/Edmonton"), key, "in {year}");
+        // (Chihuahua, UTC-6, to Teams' list; Mazatlan, UTC-7, to Windows.)
+        assert_ne!(key_for_iana("America/Edmonton"), "MountainStMexico");
     }
 
     /// Every zone the system knows maps to a key of Teams' list, and,
