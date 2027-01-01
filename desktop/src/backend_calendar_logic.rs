@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
+use teams_cli::api::event_form::{FileTrouble, FileWhy};
 
 use super::tr;
 
@@ -32,6 +33,41 @@ pub(crate) fn busy_text(op: &str) -> String {
         "propose" => tr("Sending your proposal…"),
         _ => String::new(),
     }
+}
+
+/// Why an event with picked files wasn't saved, by the file's name, and which
+/// of them may be on it all the same (TASK-1456). `cause`: the error's own
+/// words, said for a save that failed.
+pub(crate) fn file_trouble_text(t: &FileTrouble, cause: &str) -> String {
+    let why = match t.why {
+        FileWhy::Gone => tr(
+            "\"%1\" can't be read any more, so nothing was saved. Remove it here or attach it again.",
+        ),
+        FileWhy::Changed => tr(
+            "\"%1\" has changed since you attached it, so nothing was saved. Remove it here or attach it again.",
+        ),
+        FileWhy::Refused => tr("Couldn't attach \"%1\", so nothing was saved."),
+        FileWhy::Save => tr("The event wasn't saved (%1)."),
+    };
+    let of = if t.why == FileWhy::Save {
+        cause
+    } else {
+        t.name.as_str()
+    };
+    let why = why.replace("%1", of);
+    if t.left.is_empty() {
+        return why;
+    }
+    let left: Vec<String> = t
+        .left
+        .iter()
+        .filter_map(|f| f["name"].as_str())
+        .map(|n| format!("\"{n}\""))
+        .collect();
+    format!(
+        "{why} {}",
+        tr("This may still be on the event: %1.").replace("%1", &left.join(", "))
+    )
 }
 
 /// Whether a finished action changes events: its outcome goes to the
@@ -522,6 +558,42 @@ mod tests {
         assert_eq!(c, json!({}));
         let mut d = json!([1]);
         assert_eq!(take_from(&mut d), "");
+    }
+
+    #[test]
+    fn an_event_not_saved_for_its_files_says_which_and_what_is_left() {
+        let trouble = |why, name: &str, left: &[&str]| FileTrouble {
+            why,
+            name: name.into(),
+            left: left
+                .iter()
+                .map(|n| json!({ "id": "A", "name": n }))
+                .collect(),
+            cause: anyhow::anyhow!("not shown"),
+        };
+        let said = |why, name: &str, left: &[&str]| {
+            file_trouble_text(&trouble(why, name, left), "Outlook said no")
+        };
+        assert_eq!(
+            said(FileWhy::Gone, "plan.docx", &[]),
+            "\"plan.docx\" can't be read any more, so nothing was saved. Remove it here or attach it again."
+        );
+        assert_eq!(
+            said(FileWhy::Changed, "plan.docx", &[]),
+            "\"plan.docx\" has changed since you attached it, so nothing was saved. Remove it here or attach it again."
+        );
+        assert_eq!(
+            said(FileWhy::Refused, "b.pdf", &["a.txt"]),
+            "Couldn't attach \"b.pdf\", so nothing was saved. This may still be on the event: \"a.txt\"."
+        );
+        assert_eq!(
+            said(FileWhy::Save, "", &["a.txt", "b.pdf"]),
+            "The event wasn't saved (Outlook said no). This may still be on the event: \"a.txt\", \"b.pdf\"."
+        );
+        // The log gets no file's name.
+        let log = trouble(FileWhy::Refused, "b.pdf", &["a.txt"]).to_string();
+        assert!(!log.contains("b.pdf") && !log.contains("a.txt"), "{log}");
+        assert!(log.contains("1 left"), "{log}");
     }
 
     #[test]

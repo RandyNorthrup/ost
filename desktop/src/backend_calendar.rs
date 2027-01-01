@@ -675,11 +675,16 @@ impl qobject::CalendarBackend {
                         api::event_form::save_now(&s("id"), vec![api::event_form::set_field("Categories", cats)]).await?;
                         Ok(json!({ "name": s("name") }))
                     }
-                    "attachFile" => {
-                        let path = s("path");
+                    // Attach ▸ Browse this computer: the file as it is now.
+                    // Nothing goes to the event before "update" (TASK-1456).
+                    "pickFile" => {
                         // (QML hands a local path, decoded.)
-                        let path = crate::link_gate::file_url_to_path(&path);
-                        api::event_form::attach_file(&s("id"), &path).await
+                        let path = crate::link_gate::file_url_to_path(&s("path"));
+                        let file = api::event_form::picked_file(&path).await?;
+                        if file.size > api::event_form::LARGEST_FILE {
+                            return Ok(json!({ "tooBig": true, "name": file.name }));
+                        }
+                        Ok(serde_json::to_value(file)?)
                     }
                     "deleteAttachment" => {
                         api::event_form::delete_attachment(&s("id"), &s("attachmentId")).await?;
@@ -1032,6 +1037,12 @@ impl qobject::CalendarBackend {
                     }
                     "update" => {
                         let form: api::calendar::MeetingForm = serde_json::from_value(args["form"].clone())?;
+                        // (The files picked on its page; only your own event's has them.)
+                        let files: Vec<api::event_form::PickedFile> = match args.get("files") {
+                            Some(f) => serde_json::from_value(f.clone())?,
+                            None => Vec::new(),
+                        };
+                        anyhow::ensure!(files.is_empty() || form.channel.is_none(), "No files on a channel meeting");
                         // Your own events, Teams meetings too, go through
                         // Outlook, as Teams' event page sends them (captured
                         // 2026-11-23); a channel meeting through the middle
@@ -1039,7 +1050,7 @@ impl qobject::CalendarBackend {
                         // (A channel meeting goes to its team's calendar, as
                         // Teams' form sends a team event's update.)
                         match &form.channel {
-                            None => api::calendar::send_event_update(&client, &s("id"), &form).await?,
+                            None => api::calendar::send_event_update_with(&client, &s("id"), &form, &files).await?,
                             Some(c) if !s("icalUid").is_empty() => {
                                 let mut team_event = api::calendar::TeamEventRef {
                                     team_id: c.team_id.clone(),
@@ -1112,7 +1123,16 @@ impl qobject::CalendarBackend {
                     Ok(v) => (v.to_string(), String::new()),
                     Err(e) => {
                         tracing::warn!(op = %op2, "calendar action failed: {}", short_error(&e));
-                        (String::new(), short_error(&e))
+                        // (An event with picked files: which one, by name,
+                        // whatever page is open by now.)
+                        match e.downcast_ref::<api::event_form::FileTrouble>() {
+                            Some(t) => {
+                                let said = calendar_logic::file_trouble_text(t, &short_error(&t.cause));
+                                with_core(|b| b.toast(&said, "error"));
+                                (json!({ "left": t.left }).to_string(), said)
+                            }
+                            None => (String::new(), short_error(&e)),
+                        }
                     }
                 };
                 if calendar_logic::changes_events(&op2) {

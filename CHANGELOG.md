@@ -7,6 +7,13 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+- **A file you attach to an event goes onto it only when you send or save.**
+  Before, it was on the event as soon as you picked it and stayed there when
+  you discarded your changes, so the next update could have sent it to the
+  guests. If you discarded an event with a file, open it and look whether
+  the file is still there. A file that is gone or has changed since you
+  picked it stops the save and is named.
+
 ## [0.6.15] - 2026-12-31
 
 A bug-fix release with more privacy fixes for calls. With a locked screen or

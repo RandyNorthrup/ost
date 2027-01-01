@@ -445,7 +445,7 @@ Item {
     readonly property string primaryLabel: ({ join: qsTr("Join"), send: qsTr("Send"), save: qsTr("Save") })[primaryKind] || ""
     // A virtual appointment sends once it has a title and its guests.
     readonly property bool primaryEnabled: primaryKind === "join" ? !!event.join_url
-        : virtualAppointment && !existing ? guestsReady && titleInput.text.trim().length > 0 : !!primaryKind
+        : virtualAppointment && !existing ? guestsReady && titleInput.text.trim().length > 0 : !!primaryKind && !saving
     readonly property int durationMin: Math.max(0, Math.round((endAt - startAt) / 60000))
     /// Outlook's show-as names (its form's menu): Out of office, not Away.
     readonly property var outlookShowAs: ({ Free: qsTr("Free"), WorkingElsewhere: qsTr("Working elsewhere"), Tentative: qsTr("Tentative"), Busy: qsTr("Busy"), Oof: qsTr("Out of office") })
@@ -632,6 +632,7 @@ Item {
     /// the system's dialogs too, so none of it answers for the next one.
     function turnPage() {
         page = CalPlace.newToken()
+        saving = false; newFiles = []
         optionsWanted = false
         ClosePopups.closePopups(root)
         for (const d of [pictureDialog, attachDialog, uploadFileDialog]) d.close()
@@ -964,6 +965,7 @@ Item {
             meetingOptions: mode === "new" && meetingOptionsOffered ? optionPicks : ({}),
             templateId: virtualAppointment ? "firstparty_e514e598-fba6-4e1f-b8b3-138dd3bca748" : "",
             outlook: outlookPage ? outlookDiff : ({}),
+            files: outlookPage ? newFiles : [],
             guests: virtualAppointment ? guests.map(g => ({ displayName: g.name.trim(), emailAddress: g.email.trim() })) : [],
             schedulingEvent: personalMeeting
         }
@@ -986,7 +988,32 @@ Item {
     }
     function sendNow() {
         if (asksAudience()) { audienceDialog.open(); return }
-        submit(form(primaryKind !== "save", 0))
+        submitOnce(form(primaryKind !== "save", 0))
+    }
+    /// An event's changes are on their way: a second Send or Save waits for
+    /// the answer, or its files would go onto the event twice (TASK-1456).
+    property bool saving: false
+    function submitOnce(f) {
+        if (saving) return
+        saving = existing
+        submit(f)
+    }
+    /// The save failed (`r.left`: files that couldn't be taken off the event
+    /// again): the page is as it was, to try again. Such a file is the
+    /// event's now, or it would go onto it once more.
+    function saveFailed(r) {
+        saving = false
+        for (const l of (r.left || []).filter(l => l.id)) {
+            const i = newFiles.findIndex(f => f.name === l.name)
+            newFiles = newFiles.filter((f, k) => k !== i)
+            attachments = attachments.concat([l])
+        }
+    }
+    /// Files are going onto the event now: no longer something to discard.
+    function tooLateToLeave() {
+        if (!saving || !newFiles.length) return false
+        sayError(qsTr("The event is still being saved."))
+        return true
     }
     Shortcut { sequence: "Ctrl+S"; enabled: root.visible && !root.readOnly; onActivated: root.primaryAction() }
     // Teams' event form keys (Teams on the web, 2026-12-09): Ctrl+Enter
@@ -997,13 +1024,14 @@ Item {
     Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter"]; enabled: root.visible && !root.readOnly && root.primaryKind === "send" && root.primaryEnabled; onActivated: root.primaryAction() }
     Keys.onEscapePressed: e => { if (!discardDialog.visible) { root.requestClose(); e.accepted = true } }
     function requestClose() {
+        if (tooLateToLeave()) return
         if (!root.readOnly && (root.dirty || root.outlookChanged)) discardDialog.open()
         else root.closed()
     }
     /// "Discard event" before the form is used for something else: on OK it
     /// closes, then `then` runs (TASK-1347).
     property var discardThen: null
-    function confirmLeave(then) { discardThen = then; discardDialog.open() }
+    function confirmLeave(then) { if (tooLateToLeave()) return; discardThen = then; discardDialog.open() }
     function discardShownForTest() { return discardDialog.visible }
     function discardOkForTest() { discardOk.clicked() }
     // Discard event (Teams on the web, 2026-12-09): 600 x 174, radius 8;
@@ -3070,7 +3098,7 @@ Item {
                     x: 53; y: 12; width: parent.width - 65
                     // The attachments over the text (Outlook's file
                     // chips, 11.67 down) and the Loop component under it.
-                    readonly property real chipsH: root.attachments.length ? attachFlow.height + 11.67 : 0
+                    readonly property real chipsH: root.chips.length ? attachFlow.height + 11.67 : 0
                     readonly property real loopH: bodyLoopCard.visible ? bodyLoopCard.height + 12 : 0
                     readonly property real area: Math.max(71.83, editor.contentHeight + 24 + loopH)
                     height: 6.67 + chipsH + area + strip.height + 0.67
@@ -3083,21 +3111,24 @@ Item {
                     // 228.33: Preview, Download, Remove attachment), 4 apart.
                     Flow {
                         id: attachFlow
-                        visible: root.attachments.length > 0
+                        visible: root.chips.length > 0
                         x: 6.67; y: 11.67; width: parent.width - 13.34; spacing: 4
                         Repeater {
-                            model: root.attachments
+                            model: root.chips
                             Rectangle {
                                 id: achip
                                 required property var modelData
+                                // (Picked, and not on the event yet.)
+                                readonly property bool waits: !!modelData.path
+                                readonly property string about: root.chipAbout(modelData)
                                 width: 260; height: 48; radius: 4
                                 color: achipHover.hovered ? theme.rowHover : theme.surface
                                 border.width: 0.67; border.color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF")
                                 FluentIcon { x: 7.67; y: 13.67; name: /^image\//.test(achip.modelData.contentType || "") ? "image-20" : "document-20"; size: 20; color: theme.textSecondary }
                                 Text { x: 34.67; y: 6.17; width: 191; height: 22.67; verticalAlignment: Text.AlignVCenter; elide: Text.ElideMiddle; textFormat: Text.PlainText; text: achip.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
-                                Text { x: 34.67; y: 27.83; height: 13.33; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.sizeLabel(achip.modelData.size); font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.pick("#707070", "#ADADAD", "#FFFFFF") }
+                                Text { x: 34.67; y: 27.83; height: 13.33; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: achip.about; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.pick("#707070", "#ADADAD", "#FFFFFF") }
                                 HoverHandler { id: achipHover }
-                                TapHandler { onTapped: root.calendarCall("attachmentFile", { attachmentId: achip.modelData.id, name: achip.modelData.name, download: false }) }
+                                TapHandler { onTapped: root.chipAct("preview", achip.modelData) }
                                 Rectangle {
                                     id: achipMore
                                     x: 228.33; y: 0.67; width: 32; height: 46.67
@@ -3110,16 +3141,13 @@ Item {
                                     MenuPopup {
                                         id: achipMenu
                                         x: -60; y: achipMore.height + 6
-                                        items: [{ label: qsTr("Preview"), icon: "eye-20" }, { label: qsTr("Download"), icon: "arrow-download-20" }, { label: qsTr("Remove attachment"), icon: "dismiss-20" }]
-                                        onPicked: i => {
-                                            const a = achip.modelData
-                                            if (i < 2) root.calendarCall("attachmentFile", { attachmentId: a.id, name: a.name, download: i === 1 })
-                                            else root.calendarCall("deleteAttachment", { attachmentId: a.id })
-                                        }
+                                        readonly property var acts: achip.waits ? ["preview", "remove"] : ["preview", "download", "remove"]
+                                        items: acts.map(a => ({ preview: { label: qsTr("Preview"), icon: "eye-20" }, download: { label: qsTr("Download"), icon: "arrow-download-20" }, remove: { label: qsTr("Remove attachment"), icon: "dismiss-20" } })[a])
+                                        onPicked: i => root.chipAct(acts[i], achip.modelData)
                                     }
                                 }
                                 Accessible.role: Accessible.ListItem
-                                Accessible.name: achip.modelData.name + " " + root.sizeLabel(achip.modelData.size)
+                                Accessible.name: achip.modelData.name + " " + achip.about
                             }
                         }
                     }
@@ -4382,8 +4410,8 @@ Item {
             Item { width: 1; height: 16 }
             Row {
                 anchors.right: parent.right; spacing: 8
-                FormButton { primary: true; label: qsTr("Only added/removed attendees"); onClicked: root.answered(audienceDialog, () => root.submit(root.form(true, 2))) }
-                FormButton { label: qsTr("All attendees"); onClicked: root.answered(audienceDialog, () => root.submit(root.form(true, 1))) }
+                FormButton { primary: true; label: qsTr("Only added/removed attendees"); onClicked: root.answered(audienceDialog, () => root.submitOnce(root.form(true, 2))) }
+                FormButton { label: qsTr("All attendees"); onClicked: root.answered(audienceDialog, () => root.submitOnce(root.form(true, 1))) }
             }
         }
     }
@@ -4515,7 +4543,7 @@ Item {
     readonly property bool editSeriesOpen: editSeriesDialog.opened
     function confirmEditSeriesForTest() { if (editSeriesDialog.opened) { editSeriesDialog.close(); sendNow() } }
     readonly property bool audienceOpen: audienceDialog.opened
-    function chooseAudienceForTest(n) { if (audienceDialog.opened) { audienceDialog.close(); submit(form(true, n === 1 ? 1 : 2)) } }
+    function chooseAudienceForTest(n) { if (audienceDialog.opened) { audienceDialog.close(); submitOnce(form(true, n === 1 ? 1 : 2)) } }
     function pickChannelForTest(teamName, channelName) {
         const t = (teams || []).find(x => x.name === teamName)
         const c = t ? (t.channels || []).find(x => x.name === channelName) : null
@@ -4559,7 +4587,7 @@ Item {
     function outlookStateForTest() {
         return { info: outlookInfo, diff: outlookDiff, primary: primaryKind, allowForwarding: allowForwarding, responseRequested: responseRequested,
                  hideAttendees: hideAttendees, rebookRooms: rebookRooms, reschedule: copilotReschedule, rescheduleBlock: rescheduleBlock,
-                 acceptDays: acceptDays, acceptTimes: acceptTimes, emailReminders: emailReminders, attachments: attachments,
+                 acceptDays: acceptDays, acceptTimes: acceptTimes, emailReminders: emailReminders, attachments: attachments, newFiles: newFiles, saving: saving,
                  facilitator: facilitatorOn, sidePane: sidePane, loop: bodyLoop, suggestions: timeSuggestions, categories: eventCategories, charm: charm }
     }
     function emailReminderDialogForTest() { return emailReminderDialog }
@@ -4625,6 +4653,24 @@ Item {
     /// The event's attachments ([{id, name, size, contentType}]) and the
     /// Loop components put in the body (their links, Send's DocLinks).
     property var attachments: []
+    /// Files picked here ({path, name, size, modified, contentType}), not on
+    /// the event: they go onto it as it's saved, and a page that is discarded,
+    /// closed or lost leaves nothing there (TASK-1456).
+    property var newFiles: []
+    readonly property var chips: attachments.concat(newFiles)
+    /// Said on a picked file's chip, so nobody takes it for attached.
+    readonly property string waitsLabel: primaryKind === "save" ? qsTr("Attached when you save") : qsTr("Attached when you send")
+    function chipAbout(f) { return sizeLabel(f.size) + (f.path ? " · " + waitsLabel : "") }
+    /// A chip's Preview, Download or Remove attachment (`act`). The service
+    /// knows nothing of a picked file: it opens and goes here.
+    function chipAct(act, f) {
+        if (act === "remove") {
+            if (!f.path) calendarCall("deleteAttachment", { attachmentId: f.id })
+            // (On its way: too late to take it out.)
+            else if (!saving) newFiles = newFiles.filter(x => x.path !== f.path)
+        } else if (f.path) backend.openLocalPath(f.path)
+        else calendarCall("attachmentFile", { attachmentId: f.id, name: f.name, download: act === "download" })
+    }
     property var docLinks: []
     /// Time suggestions ([{start, end, available, total, confidence}]) for
     /// the panel's times and attendees (suggestionsKey).
@@ -4640,7 +4686,7 @@ Item {
     /// The Loop component put in the body: {key, url, driveId, itemId, title}.
     property var bodyLoop: null
     /// A calendar request of the page ("outlookEvent", "findTimes",
-    /// "emailReminders", "newCategory", "attachFile", "deleteAttachment",
+    /// "emailReminders", "newCategory", "pickFile", "deleteAttachment",
     /// "attachmentFile", "eventOptions", "setEventOptions",
     /// "eventFacilitator", "uploadShare", "shareLink", "graphics",
     /// "graphicsThemes", "graphicsFile", "driveFolders", "createFolder",
@@ -4792,7 +4838,12 @@ Item {
             if (r.key !== undefined && r.key !== suggestionsKey) return
             suggestionsLoading = false
             timeSuggestions = error ? [] : (r.suggestions || [])
-        } else if (op === "attachFile" && !error && r.id) { attachments = attachments.concat([r]); markDirty() }
+        } else if (op === "pickFile") {
+            if (r.tooBig) sayError(qsTr("\"%1\" is too large to attach.").arg(r.name || ""))
+            else if (error || !r.path || saving) sayError(qsTr("Couldn't attach the file. Please try again."))
+            // (Picked again, say after it changed: as it is now.)
+            else { newFiles = newFiles.filter(f => f.path !== r.path).concat([r]); markDirty() }
+        }
         else if (op === "deleteAttachment" && !error) { attachments = attachments.filter(a => a.id !== r.attachmentId); markDirty() }
         else if (op === "attachmentFile" && !error && r.path) { if (!r.download) backend.openLocalPath(r.path) }
         // (Preview of a kind it won't open, a program or a page: why.)
@@ -4929,14 +4980,14 @@ Item {
     function answered(ask, act) { ask.close(); if (isFor(ask)) act() }
     function isFor(ask) { return stillFor(ask.asker, qsTr("Another meeting is open now, so nothing was changed.")) }
     function localPath(url) { return decodeURIComponent(String(url).replace(/^file:\/\//, "")) }
-    // Attach ▸ Browse this computer: the file goes to the event at once
-    // (Outlook's CreateAttachmentFromLocalFile).
+    // Attach ▸ Browse this computer: the file goes onto the event with the
+    // save (Outlook's CreateAttachmentFromLocalFile, right before it).
     FileDialog {
         id: attachDialog
         title: qsTr("Browse this computer")
         property int asker: 0
         function start() { asker = root.page; open() }
-        onAccepted: if (root.stillFor(asker)) root.calendarCall("attachFile", { path: root.localPath(selectedFile) })
+        onAccepted: if (root.stillFor(asker)) root.calendarCall("pickFile", { path: root.localPath(selectedFile) })
     }
     // Attach ▸ Upload and share: the file, then "Upload to" (OneDrive ▸
     // Attachments), then its link in the body.

@@ -114,6 +114,8 @@ Item {
         // The drag's "Event time has changed", Edit: the form's time is
         // changed one turn after the page opens (the calendar agent's find).
         function test_the_tile_dragged() {
+            // (Not over the page of the test before, whose save had no answer.)
+            view.formOpen = false
             view.moveEvent(listed, new Date("2027-01-11T20:00:00Z"), new Date("2027-01-11T20:30:00Z"))
             tryVerify(() => root.Window.activeFocusItem && root.Window.activeFocusItem.Accessible.name.startsWith("Edit, "))
             keyClick(Qt.Key_Return)

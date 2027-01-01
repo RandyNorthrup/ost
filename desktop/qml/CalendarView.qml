@@ -706,19 +706,18 @@ Item {
         calendarAction(op, JSON.stringify(Object.assign({ id: p.event.id || "", _page: p.page }, args || {})))
     }
     /// Answers told when their page is gone, and what those were called.
-    readonly property var tells: ["attachFile", "uploadShare", "shareLink"]
+    readonly property var tells: ["uploadShare", "shareLink"]
     property var askedFor: ({})
     /// Answers only the page that asked can take: they change it, or what
     /// it sends. (The rest name their event, or are the account's own.)
-    readonly property var pageAnswers: ["findTimes", "attachFile", "deleteAttachment", "eventOptions", "setEventOptions", "eventFacilitator",
+    readonly property var pageAnswers: ["findTimes", "pickFile", "deleteAttachment", "eventOptions", "setEventOptions", "eventFacilitator",
         "personalMeetingOptions", "setPersonalMeetingOptions", "uploadShare", "shareLink", "graphicsFile", "createFolder", "availability"]
     /// An answer whose page is gone: what was made is said, as nothing
     /// shows it.
     function tellLate(op, r, page) {
         const of = askedFor[page] || qsTr("(No title)")
         const said = op === "uploadShare" && r.url ? qsTr("\"%1\" is in your OneDrive. Its link wasn't added to \"%2\".")
-                   : op === "shareLink" && r.url ? qsTr("The link to \"%1\" wasn't added to \"%2\".")
-                   : op === "attachFile" && r.id ? qsTr("\"%1\" was attached to \"%2\".") : ""
+                   : op === "shareLink" && r.url ? qsTr("The link to \"%1\" wasn't added to \"%2\".") : ""
         if (said) backend.showToast(said.arg(r.name || "").arg(of), "")
     }
     /// calendarBackend.calendarActionDone; `page`: the page that asked
@@ -762,7 +761,7 @@ Item {
         }
         else if (op === "outlookEvent") { if (!error && form && form.event && r.id === form.event.id) form.outlookInfo = r }
         else if (pageAsked && (op === "personalMeetingOptions" || op === "setPersonalMeetingOptions")) personalPage.actionDone(op, r, error)
-        else if (["findTimes", "attachFile", "deleteAttachment", "attachmentFile", "eventOptions", "setEventOptions", "eventFacilitator",
+        else if (["findTimes", "pickFile", "deleteAttachment", "attachmentFile", "eventOptions", "setEventOptions", "eventFacilitator",
                   "personalMeetingOptions", "setPersonalMeetingOptions",
                   "uploadShare", "shareLink", "graphics", "graphicsThemes", "graphicsFile", "emailReminders", "newCategory",
                   "driveFolders", "createFolder", "editorOptions", "setEditorOptions"].indexOf(op) >= 0) {
@@ -824,6 +823,7 @@ Item {
             // until it's closed.)
             if (op === "schedule") noteOptionsNotSet(r)
         }
+        else if (op === "update") { if (formAsked) form.saveFailed(r) }
         // A change made elsewhere (Teams' push): the other calendars shown
         // are read again with yours.
         else if (op === "pushed") loadExtraEvents()
@@ -5643,7 +5643,7 @@ Item {
                         if (f.recurrence) out.recurrence = root.sentRecurrence(f.recurrence, f.start)
                         // (A channel meeting's update goes to its team's calendar by
                         // its iCalUId and start, as Teams' form sends a team event's.)
-                        if (out.editingId) root.calendarAction("update", JSON.stringify({ id: out.editingId, form: out, joinUrl: form.event.join_url || "", eventType: form.event.event_type || "",
+                        if (out.editingId) root.calendarAction("update", JSON.stringify({ id: out.editingId, form: out, files: f.files || [], joinUrl: form.event.join_url || "", eventType: form.event.event_type || "",
                                                                                           icalUid: out.channel ? form.event.ical_uid || "" : "", startUtc: form.event.start_utc || "", seriesMasterId: form.event.series_master_id || "", calendar: form.event.calendar_id || "", _page: form.page }))
                         // (The Options pane's picks, set once it's made: TASK-1091.)
                         else root.calendarAction("schedule", JSON.stringify({ form: out, options: f.meetingOptions || {}, _page: form.page }))

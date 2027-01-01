@@ -11,8 +11,8 @@
 //!   attachments).
 //! - Send carries Response options, Rebook declined rooms and the Copilot
 //!   reschedule switch as `SetItemField`s of its `UpdateCalendarEvent`
-//!   ([`form_updates`]); email reminders, a new category and attachments
-//!   are saved at once.
+//!   ([`form_updates`]); email reminders and a new category are saved at
+//!   once. A picked file is attached with the save ([`with_files`]).
 //! - Time suggestions come from Outlook's scheduling service
 //!   (`SchedulingB2/api/v1.0/me/findmeetingtimes`).
 
@@ -646,17 +646,11 @@ pub async fn add_master_category(name: &str, color: i64) -> Result<()> {
 /// with the request (`CreateAttachmentRequest`: the event's id, one
 /// `FileAttachment` with its name, type and size) in `X-OWA-UrlPostData`
 /// (encodeURI) and the file itself as the body. The answer names the
-/// attachment.
-pub async fn attach_file(id: &str, path: &std::path::Path) -> Result<Value> {
-    let bytes = tokio::fs::read(path)
-        .await
-        .with_context(|| format!("Can't read {}", path.display()))?;
-    let name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("attachment")
-        .to_string();
-    let content_type = mime_of(&name);
+/// attachment. It's on the event at once, for whoever can read it, and goes
+/// out with its next update: only [`with_files`] does it, as the event is
+/// saved.
+async fn attach_file(id: &str, name: &str, bytes: Vec<u8>) -> Result<Value> {
+    let content_type = mime_of(name);
     let tz = mailbox_time_zone().await;
     let cancel = uuid::Uuid::new_v4().to_string();
     let request = json!({
@@ -690,10 +684,209 @@ pub async fn attach_file(id: &str, path: &std::path::Path) -> Result<Value> {
     }
     Ok(json!({
         "id": a.pointer("/AttachmentId/Id").and_then(Value::as_str).unwrap_or_default(),
-        "name": a.get("Name").and_then(Value::as_str).unwrap_or(&name),
+        "name": a.get("Name").and_then(Value::as_str).unwrap_or(name),
         "size": a.get("Size").and_then(Value::as_i64).filter(|n| *n > 0).unwrap_or(len),
         "contentType": content_type,
     }))
+}
+
+/// A file picked on the event's page, as it was then (TASK-1456). It isn't
+/// on the event before the event is saved: a page discarded, closed or lost
+/// leaves nothing there.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PickedFile {
+    pub path: String,
+    pub name: String,
+    pub size: u64,
+    /// When it was last changed (ns since 1970, as text: too long for a
+    /// number in the form).
+    pub modified: String,
+    pub content_type: String,
+}
+
+/// Exchange Online takes no message over 150 MB, whatever the mailbox's own
+/// limit: a bigger file is never read.
+pub const LARGEST_FILE: u64 = 150 * 1024 * 1024;
+
+/// The file at `path` as it is now.
+pub async fn picked_file(path: &std::path::Path) -> Result<PickedFile> {
+    let meta = tokio::fs::metadata(path).await?;
+    anyhow::ensure!(meta.is_file(), "Not a file");
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("attachment")
+        .to_string();
+    Ok(PickedFile {
+        path: path.to_str().context("Not a readable path")?.to_string(),
+        size: meta.len(),
+        modified: meta
+            .modified()?
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+            .to_string(),
+        content_type: mime_of(&name).to_string(),
+        name,
+    })
+}
+
+/// Why an event with picked files wasn't saved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileWhy {
+    /// The file isn't there any more, or can't be read.
+    Gone,
+    /// It isn't the file that was picked any more.
+    Changed,
+    /// Outlook didn't attach it.
+    Refused,
+    /// The save itself failed.
+    Save,
+}
+
+/// An event with picked files that wasn't saved ([`with_files`]). Its text
+/// goes to the log: no file's name is in it.
+#[derive(Debug)]
+pub struct FileTrouble {
+    pub why: FileWhy,
+    /// The file it is about ("" for the save).
+    pub name: String,
+    /// Files of this save that couldn't be taken off again, or may still be
+    /// there: {id ("" when it isn't known), name, size, contentType}.
+    pub left: Vec<Value>,
+    pub cause: anyhow::Error,
+}
+
+impl std::fmt::Display for FileTrouble {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "event with files not saved ({:?}, {} left on it): {:#}",
+            self.why,
+            self.left.len(),
+            self.cause
+        )
+    }
+}
+
+impl std::error::Error for FileTrouble {}
+
+impl FileTrouble {
+    fn of(why: FileWhy, name: &str, cause: anyhow::Error) -> Self {
+        FileTrouble {
+            why,
+            name: name.to_string(),
+            left: Vec::new(),
+            cause,
+        }
+    }
+}
+
+/// A picked file's content, if it is still the file that was picked.
+async fn read_picked(file: &PickedFile) -> Result<Vec<u8>, FileTrouble> {
+    let path = std::path::Path::new(&file.path);
+    let gone = |_| FileTrouble::of(FileWhy::Gone, &file.name, anyhow::anyhow!("can't be read"));
+    let changed = || FileTrouble::of(FileWhy::Changed, &file.name, anyhow::anyhow!("changed"));
+    let now = picked_file(path).await.map_err(gone)?;
+    if (now.size, &now.modified) != (file.size, &file.modified) {
+        return Err(changed());
+    }
+    let bytes = tokio::fs::read(path).await.map_err(|e| gone(e.into()))?;
+    if bytes.len() as u64 != file.size {
+        return Err(changed());
+    }
+    Ok(bytes)
+}
+
+/// The attachments on the event now: [{id, name, size, contentType}].
+async fn attachments_on(id: &str) -> Result<Vec<Value>> {
+    let event = outlook_event(id).await?;
+    Ok(event["attachments"].as_array().cloned().unwrap_or_default())
+}
+
+/// `save` the event `id` with the picked `files` on it (TASK-1456): they go
+/// onto it right before the save. All are read first, so one that is gone or
+/// changed stops it with nothing written. When one can't be attached or the
+/// save fails, the files attached here are taken off again, and no other
+/// ([`take_back`]); one that couldn't be is named in the [`FileTrouble`].
+pub(crate) async fn with_files(
+    id: &str,
+    files: &[PickedFile],
+    save: impl std::future::Future<Output = Result<()>>,
+) -> Result<()> {
+    if files.is_empty() {
+        return save.await;
+    }
+    let mut ready = Vec::new();
+    for file in files {
+        ready.push((file, read_picked(file).await?));
+    }
+    // (For a file whose answer doesn't arrive: what was there before it.)
+    let before = attachments_on(id).await.ok();
+    let mut tried: Vec<Value> = Vec::new();
+    let mut trouble = None;
+    for (file, bytes) in ready {
+        match attach_file(id, &file.name, bytes).await {
+            Ok(on) => tried.push(on),
+            Err(e) => {
+                tried.push(json!({ "id": "", "name": file.name, "size": file.size, "contentType": file.content_type }));
+                trouble = Some(FileTrouble::of(FileWhy::Refused, &file.name, e));
+                break;
+            }
+        }
+    }
+    let mut trouble = match trouble {
+        Some(t) => t,
+        None => match save.await {
+            Ok(()) => return Ok(()),
+            Err(e) => FileTrouble::of(FileWhy::Save, "", e),
+        },
+    };
+    trouble.left = take_back(id, before.as_deref(), tried).await;
+    Err(trouble.into())
+}
+
+/// Takes the files `tried` off the event `id` again and returns those that
+/// are, or may be, still on it. One without an id (its answer never came, or
+/// didn't name it) is looked up: an attachment of its name that wasn't there
+/// `before`. Nothing else is ever taken off.
+async fn take_back(id: &str, before: Option<&[Value]>, tried: Vec<Value>) -> Vec<Value> {
+    let text = |v: &Value, k: &str| v[k].as_str().unwrap_or_default().to_string();
+    let known: Vec<String> = tried.iter().map(|t| text(t, "id")).collect();
+    let mut left = Vec::new();
+    for file in &tried {
+        let mine = if !text(file, "id").is_empty() {
+            vec![file.clone()]
+        } else if let (Some(before), Ok(now)) = (before, attachments_on(id).await) {
+            now.into_iter()
+                .filter(|a| {
+                    let a_id = text(a, "id");
+                    text(a, "name") == text(file, "name")
+                        && !known.contains(&a_id)
+                        && !before.iter().any(|b| text(b, "id") == a_id)
+                })
+                .collect()
+        } else {
+            left.push(file.clone());
+            continue;
+        };
+        for a in mine {
+            let a_id = text(&a, "id");
+            // (Once more when it fails: a gap in the network, say. Gone by
+            // then is what was wanted.)
+            let off = |r: &Result<()>| match r {
+                Ok(()) => true,
+                Err(e) => e.to_string().contains("ErrorItemNotFound"),
+            };
+            if !off(&delete_attachment(id, &a_id).await)
+                && !off(&delete_attachment(id, &a_id).await)
+            {
+                left.push(a);
+            }
+        }
+    }
+    left
 }
 
 /// An attachment's More actions ▸ Remove attachment (`DeleteAttachment`).
@@ -1635,3 +1828,7 @@ mod tests {
 #[cfg(test)]
 #[path = "event_form_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "event_files_net_tests.rs"]
+mod file_tests;

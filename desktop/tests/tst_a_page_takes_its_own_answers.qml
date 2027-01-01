@@ -66,7 +66,7 @@ Item {
         function toasts() { return backend.mockCalls.filter(c => c[0] === "showToast").map(c => c[1]) }
         /// What the page holds that an answer could change.
         function holds() {
-            return JSON.stringify([form.attachments, form.facilitatorOn, form.dirty, form.bodyEditorForTest().text, form.freeBusy, form.timeSuggestions,
+            return JSON.stringify([form.attachments, form.newFiles, form.facilitatorOn, form.dirty, form.bodyEditorForTest().text, form.freeBusy, form.timeSuggestions,
                 form.meetingOptionsForTest.opened, form.meetingOptionsForTest.options, form.uploadToForTest().trail, form.suggestionsLoading])
         }
 
@@ -77,7 +77,7 @@ Item {
             return [
                 { tag: "uploadShare", args: { path: "/tmp/plan.docx", folderId: "" }, r: link, says: "\"plan.docx\" is in your OneDrive. Its link wasn't added to \"Meeting A\"." },
                 { tag: "shareLink", args: { driveId: "d", itemId: "i", name: "plan.docx" }, r: link, says: "The link to \"plan.docx\" wasn't added to \"Meeting A\"." },
-                { tag: "attachFile", args: { path: "/tmp/plan.docx" }, r: { id: "att", name: "plan.docx", size: 3 }, says: "\"plan.docx\" was attached to \"Meeting A\"." },
+                { tag: "pickFile", args: { path: "/tmp/plan.docx" }, r: { path: "/tmp/plan.docx", name: "plan.docx", size: 3, modified: "1", contentType: "" } },
                 { tag: "deleteAttachment", args: { attachmentId: "x" }, r: { attachmentId: "x" } },
                 { tag: "graphicsFile", args: { url: "u", sticker: true, alt: "" }, r: { path: "/tmp/p.png", url: "u", alt: "", dataUri: "data:,", width: 10, height: 10, sticker: true } },
                 { tag: "eventOptions", args: { joinUrl: "https://example.test/A" }, r: options },
@@ -240,7 +240,7 @@ Item {
             compare(p.visible, false)
             const was = holds()
             actions.clear(); p.accepted()
-            compare([asked("attachFile"), form.uploadToForTest().opened, holds()], [null, false, was])
+            compare([asked("pickFile"), form.uploadToForTest().opened, holds()], [null, false, was])
             compare(toasts(), ["Couldn't attach the file. Please try again."])
             p.start(); p.accepted(); p.close()
             compare(toasts().length, 1, "B's own is taken")

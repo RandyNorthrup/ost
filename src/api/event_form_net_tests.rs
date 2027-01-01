@@ -16,7 +16,7 @@ const GRAPH: &str = "https://graph.microsoft.com/v1.0";
 
 /// A server with a Teams web sign-in (the hosted calendar's brokered
 /// token) and a mailbox in Pacific time.
-fn outlook() -> MockServer {
+pub(super) fn outlook() -> MockServer {
     let server = MockServer::start();
     server.sign_in_with(signed_in_web_config());
     server.mint_tokens();
@@ -31,7 +31,7 @@ fn outlook() -> MockServer {
 
 /// An Outlook action's request JSON: in `X-OWA-UrlPostData` (encoded) or
 /// as the body.
-fn owa_request(r: &Request) -> Value {
+pub(super) fn owa_request(r: &Request) -> Value {
     match r.header("x-owa-urlpostdata").filter(|d| !d.is_empty()) {
         Some(d) => serde_json::from_str(&crate::text::percent_decode(d)).unwrap(),
         None => r.json(),
@@ -48,13 +48,13 @@ fn bearer() -> String {
 }
 
 /// A file of `bytes` in a folder of its own; removed with the folder.
-struct TempFile {
-    dir: std::path::PathBuf,
-    path: std::path::PathBuf,
+pub(super) struct TempFile {
+    pub(super) dir: std::path::PathBuf,
+    pub(super) path: std::path::PathBuf,
 }
 
 impl TempFile {
-    fn new(name: &str, bytes: &[u8]) -> Self {
+    pub(super) fn new(name: &str, bytes: &[u8]) -> Self {
         let dir =
             std::env::temp_dir().join(format!("ost-event-form-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -344,7 +344,6 @@ async fn a_new_category_goes_to_outlooks_master_list() {
 #[tokio::test]
 async fn a_file_is_attached_with_outlooks_upload() {
     let server = outlook();
-    let file = TempFile::new("notes.txt", b"hello");
     server.sequence(
         "POST",
         &format!("{OWA}/CreateAttachmentFromLocalFile"),
@@ -361,7 +360,9 @@ async fn a_file_is_attached_with_outlooks_upload() {
             Reply::text(413, "too large"),
         ],
     );
-    let got = attach_file("EV1", &file.path).await.unwrap();
+    let got = attach_file("EV1", "notes.txt", b"hello".to_vec())
+        .await
+        .unwrap();
     // No size in the answer: the file's own.
     assert_eq!(
         got,
@@ -392,21 +393,12 @@ async fn a_file_is_attached_with_outlooks_upload() {
     assert_eq!(a["Size"], 5);
     assert_eq!(req["Body"]["ParentItemId"]["Id"], ews_id("EV1"));
 
-    let e = attach_file("EV1", &file.path).await.unwrap_err();
-    assert!(e.to_string().contains("ErrorAttachmentSizeLimitExceeded"));
-    let e = attach_file("EV1", &file.path).await.unwrap_err();
-    assert!(e.to_string().contains("413"), "{e}");
-    let e = attach_file("EV1", &file.dir.join("missing.pdf"))
-        .await
-        .unwrap_err();
-    assert!(e.to_string().contains("Can't read"));
-    // (the missing file isn't sent)
-    assert_eq!(
-        server
-            .requests_to(&format!("{OWA}/CreateAttachmentFromLocalFile"))
-            .len(),
-        3
-    );
+    for refusal in ["ErrorAttachmentSizeLimitExceeded", "413"] {
+        let e = attach_file("EV1", "notes.txt", b"hello".to_vec())
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains(refusal), "{e}");
+    }
 }
 
 #[tokio::test]

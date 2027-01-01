@@ -5467,7 +5467,20 @@ pub async fn update_meeting(
 /// and all following events" goes to the occurrence with `EventScope` 2:
 /// Exchange ends the series before it and starts a new series from it.
 pub async fn send_event_update(client: &TeamsClient, id: &str, form: &MeetingForm) -> Result<()> {
+    send_event_update_with(client, id, form, &[]).await
+}
+
+/// [`send_event_update`] with files picked on the event's page: they go onto
+/// the event the update goes to, right before it
+/// ([`super::event_form::with_files`], TASK-1456).
+pub async fn send_event_update_with(
+    client: &TeamsClient,
+    id: &str,
+    form: &MeetingForm,
+    files: &[super::event_form::PickedFile],
+) -> Result<()> {
     if client.is_personal() {
+        anyhow::ensure!(files.is_empty(), "No files on a personal account's event");
         return personal_event_update(client, id, form).await;
     }
     let select = "$select=subject,start,end,isAllDay,location,showAs,organizer,attendees,type,seriesMasterId,recurrence,originalStartTimeZone";
@@ -5513,15 +5526,18 @@ pub async fn send_event_update(client: &TeamsClient, id: &str, form: &MeetingFor
     }
     let tz = mailbox_time_zone().await;
     let body = update_event_request(&ews_id(&path_id), &cur, form, &tz)?;
-    let v = owa_action("UpdateCalendarEvent", &body).await?;
-    let code = v
-        .pointer("/Body/ResponseMessages/Items/0/ResponseCode")
-        .and_then(|c| c.as_str())
-        .unwrap_or("NoError");
-    if code != "NoError" {
-        bail!("Outlook didn't update the event: {code}");
-    }
-    Ok(())
+    let update = async {
+        let v = owa_action("UpdateCalendarEvent", &body).await?;
+        let code = v
+            .pointer("/Body/ResponseMessages/Items/0/ResponseCode")
+            .and_then(|c| c.as_str())
+            .unwrap_or("NoError");
+        if code != "NoError" {
+            bail!("Outlook didn't update the event: {code}");
+        }
+        Ok(())
+    };
+    super::event_form::with_files(&path_id, files, update).await
 }
 
 /// A Teams meeting's own place, which the form hides.
