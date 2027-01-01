@@ -2632,13 +2632,13 @@ fn a_preheat_keeps_the_recorders_entry_from_while_it_is_placed() {
     let branch = &branch[..branch.find("\n}\n").unwrap()];
     assert!(branch.contains("slot.preheat.as_mut().filter(|p| p.tag == tag)"));
     assert!(branch.contains("call.note_compliance(&v);"));
-    assert!(branch.contains("p.early.push(v);"));
+    assert!(branch.contains(".push((teams_cli::calling::after_loss::losses(), v));"));
     assert!(branch.contains("PREHEAT_EARLY_KEPT"));
     let at = src
         .find("let early = std::mem::take(&mut p.early);")
         .unwrap();
     let store = &src[at..at + 700];
-    assert!(store.contains("call.note_compliance(v);"));
+    assert!(store.contains("tagged_call_logic::note_early(&mut call, early);"));
     assert!(store.contains("p.call = Some(call);"));
 }
 
@@ -8244,7 +8244,7 @@ fn every_loss_and_every_answer_reaches_the_calls_state() {
     // What the preheated call's updates say of the meeting is the joined
     // call's too (tagged_call_logic's preheat_event keeps those that come
     // while it is placed).
-    assert!(prejoin.contains("call.apply_capability(v);"));
+    assert!(prejoin.contains("tagged_call_logic::note_early(&mut call, early);"));
 }
 
 /// TASK-0901: the meeting's participant list, asked for once the preheat

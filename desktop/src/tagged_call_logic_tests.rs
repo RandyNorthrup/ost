@@ -463,7 +463,10 @@ fn a_preheat_keeps_its_newest_breakout_rooms() {
 #[test]
 fn a_preheat_still_being_placed_keeps_what_names_a_recorder() {
     let mut slot = preheated(None);
-    let early = |slot: &CallSlot| slot.preheat.as_ref().unwrap().early.clone();
+    let early = |slot: &CallSlot| -> Vec<Value> {
+        let kept = slot.preheat.as_ref().unwrap().early.iter();
+        kept.map(|(_, v)| v.clone()).collect()
+    };
     assert!(preheat_event(
         &mut slot,
         TAG,
@@ -505,9 +508,10 @@ fn a_preheat_keeps_the_meetings_capability_as_it_changes() {
     let mut slot = preheated(None);
     assert!(preheat_event(&mut slot, TAG, &hides));
     let early = &slot.preheat.as_ref().unwrap().early;
+    assert_eq!(early.len(), 1);
     assert_eq!(
-        *early,
-        [serde_json::from_str::<Value>(&hides).unwrap()],
+        early[0].1,
+        serde_json::from_str::<Value>(&hides).unwrap(),
         "kept while it is placed"
     );
 
@@ -517,6 +521,42 @@ fn a_preheat_keeps_the_meetings_capability_as_it_changes() {
     assert!(preheat_event(&mut slot, TAG, &hides));
     assert!(capability(&slot).unwrap().mask_identities);
     assert!(slot.preheat.as_ref().unwrap().early.is_empty());
+}
+
+/// Updates were lost while the preheat was still being placed: what came
+/// before that is noted on the call once it is, but doesn't count as how the
+/// meeting stands since; what came after it does (TASK-1221; Codex).
+#[test]
+fn what_a_preheat_kept_from_before_a_loss_doesnt_count_as_after_it() {
+    use teams_cli::calling::after_loss::{losses, note_loss};
+    let _server = MockServer::start();
+    let says = |hides: bool| {
+        conversation(json!({ "meetingDetails": { "meetingCapability": {
+            "maskIdentitiesForRole": if hides { "Attendee" } else { "" }
+        } } }))
+    };
+    let mut slot = preheated(None);
+    let mut call = test_call::call();
+    let placed = |slot: &mut CallSlot, call: &mut OutgoingCall| {
+        note_early(
+            call,
+            std::mem::take(&mut slot.preheat.as_mut().unwrap().early),
+        );
+    };
+    assert!(preheat_event(&mut slot, TAG, &reduced(BOT)));
+    assert!(preheat_event(&mut slot, TAG, &says(true)));
+    note_loss();
+    // (The count is the whole process's: another test's loss may follow.)
+    let now = losses();
+    placed(&mut slot, &mut call);
+    assert_eq!(call.reduced_bots(), [BOT]);
+    assert!(call.capability().mask_identities, "noted all the same");
+    assert!(!call.after_loss().word_known(now), "from before the loss");
+
+    assert!(preheat_event(&mut slot, TAG, &says(false)));
+    placed(&mut slot, &mut call);
+    assert!(!call.capability().mask_identities);
+    assert!(call.after_loss().word_known(now), "from after it");
 }
 
 /// The main meeting's kept conversation, over the test server.

@@ -122,12 +122,23 @@ pub(super) fn preheat_event(slot: &mut CallSlot, tag: &str, json: &str) -> bool 
                 if p.early.len() >= PREHEAT_EARLY_KEPT {
                     p.early.remove(0);
                 }
-                p.early.push(v);
+                p.early.push((teams_cli::calling::after_loss::losses(), v));
             }
             None => {}
         }
     }
     true
+}
+
+/// The events kept while the preheated call was being placed
+/// (`Preheat::early`), noted on it now that it is, in their order. One from
+/// before updates were lost says nothing of how the meeting stands since
+/// (TASK-1221; Codex security review).
+pub(super) fn note_early(call: &mut OutgoingCall, early: Vec<(u64, serde_json::Value)>) {
+    for (came, v) in early {
+        call.note_compliance(&v);
+        call.apply_capability_from(&v, came);
+    }
 }
 
 /// The main meeting's conversation we keep while in a breakout room: its

@@ -2552,8 +2552,8 @@ struct Preheat {
     /// newest). Measured live 2026-12-17 (TASK-0642 AC #6): the recorder the
     /// preheat brings in is answered and recording within about a second,
     /// and its full roster entry (its recording state) came then and went
-    /// unnoted.
-    early: Vec<serde_json::Value>,
+    /// unnoted. Each with how often updates had been lost when it came.
+    early: Vec<(u64, serde_json::Value)>,
 }
 
 /// The most events a preheat keeps while it is being placed.
@@ -5850,10 +5850,7 @@ async fn preheat_for_prejoin(
                             if !early.is_empty() {
                                 tracing::info!(events = early.len(), "pre-join: events from while it was placed, noted");
                             }
-                            for v in &early {
-                                call.note_compliance(v);
-                                call.apply_capability(v);
-                            }
+                            tagged_call_logic::note_early(&mut call, early);
                             p.call = Some(call);
                         }
                         expires = Some(prejoin_call_logic::leave_at(tokio::time::Instant::now()));

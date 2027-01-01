@@ -3166,7 +3166,14 @@ impl OutgoingCall {
     }
 
     pub fn apply_capability(&mut self, json: &serde_json::Value) -> bool {
-        self.after_loss.hear(json, super::after_loss::losses());
+        self.apply_capability_from(json, super::after_loss::losses())
+    }
+
+    /// [`Self::apply_capability`] for an update that came when updates had
+    /// been lost `came` times and was kept since: it says nothing of how the
+    /// meeting stands after a later loss.
+    pub fn apply_capability_from(&mut self, json: &serde_json::Value, came: u64) -> bool {
+        self.after_loss.hear(json, came);
         // (An update that leaves Hide attendee names out keeps it.)
         match super::meeting_options::meeting_capability_after(json, &self.capability) {
             Some(c) if c != self.capability => {
