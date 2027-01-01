@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-13T17:21:00Z'
-updated_date: '2026-12-26T05:36:00Z'
+updated_date: '2027-01-01T04:23:00Z'
 labels:
   - parity
   - desktop
@@ -39,4 +39,6 @@ Closing sweep 2026-12-24: spacer removed on main (f09bcee2c), not proven: #1 OST
 Backlog collection 2026-12-25 (status checked against origin/main 5a02ebc4d): In Progress, not To Do: the spacer's removal is on main (f09bcee2c). #1 and #2 still need OST's first-section position read against Teams 26334 side by side.
 
 State check 2026-12-26 (shell, against origin/main babc5d5f7): as on 12-25: the spacer's removal is on main (f09bcee2c); #1 and #2 need OST's first-section position read against Teams 26334 side by side. In Progress stays, nothing ticked.
+
+Measured 2027-01-01 04:19 UTC, OST's side, with the real program against ost-mock-services (commit 7f7fc5f3db, 1600 x 900, Light and Dark): the Copilot row ends at y 186 and Quick views begins at y 186, no gap. Both criteria stay open for the same place in Teams.
 <!-- SECTION:NOTES:END -->

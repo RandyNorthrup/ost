@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-25T01:03:00Z'
+updated_date: '2027-01-01T04:23:00Z'
 labels:
   - parity
   - desktop
@@ -84,4 +84,6 @@ The 18:35 "stall" explained, and the runs again (2026-12-23 19:50–20:02 UTC, t
 - 2026-12-25 00:07 UTC, slot A+B on testpc2 (main be65f3dcb's release harness build, OST Test 2, Teams 26334.1708 side by side): #6 checked. Search for Workflows, Messages: OST 3 hits from the Workflows bot with Hide apps & bots off, 0 with it on, and the service's own total 0 with it on (the filter goes with the query, not over loaded hits); Teams desktop 3 and 0 the same. #3: Teams' list and OST's match item by item (the nine commands, Praise, Power BI, the apps with their descriptions in italics, as Teams shows them); Teams selects the first item (/goto) as the list opens, OST selects none; the last item reads 'Discover more apps in the teams store' in Teams' accessibility text and 'More apps' in OST's (below the fold in both pictures, not compared by eye). The six status commands each set the status in OST; /chat and /call were INVALID (the person picker didn't match OST Test 1 in the run's script). #1 INVALID: Teams' Settings menu item wasn't clicked (its label carries the Ctrl+, shortcut), so the places differed.
 
 - 2026-12-25 00:50-00:59 UTC, sab2 on testpc2 (same build, OST Test 2, Teams 26334 side by side). #3, Teams' list read again: /goto is the item already selected when the list opens; the last item shows "More apps", and its accessible name is "Discover more apps in the teams store" (teams-slash-end.png, scrolled to the end). OST's run: goto and the six status commands as before. /chat and /call INVALID again ("no person"): the harness got only "OST" as the person (code points of its argument: --slash-to=OST, cut at the first space). The quoting through wslrun.sh and wsl-bg passed "--slash-to=OST Test 1" whole on the same PC at 01:02, so where it is cut is still open. The picker's eight rows are written with plain spaces (U+0020: "OST Test 1" is 4f.53.54.20.54.65.73.74.20.31), so OST's names give no reason to miss a name typed with a normal space. #1 INVALID again: Teams' one-on-one step clicked the Chats section, whose name starts with "OST" too, and the check after it took any title with OST in it; the runner now clicks only a chat row whose name is exactly the one asked for, and checks the title exactly.
+
+Measured 2027-01-01 04:18-04:20 UTC, OST's half of #1, with the real program against ost-mock-services (commit 7f7fc5f3db, headless sway, real pointer and keys), the same in Light and Dark: after 13 places resting on Back opens a list of the 9 before this one (10 are kept with the one you are in); Ctrl+H opens it too; the third row opens its place (Settings > Appearance) and Forward then lists the places after it; resting on Forward opens that list. #1 stays open for the same list read in Teams.
 <!-- SECTION:NOTES:END -->

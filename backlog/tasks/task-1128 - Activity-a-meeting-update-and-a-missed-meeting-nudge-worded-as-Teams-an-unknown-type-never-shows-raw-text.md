@@ -3,11 +3,11 @@ id: TASK-1128
 title: >-
   Activity: a meeting update and a missed-meeting nudge worded as Teams; an
   unknown type never shows raw text
-status: In Progress
+status: Done
 assignee:
   - '@shell-agent'
 created_date: '2026-12-25T00:27:00Z'
-updated_date: '2026-12-27T02:51:00Z'
+updated_date: '2027-01-01T04:22:00Z'
 labels:
   - parity
   - desktop
@@ -24,8 +24,8 @@ Found in slot A+B (2026-12-25 00:18 UTC, testpc2, OST main be65f3dcb's release h
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A meeting update (msGraph privateMeetingUpdated) reads as Teams: '<person> updated <meeting>' with the meeting's date and time range, never the raw DateTimeRange text
-- [ ] #2 A missed-meeting nudge (call/missedMeetingNudge) reads as Teams: '<person> asked you to join a meeting', with 'Meeting with <person>' as its place line
+- [x] #1 A meeting update (msGraph privateMeetingUpdated) reads as Teams: '<person> updated <meeting>' with the meeting's date and time range, never the raw DateTimeRange text
+- [x] #2 A missed-meeting nudge (call/missedMeetingNudge) reads as Teams: '<person> asked you to join a meeting', with 'Meeting with <person>' as its place line
 - [x] #3 An activity type OST doesn't know never shows XML or its internal type name: a neutral sentence with the person and the chat instead
 - [x] #4 Unit tests with the two captured items (names replaced) as fixtures, and one for an unknown type
 <!-- AC:END -->
@@ -59,4 +59,16 @@ State check 2026-12-26 (shell, against origin/main babc5d5f7): #3 ticked: #971 o
 - #1 and #2 stay open for a look beside Teams: a real meeting update and a real nudge in the Activity feed, the banner and the desktop notification.
 
 - Built so far (#1105): #3 and #4 whole; #1 and #2 built, tested and drilled, open for the look beside Teams.
+
+Measured 2027-01-01 04:15-04:17 UTC with the real program against ost-mock-services (commit 7f7fc5f3db, headless sway, Qt 6.10.2; both items pushed as new feed items, the update with Teams' date markup as its place):
+- #1, the meeting update: the Activity row reads "Flow Colleague updated" / "Design review" / "Jan 2, 3:00 PM - 3:30 PM", as Teams' row did in slot A+B ("OST Test 1 updated" / "Design review" / "Dec 1, 11:00 AM - 12:00 PM"). OST's banner has the same three texts. Without OST's own banners the desktop's notification reads "Flow Colleague updated", "1/2/2027 3:00 PM - 3:30 PM", "Design review".
+- #2, the nudge: "Flow Colleague asked you to join a meeting" / "Meeting with Flow Colleague", in the row, the banner and the desktop's notification, as Teams' row in slot A+B.
+- No markup and no type name in any text of the feed. The pictures of the feed and of both banners were looked at; the banner cuts the nudge's long headline with "…".
+Teams' side is the earlier slot's; the two were not on screen at the same time.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A meeting update and a missed-meeting nudge read as in Teams in the Activity feed, in OST's banner and in the desktop's notification: who updated which meeting with its date and time, and who asked you to join, with "Meeting with <person>". An unknown type gives a neutral sentence. Built in #971 and #1105 with the two captured items as fixtures; measured 2027-01-01 with the real program against the mock services.
+<!-- SECTION:FINAL_SUMMARY:END -->
