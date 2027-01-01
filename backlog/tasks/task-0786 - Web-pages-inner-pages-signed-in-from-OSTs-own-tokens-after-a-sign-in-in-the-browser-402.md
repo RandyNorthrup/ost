@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-13T21:37:00Z'
-updated_date: '2026-12-31T12:15:00Z'
+updated_date: '2026-12-31T20:28:00Z'
 labels:
   - sign-in
 dependencies: []
@@ -55,4 +55,10 @@ Evidence, cloud run on 1927fed8f (2026-12-28 07:30–08:58 UTC): check, both cli
 - Open point for the live look: how long SPOIDCRL from NativeClient/Authenticate is good for isn't known. The wait between two fetches (30 minutes) stands still while the computer sleeps. If the cookie lives less than a night, pages can ask for a sign-in for up to 30 minutes after waking up. The way out then: fetch again at logind's PrepareForSleep(false), which desktop/src/lock_watch.rs already hears.
 
 2026-12-31 (shell): whose web pages get SharePoint's sign-in now goes by the window's own account (Config::of_window), not by whatever sign-in is stored. Main was red with #1284 and 389293a8a9 together: that commit's test lists every reader of the stored sign-in with its reason, and sp_session::wanted wasn't on the list. What changes: with another account's sign-in stored than the window's, for which OST restarts, no cookie is fetched for that account and the window's own are taken out. What stays: a fresh sign-in starts the fetch as before, both before anything was loaded (no account is recorded then, so none is refused) and once it was loaded for that account. Test: only_the_windows_own_account_wants_them.
+
+Built so far (#1284): OneDrive, Lists and SharePoint pages inside OST are signed in after a sign-in in the browser, with a cookie OST fetches from its own token and sets natively (no script in the page). New since the note of 2026-12-28: a SharePoint page, the player and the files' pages opened while that cookie is still being fetched wait for it, 10 seconds at most, instead of racing it.
+Evidence at 31ac3e2d2b (2026-12-31): check, clippy, fmt and all 1856 desktop tests; the 205 QML test files the change can touch on Qt 6.10.2 (2024 passed, 0 failed), 10 of them on Qt 6.11.3 too (202 passed on each); CI's own steps for the embedded pages (every test mode's file loads, the sign-in page, the plugin's run with 62 requests). With the wait taken out the plugin's run fails: the player's request then has no cookie. On GitHub at that head: CI, CodeQL and Coverage passed, Codex had no findings.
+Missing for #1, #2 and #3: one live look with this version and a test account after a sign-in in the browser: every page type opened with --inner-pages-test, the OneDrive Copilot pane, and SharePoint's cookie the morning after a night's sleep (how long it is good for isn't known).
+
+2026-12-31 (shell): not checked live. Main's version f2a9cc1558 is built with the test harness, and the script that opens every page type, the OneDrive Copilot pane and the embedded apps, and the script that judges them, are written and rehearsed without an account (on a made-up sign-in page, and OST signed out). Nothing has been opened signed in, so #1, #2 and #3 stay open. A session from OST's own sign-in page can't stand in: OST fetches SharePoint's cookie only after a sign-in with a code (sp_session.rs, wanted_by).
 <!-- SECTION:NOTES:END -->
