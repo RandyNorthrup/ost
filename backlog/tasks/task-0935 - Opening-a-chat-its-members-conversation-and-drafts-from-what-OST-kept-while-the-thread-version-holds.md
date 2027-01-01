@@ -3,10 +3,11 @@ id: TASK-0935
 title: >-
   Opening a chat: its members, conversation and drafts from what OST kept, while
   the thread version holds
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-21T04:53:00Z'
-updated_date: '2026-12-31T10:31:00Z'
+updated_date: '2027-01-01T02:31:00Z'
 labels:
   - performance
   - chat
@@ -28,7 +29,7 @@ TASK-0917 live check (2026-12-21 04:17 UTC, linuxlt, ost-test1, release builds m
 <!-- AC:BEGIN -->
 - [ ] #1 A cold or warm open of a chat whose kept thread version matches its row reads no thread, conversation or drafts page; it reads the read horizons and writes your read as Teams does
 - [ ] #2 A rename, a member added or removed, a pin, a cleared history and a scheduled message made while OST was closed or in another client show on the next open
-- [ ] #3 The kept data follows the kept chat list rules (owner-only, the account named, removed on sign-out or another account sign-in, set aside after a refused token)
+- [x] #3 The kept data follows the kept chat list rules (owner-only, the account named, removed on sign-out or another account sign-in, set aside after a refused token)
 - [ ] #4 A live re-measure of 5 opens cold and warm against main reads fewer requests on both, and ten opens on testpc2 are no higher than Teams
 - [ ] #5 An app's tab that someone else adds through the middle tier, in a group chat that had none there, shows on the next open: measured live whether the row's thread version moves or a push names the chat; if neither does, the tabs are read again at every open
 <!-- AC:END -->
@@ -45,4 +46,12 @@ Collection 2026-12-25: this file was only on compose-backlog-1221 and comes to m
 2026-12-31 (#1240): until it has been watched live whether a changed tab, meeting or group picture moves the row's thread version or sends a push, those three are read again for every open, by one read of the thread beside the messages (thread_read::UNTOLD names them); pins and the layout come as kept. So a warm open of a group chat sends 3 requests, main 4. #1 stays open until a part is shown to be told of and leaves that list; #4 and #5 wait for the same live look.
 
 Built so far (#1240): #3, and #2, in tests, but for a scheduled message made in another client. The list of drafts and scheduled messages is read once in a run and again after a push that names the drafts, lost pushes, a draft written here, a scheduled message coming due, or an hour. That push hasn't been watched live: if Teams sends none, a message scheduled on another device shows up to an hour late, where main read the list at every open. Watched in the same live look as #4; without a push the list is to be read again sooner. Open: #1, that part of #2, #4 and #5.
+
+#3 ticked 2027-01-01 (close-out; tests and code read on main f3593b13b1, nothing run for it). What an open keeps: on disk the chat's newest page with its thread, in one file per chat (timelines/); in memory the threads, the list of drafts and scheduled messages and the suggested replies.
+- Owner-only: timeline_cache files_are_owner_only (0600), and kept_timelines_set_aside_come_back_unless_newer_ones_were_written (folder 0700, files 0600, also while set aside).
+- The account named: another_owner_or_conversation_sees_nothing, another_accounts_chat_of_the_same_id_is_its_own; in memory no_thread_a_live_call_and_another_account (threads) and another_account_gets_its_own (drafts).
+- Removed on sign-out: what_a_run_holds_of_its_account_goes_from_memory_and_disk, an_explicit_sign_out_wipes_them_and_anything_aside, a_sign_outs_clear_takes_the_set_aside_ones_too; in memory a_kept_thread_doesnt_outlive_the_sign_in, a_list_doesnt_outlive_the_sign_in and kept_suggestions_dont_outlive_the_sign_in.
+- Removed on another account's sign-in: the flows account-switch-start, -browser and -device find the last account's kept chat gone from the disk, in the real program against the mock services; another_keeper_follows_the_kept_files.
+- Set aside after a refused token: kept_aside another_keeper_follows_the_kept_files (aside, back for the same account within 15 minutes, gone for another one and at the deadline), and tools/ci/kept-aside-start-test.sh with the real program over the restart. What is only in memory goes at once, as the chat list in memory does.
+All of them passed on main 8622a215c4 (Coverage run 53056741716, 23 of 23 flows) and the script in the CI of #1240. Open: #1, the scheduled message of #2, #4 and #5.
 <!-- SECTION:NOTES:END -->
