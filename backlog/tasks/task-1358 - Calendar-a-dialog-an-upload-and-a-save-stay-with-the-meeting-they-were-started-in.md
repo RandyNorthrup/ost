@@ -17,7 +17,7 @@ priority: high
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-The calendar's form shows one meeting's page after another. A dialog left open over meeting A (Cancel meeting, Forward, an answer with a note, RSVP, who gets the update, Edit series, Meeting options, Discard, a file dialog) acted on whichever meeting the form showed when it was answered. A late answer (an uploaded file's link, an attachment, a finished or failed save) went to that page too. So another meeting could be cancelled, forwarded, changed or closed.
+The calendar's form shows one meeting's page after another. A dialog left open over meeting A (Cancel meeting, Forward, an answer with a note, RSVP, who gets the update, Edit series, Meeting options, Discard, a file dialog) acted on whichever meeting the form showed when it was answered. A late answer (an uploaded file's link, an attachment, a finished or failed save) went to that page too. So another meeting could be cancelled, forwarded, changed or closed. Fixed since 0.6.13; what's left is a look with two test accounts.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
