@@ -112,8 +112,10 @@ fn sending_under_the_estimate_probes_every_few_seconds() {
     let t0 = Instant::now();
     s.stamp(&mut media(), t0);
     s.probe_due(t0).unwrap();
-    // The first probe goes unanswered; a trickle of media meanwhile.
     let at = |ms: u64| t0 + Duration::from_millis(ms);
+    // Transport-wide feedback on the media packet (it measures probes);
+    // the first probe goes unanswered; a trickle of media meanwhile.
+    s.on_rtcp(&received(1, 1, 4, 5), at(50));
     let mut due = Vec::new();
     for ms in (100..=5_100).step_by(100) {
         s.stamp(&mut media(), at(ms));
@@ -422,4 +424,23 @@ fn growing_queues_read_overuse_until_they_stop() {
     feed(&mut e, 260, 400, 8_000);
     feed(&mut e, 400, 700, 10_000);
     assert!(!e.overusing);
+}
+
+/// Transport-wide feedback negotiated but never sent: the first probe goes
+/// unanswered, and none follows it, as nothing would measure them; once
+/// feedback comes, probing goes on.
+#[test]
+fn no_probe_follows_an_unanswered_one_while_no_transport_wide_feedback_has_come() {
+    let mut s = SendSide::default();
+    let t0 = Instant::now();
+    s.stamp(&mut media(), t0);
+    s.probe_due(t0).unwrap();
+    let at = |ms: u64| t0 + Duration::from_millis(ms);
+    for ms in (100..=12_000).step_by(100) {
+        s.stamp(&mut media(), at(ms));
+        assert_eq!(s.probe_due(at(ms)), None, "at {ms} ms");
+    }
+    let seq = s.next_seq as u16 - 1;
+    s.on_rtcp(&received(seq, 1, 4, 5), at(12_050));
+    assert!(s.probe_due(at(12_100)).is_some(), "probing after feedback");
 }

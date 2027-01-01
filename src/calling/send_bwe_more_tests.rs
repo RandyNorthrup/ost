@@ -124,6 +124,8 @@ fn feedback_of_losses_only_cuts_the_estimate_at_once() {
         s.estimate(at + Duration::from_secs(2)).map(|e| e.0),
         Some(s.bps())
     );
+    // And the `send estimate` line says so.
+    assert_eq!(s.logged.map(|(b, _)| b as u64), Some(s.bps()));
 }
 
 /// A peer that agreed to transport-wide feedback but sends none: SETTLE
@@ -772,4 +774,389 @@ fn a_loss_cap_under_a_steady_remb_holds_too() {
     }
     assert!(s.estimate_bps() < 300_000.0, "{}", s.estimate_bps());
     assert!(held, "the loss-bound estimate is a measurement too");
+}
+
+/// A 1:1 call to a peer without transport-wide feedback, behind a
+/// 1500 kbit/s uplink: what goes over it beyond the link is lost, and the
+/// peer reports it each second for what went 0.5 to 1.5 s before (the
+/// queue drains what was sent at the old rate). For 15 s the sender keeps
+/// its own 2000 kbit/s (a 1:1 camera below its floor doesn't follow the
+/// estimate yet), then sends what the estimate allows (at most
+/// 4000 kbit/s). Each cut waits for the one before it to take effect, so
+/// the estimate stays above 700 kbit/s and ends near the link; cutting
+/// again from a cap not followed yet took it to the 80 kbit/s floor.
+#[test]
+fn report_loss_cuts_behind_a_narrow_uplink_stop_near_the_link() {
+    const LINK: f64 = 1_500_000.0;
+    let t0 = Instant::now();
+    let mut s = SendSide::with(None, Some(1), true);
+    s.set_ssrcs(&[10]);
+    s.on_rtcp(&crate::calling::remb::build(5, 4_000_000, &[9]), t0);
+    // (tick, the loss of what went then)
+    let mut sent: Vec<(u64, f64)> = Vec::new();
+    let mut lowest = f64::MAX;
+    let mut seq = 0u16;
+    for tick in 0..400u64 {
+        let at = t0 + Duration::from_millis(tick * 100);
+        let rate = if tick < 150 {
+            2_000_000.0
+        } else {
+            s.estimate_bps().min(4_000_000.0)
+        };
+        sent.push((tick, (1.0 - LINK / rate).max(0.0)));
+        // 100 ms at `rate`, in packets of 1250 bytes.
+        for _ in 0..(rate / 8.0 / 10.0 / 1250.0) as usize {
+            let mut p = crate::calling::rtp::encode(96, seq, 0, 10, &[0; 1238]);
+            seq = seq.wrapping_add(1);
+            s.stamp(&mut p, at);
+        }
+        if tick % 10 == 0 && tick >= 15 {
+            let window: Vec<f64> = sent
+                .iter()
+                .filter(|(t, _)| *t + 15 > tick && *t + 5 <= tick)
+                .map(|(_, l)| *l)
+                .collect();
+            let loss = window.iter().sum::<f64>() / window.len() as f64;
+            s.on_rtcp(&report_of(&[(10, (loss * 256.0) as u8)]), at);
+            lowest = lowest.min(s.estimate_bps());
+        }
+    }
+    assert!(lowest > 700_000.0, "fell to {lowest}");
+    let end = s.estimate_bps();
+    assert!((1_200_000.0..=1_800_000.0).contains(&end), "{end}");
+}
+
+/// Which bound holds the estimate: the start rate, the REMB, the report
+/// cap under it, and the transport-wide estimate once its feedback came.
+/// The estimate is logged when it moves by LOG_STEP or its bound changes.
+#[test]
+fn the_estimate_says_what_bounds_it_and_is_logged_on_a_change() {
+    let t0 = Instant::now();
+    let mut s = SendSide::with(Some(3), Some(1), true);
+    s.set_ssrcs(&[10]);
+    assert_eq!(s.bounded(), (START_BPS, Bound::TransportWide));
+    let mut none = SendSide::with(None, None, true);
+    assert_eq!(none.bounded(), (START_BPS, Bound::Start));
+    assert!(none.note_estimate(), "the first is logged");
+    assert!(!none.note_estimate(), "unchanged");
+
+    s.on_rtcp(&crate::calling::remb::build(5, 1_000_000, &[9]), t0);
+    assert_eq!(s.bounded(), (1_000_000.0, Bound::Remb));
+    s.on_rtcp(&report_of(&[(10, 77)]), t0 + Duration::from_millis(10));
+    let (cap, by) = s.bounded();
+    assert_eq!(by, Bound::ReportLoss);
+    assert!(cap < 1_000_000.0);
+    // Logged at each of those (on_rtcp); a move under LOG_STEP isn't.
+    assert_eq!(s.logged, Some((cap, Bound::ReportLoss)));
+    s.report_loss_cap = Some(cap * 1.02);
+    assert!(!s.note_estimate());
+    s.report_loss_cap = Some(cap * 1.06);
+    assert!(s.note_estimate());
+
+    for i in 0..4u64 {
+        s.stamp(&mut rtp(), t0 + Duration::from_millis(100 + i * 10));
+    }
+    s.on_rtcp(
+        &feedback(1, 4, &[(1 << 13) | 4], &[40, 40, 40, 40]),
+        t0 + Duration::from_millis(400),
+    );
+    assert_eq!(s.bounded().1, Bound::TransportWide);
+}
+
+/// With transport-wide feedback, a REMB stands while the peer keeps
+/// sending them and stops bounding the estimate REMB_STALE after the last.
+#[test]
+fn a_remb_the_peer_stopped_sending_stops_bounding_a_transport_wide_estimate() {
+    let t0 = Instant::now();
+    let mut s = SendSide::with(Some(3), Some(1), true);
+    s.on_rtcp(&crate::calling::remb::build(5, 300_000, &[9]), t0);
+    let mut base = 1u16;
+    let mut fb = |s: &mut SendSide, at: Instant| {
+        for i in 0..4u64 {
+            s.stamp(&mut rtp(), at - Duration::from_millis(100 - i * 10));
+        }
+        s.on_rtcp(&feedback(base, 4, &[(1 << 13) | 4], &[40, 40, 40, 40]), at);
+        base += 4;
+    };
+    fb(&mut s, t0 + Duration::from_secs(1));
+    // (The transport-wide estimate took up the REMB's 300 kbit/s.)
+    assert_eq!(s.latest_remb, Some(300_000.0), "the REMB stands");
+    assert!(s.estimate_bps() <= 300_000.0);
+    // One more REMB at 4 s: at 5 s it still stands.
+    s.on_rtcp(
+        &crate::calling::remb::build(5, 300_000, &[9]),
+        t0 + Duration::from_secs(4),
+    );
+    fb(&mut s, t0 + REMB_STALE);
+    assert_eq!(s.latest_remb, Some(300_000.0), "still sent");
+    fb(&mut s, t0 + Duration::from_secs(4) + REMB_STALE);
+    assert_eq!(s.latest_remb, None, "stale");
+    assert_eq!(s.bounded().1, Bound::TransportWide);
+}
+
+/// A second of sending on `ssrc` at `kbps` up to `until` (from `t0`),
+/// in 1250-byte packets.
+fn send_for(s: &mut SendSide, t0: Instant, ssrc: u32, kbps: u64, until: Duration) {
+    let n = kbps * 1000 / 8 / 1250;
+    for i in 0..n {
+        let mut p = crate::calling::rtp::encode(96, i as u16, 0, ssrc, &[0; 1238]);
+        let at = t0 + until - Duration::from_secs(1)
+            + Duration::from_secs(1) * (i + 1) as u32 / n as u32;
+        s.stamp(&mut p, at);
+    }
+}
+
+/// A cut waits for the one before it: while we still send over its cap,
+/// a lossy report doesn't cut again; the report that sees what we send
+/// on our own streams come down (retransmissions on top don't count)
+/// marks it taken (its loss is still of the old rate), and the one after
+/// that cuts again, from what we send then.
+#[test]
+fn a_report_loss_cut_waits_for_the_one_before_it_to_take_effect() {
+    let t0 = Instant::now();
+    let mut s = SendSide::with(None, Some(1), true);
+    s.set_ssrcs(&[10]);
+    s.on_rtcp(&crate::calling::remb::build(5, 2_500_000, &[9]), t0);
+    let secs = Duration::from_secs;
+    send_for(&mut s, t0, 10, 2000, secs(1));
+    s.on_rtcp(&report_of(&[(10, 64)]), t0 + secs(1));
+    let cap = s.estimate_bps();
+    // From what we sent (about 2000 kbit/s, headers counted), not the
+    // REMB's 2500.
+    assert!((1_740_000.0..1_800_000.0).contains(&cap), "{cap}");
+    send_for(&mut s, t0, 10, 2000, secs(2));
+    s.on_rtcp(&report_of(&[(10, 64)]), t0 + secs(2));
+    assert_eq!(s.estimate_bps(), cap, "not followed yet: no new cut");
+    // Down to the cap, and 400 kbit/s of retransmissions (SSRC 11).
+    send_for(&mut s, t0, 10, 1700, secs(3));
+    send_for(&mut s, t0, 11, 400, secs(3));
+    s.on_rtcp(&report_of(&[(10, 64)]), t0 + secs(3));
+    assert_eq!(
+        s.estimate_bps(),
+        cap,
+        "taken now: the loss is still the old rate's"
+    );
+    send_for(&mut s, t0, 10, 1700, secs(4));
+    s.on_rtcp(&report_of(&[(10, 64)]), t0 + secs(4));
+    let next = s.estimate_bps();
+    assert!(next < cap * 0.9, "cut again: {next}");
+}
+
+/// A sender that stays over the cap (an encoder over its target): the
+/// next cut comes CUT_WAIT_MAX after the last, and not before.
+#[test]
+fn a_cut_not_taken_is_followed_by_the_next_after_cut_wait_max() {
+    let t0 = Instant::now();
+    let mut s = SendSide::with(None, Some(1), true);
+    s.set_ssrcs(&[10]);
+    s.on_rtcp(&crate::calling::remb::build(5, 2_500_000, &[9]), t0);
+    let secs = Duration::from_secs;
+    send_for(&mut s, t0, 10, 2000, secs(1));
+    s.on_rtcp(&report_of(&[(10, 64)]), t0 + secs(1));
+    let cap = s.estimate_bps();
+    for at in 2..=4 {
+        send_for(&mut s, t0, 10, 1950, secs(at));
+        s.on_rtcp(&report_of(&[(10, 64)]), t0 + secs(at));
+        assert_eq!(s.estimate_bps(), cap, "at {at} s");
+    }
+    send_for(&mut s, t0, 10, 1950, secs(5));
+    s.on_rtcp(&report_of(&[(10, 64)]), t0 + secs(5));
+    let next = s.estimate_bps();
+    assert!((next - cap * 0.875).abs() < 1.0, "{cap} {next}");
+}
+
+/// A call behind `link` (bit/s) for two minutes, the REMB steady at 4000,
+/// sending what `rate` makes of the estimate, all of it through or lost at
+/// the link. The estimate and the loss at its end.
+fn behind(link: f64, rate: impl Fn(f64) -> f64) -> (f64, f64) {
+    let t0 = Instant::now();
+    let mut s = SendSide::with(None, Some(1), true);
+    s.set_ssrcs(&[10]);
+    s.want_video(10, 2500);
+    let mut loss = 0.0;
+    for at in 1..=120u64 {
+        let now = t0 + Duration::from_secs(at);
+        s.on_rtcp(
+            &crate::calling::remb::build(5, 4_000_000, &[9]),
+            now - Duration::from_millis(1),
+        );
+        let kbps = (rate(s.estimate_bps()) / 1000.0) as u64;
+        send_for(&mut s, t0, 10, kbps, Duration::from_secs(at));
+        loss = (1.0 - link / (kbps as f64 * 1000.0)).max(0.0);
+        s.on_rtcp(&report_of(&[(10, (loss * 256.0) as u8)]), now);
+    }
+    (s.estimate_bps(), loss)
+}
+
+/// A sender that follows each cut but stays over it, by more than
+/// CUT_TAKEN (an encoder up to a third over its target, or 50 kbit/s of
+/// audio on top of a small video), is cut on until the link takes what it
+/// sends: its loss doesn't stay for the rest of the call. So is one whose
+/// picture needs no more than its top rate: the first cut hardly moves it.
+#[test]
+fn a_sender_a_little_over_every_cap_is_cut_until_the_link_takes_it() {
+    let ended = |link: f64, what: &str, rate: &dyn Fn(f64) -> f64| {
+        let (est, loss) = behind(link, rate);
+        assert!(loss <= 0.11, "{what}: {loss} lost at {est}");
+        assert!(est > 0.7 * link, "{what}: down to {est}");
+    };
+    for over in [1.1, 1.2, 1.3, 1.34] {
+        let what = format!("{over} times its target");
+        ended(1_500_000.0, &what, &|e| over * e.min(2_500_000.0));
+        let what = format!("{what}, 2500 at most");
+        ended(1_500_000.0, &what, &|e| (over * e).min(2_500_000.0));
+    }
+    ended(400_000.0, "audio", &|e| e.min(575_000.0) + 50_000.0);
+}
+
+/// One that follows no cut at all (an encoder at its floor, or a picture
+/// it can't keep to its rate) doesn't take the estimate down with it: it
+/// stays near what the link takes. Nor does one whose rate swings a
+/// little: its dips aren't cuts it followed.
+#[test]
+fn a_sender_that_follows_no_cut_keeps_an_estimate_near_the_link() {
+    for (link, sends, swing) in [
+        (1_500_000.0, 2_200_000.0, 0.0),
+        (1_500_000.0, 4_600_000.0, 0.0),
+        (400_000.0, 4_600_000.0, 0.0),
+        (1_500_000.0, 2_200_000.0, 0.03),
+        (1_500_000.0, 2_200_000.0, 0.1),
+    ] {
+        // Five seconds over, five under.
+        let second = std::cell::Cell::new(0u64);
+        let (est, _) = behind(link, |_| {
+            second.set(second.get() + 1);
+            let up = (second.get() / 5).is_multiple_of(2);
+            sends * if up { 1.0 + swing } else { 1.0 - swing }
+        });
+        let share = est / link;
+        assert!((0.7..0.85).contains(&share), "{sends} +-{swing}: {est}");
+    }
+}
+
+/// Loss while we send far under the estimate (a still screen, audio): the
+/// cut is from the estimate, not from those few packets.
+#[test]
+fn an_application_limited_sender_is_cut_from_the_estimate() {
+    let t0 = Instant::now();
+    let mut s = SendSide::with(None, Some(1), true);
+    s.set_ssrcs(&[10]);
+    s.on_rtcp(&crate::calling::remb::build(5, 4_000_000, &[9]), t0);
+    send_for(&mut s, t0, 10, 300, Duration::from_secs(1));
+    s.on_rtcp(&report_of(&[(10, 51)]), t0 + Duration::from_secs(1));
+    let cap = s.estimate_bps();
+    assert!(
+        (cap - 4_000_000.0 * (1.0 - 0.5 * 51.0 / 256.0)).abs() < 1.0,
+        "{cap}"
+    );
+}
+
+/// A cut the sender didn't follow, then it sends little (the camera off,
+/// audio only) and a lossy report comes CUT_WAIT_MAX after the cut: the
+/// queue's loss doesn't take the cap down to those few packets.
+#[test]
+fn a_sender_that_just_came_down_is_not_cut_to_what_it_sends_then() {
+    let t0 = Instant::now();
+    let mut s = SendSide::with(None, Some(1), true);
+    s.set_ssrcs(&[10]);
+    s.on_rtcp(&crate::calling::remb::build(5, 2_500_000, &[9]), t0);
+    let secs = Duration::from_secs;
+    send_for(&mut s, t0, 10, 2000, secs(1));
+    s.on_rtcp(&report_of(&[(10, 64)]), t0 + secs(1));
+    let cap = s.estimate_bps();
+    send_for(&mut s, t0, 10, 50, secs(5));
+    s.on_rtcp(&report_of(&[(10, 64)]), t0 + secs(5));
+    assert_eq!(s.estimate_bps(), cap);
+}
+
+/// Audio only on a link that loses 12 % whatever goes: one cut from the
+/// estimate, and no more while we send far under the cap; once we send
+/// near it, the loss cuts again.
+#[test]
+fn an_application_limited_sender_gets_one_cut_for_loss_that_is_not_its_own() {
+    let t0 = Instant::now();
+    let mut s = SendSide::with(None, Some(1), true);
+    s.set_ssrcs(&[10]);
+    s.on_rtcp(&crate::calling::remb::build(5, 4_000_000, &[9]), t0);
+    let secs = Duration::from_secs;
+    send_for(&mut s, t0, 10, 50, secs(1));
+    s.on_rtcp(&report_of(&[(10, 31)]), t0 + secs(1));
+    let cap = s.estimate_bps();
+    assert!(cap > 3_700_000.0, "{cap}");
+    for at in 2..=20 {
+        send_for(&mut s, t0, 10, 50, secs(at));
+        s.on_rtcp(&report_of(&[(10, 31)]), t0 + secs(at));
+    }
+    assert_eq!(s.estimate_bps(), cap, "not walked down");
+    send_for(&mut s, t0, 10, 3600, secs(21));
+    s.on_rtcp(&report_of(&[(10, 31)]), t0 + secs(21));
+    send_for(&mut s, t0, 10, 3600, secs(22));
+    s.on_rtcp(&report_of(&[(10, 31)]), t0 + secs(22));
+    assert!(s.estimate_bps() < cap, "near the cap, cut again");
+}
+
+/// A 1:1 camera held to 575 kbit/s (and 50 of audio) on a 400 kbit/s
+/// uplink, the REMB steady at 4000: far under the estimate, yet too much
+/// for the link. With video wanted, the loss cuts on until it is near the
+/// link, not once (as for audio only).
+#[test]
+fn a_camera_far_under_the_estimate_is_still_cut_down_to_the_link() {
+    const LINK: f64 = 400_000.0;
+    let t0 = Instant::now();
+    let mut s = SendSide::with(None, Some(1), true);
+    s.set_ssrcs(&[10]);
+    s.want_video(10, 575);
+    let secs = Duration::from_secs;
+    for at in 1..=60u64 {
+        s.on_rtcp(
+            &crate::calling::remb::build(5, 4_000_000, &[9]),
+            t0 + secs(at) - Duration::from_millis(1),
+        );
+        let kbps = (625_000.0f64).min(s.estimate_bps()) / 1000.0;
+        send_for(&mut s, t0, 10, kbps as u64, secs(at));
+        let loss = (1.0 - LINK / (kbps * 1000.0)).max(0.0);
+        s.on_rtcp(&report_of(&[(10, (loss * 256.0) as u8)]), t0 + secs(at));
+    }
+    let est = s.estimate_bps();
+    assert!(est < 700_000.0, "{est}");
+}
+
+/// A sender that follows the cap but stays 10 % over it (an encoder
+/// overshooting, under the scaler's 135 %), behind a 1500 kbit/s link with
+/// the loss reported 0.5-1.5 s late: it never counts as having taken a
+/// cut, and cutting from what it sends would settle over the link (about
+/// 1812 kbit/s sent, 17 % lost). As it came down since each cut, the next
+/// is from the cap: the loss ends under 10 %.
+#[test]
+fn a_sender_that_follows_the_cap_but_overshoots_it_is_cut_under_the_link() {
+    const LINK: f64 = 1_500_000.0;
+    let t0 = Instant::now();
+    let mut s = SendSide::with(None, Some(1), true);
+    s.set_ssrcs(&[10]);
+    s.on_rtcp(&crate::calling::remb::build(5, 4_000_000, &[9]), t0);
+    let mut sent: Vec<(u64, f64)> = Vec::new();
+    let mut seq = 0u16;
+    let mut last_rate = 0.0;
+    for tick in 0..900u64 {
+        let at = t0 + Duration::from_millis(tick * 100);
+        let rate = (1.1 * s.estimate_bps()).min(4_000_000.0);
+        last_rate = rate;
+        sent.push((tick, (1.0 - LINK / rate).max(0.0)));
+        for _ in 0..(rate / 8.0 / 10.0 / 1250.0) as usize {
+            let mut p = crate::calling::rtp::encode(96, seq, 0, 10, &[0; 1238]);
+            seq = seq.wrapping_add(1);
+            s.stamp(&mut p, at);
+        }
+        if tick % 10 == 0 && tick >= 15 {
+            let window: Vec<f64> = sent
+                .iter()
+                .filter(|(t, _)| *t + 15 > tick && *t + 5 <= tick)
+                .map(|(_, l)| *l)
+                .collect();
+            let loss = window.iter().sum::<f64>() / window.len() as f64;
+            s.on_rtcp(&report_of(&[(10, (loss * 256.0) as u8)]), at);
+        }
+    }
+    let loss = 1.0 - LINK / last_rate;
+    assert!(loss < 0.10, "{loss} at {last_rate}");
 }
