@@ -2242,6 +2242,10 @@ impl MediaCall<'_> {
         either!(self, c => c.set_held(held))
     }
 
+    fn set_muted(&self, muted: bool) {
+        either!(self, c => c.set_muted(muted))
+    }
+
     fn share_ended(&self) -> bool {
         either!(self, c => c.share_ended())
     }
@@ -6249,10 +6253,38 @@ enum Placement {
 }
 
 /// Hold (or resume) the call: the answered call, else the placed one (Hold,
-/// or the first call while a consult or a waiting call goes on), in its
-/// queue without holding the slot; only the call `expected` (the one a
-/// click or a switch was for, None: any), if it's still the call shown.
+/// or the first call while a consult goes on), as [`hold_or_resume`] does;
+/// a call that isn't held after all goes on, muted ([`put_back_hold`]).
 async fn set_first_held_in(expected: Option<&str>, held: bool) -> anyhow::Result<()> {
+    match hold_or_resume(expected, held).await {
+        Ok(()) => Ok(()),
+        Err(failed) => Err(failed.put_back().await),
+    }
+}
+
+/// Our hold (or Resume) didn't go through.
+struct HoldFailed {
+    why: anyhow::Error,
+    /// What the Hold press held, and its turn: held until it's let go or,
+    /// for a switch to another call, no longer matters.
+    press: Option<(PressHold, tokio::sync::MutexGuard<'static, ()>)>,
+}
+
+impl HoldFailed {
+    /// The call goes on: what the press held is let go. Why it failed.
+    async fn put_back(self) -> anyhow::Error {
+        if let Some((press, _turn)) = self.press {
+            put_back_hold(press).await;
+        }
+        self.why
+    }
+}
+
+/// Hold (or resume) the call shown, in its queue without holding the slot;
+/// only the call `expected` (the one a click or a switch was for, None:
+/// any), if it's still the call shown. When a hold fails its media stays
+/// held: what then becomes of it is the caller's.
+async fn hold_or_resume(expected: Option<&str>, held: bool) -> Result<(), HoldFailed> {
     // Our own media is held at the press, before anything is awaited but
     // the slot: nothing of our mic or camera goes while the share's end
     // and the service's answer are waited for (TASK-1220).
@@ -6261,7 +6293,7 @@ async fn set_first_held_in(expected: Option<&str>, held: bool) -> anyhow::Result
     } else {
         None
     };
-    let _press = HOLD_PRESS.lock().await;
+    let turn = HOLD_PRESS.lock().await;
     // A Resume still out at the press had the call held then; once it has
     // answered (it let our media go), the press holds it now.
     let pressed = match pressed {
@@ -6295,16 +6327,14 @@ async fn set_first_held_in(expected: Option<&str>, held: bool) -> anyhow::Result
         media_op(prepare).await
     }
     .unwrap_or_else(|| Err(anyhow::anyhow!("No call")));
-    // Refused or failed: what the press held is let go again.
-    if result.is_err()
-        && let Some(press) = pressed
-    {
-        put_back_hold(press).await;
+    if let Err(why) = result {
+        let press = pressed.map(|press| (press, turn));
+        return Err(HoldFailed { why, press });
     }
-    if !held && result.is_ok() {
+    if !held {
         camera_after_hold().await;
     }
-    result
+    Ok(())
 }
 
 /// One hold or resume of ours at a time (TASK-1220): a hold that went past
@@ -6349,6 +6379,7 @@ async fn hold_media_at_press(expected: Option<&str>) -> Option<PressHold> {
     let start = camera_switch::Start {
         avatar: call.camera_is_avatar(),
         asked: LOCKS.asked(),
+        ..Default::default()
     };
     if camera {
         stop_camera_for_hold(&mut call);
@@ -6434,11 +6465,11 @@ fn camera_to_resume(slot: &mut CallSlot) -> Option<(CameraAtResume, Option<Strin
     slot.camera_resumes.take().map(|camera| (camera, id))
 }
 
-/// Our Resume went through (or our hold didn't): the camera that waits for
-/// it turns on as a press turns it on, with every check a press has. When
-/// the meeting needs our agreement first, or it was your avatar and that is
-/// turned off, it stays off and the call is told: its camera line is still
-/// as it was before the hold.
+/// Our Resume went through: the camera that waits for it turns on as a
+/// press turns it on, with every check a press has. When the meeting needs
+/// our agreement first, or it was your avatar and that is turned off, it
+/// stays off and the call is told: its camera line is still as it was
+/// before the hold.
 async fn camera_after_hold() {
     let (CameraAtResume { queue, start }, id, blocked) = {
         let mut slot = call_slot().lock().await;
@@ -6509,19 +6540,59 @@ async fn close_camera_line(queue: OpQueue) {
     }
 }
 
-/// A refused or failed hold: our media let go again, wherever the call is.
+/// A hold that was refused, got no answer, or one that doesn't say: our
+/// media is let go again, wherever the call is, but the mic is muted and the
+/// camera off until you turn them on, and the window says so. Who presses
+/// Hold doesn't want to be heard or seen (TASK-1457).
 async fn put_back_hold(press: PressHold) {
     let mut guard = call_slot().lock().await;
     if !press.puts_back() {
         tracing::info!("hold refused: the call was held meanwhile; it stays held");
         return;
     }
-    if let Some(call) = media_by_queue(&mut guard, &press.queue) {
-        call.set_held(false);
-        tracing::info!("hold refused: our media goes again");
+    let (shown, camera) = let_go_shut(&mut guard, &press.queue);
+    tracing::info!(
+        shown,
+        camera,
+        "hold failed: the call goes on, mic muted and camera off"
+    );
+    // (Queued while the slot is ours: an unmute from here on comes after.)
+    if shown && let Some(qt) = call_qt() {
+        let id = MediaCall::of(&mut guard).and_then(|c| media_call_id(&c));
+        let _ = qt.queue(move |this| {
+            if shown_call_id(this.rust()) == id {
+                this.hold_failed();
+            }
+        });
     }
     drop(guard);
-    camera_after_hold().await;
+    if camera {
+        close_camera_line(press.queue).await;
+    }
+}
+
+/// The slot's part of [`put_back_hold`], for the call whose operations go
+/// through `queue`: whether it's the one shown, and whether a camera waited
+/// for its Resume, which stays off now.
+fn let_go_shut(slot: &mut CallSlot, queue: &OpQueue) -> (bool, bool) {
+    let shown = shown_media(slot, queue).is_some();
+    if let Some(call) = media_by_queue(slot, queue) {
+        // Muted first: not a frame goes in between.
+        call.set_muted(true);
+        call.set_held(false);
+    }
+    if shown {
+        // (An unmute asked before this opens nothing any more.)
+        MUTE_TURNS.fetch_add(1, Ordering::SeqCst);
+        window_shows_muted(true);
+    }
+    // One whose answer is still out doesn't start with it either.
+    slot.camera_starts.stays_off(queue);
+    let camera = slot
+        .camera_resumes
+        .take_if(|c| c.queue.same(queue))
+        .is_some();
+    (shown, camera)
 }
 
 /// How long our hold waits for the re-offer of the share it ended.
@@ -19464,6 +19535,11 @@ mod small_helpers_tests;
 #[cfg_attr(ost_coverage, coverage(off))]
 #[path = "camera_at_hold_tests.rs"]
 mod camera_at_hold_tests;
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+#[path = "failed_hold_tests.rs"]
+mod failed_hold_tests;
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]

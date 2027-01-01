@@ -867,9 +867,14 @@ async fn hold_moves_the_other_side_to_music_and_resume_brings_them_back() {
     server.json("POST", &cc("resume"), 200, json!({}));
     let mut call = active(notification(legacy(None)), Some(me()));
     let a = auth();
-    // Not on hold, and no hold link.
-    let e = call.hold(&a, false).await.unwrap_err();
-    assert!(e.to_string().contains("isn't on hold"), "{e}");
+    // Held only here, or not at all (TASK-1457): a resume asks the service
+    // nothing. And no hold link.
+    call.set_held(true);
+    for _ in 0..2 {
+        call.hold(&a, false).await.unwrap();
+        assert!(!call.mic_held_for_tests());
+    }
+    assert!(server.requests_to(&cc("resume")).is_empty());
     let e = call.hold(&a, true).await.unwrap_err();
     assert!(e.to_string().contains("can't be put on hold"), "{e}");
     call.hold_link = Some(cc("hold"));

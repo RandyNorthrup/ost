@@ -96,7 +96,7 @@ fn our_hold_ends_the_share_locally_before_its_re_offer() {
     // Only the slot's lock is awaited before it.
     assert_eq!(end[..pos("end_share_now(")].matches(".await").count(), 1);
     assert!(end[..pos("end_share_now(")].contains("call_slot().lock().await"));
-    let set = body("async fn set_first_held_in(");
+    let set = body("async fn hold_or_resume(");
     assert!(set.find("end_share_for_hold(").unwrap() < set.find("media_op(").unwrap());
 }
 
@@ -313,7 +313,7 @@ fn a_hold_press_holds_our_media_before_anything_is_awaited() {
         let at = src.find(name).unwrap_or_else(|| panic!("{name}"));
         &src[at..at + src[at..].find("\n}\n").unwrap()]
     };
-    let set = body("async fn set_first_held_in(");
+    let set = body("async fn hold_or_resume(");
     let pos = |s: &str| set.find(s).unwrap_or_else(|| panic!("{s}"));
     let first_await = pos(".await");
     assert!(set[..first_await].ends_with("hold_media_at_press(expected)"));
@@ -337,13 +337,13 @@ fn a_hold_press_holds_our_media_before_anything_is_awaited() {
     let again =
         set[pos("HOLD_PRESS.lock()")..].find("None if held => hold_media_at_press(expected).await");
     assert!(again.is_some_and(|i| pos("HOLD_PRESS.lock()") + i < pos("end_share_for_hold(")));
-    // Refused or failed: what the press held goes again.
-    assert!(pos("put_back_hold(press).await") > pos("media_op("));
-    assert!(set.contains("if result.is_err()"));
+    // Refused or failed: what the press held goes again (failed_hold_tests).
+    assert!(pos("return Err(HoldFailed { why, press });") > pos("media_op("));
+    assert!(body("async fn set_first_held_in(").contains("failed.put_back().await"));
     let back = body("async fn put_back_hold(");
-    assert!(back.find("press.puts_back()").unwrap() < back.find("call.set_held(false)").unwrap());
+    assert!(back.find("press.puts_back()").unwrap() < back.find("let_go_shut(").unwrap());
     // A Resume never prepares while our hold is out.
-    for resume in ["async fn set_first_held_in(", "async fn resume_if_idle("] {
+    for resume in ["async fn hold_or_resume(", "async fn resume_if_idle("] {
         let b = body(resume);
         assert!(
             b.find("HOLD_PRESS.lock().await").unwrap() < b.find("media_op").unwrap(),

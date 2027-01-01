@@ -76,6 +76,8 @@ pub(super) struct Start {
     pub(super) avatar: bool,
     /// When, by the screen's locks.
     pub(super) asked: Asked,
+    /// Our hold of its call failed since (TASK-1457): it doesn't start.
+    pub(super) stays_off: bool,
 }
 
 impl WaitingStarts {
@@ -89,6 +91,13 @@ impl WaitingStarts {
     pub(super) fn answered(&mut self, queue: &OpQueue) -> Option<Start> {
         let at = self.0.iter().position(|(q, _)| q.same(queue))?;
         Some(self.0.remove(at).1)
+    }
+
+    /// One that waits for that call's answer doesn't start with it.
+    pub(super) fn stays_off(&mut self, queue: &OpQueue) {
+        for (_, start) in self.0.iter_mut().filter(|(q, _)| q.same(queue)) {
+            start.stays_off = true;
+        }
     }
 
     /// Whether one still waits for that call's answer.

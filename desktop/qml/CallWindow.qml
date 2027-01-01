@@ -362,7 +362,7 @@ Window {
     property bool mutedNoticeShown: false
     onMutedRemotelyChanged: if (mutedRemotely > 0) { mutedNoticeShown = true; mutedNoticeTimer.restart() }
     onMutedChanged: {
-        if (!muted) mutedNoticeShown = false
+        if (!muted) { mutedNoticeShown = false; calls.callHoldFailed = false }
         // A mute change we asked for is announced (Teams' announceMicState).
         if (announceMute) { announceMute = false; contentItem.Accessible.announce(muted ? qsTr("Your microphone is muted") : qsTr("Your microphone is unmuted")) }
         if (side === "callHealth") refreshCallHealth()
@@ -1682,7 +1682,8 @@ Window {
     onHeldChanged: {
         heldAt = Date.now(); heldSeconds = 0
         // Teams' announcements (aria_announce_call_on_hold / _resumed).
-        if (live) contentItem.Accessible.announce(held ? qsTr("You've put the call on hold", "calling:kavpndb2k") : qsTr("Call resumed", "calling:k3klwx74o"))
+        // (Not "Call resumed" when it couldn't be put on hold: holdNotice.)
+        if (live && (held || !calls.callHoldFailed)) contentItem.Accessible.announce(held ? qsTr("You've put the call on hold", "calling:kavpndb2k") : qsTr("Call resumed", "calling:k3klwx74o"))
     }
     Timer {
         interval: 1000; repeat: true
@@ -5627,9 +5628,24 @@ Window {
         z: 5
         onDismissed: win.roomNoticeDismissed = true
     }
+    // The call couldn't be put on hold and goes on: you're muted until you
+    // unmute, and this says so until then, or until it's closed (TASK-1457).
+    MutedNotice {
+        id: holdNotice
+        objectName: "holdNotice"
+        visible: win.calls.callHoldFailed && win.live && win.muted && !win.held
+        x: stage.x + (stage.width - width) / 2
+        y: win.belowBar + 10.7
+        z: 5
+        title: qsTr("Couldn't put the call on hold")
+        text: qsTr("Your microphone is muted")
+        onVisibleChanged: if (visible) win.contentItem.Accessible.announce(title + ". " + text, Accessible.Assertive)
+        onDismissed: win.calls.callHoldFailed = false
+        onUnmute: win.toggleMute()
+    }
     MutedNotice {
         id: mutedNotice
-        visible: win.mutedNoticeShown
+        visible: win.mutedNoticeShown && !holdNotice.visible
         x: stage.x + (stage.width - width) / 2
         y: win.belowBar + 10.7
         z: 5
@@ -5638,7 +5654,7 @@ Window {
     }
     MutedNotice {
         id: speakingNotice
-        visible: win.speakingNoticeShown && !win.mutedNoticeShown
+        visible: win.speakingNoticeShown && !win.mutedNoticeShown && !holdNotice.visible
         x: stage.x + (stage.width - width) / 2
         y: win.belowBar + 10.7
         z: 5
@@ -5821,7 +5837,7 @@ Window {
     onMicDeviceCountChanged: if (micDeviceCount > 0) noMicClosed = false
     // Teams shows one calling alert at a time: the No Microphone card gives
     // way to every other notice in the alert slot under the bar.
-    readonly property bool otherCallingAlert: roomNotice.visible || mutedNotice.visible || speakingNotice.visible
+    readonly property bool otherCallingAlert: roomNotice.visible || holdNotice.visible || mutedNotice.visible || speakingNotice.visible
         || reportNotice.visible || lockNotice.visible || recorderNotice.visible || breakoutInviteCard.visible
         || mismatchCard.visible || pptTakenAlert.visible || signAlert.visible || handAlert.visible
         || lowerHandAlert.visible || ledAlert.visible || breakoutCallAlert.visible || lobbyToast.visible

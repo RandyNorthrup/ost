@@ -949,9 +949,9 @@ async fn hold_keeps_the_resume_link_and_resume_uses_it_once() {
         req.json(),
         json!({ "resume": { "links": { "resumeCompletion": cb("call/resumeCompletion/") } } })
     );
-    // Not on hold any more.
-    let e = err_text(c.hold(false).await);
-    assert!(e.contains("isn't on hold"), "{e}");
+    // Not on hold any more: nothing to ask of the service (TASK-1457).
+    c.hold(false).await.unwrap();
+    assert_eq!(server.requests_to(&resume).len(), 1);
 }
 
 #[tokio::test]

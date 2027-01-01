@@ -1488,14 +1488,19 @@ impl calling::qobject::CallBackend {
                     first_id,
                 )
             };
-            let first_held = if hold_first {
-                Some(set_first_held_in(first_id.as_deref(), true).await)
+            let mut first_held = if hold_first {
+                Some(hold_or_resume(first_id.as_deref(), true).await)
             } else {
                 None
             };
-            let undo_hold = |slot: &CallSlot| {
+            let held_ok = matches!(first_held, Some(Ok(())));
+            let mut undo_hold = |slot: &CallSlot| {
+                // The hold failed, and the call goes on after all.
+                if let Some(Err(failed)) = first_held.take_if(|held| held.is_err()) {
+                    runtime().spawn(failed.put_back());
+                }
                 // Not if a consult started meanwhile needs the first call held.
-                if undoes_hold(matches!(first_held, Some(Ok(()))), &slot.consult_state) {
+                if undoes_hold(held_ok, &slot.consult_state) {
                     let Some(first_id) = first_id.clone() else {
                         return;
                     };
@@ -1560,7 +1565,9 @@ impl calling::qobject::CallBackend {
                 }
                 Ok(())
             } else {
-                first_held.unwrap_or_else(|| Err(anyhow::anyhow!("the first call changed")))
+                first_held
+                    .map(|held| held.map_err(|failed| failed.why))
+                    .unwrap_or_else(|| Err(anyhow::anyhow!("the first call changed")))
             };
             if let Err(e) = held {
                 tracing::warn!("call waiting: hold: {}", short_error(&e));
@@ -1628,6 +1635,7 @@ impl calling::qobject::CallBackend {
                 calling::set_call_adhoc_meeting(false);
                 calling::set_call_group(false);
                 calling::set_call_held(false);
+                calling::set_call_hold_failed(false);
                 calling::set_call_held_by_peer(false);
                 calling::set_call_remote_frame(QString::default());
                 // The second call's chat (bubbles); the first's is kept in
@@ -1667,34 +1675,43 @@ impl calling::qobject::CallBackend {
             // queue without the slot; taken back if the switch doesn't
             // happen after all.
             let first_held = if first && !ui.meeting {
-                Some(set_first_held_in(shown_id.as_deref(), true).await)
+                Some(hold_or_resume(shown_id.as_deref(), true).await)
             } else {
                 None
             };
-            let undo_hold = |first_held: &Option<anyhow::Result<()>>| {
-                if let (Some(Ok(())), Some(id)) = (first_held, shown_id.clone()) {
+            let undo_hold = |first_held: Option<Result<(), HoldFailed>>| match first_held {
+                Some(Ok(())) => {
+                    let Some(id) = shown_id.clone() else {
+                        return;
+                    };
                     runtime().spawn(async move {
                         if let Some(Err(e)) = resume_if_idle(&id).await {
                             tracing::warn!("call waiting: resume: {}", short_error(&e));
                         }
                     });
                 }
+                // It failed, and the call goes on after all.
+                Some(Err(failed)) => {
+                    runtime().spawn(failed.put_back());
+                }
+                None => {}
             };
             let mut slot = call_slot().lock().await;
             let now = MediaCall::of(&mut slot).and_then(|c| media_call_id(&c));
             // (a merge asked while the hold was out waits for its outcome)
             if now != shown_id || accept_blocked(&slot, transferring).is_some() {
                 tracing::info!("call waiting: resume: the call shown changed; not switched");
-                undo_hold(&first_held);
+                undo_hold(first_held);
                 return;
             }
             let Some(back) = take_held(&mut slot, &target) else {
                 tracing::info!("call waiting: resume: the held call is gone");
-                undo_hold(&first_held);
+                undo_hold(first_held);
                 return;
             };
-            if let Some(Err(e)) = &first_held {
-                tracing::warn!("call waiting: hold: {}", short_error(e));
+            // (Its press is over with it: the Resume below waits for that.)
+            if let Some(Err(failed)) = first_held {
+                tracing::warn!("call waiting: hold: {}", short_error(&failed.why));
             }
             if first
                 && ui.meeting
@@ -1887,6 +1904,7 @@ impl calling::qobject::CallBackend {
         // loads again when the pane opens).
         self.as_mut().show_transcript(Vec::new(), true);
         calling::set_call_held(true);
+        calling::set_call_hold_failed(false);
         calling::set_call_state(QString::from("connected"));
         // Its recording consent: while still needed, its mic, camera and
         // sharing stay off (after the mute state above, so the gate wins).

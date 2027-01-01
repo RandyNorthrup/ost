@@ -1746,6 +1746,13 @@ impl ActiveCall {
             .load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    /// Whether our media is held, as [`Self::mic_muted_for_tests`].
+    #[cfg(any(test, feature = "test-support"))]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub fn mic_held_for_tests(&self) -> bool {
+        self.sdes_mic.held.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// Our id in the meeting's conversation ("" without one).
     fn me_id(&self) -> &str {
         self.me.as_ref().map(|m| m.id.as_str()).unwrap_or_default()
@@ -2377,17 +2384,15 @@ impl ActiveCall {
                 },
             );
         }
-        if self.resume_link.is_none() && self.is_held() {
-            // Held only here (a call waiting's hold the service refused):
-            // resuming is ours alone.
-            tracing::info!("resuming a call held locally");
+        let Some(link) = self.resume_link.clone() else {
+            // Held only here (a call waiting's hold the service refused),
+            // or not at all (our hold failed, TASK-1457): resuming is ours
+            // alone.
+            tracing::info!("resuming a call the service doesn't hold");
             return Op::local(|call: &mut Self| {
                 call.set_held(false);
                 Ok(())
             });
-        }
-        let Some(link) = self.resume_link.clone() else {
-            return Op::fail(anyhow::anyhow!("The call isn't on hold"));
         };
         let completion = me.callback("call/resumeCompletion/");
         // Held from outside meanwhile (a waiting call taken): the service

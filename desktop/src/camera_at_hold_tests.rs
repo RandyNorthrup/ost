@@ -74,7 +74,12 @@ fn a_locked_screen_leaves_the_camera_off_at_resume() {
     before.lock();
     for (asked, back) in [(LOCKS.asked(), true), (before.asked(), false)] {
         let avatar = false;
-        camera_waits_for_resume(&mut slot, &queue, true, Start { avatar, asked });
+        let start = Start {
+            avatar,
+            asked,
+            ..Default::default()
+        };
+        camera_waits_for_resume(&mut slot, &queue, true, start);
         let (camera, _) = camera_to_resume(&mut slot).expect("its call is told");
         assert_eq!(LOCKS.may_start(camera.start.asked), back);
     }
@@ -174,15 +179,15 @@ fn a_hold_press_closes_the_camera_and_notes_it() {
     );
 }
 
-/// Every way our hold ends brings it back: Resume, a consult's end, a hold
-/// the service refused.
+/// Every way our hold is taken back brings it back: Resume, a consult's end.
+/// (Not a hold that failed: failed_hold_tests.)
 #[test]
 fn every_end_of_our_hold_brings_the_camera_back() {
     in_order(
-        of("async fn set_first_held_in("),
+        of("async fn hold_or_resume("),
         &[
-            "put_back_hold(press).await;",
-            "if !held && result.is_ok() {",
+            "return Err(HoldFailed { why, press });",
+            "if !held {",
             "camera_after_hold().await;",
         ],
     );
@@ -191,16 +196,6 @@ fn every_end_of_our_hold_brings_the_camera_back() {
         &[
             "let resumed = media_op(",
             "if matches!(resumed, Some(Ok(()))) {",
-            "camera_after_hold().await;",
-        ],
-    );
-    in_order(
-        of("async fn put_back_hold("),
-        &[
-            "if !press.puts_back() {",
-            "return;",
-            "call.set_held(false);",
-            "drop(guard);",
             "camera_after_hold().await;",
         ],
     );
@@ -249,7 +244,7 @@ fn an_answer_in_a_held_call_starts_no_camera() {
         reply,
         &[
             "let camera_open = matches!(step, Ok(ReofferStep::StartCamera));",
-            "let held = call.is_held();",
+            "let held = call.is_held() && !start.stays_off;",
             "Ok(ReofferStep::StartCamera) if held => {",
             "Ok((Some(false), None))",
             "Ok(ReofferStep::StartCamera) if blocked => {",

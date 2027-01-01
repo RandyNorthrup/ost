@@ -448,6 +448,7 @@ fn a_waiting_camera_knows_when_it_was_asked_for() {
     let start = Start {
         avatar: true,
         asked: locks.asked(),
+        ..Default::default()
     };
     starts.offered(&call, start);
     locks.lock();

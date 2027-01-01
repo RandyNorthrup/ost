@@ -628,17 +628,15 @@ impl OutgoingCall {
                 },
             );
         }
-        if self.resume_link.is_none() && self.is_held() {
+        let Some(link) = self.resume_link.clone() else {
             // Held only here (a meeting held for a call waiting: the
-            // service's hold is for 1:1 calls): resuming is ours alone.
-            tracing::info!("resuming a call held locally");
+            // service's hold is for 1:1 calls), or not at all (our hold
+            // failed, TASK-1457): resuming is ours alone.
+            tracing::info!("resuming a call the service doesn't hold");
             return Op::local(|call: &mut Self| {
                 call.set_held(false);
                 Ok(())
             });
-        }
-        let Some(link) = self.resume_link.clone() else {
-            return Op::fail(anyhow::anyhow!("The call isn't on hold"));
         };
         // Held from outside meanwhile (a waiting call taken): the service
         // resumed, but our media stays held until the call is resumed again.

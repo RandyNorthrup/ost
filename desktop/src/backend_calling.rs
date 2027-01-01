@@ -68,6 +68,9 @@ pub mod qobject {
         /// Bumped when the meeting mutes us while we're talking (Teams'
         /// "You've been muted" alert).
         #[qproperty(i32, call_muted_remotely)]
+        /// The call couldn't be put on hold: its mic is muted until you
+        /// unmute it (TASK-1457).
+        #[qproperty(bool, call_hold_failed)]
         /// Teams' network strength for the call: "Good", "Poor" or "Bad".
         #[qproperty(QString, call_network_strength)]
         /// The speech service heard another language than the meeting's
@@ -1713,6 +1716,9 @@ pub(crate) fn call_muted_remotely() -> i32 {
 pub(crate) fn set_call_muted_remotely(v: i32) {
     CALL.with(|o| o.set_call_muted_remotely(v));
 }
+pub(crate) fn set_call_hold_failed(v: bool) {
+    CALL.with(|o| o.set_call_hold_failed(v));
+}
 pub(crate) fn call_network_strength() -> QString {
     CALL.with(|o| o.call_network_strength().clone())
         .unwrap_or_default()
@@ -2331,6 +2337,7 @@ pub struct CallRust {
     call_muted_by_meeting: bool,
     chat_live_roster_json: QString,
     call_muted_remotely: i32,
+    call_hold_failed: bool,
     call_meeting_locked: bool,
     call_roster_pushes_missing: bool,
     call_network_strength: QString,
@@ -8192,6 +8199,7 @@ impl qobject::CallBackend {
         let start = camera_switch::Start {
             avatar: ost_vfx::avatar::active(),
             asked: LOCKS.asked(),
+            ..Default::default()
         };
         calling::set_call_camera_pending(on);
         runtime().spawn(async move {
@@ -8624,7 +8632,16 @@ impl qobject::CallBackend {
         static HOLD_TURNS: AtomicU64 = AtomicU64::new(0);
         let turn = HOLD_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
         runtime().spawn(async move {
-            if let Err(e) = set_first_held_in(expected.as_deref(), held).await {
+            let result = set_first_held_in(expected.as_deref(), held).await;
+            if held && result.is_ok() {
+                // One that failed before it is behind it.
+                let _ = qt.queue(move |_| {
+                    if call_generation() == generation {
+                        calling::set_call_hold_failed(false);
+                    }
+                });
+            }
+            if let Err(e) = result {
                 tracing::warn!("hold: {}", short_error(&e));
                 let _ = qt.queue(move |_| {
                     // Undone only on the call it was asked in.
@@ -8639,6 +8656,15 @@ impl qobject::CallBackend {
                 });
             }
         });
+    }
+
+    /// The call shown couldn't be put on hold and goes on, its mic shut
+    /// (`let_go_shut`): the window shows it muted and says why, and the
+    /// others are told as of any mute of ours (TASK-1457).
+    pub(super) fn hold_failed(mut self: Pin<&mut Self>) {
+        calling::set_call_muted(true);
+        self.as_mut().mute_mic();
+        calling::set_call_hold_failed(true);
     }
 
     pub fn toggle_share(self: Pin<&mut Self>) {
@@ -9980,6 +10006,7 @@ impl qobject::CallBackend {
             calling::set_call_test_report(QString::from(rows.to_string().as_str()));
         }
         calling::set_call_held(false);
+        calling::set_call_hold_failed(false);
         calling::set_call_held_by_peer(false);
         // The next call's media path starts afresh (the reconnect watch).
         teams_cli::calling::call_health::forget_path();
@@ -12730,7 +12757,8 @@ pub(crate) async fn reoffer_reply(
         calling_logic::reoffer_step(change, taken, pending.map(|p| p.media))
     });
     let camera_open = matches!(step, Ok(ReofferStep::StartCamera));
-    let held = call.is_held();
+    // (Nor does Resume start one our failed hold keeps off.)
+    let held = call.is_held() && !start.stays_off;
     let result: anyhow::Result<(Option<bool>, Option<bool>)> = match step {
         Ok(ReofferStep::StartShare(_)) if blocked => {
             tracing::info!("share held back: recording consent asked");
@@ -12744,6 +12772,10 @@ pub(crate) async fn reoffer_reply(
         // which asks what is to be asked (TASK-1220).
         Ok(ReofferStep::StartCamera) if held => {
             tracing::info!("camera: the call is on hold; it turns on at Resume");
+            Ok((Some(false), None))
+        }
+        Ok(ReofferStep::StartCamera) if start.stays_off => {
+            tracing::info!("camera: a hold failed since it was turned on; it stays off");
             Ok((Some(false), None))
         }
         Ok(ReofferStep::StartCamera) if !LOCKS.may_start(start.asked) => {

@@ -182,6 +182,7 @@
 "Couldn't load this profile."		ProfileCard.qml:680	
 "Couldn't open the event."		EventsView.qml:251 EventsView.qml:485 EventsView.qml:493	
 "Couldn't post your review"		backend.rs:20810	
+"Couldn't put the call on hold"		CallWindow.qml:5640	
 "Couldn't publish the event."		EventsView.qml:4263	
 "Couldn't report the review"		backend.rs:20775	
 "Couldn't save your setting. Try again."		SettingsView.qml:4991	
