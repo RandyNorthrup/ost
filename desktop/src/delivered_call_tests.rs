@@ -116,23 +116,79 @@ fn a_waiting_calls_invitation_delivered_again_rings_once() {
     assert_eq!(deliver(&mut free, &mut seen, &inv), Incoming::Repeated);
 }
 
+/// TASK-1138 #2: a second call while the first still rings, with the real
+/// check: it rings beside it, once.
+#[test]
+fn a_second_call_rings_beside_the_first() {
+    let _serial = CANCEL_PLACING_TESTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let (mut slot, mut seen) = (CallSlot::default(), delivered::Delivered::default());
+    let (a, b) = (
+        invitation("a", "8:orgid:ann"),
+        invitation("b", "8:orgid:bob"),
+    );
+    assert_eq!(deliver(&mut slot, &mut seen, &a), Incoming::Rings);
+    slot.ringing = IncomingCall::parse(&a);
+    assert_eq!(deliver(&mut slot, &mut seen, &b), Incoming::Waits);
+    slot.waiting = IncomingCall::parse(&b);
+    // (Each invitation comes twice, 0.1 s apart: live.)
+    assert_eq!(deliver(&mut slot, &mut seen, &a), Incoming::Again);
+    assert_eq!(deliver(&mut slot, &mut seen, &b), Incoming::Again);
+}
+
+/// TASK-1138 #3: a call only noted while two others rang, delivered again
+/// once one of them is answered and it can wait: it rings over the call,
+/// once. Not when its caller can't be ringing any more.
+#[test]
+fn a_noted_call_delivered_again_rings_once_it_can_wait() {
+    let c = invitation("c", "8:orgid:cat");
+    let refused = || {
+        let (mut slot, mut seen) = (CallSlot::default(), delivered::Delivered::default());
+        slot.ringing = IncomingCall::parse(&invitation("a", "8:orgid:ann"));
+        slot.waiting = IncomingCall::parse(&invitation("b", "8:orgid:bob"));
+        for _ in 0..2 {
+            let action = deliver_when(&mut slot, &mut seen, &c, call_waiting::can_ring_over);
+            assert_eq!(action, Incoming::Busy, "one waits already");
+        }
+        assert_eq!(slot.unanswered_while_busy, ["c"], "noted once");
+        (slot, seen)
+    };
+    let (mut slot, mut seen) = refused();
+    let first = deliver_when(&mut slot, &mut seen, &c, waits);
+    assert_eq!(first, Incoming::Waits, "it can wait now");
+    let again = deliver_when(&mut slot, &mut seen, &c, waits);
+    assert_eq!(again, Incoming::Repeated, "announced");
+    slot.rings_now(&IncomingCall::parse(&c).unwrap());
+    let again = deliver_when(&mut slot, &mut seen, &c, waits);
+    assert_eq!(again, Incoming::Again, "it rang: the same call");
+
+    let (mut slot, mut seen) = refused();
+    let call = IncomingCall::parse(&c).unwrap();
+    let key = delivered::call_key(ME, Some("c"), &c);
+    let later = std::time::Instant::now() + RING_TIMEOUT;
+    let late = incoming_action_when(&mut slot, &call, key.as_deref(), &mut seen, later, waits);
+    assert_eq!(late, Incoming::Again, "a call long over isn't rung");
+}
+
 /// Busy where call waiting can't ring a second call: it isn't announced, so
 /// it isn't marked; the same invitation delivered again once the slot is
 /// free rings (as before TASK-1135), and once more it doesn't. Two rows:
-/// another call ringing, with the real check; and call waiting refusing, by
-/// the stand-in, which is what a consult, a breakout room, a meeting's lobby
-/// or three held calls come to here (those need a live call to build; they
-/// are can_wait's own reasons).
+/// two other calls ringing, with the real check; and call waiting refusing,
+/// by the stand-in, which is what a consult, a breakout room, a meeting's
+/// lobby or three held calls come to here (those need a live call to build;
+/// they are can_wait's own reasons).
 #[test]
 fn a_call_call_waiting_couldnt_ring_rings_when_delivered_again_on_a_free_slot() {
     let rows: [(&str, CanWait); 2] = [
-        ("another call rings", call_waiting::can_ring_over),
+        ("two other calls ring", call_waiting::can_ring_over),
         ("call waiting refuses", cant_wait),
     ];
     for (i, (why, can_wait)) in rows.into_iter().enumerate() {
         let mut seen = delivered::Delivered::default();
         let mut busy = CallSlot {
             ringing: IncomingCall::parse(&invitation("on", "8:orgid:bob")),
+            waiting: IncomingCall::parse(&invitation("too", "8:orgid:cat")),
             ..Default::default()
         };
         let id = format!("b{i}");
@@ -230,13 +286,13 @@ fn a_missed_call_delivered_again_doesnt_ring() {
     // (rang out: the ring timeout frees the slot, and forgets nothing)
     slot.ringing = None;
     assert_eq!(deliver(&mut slot, &mut seen, &inv), Incoming::Repeated);
-    let backend = include_str!("backend.rs");
-    let at = backend
+    let waiting = include_str!("call_waiting.rs");
+    let at = waiting
         .find("tokio::time::sleep(RING_TIMEOUT).await;")
         .expect("the ring timeout");
-    let end = at + backend[at..].find("return;").expect("its end");
+    let end = at + waiting[at..].find("\n}\n").expect("its end");
     assert!(
-        !backend[at..end].contains("forget"),
+        !waiting[at..end].contains("forget"),
         "the ring timeout forgets nothing"
     );
     let calling = include_str!("backend_calling.rs");

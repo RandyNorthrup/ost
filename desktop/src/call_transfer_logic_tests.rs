@@ -273,7 +273,7 @@ fn the_window_goes_with_the_transferred_call() {
         &[
             "slot.active.take()",
             "\"call ended by the other side\"",
-            "end_call_ui()",
+            "call_waiting::end_window(qt, &slot);",
             "\n        drop(slot);\n        return;",
         ],
     );

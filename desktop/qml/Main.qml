@@ -499,7 +499,7 @@ Window {
     Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+Y"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") window.needCallWindow().runControl("RaiseHandsButton") }
     Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+S"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") window.needCallWindow().runControl("ShareButton") }
     Shortcut { enabled: window.zoomShortcuts; sequences: ["Alt+Q", "Ctrl+Shift+E"]; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") window.needCallWindow().leaveAsked() }
-    Shortcut { enabled: window.zoomShortcuts; sequence: "Ctrl+Shift+V"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "ringing") callBackend.acceptCall(callBackend.callVideoOffered && (!window.ringingToast || window.ringingToast.videoAllowed !== false)) }
+    Shortcut { enabled: window.zoomShortcuts; sequence: "Ctrl+Shift+V"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "ringing") callBackend.acceptCall(callBackend.callVideoOffered && (!incomingCalls.ringingToast || incomingCalls.ringingToast.videoAllowed !== false)) }
     // Teams' "Open 1st app on app bar" …: Ctrl+1 … the bar's apps in their
     // order (Separate view's Teams included).
     Repeater {
@@ -1032,12 +1032,6 @@ Window {
     onTraySelfLabelChanged: refreshTray()
     Connections {
         target: backend
-        // A header's name looked up while it rings.
-        function onPeopleNamesJsonChanged() {
-            if (window.ringing && window.ringingToast && window.ringingToast.headerMri && !window.ringingToast.headerName) window.showRingingCall()
-            const w = window.waitingCall
-            if (w && w.toast && w.toast.headerMri && !w.toast.headerName) window.showWaitingCall()
-        }
         function onUserNameChanged() { window.refreshTray() }
         function onOrgNameChanged() { window.refreshTray() }
         function onTrayShow() { window.showRaised() }
@@ -1506,14 +1500,6 @@ Window {
     }
     // Teams' notification banners: messages, meetings that started, the
     // test banner, and the incoming call, in the corner Settings picks.
-    // (The banners read the audio devices just after this window's first
-    // frame, which loads Qt Multimedia's backend then rather than before it;
-    // TASK-0492.)
-    Connections {
-        target: window
-        enabled: !banners.outputs
-        function onFrameSwapped() { banners.readDevices() }
-    }
     NotificationBanners {
         id: banners
         host: window
@@ -1535,100 +1521,25 @@ Window {
         onAcceptWaitingCall: video => window.acceptWaitingCall(video)
         onDeclineWaitingCall: callBackend.declineWaitingCall()
         // Ignore: stop ringing here; the call isn't declined.
-        onIgnoreCall: callBackend.setRinger(false)
+        onIgnoreCall: id => incomingCalls.ignore(id)
     }
     Connections { target: backend; function onBannerRequested(json) { banners.add(json) } }
-    // Teams' ringtone while a call rings (Settings ▸ Calls ▸ Choose a
-    // ringtone for you; Ring by default), on the speaker and on the
-    // secondary ringer when one is chosen, again and again.
-    readonly property string ringtoneName: {
-        // A call waiting over the call you're in beeps instead (Teams'
-        // getRingtoneAssetUrl: ECS enableCallWaitingRingtone, on by default,
-        // and any call active: beep.mp3, its 5 s looped; TASK-0606).
-        if (window.waitingCall && backend.ecsSetting("calling", "enableCallWaitingRingtone") !== "false") return "Beep"
-        let s = {}
-        try { s = JSON.parse(settingsBackend.settingsJson || "{}") } catch (e) {}
-        const list = (((s.mt || {}).voice || {}).ringtoneSettings || {}).assignments
-        // A forwarded or delegated call rings with its own choice (Teams'
-        // getRingtoneCallType: CallGroup, Delegate; "Ring" unless chosen).
-        const kind = window.ringingToast && window.ringingToast.ringtone ? window.ringingToast.ringtone : "Regular"
-        const own = list && list.ringToneAssignments ? list.ringToneAssignments.find(a => a.type === kind) : null
-        return own && own.value ? own.value : "Ring"
+    // The calls ringing in: a toast each, and whether and what they ring.
+    IncomingCalls {
+        id: incomingCalls
+        banners: banners
+        roomMode: backend.roomMode
     }
-    // (On the speakers the banners keep: a ring never asks for them.)
-    CallRinger {
-        id: ringers
-        ringtone: window.ringtoneName
-        speakers: banners.outputList
-        defaultSpeaker: banners.outputDefault
-    }
-    // The incoming call is a banner while it rings.
-    readonly property bool ringing: callBackend.callState === "ringing"
-    // Teams' toast for a ringing call (TASK-0606): its lines under the
-    // picture, and the header naming who forwarded or transferred it, the
-    // delegator or the queue (the push may give only their id: the name is
-    // looked up, and the toast grows by the header once it's known).
-    function callToast(base, ctx) {
-        const c = ctx || {}
-        let name = c.headerName || ""
-        if (!name && c.headerMri) {
-            let names = {}
-            try { names = JSON.parse(backend.peopleNamesJson || "{}") } catch (e) {}
-            const key = Object.keys(names).find(k => k.toLowerCase() === c.headerMri.toLowerCase())
-            name = key ? names[key] : ""
-            if (!name) backend.resolveNames(JSON.stringify([c.headerMri]))
-        }
-        base.header = c.headerTitle && name ? { title: c.headerTitle, name: name, mri: c.headerMri || "" } : null
-        base.subtitle = c.subtitle || ""
-        if (c.title) base.title = c.title
-        if (c.callerMri) base.senderMri = c.callerMri
-        base.videoAllowed = c.videoAllowed !== false
-        return base
-    }
-    readonly property var ringingToast: callBackend.callToastJson ? JSON.parse(callBackend.callToastJson) : null
-    function showRingingCall() {
-        // (A Teams Rooms device rings on its home screen instead.)
-        if (ringing && !backend.roomMode) banners.add(callToast({ id: "call", kind: "call", title: callBackend.callPeer, senderMri: callBackend.callPeerId, video: callBackend.callVideoOffered, silent: true }, ringingToast))
-    }
-    onRingingChanged: {
-        if (ringing) { showRingingCall(); return }
-        // A queue's call someone else took: its toast says who for 4 s
-        // (TASK-0628), with no buttons.
-        if (ringingToast && ringingToast.answered && !backend.roomMode) {
-            const t = callToast({ id: "call", kind: "call", title: callBackend.callPeer, senderMri: callBackend.callPeerId, silent: true }, ringingToast)
-            t.answered = ringingToast.answered
-            banners.add(t)
-            answeredToast.restart()
-        } else banners.dismiss("call")
-    }
-    Timer { id: answeredToast; interval: 4000; onTriggered: if (!window.ringing) banners.dismiss("call") }
-    onRingingToastChanged: if (ringing) showRingingCall()
-    // Call waiting (TASK-0502): a second call rings over the call with the
-    // same toast; Accept holds the call, Decline ends only the second.
-    readonly property var waitingCall: callBackend.callWaitingJson ? JSON.parse(callBackend.callWaitingJson) : null
+    // The ringtone, on the speaker and on the secondary ringer when one is
+    // chosen, again and again.
+    CallRinger { id: ringers; ringtone: incomingCalls.ringtone }
+    function callToast(base, ctx) { return incomingCalls.callToast(base, ctx) }
     // The window turns to the second call: the first call's chat pane and
     // private chats close (their composer would write to the first chat).
+    // (There is no window yet when the first call only rings; TASK-1138.)
     function acceptWaitingCall(video) {
-        callWindow.side = ""
-        callWindow.closeAllPrivateTabs()
+        if (callWindow) { callWindow.side = ""; callWindow.closeAllPrivateTabs() }
         callBackend.acceptWaitingCall(video)
-    }
-    function showWaitingCall() {
-        if (waitingCall) banners.add(callToast({ id: "waiting", kind: "call", waiting: true, title: waitingCall.name, senderMri: waitingCall.id, video: waitingCall.video, silent: true }, waitingCall.toast))
-    }
-    onWaitingCallChanged: {
-        if (waitingCall) showWaitingCall()
-        else banners.dismiss("waiting")
-        // It rings as Teams' second call does (the ringtone), until it's
-        // answered, declined, ignored or gone.
-        callBackend.setRinger(!!waitingCall || callBackend.callState === "ringing")
-    }
-    // A video call is often known only after it starts ringing.
-    Connections {
-        target: callBackend
-        function onCallVideoOfferedChanged() {
-            if (window.ringing) window.showRingingCall()
-        }
     }
     // Teams' Rejoin: back into the meeting last joined.
     function rejoinMeeting() { callBackend.rejoinMeeting() }
@@ -2194,11 +2105,6 @@ Window {
         }
     }
     function needCallWindow() { return callWindowHolder.get() }
-    // Ring while a call is incoming.
-    Connections {
-        target: callBackend
-        function onCallStateChanged() { callBackend.setRinger(callBackend.callState === "ringing") }
-    }
 
     // A call that ends as calls do closes its window at once (Teams
     // desktop: docs/spec/call-and-meeting-window.md §12, TASK-0628); the

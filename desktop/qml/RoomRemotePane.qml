@@ -32,6 +32,8 @@ Rectangle {
     readonly property Theme th: theme
     /// callBackend.roomRemoteJson: {view, error, roomName, caps, state}.
     property var remote: ({})
+    /// (close_popups.mjs)
+    readonly property var morePopups: [layoutMenu]
     signal closed()
     signal command(string name)
     signal retry()

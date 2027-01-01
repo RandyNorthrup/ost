@@ -822,14 +822,14 @@ Item {
         }))
     }
 
-    // sound: a notification banner's first sound, from the banner's
-    // add() to its player playing (sound_play), and the device it plays
-    // on against Settings ▸ Devices' speaker (sound_device); then the
-    // ringtone's first start the same way (ring_play). Run it after the
-    // start has settled (TASK-0492: Qt Multimedia's backend timing).
+    // sound: a notification banner's first sound: what showing the banner
+    // takes of the UI thread, its sound asked for (sound_block), and when
+    // the sound had played to its end (sound_end); then the ringtone's
+    // first start (ring_block). The speaker each went to is in the log
+    // (RUST_LOG=info: "sound: playing"). Run it after the start has settled.
     function step_sound(done) {
         var b = refs.kBanners
-        if (!b || !b.soundForTest) { log("sound_play none"); done(); return }
+        if (!b || !b.sound) { log("sound_block none"); done(); return }
         // --perf-speaker=<device description>: chosen in Settings ▸ Devices
         // for the run, and the setting put back after.
         var sb = refs.kSettingsBackend
@@ -838,23 +838,15 @@ Item {
         if (spk) sb.setSetting("speakerDevice", spk)
         var t = Date.now()
         b.add({ id: "perf-sound", kind: "message", title: "OST perf", text: "sound check", sound: "00_teams_basic_notification_r4_default", seconds: 3 })
-        var p = () => b.soundForTest()
-        waitFor(() => !!p() && p().playing, 10000, ok => {
-            log("sound_play", ok ? Date.now() - t : "timeout")
-            var dev = p() && p().audioOutput && p().audioOutput.device ? p().audioOutput.device.description : ""
-            log("sound_device", JSON.stringify(dev), "chosen", JSON.stringify(refs.kSettingsBackend.setting("speakerDevice") || ""))
-            later(3000, () => {
-                b.dismiss("perf-sound")
-                if (!refs.ringForTest) { log("ring_play none"); if (spk) sb.setSetting("speakerDevice", prev); done(); return }
-                var t2 = Date.now()
-                var r = refs.ringForTest(true)
-                waitFor(() => !!r && r.playing, 10000, ok2 => {
-                    log("ring_play", ok2 ? Date.now() - t2 : "timeout")
-                    var rdev = r && r.audioOutput && r.audioOutput.device ? r.audioOutput.device.description : ""
-                    log("ring_device", JSON.stringify(rdev))
-                    later(1500, () => { refs.ringForTest(false); if (spk) sb.setSetting("speakerDevice", prev); done() })
-                })
-            })
+        log("sound_block", Date.now() - t)
+        waitFor(() => !b.sound.playing, 10000, ok => {
+            log("sound_end", ok ? Date.now() - t : "timeout", "chosen", JSON.stringify(sb.setting("speakerDevice") || ""))
+            b.dismiss("perf-sound")
+            if (!refs.ringForTest) { log("ring_block none"); if (spk) sb.setSetting("speakerDevice", prev); done(); return }
+            var t2 = Date.now()
+            refs.ringForTest(true)
+            log("ring_block", Date.now() - t2)
+            later(3000, () => { refs.ringForTest(false); if (spk) sb.setSetting("speakerDevice", prev); done() })
         })
     }
 

@@ -379,7 +379,6 @@ fn every_placement_and_answer_holds_the_exits_guard() {
         calling
             .matches("let running = call_teardown::running();")
             .count()
-            + calling.matches("set_cancel_placing(retry_tx)").count()
             + calling
                 .matches("let answering = set_cancel_placing(leave);")
                 .count(),
@@ -475,6 +474,93 @@ async fn an_exit_leaves_the_meeting_that_waits_for_a_slow_room() {
     );
 }
 
+/// Leave, or an exit, as a placed call connects, too late for its cancel to
+/// be heard: the call isn't kept but left, the exit waits for that, and it
+/// ends as one that was cancelled in time, as does a start that failed by
+/// then. A call nobody left is kept, and its failure stays what it was.
+#[tokio::test]
+async fn a_call_left_as_it_connects_is_hung_up() {
+    let _turn = EXIT_WAITS.lock().await;
+    let _here = open_calls::count_here();
+    let server = MockServer::start();
+    let leg = test_call::leg("callLeg");
+    server.on("DELETE", &leg, |_| Reply::json(200, serde_json::json!({})));
+    assert!(unless_left(Ok(test_call::call()), true).is_ok());
+    let ended = |start, wanted| unless_left(start, wanted).err().unwrap().to_string();
+    let busy = || Err(anyhow::anyhow!("busy"));
+    assert_eq!(ended(busy(), true), "busy");
+    assert_eq!(ended(busy(), false), "Call cancelled");
+    assert_eq!(ended(Ok(test_call::call()), false), "Call cancelled");
+    let leaving = take_every_call(&mut CallSlot::default());
+    assert!(
+        within(leave_everything(leaving), LEAVES_WITHIN).await,
+        "within the limit"
+    );
+    assert_eq!(server.requests_to(&leg).len(), 1, "only the call left");
+}
+
+/// Two calls ring at once and both are declined just before Quit
+/// (TASK-1138): both are out of the slot, each in its own task, the second
+/// as the ringing one it had become; the exit drops neither and waits until
+/// the service answered both.
+#[tokio::test]
+async fn an_exit_waits_for_both_calls_declined_at_once() {
+    let _turn = EXIT_WAITS.lock().await;
+    let _here = open_calls::count_here();
+    let server = MockServer::start();
+    server.sign_in();
+    let link = |id: &str| format!("https://api.flightproxy.teams.microsoft.com/exit-test/{id}");
+    let rung = |id: &str| {
+        let links = serde_json::json!({"attach": link("attach"), "reject": link(id)});
+        IncomingCall::parse(
+            &serde_json::json!({
+                "callNotification": {"from": {"id": "8:orgid:caller"}, "links": links},
+                "debugContent": {"callId": id, "ecsEtag": "e"},
+            })
+            .to_string(),
+        )
+        .expect("an invitation")
+    };
+    let answered = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    for (id, ms) in [("first", 100), ("second", 300)] {
+        let done = answered.clone();
+        server.on("DELETE", &link(id), move |_| {
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+            done.fetch_add(1, Ordering::SeqCst);
+            Reply::json(200, serde_json::json!({}))
+        });
+    }
+    let mut slot = CallSlot {
+        ringing: Some(rung("first")),
+        waiting: Some(rung("second")),
+        ..CallSlot::default()
+    };
+    let first = slot.take_rung(|_| true).expect("the first");
+    slot.ringing = slot.waiting.take();
+    let clicked = slot.ringing.as_ref().unwrap().invite_key();
+    let (second, _) = call_waiting::take_clicked(&mut slot, clicked).expect("the second");
+    for call in [first, second] {
+        // (As decline_call and decline_waiting_call do: the test below.)
+        let declining = running();
+        tokio::spawn(async move {
+            let _declining = declining;
+            call_waiting::send_decline(&call).await;
+        });
+    }
+    let leaving = take_every_call(&mut slot);
+    assert_eq!((leaving.leaves(), leaving.dropped), (0, 0), "taken already");
+    assert_eq!(*open_calls::count().borrow(), 2, "both being declined");
+    assert!(
+        within(leave_everything(leaving), LEAVES_WITHIN).await,
+        "within the limit"
+    );
+    assert_eq!(
+        answered.load(Ordering::SeqCst),
+        2,
+        "the exit went on before both declines were answered"
+    );
+}
+
 /// Where a call isn't there to count itself for a moment, its task holds
 /// the exit's guard (Codex on #1170): a consult or a transfer to someone
 /// from before its call is placed, the main meeting between its leave and
@@ -504,7 +590,16 @@ fn the_moments_without_a_call_hold_the_exits_guard() {
         assert!(guard < spawn, "{name}");
         let task = f[spawn..].lines().nth(1).unwrap().trim();
         assert_eq!(task, "let _declining = declining;", "{name}");
+        // Sent in that task, never handed on to the window's event loop,
+        // which may have ended (TASK-1138).
+        assert!(f[spawn..].contains("send_decline(&call).await;"), "{name}");
+        assert!(!f[spawn..].contains("decline_call()"), "{name}");
     }
+    // No other place declines a call.
+    let sources = [backend, calling, waiting];
+    let all = |what: &str| -> usize { sources.iter().map(|s| s.matches(what).count()).sum() };
+    assert_eq!(all("send_decline(&call)"), 2);
+    assert_eq!(all(".decline("), 1, "send_decline's own");
     let consult = body(calling, "pub fn consult_call(", "\n    }\n");
     let guard = consult.find("let running = call_teardown::running();");
     assert!(guard.unwrap() < consult.find("runtime().spawn(").unwrap());

@@ -1196,20 +1196,10 @@ fn open_playback(
             ring.lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .pull(&mut next);
-            // Left and right on the first two channels, their mix on a mono
-            // speaker's one and on the rest.
             for (frame, &[l, rr]) in data.chunks_mut(usize::from(channels.max(1))).zip(&next) {
                 let scale = |v: i32| playout_scale(v, volume);
                 let mid = scale((i32::from(l) + i32::from(rr)) / 2);
-                match frame {
-                    [only] => *only = mid,
-                    [a, b, rest @ ..] => {
-                        *a = scale(i32::from(l));
-                        *b = scale(i32::from(rr));
-                        rest.iter_mut().for_each(|x| *x = mid);
-                    }
-                    [] => {}
-                }
+                to_channels(frame, scale(i32::from(l)), scale(i32::from(rr)), mid);
             }
         },
         move |err| {
@@ -1239,6 +1229,82 @@ fn open_playback(
         target
     );
     Some(stream)
+}
+
+/// Left and right on a speaker's first two channels, their mix `mid` on the
+/// rest and on a mono speaker's one.
+fn to_channels(frame: &mut [i16], left: i16, right: i16, mid: i16) {
+    match frame {
+        [only] => *only = mid,
+        [a, b, rest @ ..] => {
+            *a = left;
+            *b = right;
+            rest.fill(mid);
+        }
+        [] => {}
+    }
+}
+
+/// The sound server's speakers, for OST's own sounds ([`super::sounds`]):
+/// asked on a connection of its own each time.
+pub struct Speakers;
+
+impl super::sounds::Server for Speakers {
+    type Stream = cpal::Stream;
+
+    fn there(&self, name: &str) -> bool {
+        find_named(&cpal::default_host(), false, name).is_some()
+    }
+
+    fn open(
+        &self,
+        name: Option<&str>,
+        feed: &std::sync::Arc<super::sounds::Feed>,
+    ) -> Option<cpal::Stream> {
+        let host = cpal::default_host();
+        let device = match name {
+            Some(name) => find_named(&host, false, name),
+            None => host.default_output_device(),
+        }?;
+        let (config, rate) = pick_config(&device, false, super::sounds::RATE)?;
+        let channels = usize::from(config.channels.max(1));
+        let mut next: Vec<[i16; 2]> = Vec::new();
+        let (samples, stream) = (feed.clone(), feed.clone());
+        let stream = device
+            .build_output_stream(
+                config,
+                move |data: &mut [i16], _: &cpal::OutputCallbackInfo| {
+                    next.resize(data.len() / channels, [0, 0]);
+                    samples.take(&mut next, rate);
+                    for (frame, &[l, r]) in data.chunks_mut(channels).zip(&next) {
+                        let mid = (i32::from(l) + i32::from(r)) / 2;
+                        to_channels(frame, l, r, mid as i16);
+                    }
+                },
+                move |err| {
+                    use cpal::ErrorKind::{DeviceNotAvailable, StreamInvalidated};
+                    tracing::info!("sound: {err}");
+                    // (The rest, a late period say, doesn't end a stream; one
+                    // that stands still is noticed by its samples.)
+                    if matches!(err.kind(), DeviceNotAvailable | StreamInvalidated) {
+                        stream.lose();
+                    }
+                },
+                None,
+            )
+            .inspect_err(|e| tracing::warn!("sound: no stream to {name:?}: {e}"))
+            .ok()?;
+        stream
+            .play()
+            .inspect_err(|e| tracing::warn!("sound: {name:?} doesn't play: {e}"))
+            .ok()?;
+        tracing::info!(
+            speaker = name.unwrap_or("(default)"),
+            rate,
+            "sound: playing"
+        );
+        Some(stream)
+    }
 }
 
 // ---------------------------------------------------------------------------

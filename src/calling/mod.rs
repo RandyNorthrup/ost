@@ -123,6 +123,8 @@ pub mod share_gate;
 pub mod shared_window;
 pub mod sign_detection;
 pub mod signaling;
+#[cfg(feature = "audio")]
+pub mod sounds;
 pub mod spatial;
 pub mod srtp;
 #[cfg(feature = "audio")]

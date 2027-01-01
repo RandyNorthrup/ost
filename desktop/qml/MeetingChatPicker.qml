@@ -51,6 +51,8 @@ Popup {
     }
     function pick(p) { selected = selected.concat([p]); field.text = ""; field.forceActiveFocus() }
     function submit() { close() }
+    /// Closed with its call: nothing opens (close_popups.mjs).
+    function drop() { cancelled = true; close() }
     onAboutToHide: {
         // Teams: Escape cancels; any other way out opens what was picked.
         if (!cancelled && selected.length > 0) Qt.callLater(root.submitted, selected.slice())

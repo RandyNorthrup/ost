@@ -251,16 +251,16 @@ fn a_replacement_delivered_again_does_nothing() {
 #[test]
 fn one_hung_up_before_its_answer_is_taken_back_to_ring() {
     let call = transferred("n1");
-    let key = call_waiting::waiting_key(&call);
+    let key = call.invite_key();
     let mut slot = CallSlot {
         ringing: Some(transferred("n2")),
         ..Default::default()
     };
-    assert!(take_unanswered(&mut slot, &key).is_none());
+    assert!(take_unanswered(&mut slot, key).is_none());
     assert!(slot.ringing.is_some(), "another call's ringing was taken");
     slot.ringing = Some(call);
-    slot.replacement_muted = Some(key.clone());
-    let back = take_unanswered(&mut slot, &key).expect("the call to ring");
+    slot.replacement_muted = Some(key);
+    let back = take_unanswered(&mut slot, key).expect("the call to ring");
     assert_eq!(back.call_id().as_deref(), Some("n1"));
     assert!(slot.ringing.is_none() && slot.replacement_muted.is_none());
 }
@@ -287,8 +287,8 @@ fn leaving_lasts_until_the_call_is_out_of_the_slot() {
     };
     let calling = include_str!("backend_calling.rs");
     for (start, taken) in [
-        ("    pub fn hang_up(mut self", "slot.active.take()"),
-        ("    pub fn end_meeting(mut self", "take_ended_meeting("),
+        ("    pub fn hang_up(mut self", "pressed.take_left("),
+        ("    pub fn end_meeting(mut self", "pressed.take_ended("),
     ] {
         in_order(
             body(calling, start, "\n    }\n"),

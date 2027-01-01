@@ -753,6 +753,14 @@ jobs:
       # (TASK-0917; tools/ci/kept-aside-start-test.sh).
       - name: What an ended sign-in set aside goes at its deadline (offscreen)
         run: timeout 600 sh tools/ci/kept-aside-start-test.sh target/debug/ost-desktop
+      # OST's rings and notification sounds over a restart of PipeWire
+      # (TASK-1332): recorded from speakers that play into nothing, in a
+      # PipeWire of the test's own; on the speaker chosen by name before and
+      # after, never on the default one.
+      - name: OST's sounds stay on the chosen speaker when PipeWire starts again (offscreen)
+        run: |
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends pipewire pipewire-bin wireplumber libspa-0.2-modules libpipewire-0.3-modules
+          timeout 300 sh tools/ci/sound-restart-test.sh target/debug/ost-desktop
       # A meeting that hides attendees' names (TASK-0642): a stand-in one,
       # its people fed through the backend's masking, every view walked;
       # any hidden person's name, address, id or photo on screen fails it

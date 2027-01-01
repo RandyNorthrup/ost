@@ -167,6 +167,8 @@ Window {
     /// The menus' window and its layer-shell handle (for the tests).
     readonly property alias menuWindow: menuWin
     readonly property alias menuWindowTool: menuTool
+    /// (close_popups.mjs)
+    readonly property var morePopups: [giveMenu, layoutMenu, moreMenu]
     function closeMenus() {
         if (giveMenu.visible) giveMenu.close()
         if (layoutMenu.visible) layoutMenu.close()

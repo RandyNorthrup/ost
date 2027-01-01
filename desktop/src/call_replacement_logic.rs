@@ -167,13 +167,9 @@ pub(super) fn note_rung(slot: &mut CallSlot, id: Option<String>) {
 /// The replacement `key` was to be answered by itself, but the window's
 /// call was hung up before that began: taken back out of the slot, to ring
 /// as any call does (nor does its answer carry a mute over then).
-pub(super) fn take_unanswered(
-    slot: &mut CallSlot,
-    key: &(Option<String>, Option<String>),
-) -> Option<IncomingCall> {
+pub(super) fn take_unanswered(slot: &mut CallSlot, key: InviteKey) -> Option<IncomingCall> {
     slot.replacement_muted = None;
-    slot.ringing
-        .take_if(|c| call_waiting::waiting_key(c) == *key)
+    slot.ringing.take_if(|c| c.invite_key() == key)
 }
 
 #[cfg(test)]

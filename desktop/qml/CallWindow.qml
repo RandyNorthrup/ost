@@ -10,6 +10,7 @@ import "work_area.mjs" as WorkArea
 import "raised_hands.mjs" as RaisedHands
 import "meeting_stage.mjs" as Stage
 import "call_bar.mjs" as CallBar
+import "close_popups.mjs" as ClosePopups
 import "collab_pane.mjs" as CollabPane
 import "report_people.mjs" as ReportPeople
 
@@ -1859,6 +1860,7 @@ Window {
         // chats were the other call's.
         // (The popped-out Notes are the other call's: they close too.)
         function onCallSwitched() {
+            win.closeCallAsks()
             win.side = ""; win.closeAllPrivateTabs(); win.pendingPrivateChat = null; win.closeNotesWindow()
             // The other call's compliance notice isn't this one's (TASK-0642):
             // it starts over, from the call now shown (whose recorders may
@@ -1866,6 +1868,9 @@ Window {
             win.complianceAlert = null; win.complianceShownFor = ""
             win.showComplianceNotice()
         }
+        // A transfer put another call in this one's place, the window
+        // staying as it is.
+        function onCallPeerIdChanged() { if (win.state === "connected") win.closeCallAsks() }
     }
     function privateTabMessages(threadId) {
         const all = Backends.chat.threadWindowsJson ? JSON.parse(Backends.chat.threadWindowsJson) : {}
@@ -1953,7 +1958,13 @@ Window {
         running: win.visible && win.state === "connected"
         onTriggered: win.seconds = Math.floor((Date.now() - win.connectedAt) / 1000)
     }
+    property string lastState: ""
     onStateChanged: {
+        // (A waiting call accepted, a room entered or left, the end: the call
+        // shown isn't the one they were opened in.)
+        if (lastState === "connected" || state === "ended" || state === "") closeCallAsks()
+        else if (state !== "connected") closeLeaveAsks()
+        lastState = state
         if (state === "connected") nsiAlways = Backends.call.nsiAlwaysShown()
         // Resuming a held meeting carries on its time (nextConnectedAt); a
         // call that replaced the one we were in (a transfer, a merge, a
@@ -6517,6 +6528,29 @@ Window {
         }
     }
     ConfirmDialog { id: endAsk; onConfirmed: win.endMeeting() }
+    /// Every question, picker and menu of this window is about the call it
+    /// was opened in: they close as the window turns to another one or the
+    /// call ends, so an answer never reaches the next call (its people muted,
+    /// it locked, its rooms gone). tst_call_window_asks_close.qml looks
+    /// through the whole window and finds one that is missing.
+    function closeCallAsks() {
+        ClosePopups.closePopups({ resources: win.contentItem.resources, morePopups: win.morePopups })
+        // (Those that are no popups; the hand's alert would lower it.)
+        phoneDialog.close()
+        copilotAsk.visible = false; joinedInRoom.visible = false; handAlert.visible = false
+        lowerHandWait.stop(); lowerHandClose.stop(); lowerHandAlert.visible = false; lowerHandAsked = false
+        // What was still to come of an answer.
+        copilotAfterTranscript = false; openTranscriptWhenStarted = false; recorderFailure = ""
+        recordingConsent.dropQuestions()
+    }
+    /// What has popups here besides those declared right in this window
+    /// (close_popups.mjs): two in items of their own, and the parts with
+    /// theirs.
+    readonly property var morePopups: [interpCard, leaveConfirm, timerStrip, peoplePane, roomsPaneRef, roomRemotePaneHolder.item, meetingNotesPaneRef,
+        shareTrayRef, officePickerRef, videoFlyoutRef, sharingBarLoader.item]
+    /// The Leave menu and its questions, which a call still connecting has
+    /// too.
+    function closeLeaveAsks() { leaveMenu.close(); leaveConfirm.close(); endAsk.close(); restartEventAsk.close() }
     // Teams' Restart event confirmation (Mu with actionType restartEvent).
     ConfirmDialog {
         id: restartEventAsk
@@ -8210,6 +8244,7 @@ Window {
     function dialPadForTest() { dialPad.open() }
     function transferDialogForTest() { return picker }
     function leaveMenuForTest() { leaveMenu.open() }
+    function leaveAsksForTest() { return [leaveMenu, leaveConfirm, endAsk, restartEventAsk] }
     function audioOptionsForTest() { openAudioOptions(barItem("MicrophoneButton")) }
     function inviteForTest() { side = "people"; inviteDialog.open() }
     function inviteDialogForTest() { return inviteDialog }

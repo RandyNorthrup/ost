@@ -7,7 +7,6 @@ import com.ost.desktop
 import QtQuick.Window
 import QtQuick.Controls
 import QtQuick.Effects
-import QtMultimedia
 import "banner_header.mjs" as BannerHeader
 
 // Teams' own notification banners ("custom notifications", its
@@ -179,7 +178,8 @@ Window {
     /// The incoming call's buttons (kind "call").
     signal acceptCall(bool video)
     signal declineCall()
-    signal ignoreCall()
+    /// (`id`: which call's toast.)
+    signal ignoreCall(string id)
     /// A second call ringing over a call (kind "call", `waiting`: Teams'
     /// call waiting toast, the same card).
     signal acceptWaitingCall(bool video)
@@ -216,7 +216,15 @@ Window {
         // An update to a card you're holding is dropped, as in Teams; not a
         // ringing call's end ("Call was answered by …": Teams' updatable
         // call queue toast replaces it whatever the pointer does).
-        if (old && old.pinned && !t.answered) return
+        if (old && old.pinned && !t.answered) {
+            // (Whether it's the waiting call isn't a change to the card:
+            // its buttons go to that call; TASK-1138.)
+            if (t.kind === "call" && !!old.waiting !== !!t.waiting) {
+                toasts[t.id] = Object.assign({}, old, { waiting: !!t.waiting })
+                rev++
+            }
+            return
+        }
         t.pinned = false
         t.duration = t.kind === "call" ? 0 : Math.max(1, t.seconds || 5) * 1000
         t.expires = t.kind === "call" ? 0 : Date.now() + 30000
@@ -227,17 +235,12 @@ Window {
         regenerate(t.id)
         // Teams' sound for it (Settings ▸ Notifications ▸ Sound).
         if (!t.silent && t.kind !== "call" && t.sound) {
-            soundLoader.active = true
-            var sound = soundLoader.item as MediaPlayer
-            sound.stop()
             // (Settings ▸ Devices' speaker as it is now, as Teams switches at
-            // once: the setting doesn't notify, so it's read for each sound,
-            // and the output is only switched when it changed; TASK-0658.)
-            var speaker = root.speakerNow()
-            if (speaker && sound.audioOutput.device.description !== speaker.description) sound.audioOutput.device = speaker
-            sound.source = "../assets/sounds/" + t.sound + ".mp3"
-            sound.play()
-            lateSound.restart()
+            // once: the setting doesn't notify, so it's read for each sound;
+            // TASK-0658.)
+            root.sound.speaker = Backends.settings.setting("speakerDevice")
+            root.sound.file = t.sound
+            root.sound.play()
         }
     }
     /// Teams' keys for the newest "meeting started" card (Ctrl+Shift+J
@@ -252,8 +255,6 @@ Window {
         else openChat(t.chatId, t.chatName || "")
         return true
     }
-    /// Test hook: the sound player, once made.
-    function soundForTest() { return soundLoader.item }
     // Another account, or a refused sign-in (accountGone): the banners are
     // the account before's, a quick reply being written with them. A call's
     // stays: calls and meetings go on as they are.
@@ -400,59 +401,10 @@ Window {
         }
     }
 
-    // A sound server that stands still takes no more than the player's
-    // buffer (0.1 s), and plays the rest once it answers. A notification's
-    // sound that late says nothing any more: dropped (TASK-1211).
-    Timer { id: lateSound; interval: 2000; onTriggered: root.dropLateSound() }
-    function dropLateSound() {
-        const sound = soundLoader.item as MediaPlayer
-        // (Played to its end, it is past that too.)
-        if (!sound || sound.position >= 200) return
-        console.info("BANNER sound dropped: not heard in time", sound.source)
-        sound.stop()
-    }
-    // (Made for the first sound: a media player starts the media backend
-    // when it's made; TASK-0505.)
-    Loader {
-        id: soundLoader
-        active: false
-        sourceComponent: Component {
-            MediaPlayer {
-                // (Made on the speaker chosen now; see add().)
-                audioOutput: AudioOutput { Component.onCompleted: { var d = root.speakerNow(); if (d) device = d } }
-                onErrorOccurred: (e, msg) => console.warn("BANNER sound error", source, msg)
-                onPlayingChanged: if (playing) console.info("BANNER sound", source)
-            }
-        }
-    }
-    /// The speaker chosen in Settings ▸ Devices (Teams plays notification
-    /// sounds there), else the default.
-    // (Read just after the main window's first frame, which Main.qml asks
-    // for with readDevices(), or half a second after a start without a
-    // window; never for a sound or a ring, which take what is known then.
-    // TASK-0492, TASK-1211.)
-    Timer { interval: 500; running: !root.outputs; onTriggered: root.readDevices() }
-    property MediaDevices outputs: null
-    Component { id: outputsMaker; MediaDevices {} }
-    function readDevices() {
-        if (root.outputs) return
-        root.outputs = outputsMaker.createObject(root)
-        // (Reading the list is what loads the backend, as on main.)
-        root.keepDevices()
-        root.outputs.audioOutputsChanged.connect(root.keepDevices)
-        console.info("BANNER devices", root.outputList.length)
-    }
-    // The speakers as last listed, and the default, for the banners' sounds
-    // and the ring (CallRinger): kept until they change (reading them twice
-    // for a sound took 3-5 ms; TASK-0492).
-    property var outputList: []
-    property var outputDefault: null
-    function keepDevices() { root.outputList = root.outputs.audioOutputs; root.outputDefault = root.outputs.defaultAudioOutput }
-    function speakerNow() {
-        if (!root.outputs) return null
-        const want = Backends.settings.setting("speakerDevice")
-        return root.outputList.find(d => d.description === want || d.id == want) || root.outputDefault
-    }
+    // The notifications' sound, on the speaker chosen in Settings ▸ Devices
+    // (Teams plays them there). One that can't be heard within 2 s says
+    // nothing any more: it isn't played (TASK-1211).
+    readonly property OwnSound sound: OwnSound { voice: "banner" }
 
     Column {
         id: stack
@@ -1243,7 +1195,7 @@ Window {
             }
             readonly property bool waiting: !!toast && !!toast.waiting
             // Ignore: the ringing stops; the call isn't declined.
-            function ignore() { root.dismiss(toast.id); root.ignoreCall() }
+            function ignore() { const id = toast.id; root.dismiss(id); root.ignoreCall(id) }
         }
     }
     // Teams' call buttons: brand (#5B5FC7), Decline red (#D13438).
