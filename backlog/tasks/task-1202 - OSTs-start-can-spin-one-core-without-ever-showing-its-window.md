@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-26T08:06:00Z'
-updated_date: '2026-12-26T20:39:00Z'
+updated_date: '2027-01-01T06:26:00Z'
 labels:
   - bug
   - desktop
@@ -53,4 +53,27 @@ Pulse switch dropped: Qt 6.10.2's Pulse backend went silent for good after pipew
 Built so far (#1070, head 4df343101): Qt's first audio device list is made first at start and timed (desktop/src/audio_start.rs): after 8 s the first start starts OST again once with the same arguments; a second stall waits, tells the desktop once, and opens when the list is back; a marker OST doesn't know counts as the last attempt. Launches handed over in the stall go along to the restart (a Teams link, a window asked for), and a start that is the restart for another account stays one after it. SIGTERM/SIGINT/SIGHUP end OST within 10 s with its main thread stuck, also with its stderr a full pipe. #1: the stack is above (10:35). #2: tools/ci/audio-start-test.sh (app-steps step 17), red with the guard off, the marker kept, the arguments dropped, a second restart allowed and the handed-over lines left out; the account mark's unit test red without it. #4: app-steps step 16 (SIGTERM with the main thread stuck). #3 waits for the many-starts run on linuxlt; #6 stays open (the ring and device list work in their own tasks).
 
 AC #3, s1202v (linuxlt, 2026-12-26 19:53-20:35 UTC): measured on 16a01dbcf; 221 of 222 starts ready under 3 device-churn loops, load 5-37 (1-min); 1 hang not decided (load 15-37): main thread in wait4, as in the WebEngine user-namespace check's hang (its own task); the child's own stack wasn't read. Later heads differ only in the pass-on of kept launches (2cd97a3f4), which a start without a running OST doesn't reach. #3 stays open: the churn loops make most of the load themselves, so the answer is a 300-start run under the same churn on a build with both fixes (this one and the user-namespace one), stacks of the main thread and every child taken on any hang.
+
+2027-01-01, crashes and hangs at the start and while sound devices change, on Ubuntu 26.04: a fault of Qt 6.10, not of OST.
+
+Cause: Qt Multimedia's ~CoreEventListener (src/multimedia/pipewire/qpipewire_async_support.cpp) takes its hook off the PipeWire core's listener list without the loop's lock, while Qt's PipeWire thread may be walking that list. It was found by reading on 2026-12-26 (the second of the Qt reports drafted then) and is now shown with stacks: in a program with nothing of OST in it, PipeWire's thread calls into the listener the main thread is destroying (core_event_demarshal_remove_id, twice), and free() finds the heap damaged in the same destructor (once; cloud run starts4). In OST itself (starts3) two crashes and one hang have names: all three deliver a core event (done, bound_props, remove_id). Qt's commit 4ee738562e puts the lock there. Read in the tags: fixed in 6.11.2, 6.11.3, 6.12.0 and 6.12.1, not in 6.10.2, 6.10.3, 6.11.0 and 6.11.1.
+
+Measured with the small program:
+- The Qt Company's binaries of both versions on one machine, 150 devices more and none changing, two rounds each in turns: 6.10.2 failed in 39 of 1383 starts (37 SIGSEGV, 1 SIGABRT, 1 hang), 6.12.1 in 0 of 1409.
+- The same with 7 devices: 6.10.2 0 of 495, 6.12.1 0 of 490.
+- The same two, devices changing all the time, runs of 3 s: 6.10.2 6 of 200 (5 SIGSEGV, 1 hang), 6.12.1 0 of 200.
+- Ubuntu's own 6.10.2-2 (cloud runs starts4, starts5): devices changing all the time, 6 of 74 runs of 3 s and 3 of 29 runs of 10 s; 150 devices and none changing, 5 of 1331; 1 device and none changing, 0 of 760. The cloud can't fetch Qt's own binaries (403), so 6.12.1 was only measured on the first machine.
+- The 6.12.1 library under test has the build id of the one in the released 0.6.15 AppImage.
+
+OST on Ubuntu's 6.10.2 (starts3, main 0370f81c72): about 200 changes a second, 200 starts: 5 crashes, 1 hang. One change a second, 100 starts: 1 crash. The released 0.6.15 on the same Qt (starts4): 0 crashes and 1 hang the guard got past in 100 starts under about 165 changes a second, none in 100 with one change a second; too few to call it better.
+
+Packages (Qt as of 2027-01-01):
+- have the fault: the .deb for Ubuntu 26.04 (Ubuntu's 6.10.2-2).
+- have Qt's fix: AppImage, tarball and AUR ost-bin (Qt's 6.12.1, desktop/packaging/fetch-qt.sh), Flatpak (KDE's recipe for the 6.11 runtime builds 6.11.3; no installed runtime was looked at), .deb for Ubuntu 26.10 and Debian forky (6.11.2), .rpm for Fedora 45 and openSUSE Tumbleweed (6.12.1), Arch (6.12.1).
+
+Still in every Qt, 6.12.1 too (read): the first device list has no limit of its own when a sync fails or isn't answered. The guard of desktop/src/audio_start.rs stays needed for that.
+
+Could OST's .deb avoid the fault by itself? Not small and safe: the damage is done inside Qt's first device list, which OST already makes once and early, and again at each later device change, and Qt's PulseAudio backend is no way out (2026-12-26 above). The fix has to come from Ubuntu's qt6-multimedia; a report with a small program that shows it is written, not filed yet.
+
+#3 stays open. Its words ask for N starts in a row without a hang under the conditions that showed it. On Ubuntu's 6.10.2 those conditions still give hangs (starts3: 2 hangs and 1 start the guard made again in 400 starts under about 200 changes a second, main and #1721 together). Missing: 400 OST starts in a row under the same churn (3 divided by that rate) on a Qt with the fix.
 <!-- SECTION:NOTES:END -->
