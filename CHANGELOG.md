@@ -7,12 +7,59 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+## [0.6.16] - 2027-01-01
+
+A bug-fix release with more privacy fixes for calls and the calendar. In a
+few moments of a call, such as a hold that failed or a Leave pressed while the
+call was still connecting, your microphone could be on when it shouldn't have
+been. If you use OST for calls, please update.
+
+These fixes were tested with OST's automated tests and a simulated Teams
+service, not in live calls.
+
+- **When a call can't be put on hold, you stay muted and your camera stays
+  off until you turn them on.** The call window says so. Before, both went on
+  as if you hadn't pressed Hold, and the window could go on showing "on hold".
+- **A call you leave while it is still connecting ends.** Before, when you
+  pressed Leave or Cancel just after the call was accepted, it could come up
+  all the same, with your microphone on.
+- **When a meeting's recording asks for your agreement while the call is
+  still starting, your microphone is muted at once.** Before, it could send
+  for a moment before you were asked. A call you answer muted is muted from
+  its first moment, too.
+- **Leave, End meeting, Mute all and the sharing of the meeting's notes act
+  only on the call you pressed them in.** Before, they could reach another
+  call when the window turned to that one just then. Open questions and menus
+  of the call window now close with their call.
+- When you call somebody to consult and the other side ends the first call
+  while the new one still rings, the new call goes on in the same window.
+  Before, it rang on without a window, and you couldn't leave it once it was
+  answered.
+- **"Turn off my camera and mic when my screen locks" now keeps the camera
+  preview in Settings > Devices off, too.** Before, it could start again by
+  itself behind the lock or after you unlocked. It comes back when you open
+  that page again or choose another camera. The microphone test and the
+  microphone's level meter on the Join page now end at the lock. Before, they
+  kept the microphone open.
 - **A file you attach to an event goes onto it only when you send or save.**
   Before, it was on the event as soon as you picked it and stayed there when
   you discarded your changes, so the next update could have sent it to the
   guests. If you discarded an event with a file, open it and look whether
   the file is still there. A file that is gone or has changed since you
   picked it stops the save and is named.
+- Clip recorder: with Blur or a backdrop on, your whole camera picture is
+  blurred or hidden until OST has found you in it. Before, it could start with
+  the outline from the last time, which could leave a part of your room
+  visible.
+- Calendar: a place you change on your own event is saved.
+- Calendar: on computers set to Alberta's or the Northwest Territories' time,
+  new meetings are booked at the right hour. Since January 1, 2027, they could
+  be booked an hour late.
+- Security: zbus, the library OST talks to other programs on your computer
+  with, is now 6.12.0 (RUSTSEC-2026-0752). With the old version, if you had
+  set up a Bluetooth headset's answer and hang-up buttons for OST, another
+  program on the same computer could make them stop working until OST was
+  restarted.
 - Settings > Calls: call forwarding can be changed only once OST has read your
   settings. Before, a choice made in the first seconds after the start, or
   while they couldn't be read, could empty your call group and reset where
