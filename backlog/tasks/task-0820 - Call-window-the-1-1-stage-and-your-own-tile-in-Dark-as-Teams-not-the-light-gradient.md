@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-15T05:39:00Z'
-updated_date: '2026-12-31T01:55:00Z'
+updated_date: '2027-01-01T00:08:00Z'
 labels:
   - calls
   - theme
@@ -57,4 +57,9 @@ Light's second reading is there (slot w1229, leg T, 2026-12-29 03:49-03:50 UTC):
 - The side that holds shows "On hold 00:27" with the time; the side that is held shows "On hold" without one.
 Same as the first reading of 2026-12-26 (testpc1). So OST's Light can change now: flat #F5F5F5 with the glows instead of its linear gradient, on the stage and your own tile, in a change of its own under this task.
 #3 stays open: these are Teams' values; OST's held call isn't read live in the three themes yet.
+
+Built so far (#1684): in Light the 1:1 stage and your own tile are flat #F5F5F5 with Teams' camera-off glows at .08, in CallWindow and in CompactCallWindow, instead of OST's own two linear gradients. Dark as before; High contrast black as before, without a gradient object behind it. Each theme's glows are kept for the call, so a theme changed and changed back shows the same ones.
+- tst_call_stage_dark.qml: colour, glows and alpha in all three themes, and a theme changed during a call. Red with the glow hidden in Light and with one set of glows for both themes. The 8 QML tests that load these windows are green on Qt 6.10 and 6.11.
+- docs/spec/call-and-meeting-window.md has both readings of Teams in Light.
+- #3 stays open: OST's own held call read live in Light, Dark and High contrast. It needs two test accounts signed in to OST and a slot of its own.
 <!-- SECTION:NOTES:END -->
