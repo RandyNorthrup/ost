@@ -299,7 +299,7 @@ pub(crate) fn remove_being_written(path: &Path) {
             && let Err(e) = std::fs::remove_file(entry.path())
             && e.kind() != std::io::ErrorKind::NotFound
         {
-            tracing::warn!("couldn't remove {}: {e}", entry.path().display());
+            tracing::warn!("couldn't remove what a write cut short left: {e}");
         }
     }
 }
