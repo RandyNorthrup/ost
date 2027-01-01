@@ -112,17 +112,33 @@ pub(super) fn preheat_event(slot: &mut CallSlot, tag: &str, json: &str) -> bool 
     // is still being placed, kept for it (Preheat::early).
     if let Ok(v) = serde_json::from_str::<serde_json::Value>(json) {
         match p.call.as_mut() {
-            Some(call) => call.note_compliance(&v),
-            None if json.contains("\"28:") => {
+            Some(call) => {
+                call.note_compliance(&v);
+                // (Its capability as it changes meanwhile: the call
+                // joined shows the meeting by it.)
+                call.apply_capability(&v);
+            }
+            None if json.contains("\"28:") || json.contains("meetingCapability") => {
                 if p.early.len() >= PREHEAT_EARLY_KEPT {
                     p.early.remove(0);
                 }
-                p.early.push(v);
+                p.early.push((teams_cli::calling::after_loss::losses(), v));
             }
             None => {}
         }
     }
     true
+}
+
+/// The events kept while the preheated call was being placed
+/// (`Preheat::early`), noted on it now that it is, in their order. One from
+/// before updates were lost says nothing of how the meeting stands since
+/// (TASK-1221; Codex security review).
+pub(super) fn note_early(call: &mut OutgoingCall, early: Vec<(u64, serde_json::Value)>) {
+    for (came, v) in early {
+        call.note_compliance(&v);
+        call.apply_capability_from(&v, came);
+    }
 }
 
 /// The main meeting's conversation we keep while in a breakout room: its
@@ -291,6 +307,17 @@ pub(super) fn held_main_self(
     teams_cli::calling::roster::roster_delta(json)
         .map(|delta| held_main_roster_self(delta, &me()))
         .unwrap_or_default()
+}
+
+/// Your entries (`mine`, [`held_main_self`]'s) in the held main meeting's
+/// roster update: your role is known again after lost updates (TASK-1221).
+pub(super) fn held_main_role_heard(
+    slot: &mut CallSlot,
+    mine: &[teams_cli::calling::roster::Participant],
+) {
+    if let Some((c, _, _)) = slot.held_main.as_mut() {
+        c.hear_roster(mine);
+    }
 }
 
 /// The held main meeting's rooms, as the window's JSON, when it lists them.

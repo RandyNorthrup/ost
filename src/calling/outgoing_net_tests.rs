@@ -3890,6 +3890,57 @@ fn a_held_meeting_takes_its_capability_updates_and_comes_back_with_them() {
     assert_eq!(c.capability().reactions, Some(false));
 }
 
+/// TASK-1221: after lost updates the meeting's word on hiding names and your
+/// role in it count again only once named: by an update (either way, even
+/// when it changes nothing), or by the conversation's answer to a request
+/// sent since, which an update since that loss outweighs.
+#[test]
+fn after_lost_updates_a_call_knows_what_was_named_since() {
+    use crate::calling::after_loss::{LOSS_TESTS, TURN_WAIT, ask_by, losses, note_loss};
+    let _one = LOSS_TESTS.blocking_lock();
+    let word = |hides: bool| {
+        json!({ "meetingDetails": { "meetingCapability": {
+            "maskIdentitiesForRole": if hides { "Attendee" } else { "" }, "lockMeeting": true } } })
+    };
+    let mut c = call();
+    assert!(c.after_loss().word_known(losses()) && c.after_loss().role_known(losses()));
+    note_loss();
+    let left = ask_by().saturating_duration_since(tokio::time::Instant::now());
+    assert!(left <= TURN_WAIT && left > TURN_WAIT / 2, "from the loss");
+    let asked = losses();
+    assert!(!c.after_loss().word_known(asked) && !c.after_loss().role_known(asked));
+    // An answer that says nothing of it leaves it open.
+    assert!(!c.apply_answer(&json!({ "links": {} }), asked));
+    assert!(!c.after_loss().word_known(asked));
+    // One that does is taken, its word on hiding names alone.
+    assert!(c.apply_answer(&word(true), asked));
+    assert!(c.after_loss().word_known(asked));
+    assert!(c.capability().mask_identities && !c.capability().locked);
+    // (An older answer than what is known by now undoes nothing.)
+    assert!(!c.apply_answer(&word(false), asked));
+    assert!(c.capability().mask_identities);
+    // Your role, by a roster update.
+    let me = json!({ "callAgentPath": "conversation/rosterUpdate/", "body": { "participants": {
+        me_mri(): { "state": "active", "meetingRole": "presenter", "details": { "displayName": "Me" } } } } });
+    let people = crate::calling::roster::roster_delta(&me.to_string()).unwrap();
+    c.hear_roster(&people);
+    assert!(c.after_loss().role_known(asked));
+    // Lost again: the same word again by an update changes nothing shown,
+    // but is known, and an answer asked for before it is not taken.
+    note_loss();
+    let asked = losses();
+    assert!(!c.after_loss().word_known(asked));
+    c.apply_capability(&word(true));
+    assert!(c.after_loss().word_known(asked));
+    assert!(!c.apply_answer(&word(false), asked));
+    assert!(c.capability().mask_identities);
+    // Admitted from the lobby: the admission's word counts.
+    note_loss();
+    c.admit_from_lobby(&word(false));
+    assert!(c.after_loss().word_known(losses()));
+    assert!(!c.capability().mask_identities);
+}
+
 // --- The participant list as given, the recorder's invitation, re-offers
 // without media (TASK-0657) ------------------------------------------------
 
@@ -4453,4 +4504,54 @@ async fn a_recording_that_asks_stops_a_placed_calls_camera_and_share() {
     assert!(c.apply_recording_consent(&consent(true)));
     assert!(!c.camera_on() && !c.is_sharing());
     start(&mut c);
+}
+
+/// A question on how the meeting stands whose link is another by its turn
+/// was never sent: it goes where the conversation is by then, so it never
+/// counts as "asked, no answer". With nowhere left to ask there is none
+/// (TASK-1221).
+#[tokio::test]
+async fn a_question_never_sent_goes_where_the_conversation_is_by_then() {
+    use crate::calling::after_loss::Went;
+    use crate::calling::call_links::{NotSent, ask_conversation};
+    let limit = std::time::Duration::from_secs(20);
+    let server = server();
+    let (before, now) = (l("notificationLinks"), l("movedLinks"));
+    server.sequence(
+        "POST",
+        &now,
+        vec![
+            Reply::json(200, json!({ "from": "there" })),
+            Reply::json(404, json!({})),
+        ],
+    );
+    let c = std::cell::RefCell::new(call());
+    let asks = std::cell::Cell::new(0);
+    let question = || {
+        asks.set(asks.get() + 1);
+        let update = c.borrow().links_update_here();
+        // The call moves to another link while the first waits its turn.
+        c.borrow_mut().notification_link = Some(now.clone());
+        let _ = c.borrow().links_update_here();
+        std::future::ready(update)
+    };
+    let went = Went::default();
+    let asked = ask_conversation(question, limit, &went).await;
+    let (update, _, answer) = asked.expect("asked");
+    assert!(went.get());
+    assert_eq!(answer.unwrap(), json!({ "from": "there" }));
+    assert_eq!(update.call_tag(), c.borrow().call_tag());
+    assert_eq!(asks.get(), 2);
+    assert!(server.requests_to(&before).is_empty());
+    // Asked and refused is an answer that failed, not a question unsent.
+    let asked = ask_conversation(question, limit, &went).await;
+    let (_, _, refused) = asked.expect("asked");
+    assert!(!refused.unwrap_err().is::<NotSent>());
+    assert_eq!(asks.get(), 3);
+    // That link is gone now: nowhere to ask, and no asking without end.
+    let went = Went::default();
+    let asked = ask_conversation(question, limit, &went).await;
+    assert!(asked.is_none() && !went.get());
+    assert_eq!(asks.get(), 5);
+    assert_eq!(server.requests_to(&now).len(), 2);
 }

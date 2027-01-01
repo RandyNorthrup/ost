@@ -1249,6 +1249,9 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
         // any thread, not the Qt thread's core, which is empty here; Codex.)
         let viewer = crate::backend::user_mri_any_thread();
         let before = teams_cli::calling::roster::role_of(&held.ui.roster, &viewer);
+        if let Some(c) = held.outgoing.as_mut() {
+            c.hear_roster(&delta);
+        }
         teams_cli::calling::roster::apply(&mut held.ui.roster, delta);
         // Demoted while held: the real names given before go now, before
         // the role it had is lost (TASK-0642, Codex).
@@ -1990,6 +1993,7 @@ impl calling::qobject::CallBackend {
         // chat kept masked for the session (Codex).
         calling::set_call_reactions_off(false);
         calling::set_call_presenter_limited(false);
+        calling::forget_after_loss();
         calling::set_call_identities_masked(false);
         // (Until then nobody of a meeting's is listed.)
         calling::await_capability(ui.meeting && ui.capability.is_some());

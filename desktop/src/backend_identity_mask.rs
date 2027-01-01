@@ -304,8 +304,18 @@ fn learned(before: Mask, mut now: Mask) -> Mask {
     now.listed_by_id = listed;
     // (Not a name the roster now shows as it is: someone made a presenter,
     // Codex.)
+    // (Nor one it gives you now for someone it hides, "Attendee (name)":
+    // you were taken for an attendee after lost updates, and are a
+    // presenter still; TASK-1221.)
+    let given: Vec<String> = now
+        .revealed
+        .iter()
+        .filter(|(id, _)| matches!(now.people.get(*id), Some(Some(m)) if m.identity_shown))
+        .map(|(_, n)| fold(n))
+        .collect();
     for name in before.hidden_names {
-        if !now.hidden_names.contains(&name) && !now.named.contains(&fold(&name)) {
+        let shown = now.named.contains(&fold(&name)) || given.contains(&fold(&name));
+        if !shown && !now.hidden_names.contains(&name) {
             now.hidden_names.push(name);
         }
     }

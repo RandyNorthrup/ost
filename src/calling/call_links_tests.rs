@@ -6,6 +6,7 @@
 //! HTTPS test server.
 
 use super::*;
+use crate::calling::after_loss::{LOSS_TESTS, in_line, losses, note_loss};
 use crate::calling::outgoing::test_call;
 use crate::test_support::{MockServer, Reply};
 use std::collections::VecDeque;
@@ -23,6 +24,10 @@ struct Noted {
     sent: Arc<Mutex<Vec<(u64, &'static str)>>>,
     out: Arc<Mutex<(u32, u32)>>,
     kept: Arc<Mutex<u32>>,
+    /// Updates are lost while it's out.
+    loses: bool,
+    /// The answers to the timer's own, each with the losses before it went.
+    told: Arc<Mutex<Vec<(Value, u64)>>>,
     replies: Arc<Mutex<VecDeque<u16>>>,
     key: CallKey,
     /// What there is to say, what this one says, and what was said when.
@@ -40,6 +45,8 @@ impl Noted {
             sent: Default::default(),
             out: Default::default(),
             kept: Default::default(),
+            loses: false,
+            told: Default::default(),
             replies: Arc::new(Mutex::new(replies.iter().copied().collect())),
             key: CallKey::default(),
             news: Default::default(),
@@ -83,13 +90,16 @@ impl Kept for Noted {
             out.1 = out.1.max(out.0);
         }
         tokio::time::sleep(self.takes).await;
+        if self.loses {
+            note_loss();
+        }
         lock(&self.out).0 -= 1;
         match lock(&self.replies).pop_front() {
             Some(s) => {
                 let status = reqwest::StatusCode::from_u16(s).unwrap();
                 Err(Refused::new(status, format!("HTTP {s}")).into())
             }
-            None => Ok(Value::Null),
+            None => Ok(json!({ "from": self.url })),
         }
     }
 
@@ -102,8 +112,9 @@ impl Kept for Noted {
         Self { says, ..self }
     }
 
-    fn kept_alive(&self, _answer: &Value) {
+    fn kept_alive(&self, answer: Value, asked: u64) {
         *lock(&self.kept) += 1;
+        lock(&self.told).push((answer, asked));
     }
 }
 
@@ -289,6 +300,78 @@ async fn never_two_at_once() {
     secs(99).await;
     assert_eq!(r.times(), [100, 130, 250]);
     assert_eq!(lock(&r.out).1, 1);
+}
+
+/// A question on how the meeting stands waits for its turn as long as the
+/// request before it takes, and has its whole time to be answered then: a
+/// question never sent must never count as "asked, no answer". One that
+/// went and isn't answered in time does (TASK-1221).
+#[tokio::test(start_paused = true)]
+async fn a_question_never_sent_never_counts_as_asked_without_an_answer() {
+    let limit = Some(Duration::from_secs(20));
+    let slow = Noted {
+        takes: Duration::from_secs(90),
+        ..Noted::new(&[])
+    };
+    let k = keeping(&slow);
+    let before = {
+        let (keeper, r) = (k.keeper.clone(), slow.clone());
+        tokio::spawn(async move { keeper.send(&r).await })
+    };
+    secs(1).await;
+    let question = Noted {
+        takes: Duration::from_secs(5),
+        ..slow.clone()
+    };
+    // (Said once it isn't out in time, and only then.)
+    let late = Mutex::new(0);
+    let (went, by) = (Went::default(), Instant::now() + Duration::from_secs(60));
+    let asked = k.keeper.send_within(&question, limit, &went);
+    let answer = in_line(&went, by, asked, async {
+        assert!(!went.get() && slow.times() == [0], "still in line");
+        *lock(&late) += 1;
+    })
+    .await;
+    assert!(answer.is_ok(), "{answer:?}");
+    assert!(went.get());
+    assert_eq!(*lock(&late), 1);
+    assert!(before.await.unwrap().is_ok());
+    assert_eq!(slow.times(), [0, 90]);
+    let unanswered = Noted {
+        takes: Duration::from_secs(21),
+        ..slow.clone()
+    };
+    let (went, by) = (Went::default(), Instant::now() + Duration::from_secs(10));
+    let asked = k.keeper.send_within(&unanswered, limit, &went);
+    let e = in_line(&went, by, asked, async { *lock(&late) += 1 })
+        .await
+        .expect_err("it takes longer than that");
+    assert_eq!(*lock(&late), 1, "it had gone");
+    assert_eq!(e.to_string(), "no answer in time");
+    assert_eq!(slow.times(), [0, 90, 95]);
+}
+
+/// What a keep-alive is answered counts from when it went: updates lost
+/// while it's out may be newer than the answer. One that failed says
+/// nothing (TASK-1221).
+#[tokio::test(start_paused = true)]
+async fn a_keep_alives_answer_is_told_with_the_losses_before_it_went() {
+    let _one = LOSS_TESTS.lock().await;
+    let r = Noted {
+        loses: true,
+        ..Noted::new(&[503])
+    };
+    let before = losses();
+    let _k = keeping(&r);
+    secs(101).await;
+    assert_eq!((r.times(), lock(&r.told).len()), (vec![100], 0));
+    secs(100).await;
+    assert_eq!(r.times(), [100, 200]);
+    assert_eq!(
+        *lock(&r.told),
+        [(json!({ "from": "https://a/" }), before + 1)]
+    );
+    assert_eq!(losses(), before + 2);
 }
 
 #[tokio::test(start_paused = true)]
@@ -832,4 +915,42 @@ async fn the_conversations_keep_alive_is_the_whole_request() {
     c.hang_up().await.unwrap();
     assert!(update.send().await.is_err() && leg.send().await.is_err());
     assert_eq!(server.requests_to(&link).len(), 4);
+}
+
+/// What the conversation answers to its keep-alive reaches the app, with
+/// the call's tag: it says how the meeting stands as any other such answer
+/// does (TASK-1221).
+#[tokio::test]
+async fn a_conversations_keep_alive_answer_reaches_the_app() {
+    static TOLD: Mutex<Vec<(String, Value)>> = Mutex::new(Vec::new());
+    tell_keep_alive_answers_to(|tag, answer, _| lock(&TOLD).push((tag.to_string(), answer)));
+    let server = MockServer::start();
+    server.sign_in();
+    let link = test_call::l("notificationLinks");
+    // (Other tests' keep-alives are told too: this answer is this test's.)
+    let says = json!({ "subject": "told-test", "meetingDetails": {
+        "meetingCapability": { "maskIdentitiesForRole": "Attendee" } } });
+    server.sequence(
+        "POST",
+        &link,
+        vec![
+            Reply::json(503, says.clone()),
+            Reply::json(200, says.clone()),
+        ],
+    );
+    let c = test_call::call();
+    let update = c.links_update_here().expect("an update");
+    let keeper = update.keeper.upgrade().expect("the call's");
+    let told = || {
+        let told = lock(&TOLD);
+        told.iter()
+            .filter(|(_, answer)| *answer == says)
+            .map(|(tag, _)| tag.clone())
+            .collect::<Vec<_>>()
+    };
+    beat(&keeper).await;
+    assert!(told().is_empty(), "refused");
+    beat(&keeper).await;
+    assert_eq!(told(), [c.call_tag()]);
+    assert_eq!(server.requests_to(&link).len(), 2);
 }

@@ -1159,7 +1159,10 @@ fn a_meetings_people_wait_for_its_capability() {
     assert_eq!(src.matches(awaited).count(), 2);
     let shown = body("fn show_capability(", "\n    }\n");
     let masked = shown.find("set_call_identities_masked(").unwrap();
-    assert!(masked < shown.find("calling::await_capability(false);").unwrap());
+    // (By what still counts of it after lost updates, too: TASK-1221.)
+    let remasked = shown.find("calling::remask_call_views();").unwrap();
+    assert!(masked < remasked);
+    assert!(remasked < shown.find("calling::await_capability(false);").unwrap());
     let reset = body("fn reset_meeting_policy_state(", "\n}\n");
     let forgets = reset.find("calling::forget_awaited();").unwrap();
     assert!(forgets < reset.find("set_call_identities_masked(false)").unwrap());
@@ -2628,14 +2631,14 @@ fn a_preheat_keeps_the_recorders_entry_from_while_it_is_placed() {
     let branch = &logic[pre..];
     let branch = &branch[..branch.find("\n}\n").unwrap()];
     assert!(branch.contains("slot.preheat.as_mut().filter(|p| p.tag == tag)"));
-    assert!(branch.contains("Some(call) => call.note_compliance(&v),"));
-    assert!(branch.contains("p.early.push(v);"));
+    assert!(branch.contains("call.note_compliance(&v);"));
+    assert!(branch.contains(".push((teams_cli::calling::after_loss::losses(), v));"));
     assert!(branch.contains("PREHEAT_EARLY_KEPT"));
     let at = src
         .find("let early = std::mem::take(&mut p.early);")
         .unwrap();
-    let store = &src[at..at + 600];
-    assert!(store.contains("call.note_compliance(v);"));
+    let store = &src[at..at + 700];
+    assert!(store.contains("tagged_call_logic::note_early(&mut call, early);"));
     assert!(store.contains("p.call = Some(call);"));
 }
 
@@ -7774,7 +7777,8 @@ fn updates_from_while_the_preheat_is_placed_are_noted_in_their_order() {
 /// TASK-0901 (Codex security review): updates lost before the meeting
 /// named its masking (the event hub lagged, pushes were lost, or more
 /// came while it was placed than are kept) leave the chat masked, the
-/// strict side, for an attendee; a word already given stays as it is.
+/// strict side, for an attendee. (A word already given that lets you see
+/// names: what_let_you_see_names_before_a_loss_waits_for_a_word_from_after.)
 #[test]
 fn updates_lost_before_the_masking_is_named_leave_the_chat_masked() {
     use crate::backend::calling::{PrejoinMaskFeed, PrejoinMaskStep, PrejoinMasking};
@@ -7790,12 +7794,11 @@ fn updates_lost_before_the_masking_is_named_leave_the_chat_masked() {
     feed.placed(PrejoinMasking::new(THREAD, "0", None, Vec::new()), ME);
     feed.event(roster.0.clone(), &roster.1, ME);
     assert!(!keeps(&mut feed), "no word yet");
-    assert!(feed.lost());
+    feed.lost();
     assert!(keeps(&mut feed), "lost: masked");
-    assert!(!feed.lost(), "once");
     // Lost while it was placed: masked once it is.
     let mut feed = PrejoinMaskFeed::default();
-    assert!(!feed.lost());
+    feed.lost();
     feed.event(roster.0.clone(), &roster.1, ME);
     feed.placed(PrejoinMasking::new(THREAD, "0", None, Vec::new()), ME);
     assert!(keeps(&mut feed), "lost while placed: masked");
@@ -7808,17 +7811,6 @@ fn updates_lost_before_the_masking_is_named_leave_the_chat_masked() {
     }
     feed.placed(PrejoinMasking::new(THREAD, "0", None, Vec::new()), ME);
     assert!(keeps(&mut feed), "more than kept: lost, masked");
-    // A word given before stays as it is.
-    let mut feed = PrejoinMaskFeed::default();
-    feed.placed(
-        PrejoinMasking::new(THREAD, "0", Some(false), Vec::new()),
-        ME,
-    );
-    assert!(!feed.lost());
-    assert!(matches!(
-        feed.masking().and_then(|m| m.step(ME)),
-        Some(PrejoinMaskStep::Forget(..))
-    ));
     // The preheat's loop takes lagged and lost events as lost, and reads
     // the participant list anew (no unit seam: its select!).
     let backend = include_str!("backend.rs");
@@ -7829,8 +7821,434 @@ fn updates_lost_before_the_masking_is_named_leave_the_chat_masked() {
     assert!(backend.contains(
         "Ok(ev) if ev.kind != teams_cli::event_hub::EventKind::MessageLoss => Some(ev),"
     ));
-    assert!(backend.contains("if feed.lost()"));
+    assert!(backend.contains("feed.lost();"));
     assert!(backend.contains("&& m.answered(list, &user_mri_any_thread())"));
+}
+
+/// What a pre-join's masking keeps for you, made into the chat's masking as
+/// keep_prejoin_mask makes it: only when it names you an attendee.
+fn prejoin_kept(m: &crate::backend::calling::PrejoinMasking) -> Option<Mask> {
+    let Some(crate::backend::calling::PrejoinMaskStep::Keep(_, _, people, shown)) = m.step(ME)
+    else {
+        return None;
+    };
+    let list = people.as_array().cloned().unwrap_or_default();
+    let mask = mask_of(true, &list, ME, THREAD, "Attendee", "Attendee (%1)");
+    let me = list.iter().find(|p| p["id"] == ME)?;
+    assert_eq!(me["role"], "attendee");
+    Some(learn_names_shown(mask, &shown))
+}
+
+/// TASK-1221 (Codex security review on #803): updates lost while the
+/// pre-join is open may have changed what lets you see names, the
+/// meeting's word that it doesn't hide them or your role: no Forget or
+/// Lift comes from what was known before, one not given yet waits, and
+/// what was given last stands, until an update or the meeting's own answer
+/// names it again; without one the chat is masked as for a meeting that
+/// hides names, you an attendee, whoever it showed until then.
+#[test]
+fn what_let_you_see_names_before_a_loss_waits_for_a_word_from_after() {
+    use crate::backend::calling::{MeetingAnswer, PrejoinMaskStep, PrejoinMasking};
+    use teams_cli::calling::roster::roster_delta;
+    let people = |mine: &str, real: &str| {
+        let (_, j) = prejoin_roster(&[
+            (ME, mine, false, ""),
+            (ANN, "attendee", !real.is_empty(), real),
+            (PRESENTER, "presenter", false, ""),
+        ]);
+        roster_delta(&j).unwrap()
+    };
+    // By the meeting's word (you an attendee), or by your role.
+    let by_word = || PrejoinMasking::new(THREAD, "0", Some(false), people("attendee", ""));
+    let by_role = || PrejoinMasking::new(THREAD, "0", Some(true), people("presenter", "Ann Lee"));
+    let shows = |m: &PrejoinMasking| {
+        matches!(
+            m.step(ME),
+            Some(PrejoinMaskStep::Forget(..) | PrejoinMaskStep::Lift(..))
+        )
+    };
+    let you = |role: &str| people(role, "").into_iter().find(|p| p.id == ME);
+    for (how, new) in [
+        ("word", &by_word as &dyn Fn() -> PrejoinMasking),
+        ("role", &by_role as &dyn Fn() -> PrejoinMasking),
+    ] {
+        // Given before the loss: it stands, nothing new comes of it.
+        let mut m = new();
+        assert!(!m.unanswered(ME), "{how}: nothing lost");
+        let given = m.next(ME);
+        assert!(given.is_some() && shows(&m), "{how}");
+        m.lost();
+        assert!(m.unanswered(ME), "{how}");
+        assert_eq!(m.step(ME), given, "{how}: as it is on screen");
+        assert_eq!(m.next(ME), None, "{how}");
+        // Not given yet: it waits.
+        let mut m = new();
+        m.lost();
+        assert_eq!(m.step(ME), None, "{how}: not from before the loss");
+        // Asked, no answer: masked, you an attendee; those it showed too,
+        // but its presenters.
+        m.asked_again(MeetingAnswer::default(), m.losses(), ME);
+        let mask = prejoin_kept(&m).unwrap_or_else(|| panic!("{how}: masked"));
+        assert!(mask.identity_hidden(ANN), "{how}");
+        assert_eq!(mask.hide(PRESENTER), None, "{how}");
+        if how == "role" {
+            let mut v = json!({ "text": "Hi Ann Lee" });
+            mask.scrub(&mut v, false);
+            assert_eq!(v["text"], "Hi Attendee", "the name you were given");
+        }
+        assert!(m.unanswered(ME), "{how}: asked again later");
+        // Another loss doesn't show it again meanwhile.
+        m.lost();
+        assert!(prejoin_kept(&m).is_some(), "{how}: still masked");
+        // An answer to the asking before that loss may be older than it.
+        let (hides, role) = match how {
+            "word" => (Some(false), None),
+            _ => (Some(true), you("presenter")),
+        };
+        let says = || MeetingAnswer {
+            hides,
+            you: role.clone(),
+        };
+        m.asked_again(says(), m.losses() - 1, ME);
+        assert!(!shows(&m), "{how}: an answer from before the loss");
+        m.asked_again(says(), m.losses(), ME);
+        assert!(shows(&m) && !m.unanswered(ME), "{how}: answered");
+    }
+    // The answer names what was lost: it hides names now, or you're an
+    // attendee now. Ann, whom the roster from before shows, is hidden.
+    let mut m = by_word();
+    m.next(ME);
+    m.lost();
+    let hides = MeetingAnswer {
+        hides: Some(true),
+        you: you("attendee"),
+    };
+    m.asked_again(hides, m.losses(), ME);
+    assert!(!m.unanswered(ME));
+    assert!(prejoin_kept(&m).is_some_and(|k| k.identity_hidden(ANN)));
+    let mut m = by_role();
+    m.next(ME);
+    m.lost();
+    let demoted = MeetingAnswer {
+        hides: Some(true),
+        you: you("attendee"),
+    };
+    m.asked_again(demoted, m.losses(), ME);
+    assert!(prejoin_kept(&m).is_some_and(|k| k.identity_hidden(ANN)));
+}
+
+/// TASK-1221: an update from after the loss that names what lets you see
+/// names is a word on it as an answer is, and an answer that was asked for
+/// before that update undoes nothing; one that names something else leaves
+/// it open.
+#[test]
+fn an_update_after_a_loss_is_a_word_on_what_it_names() {
+    use crate::backend::calling::{MeetingAnswer, PrejoinMaskStep, PrejoinMasking};
+    let mine = |role: &str| prejoin_roster(&[(ME, role, false, "")]);
+    let shows = prejoin_masking_word(false);
+    let hides = prejoin_masking_word(true);
+    let mut m = PrejoinMasking::new(THREAD, "0", Some(false), Vec::new());
+    let (v, j) = mine("attendee");
+    m.note(&v, &j, ME);
+    m.lost();
+    assert!(m.note(&v, &j, ME));
+    assert!(m.unanswered(ME), "your role alone hides them");
+    let (other, other_json) = prejoin_roster(&[(ANN, "attendee", false, "")]);
+    m.note(&other, &other_json, ME);
+    assert!(m.unanswered(ME), "someone else's role");
+    // The same word again: nothing new, but from after the loss.
+    assert!(m.note(&shows.0, &shows.1, ME));
+    assert!(!m.unanswered(ME));
+    assert!(matches!(m.step(ME), Some(PrejoinMaskStep::Forget(..))));
+    let older = MeetingAnswer {
+        hides: Some(true),
+        you: None,
+    };
+    m.asked_again(older, m.losses(), ME);
+    assert!(matches!(m.step(ME), Some(PrejoinMaskStep::Forget(..))));
+    // Your role: a presenter's lift, whatever the word was before the loss.
+    m.lost();
+    let (v, j) = mine("presenter");
+    m.note(&v, &j, ME);
+    assert!(!m.unanswered(ME));
+    assert!(matches!(m.step(ME), Some(PrejoinMaskStep::Lift(..))));
+    // Then an attendee, the word still from before: asked.
+    let (v, j) = mine("attendee");
+    m.note(&v, &j, ME);
+    assert!(m.unanswered(ME));
+    m.note(&hides.0, &hides.1, ME);
+    assert!(!m.unanswered(ME));
+    assert!(matches!(m.step(ME), Some(PrejoinMaskStep::Keep(..))));
+}
+
+/// The joined call's people for its masking after lost updates, from the
+/// roster as last known and the meeting's word from then.
+fn call_mask_after(
+    hides: bool,
+    list: Vec<Value>,
+    known: teams_cli::calling::after_loss::AfterLoss,
+    losses: u64,
+) -> Mask {
+    let (hides, list, _) =
+        crate::backend::calling::after_lost_updates(hides, list, ME, known, losses);
+    mask_of(hides, &list, ME, THREAD, "Attendee", "Attendee (%1)")
+}
+
+/// TASK-1221: a joined call does the same. After a loss its names stay as
+/// they are until the meeting was asked; without a word from after the loss
+/// it is taken as hiding names, you an attendee: those it showed are
+/// hidden, their names out of its text, its presenters shown.
+#[test]
+fn a_joined_calls_names_wait_for_a_word_from_after_a_loss() {
+    use teams_cli::calling::after_loss::{AfterLoss, Taken};
+    let shown = || {
+        vec![
+            json!({ "id": ME, "name": "Me Self", "role": "attendee" }),
+            json!({ "id": ANN, "name": "Ann Lee", "role": "attendee" }),
+            json!({ "id": PRESENTER, "name": "Pat Presenter", "role": "presenter" }),
+        ]
+    };
+    let taken = |hides, list, known, losses| {
+        crate::backend::calling::after_lost_updates(hides, list, ME, known, losses).2
+    };
+    let hidden_from_you = |m: &Mask| {
+        let mut v = json!({ "text": "Hi Ann Lee and Pat Presenter" });
+        m.scrub(&mut v, false);
+        m.identity_hidden(ANN)
+            && m.hide(PRESENTER).is_none()
+            && v["text"] == "Hi Attendee and Pat Presenter"
+    };
+    // By the meeting's word that it doesn't hide names.
+    let mut k = AfterLoss::new(0);
+    assert_eq!(taken(false, shown(), k, 1), Taken::Waiting);
+    assert!(!call_mask_after(false, shown(), k, 1).active, "as it is");
+    k.asking_over(1);
+    assert_eq!(taken(false, shown(), k, 1), Taken::Strict);
+    assert!(hidden_from_you(&call_mask_after(false, shown(), k, 1)));
+    k.word_named(1);
+    assert!(!call_mask_after(false, shown(), k, 1).active, "named again");
+    // By your role: the real names it gave you go too.
+    let presenting = || {
+        let mut l = roster("presenter");
+        l[1]["unmasked_name"] = json!("Ann Lee");
+        l[1]["name"] = json!("Attendee");
+        l
+    };
+    let sees = |m: &Mask| !m.viewer_attendee && !m.identity_hidden(ANN) && !m.identity_hidden(BOB);
+    let mut k = AfterLoss::new(0);
+    assert_eq!(taken(true, presenting(), k, 1), Taken::Waiting);
+    assert!(sees(&call_mask_after(true, presenting(), k, 1)), "as it is");
+    k.asking_over(1);
+    let strict = call_mask_after(true, presenting(), k, 1);
+    assert!(strict.viewer_attendee && strict.identity_hidden(ANN) && strict.identity_hidden(BOB));
+    k.role_named(1);
+    assert!(sees(&call_mask_after(true, presenting(), k, 1)));
+    // It hides names now, and you're an attendee, both known: whom the
+    // roster from before the loss shows is hidden.
+    let mut k = AfterLoss::new(0);
+    k.word_named(1);
+    k.role_named(1);
+    assert!(hidden_from_you(&call_mask_after(true, shown(), k, 1)));
+    // (Nothing lost: as the roster says.)
+    let m = call_mask_after(true, shown(), AfterLoss::new(1), 1);
+    assert!(m.active && !m.identity_hidden(ANN));
+}
+
+/// TASK-1221: the question after a loss waits for its turn behind another
+/// request of the calls. Names show as before for 60 s from the loss, then
+/// they are hidden as not known (a question never sent must never count as
+/// "asked, no answer"); it stays in line, and its answer sets them right.
+#[tokio::test(start_paused = true)]
+async fn names_are_hidden_while_a_question_waits_too_long_for_its_turn() {
+    use teams_cli::calling::after_loss::{AfterLoss, TURN_WAIT, Taken, Went, in_line};
+    let secs = std::time::Duration::from_secs;
+    let known = Mutex::new(AfterLoss::new(0));
+    let change = |f: fn(&mut AfterLoss)| f(&mut known.lock().unwrap());
+    // How the meeting's state is taken, and whether a name of it shows.
+    let now = || {
+        let k = *known.lock().unwrap();
+        let (_, _, taken) =
+            crate::backend::calling::after_lost_updates(false, roster("attendee"), ME, k, 1);
+        let mask = call_mask_after(false, roster("attendee"), k, 1);
+        (taken, !mask.active || !mask.identity_hidden(BOB))
+    };
+    let turn = std::sync::Arc::new(tokio::sync::Mutex::new(()));
+    let held = turn.clone().lock_owned().await;
+    tokio::spawn(async move {
+        tokio::time::sleep(secs(90)).await;
+        drop(held);
+    });
+    let went = Went::default();
+    let question = async {
+        let _turn = turn.lock().await;
+        went.set();
+        tokio::time::sleep(secs(5)).await;
+        // It doesn't hide names: known from after the loss.
+        change(|k| k.word_named(1));
+    };
+    let by = tokio::time::Instant::now() + TURN_WAIT;
+    let late = async { change(|k| k.not_asked_in_time(1)) };
+    let looks = async {
+        tokio::time::sleep(secs(59)).await;
+        assert_eq!(now(), (Taken::Waiting, true), "as before the loss");
+        tokio::time::sleep(secs(2)).await;
+        assert_eq!(now(), (Taken::Unasked, false), "not known");
+        tokio::time::sleep(secs(32)).await;
+        assert_eq!(now(), (Taken::Unasked, false), "asked, not answered yet");
+        tokio::time::sleep(secs(3)).await;
+        assert_eq!(now(), (Taken::Known, true), "answered");
+    };
+    tokio::join!(in_line(&went, by, question, late), looks);
+    // Asked in vain is another state, and stays the one taken.
+    let mut k = AfterLoss::new(0);
+    k.asking_over(1);
+    k.not_asked_in_time(1);
+    assert_eq!(k.taken(1, true, false), Taken::Strict);
+}
+
+/// TASK-1221: the pre-join's question the same: names show for 60 s at most
+/// while it waits for its turn, counted from the first loss that left them
+/// open; then the chat is masked until the answer.
+#[tokio::test(start_paused = true)]
+async fn the_prejoin_masks_while_its_question_waits_too_long_for_its_turn() {
+    use crate::backend::calling::{MeetingAnswer, PrejoinMaskStep, PrejoinMasking};
+    use teams_cli::calling::after_loss::TURN_WAIT;
+    let (_, j) = prejoin_roster(&[(ME, "attendee", false, ""), (ANN, "attendee", false, "")]);
+    let people = teams_cli::calling::roster::roster_delta(&j).unwrap();
+    let mut m = PrejoinMasking::new(THREAD, "0", Some(false), people);
+    let start = tokio::time::Instant::now();
+    assert_eq!(m.ask_by(None, ME), None, "nothing lost");
+    assert!(matches!(m.next(ME), Some(PrejoinMaskStep::Forget(..))));
+    m.lost();
+    assert_eq!(m.ask_by(None, ME), Some(start + TURN_WAIT));
+    tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+    m.lost();
+    // (The question on the first loss went; the second's hasn't.)
+    assert_eq!(m.ask_by(Some(1), ME), Some(start + TURN_WAIT));
+    assert_eq!(m.ask_by(Some(2), ME), None, "it went");
+    assert!(m.next(ME).is_none(), "as before the loss");
+    m.not_asked_in_time();
+    assert!(matches!(m.next(ME), Some(PrejoinMaskStep::Keep(..))));
+    assert_eq!(m.ask_by(None, ME), None);
+    assert!(m.unanswered(ME), "still to be asked");
+    let shows = MeetingAnswer {
+        hides: Some(false),
+        you: None,
+    };
+    m.asked_again(shows, 2, ME);
+    assert!(matches!(m.next(ME), Some(PrejoinMaskStep::Forget(..))));
+    assert!(!m.unanswered(ME));
+}
+
+/// TASK-1221: a presenter whose role was unknown for a while after lost
+/// updates, and is known again: the names given them are back in the text,
+/// as beside the people.
+#[test]
+fn a_presenter_known_again_after_a_loss_reads_names_again() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    use teams_cli::calling::after_loss::AfterLoss;
+    let text = || {
+        let mut v = json!({ "text": "Hi Bob Ray" });
+        current().scrub(&mut v, false);
+        v["text"].as_str().unwrap_or_default().to_string()
+    };
+    let mut k = AfterLoss::new(0);
+    set(call_mask_after(true, roster("presenter"), k, 1));
+    assert_eq!(text(), "Hi Bob Ray");
+    k.asking_over(1);
+    set(call_mask_after(true, roster("presenter"), k, 1));
+    assert_eq!(text(), "Hi Attendee");
+    k.role_named(1);
+    set(call_mask_after(true, roster("presenter"), k, 1));
+    assert_eq!(text(), "Hi Bob Ray");
+    assert!(!current().identity_hidden(BOB));
+    forget();
+}
+
+/// TASK-1221: where a loss is seen and what is asked (no unit seam: the
+/// push loop, the calls' slot and the Qt thread). Every loss counts and is
+/// told to the call shown at once, as each event after it is; every answer
+/// of UpdateConversationLinks goes through the one function that reads it;
+/// the pre-join asks from its loop, and masks when its call is over; a held
+/// call and a held main meeting hear your role as the call shown does.
+#[test]
+fn every_loss_and_every_answer_reaches_the_calls_state() {
+    let backend = include_str!("backend.rs");
+    let calling = include_str!("backend_calling.rs");
+    let events = include_str!("backend_qobject.rs");
+    assert!(
+        body(backend, "pub(crate) fn note_pushes_lost()")
+            .contains("teams_cli::calling::after_loss::note_loss();")
+    );
+    let lines: Vec<&str> = events.lines().map(str::trim).collect();
+    let after = |line: &str| -> Vec<&str> {
+        let at = |i: usize| lines.get(i + 1).copied().unwrap_or_default();
+        (0..lines.len())
+            .filter(|&i| lines[i] == line)
+            .map(at)
+            .collect()
+    };
+    let told = "super::call_after_loss().await;";
+    assert_eq!(after("super::note_pushes_lost();"), [told, told]);
+    assert_eq!(after("on_call_event(&call, &ev.json).await;"), [told]);
+    for (asks, counted) in [
+        ("async fn resend_call_links(", "async fn resend_call_links("),
+        ("async fn move_call_links<", "async fn move_call_links<"),
+        ("fn ask_shown_meeting(", "async fn meeting_state("),
+        ("fn keep_alive_answered(", "async fn meeting_state("),
+    ] {
+        assert!(
+            body(backend, asks).contains("links_answered(&"),
+            "{asks}: its answer is read"
+        );
+        assert!(
+            body(backend, counted)
+                .contains("let asked = teams_cli::calling::after_loss::losses();"),
+            "{counted}: when it was asked"
+        );
+    }
+    assert!(
+        body(backend, "pub(super) fn start_links_update(")
+            .contains("call_links::tell_keep_alive_answers_to(keep_alive_answered);")
+    );
+    // A question never sent must never count as "asked, no answer": its time
+    // runs from when it goes, never while it waits for its turn, and it goes
+    // where the call is by then (call_links::ask_conversation).
+    let state = body(backend, "async fn meeting_state(");
+    let turn = state.find("links_update::turn().lock().await;").unwrap();
+    assert!(
+        turn < state
+            .find("call_links::ask_conversation(question, limit, went).await")
+            .unwrap()
+    );
+    for waits in ["fn ask_shown_meeting(", "async fn meeting_state("] {
+        assert!(!body(backend, waits).contains("timeout("), "{waits}");
+    }
+    assert!(calling.contains("match update.send_within(after_loss::ANSWER_WAIT, &went).await {"));
+    // Still in line 60 s after the loss, it hides names as not known yet: a
+    // state of its own, on the call shown and in the pre-join.
+    let shown = body(backend, "fn ask_shown_meeting(");
+    assert!(shown.contains("let by = after_loss::ask_by();"));
+    assert!(shown.contains("in_line(&went, by, question, not_asked_in_time(&id, lost)).await"));
+    let late = body(backend, "async fn not_asked_in_time(");
+    assert!(late.contains("conversation_update_logic::not_asked_in_time(&mut slot, id, lost,"));
+    assert!(!late.contains("asking_over("));
+    assert!(shown.contains("if !asked_last().unasked(&id, lost) {"));
+    assert!(body(backend, "async fn preheat_for_prejoin(").contains("m.not_asked_in_time();"));
+    let remask = body(calling, "pub(crate) fn remask_call_views()");
+    assert!(remask.contains("after_lost_updates(hides, list, &me, known, after_loss::losses())"));
+    assert!(remask.contains("ask_shown_meeting(call);"));
+    let prejoin = body(backend, "async fn preheat_for_prejoin(");
+    assert!(prejoin.contains("calling::ask_prejoin_meeting(tag.clone(), link.clone(),"));
+    assert_eq!(prejoin.matches("feed.over(&qt, request.id());").count(), 3);
+    assert!(backend.contains("tagged_call_logic::held_main_role_heard(&mut slot, &mine);"));
+    assert!(backend.contains("call.hear_roster(&delta);"));
+    assert!(include_str!("call_waiting.rs").contains("c.hear_roster(&delta);"));
+    // What the preheated call's updates say of the meeting is the joined
+    // call's too (tagged_call_logic's preheat_event keeps those that come
+    // while it is placed).
+    assert!(prejoin.contains("tagged_call_logic::note_early(&mut call, early);"));
 }
 
 /// TASK-0901: the meeting's participant list, asked for once the preheat

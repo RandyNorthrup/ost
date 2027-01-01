@@ -207,6 +207,97 @@ fn an_update_that_says_nothing_of_hidden_names_keeps_them_hidden() {
     );
 }
 
+/// What a conversation says when it's asked after lost updates is noted on
+/// its own call, shown or the main meeting held, told by its id or (a
+/// keep-alive's answer) by its tag; an answer that says nothing of hiding
+/// names, or none, leaves that open (TASK-1221).
+#[test]
+fn a_conversations_answer_is_noted_on_its_own_call() {
+    use teams_cli::calling::after_loss::{losses, note_loss};
+    /// Whether the call is the one shown, whether the answer changed it,
+    /// and whether its word on hiding names is known then.
+    fn heard(
+        slot: &mut CallSlot,
+        key: &str,
+        key_of: fn(&OutgoingCall) -> &str,
+        reply: Option<&Value>,
+        asked: u64,
+    ) -> Option<(bool, bool, bool)> {
+        links_answer(slot, key, key_of, reply, asked)
+            .map(|(c, shown, changed)| (shown, changed, c.after_loss().word_known(asked)))
+    }
+    let _server = MockServer::start();
+    let hides = json!({ "meetingDetails": { "meetingCapability": {
+        "maskIdentitiesForRole": "Attendee" } } });
+    let silent = json!({ "links": {} });
+    let mut shown = placed();
+    let mut held = CallSlot {
+        held_main: Some((test_call::call(), QString::default(), QString::default())),
+        ..Default::default()
+    };
+    note_loss();
+    let asked = losses();
+    let (id, tag) = (OutgoingCall::call_id, OutgoingCall::call_tag);
+    let tagged = test_call::call().call_tag().to_string();
+    assert_eq!(heard(&mut shown, "nobody", tag, Some(&hides), asked), None);
+    let open = Some((true, false, false));
+    assert_eq!(heard(&mut shown, test_call::CALL_ID, id, None, asked), open);
+    assert_eq!(heard(&mut shown, &tagged, tag, Some(&silent), asked), open);
+    assert_eq!(
+        heard(&mut shown, &tagged, tag, Some(&hides), asked),
+        Some((true, true, true))
+    );
+    assert!(
+        shown
+            .outgoing
+            .as_ref()
+            .unwrap()
+            .capability()
+            .mask_identities
+    );
+    assert_eq!(
+        heard(&mut held, test_call::CALL_ID, id, Some(&hides), asked),
+        Some((false, true, true))
+    );
+    assert!(
+        held.held_main
+            .as_ref()
+            .unwrap()
+            .0
+            .capability()
+            .mask_identities
+    );
+}
+
+/// A loss is asked about once for the call shown. When that call isn't
+/// shown as its question comes up (or has waited too long for its turn),
+/// nobody was asked: the loss is still unasked once the call is shown again
+/// (TASK-1221).
+#[test]
+fn a_loss_is_still_unasked_for_a_call_not_shown_as_its_question_came_up() {
+    use teams_cli::calling::after_loss::{losses, note_loss};
+    let _server = MockServer::start();
+    let id = test_call::CALL_ID;
+    let mut shown = placed();
+    note_loss();
+    let lost = losses();
+    let mut last = AskedLast::new();
+    assert!(last.unasked(id, lost) && !last.unasked(id, lost));
+    // Shown as it comes up: asked, and not a second time.
+    assert!(!meeting_known(&shown, id, lost, &mut last));
+    assert!(not_asked_in_time(&mut shown, id, lost, &mut last).is_some());
+    assert!(last.is(id, lost) && !last.unasked(id, lost));
+    // Another call is shown, or none: unasked again, either way.
+    let mut none = CallSlot::default();
+    assert!(meeting_known(&none, id, lost, &mut last), "nothing to ask");
+    assert!(!last.is(id, lost) && last.unasked(id, lost));
+    assert!(not_asked_in_time(&mut none, id, lost, &mut last).is_none());
+    assert!(last.unasked(id, lost));
+    // (What was asked for another call stands.)
+    assert!(meeting_known(&none, "someone-else", lost, &mut last));
+    assert!(!last.unasked(id, lost) && last.unasked(id, lost + 1));
+}
+
 /// The unmute link goes and comes back; an update without links, a broken
 /// one and an address that isn't the service's say so too, or nothing.
 #[test]

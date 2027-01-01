@@ -1718,6 +1718,7 @@ use super::camera_switch::Switched;
 use super::*;
 use crate::device_slot::DeviceSlot;
 use std::sync::Mutex;
+use teams_cli::calling::after_loss::{self, AfterLoss, Taken};
 use teams_cli::calling::audio_test;
 
 /// How long a failed invite's row says why before it goes (Teams shows it
@@ -1884,13 +1885,26 @@ pub(crate) fn note_call_names_of(people: &[teams_cli::calling::roster::Participa
 /// (crate::backend::republish_people_views, the one list).
 pub(crate) fn remask_call_views() {
     let roster = raw(&RAW_ROSTER).clone();
-    let list = serde_json::from_str::<Vec<serde_json::Value>>(&roster).unwrap_or_default();
+    let mut list = serde_json::from_str::<Vec<serde_json::Value>>(&roster).unwrap_or_default();
     // (Only a meeting hides names: never a 1:1 or group call's view.)
     let thread = call_thread_id().to_string();
+    let me = crate::backend::core_user_mri();
+    let mut hides = call_identities_masked() && call_meeting();
+    // After lost updates: only what is still known of the meeting's word
+    // and your role lets you see names, and it is asked for the rest
+    // (TASK-1221).
+    let shown = shown_after_loss().clone().filter(|_| call_meeting());
+    if let Some((call, known)) = shown {
+        let after = after_lost_updates(hides, list, &me, known, after_loss::losses());
+        (hides, list) = (after.0, after.1);
+        if after.2 != Taken::Known {
+            ask_shown_meeting(call);
+        }
+    }
     let mut mask = identity_mask::mask_of(
-        call_identities_masked() && call_meeting(),
+        hides,
         &list,
-        &crate::backend::core_user_mri(),
+        &me,
         &thread,
         &tr("Attendee"),
         &tr("Attendee (%1)"),
@@ -1905,6 +1919,86 @@ pub(crate) fn remask_call_views() {
         crate::backend::republish_people_views();
     } else {
         publish_call_people(&roster);
+    }
+}
+
+/// The call shown (its call id) and what of its meeting's state still
+/// counts after lost updates (OutgoingCall::after_loss; TASK-1221).
+fn shown_after_loss() -> std::sync::MutexGuard<'static, Option<(String, AfterLoss)>> {
+    static SHOWN: std::sync::Mutex<Option<(String, AfterLoss)>> = std::sync::Mutex::new(None);
+    SHOWN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// No call's is shown (a call ends, or another comes).
+pub(crate) fn forget_after_loss() {
+    *shown_after_loss() = None;
+}
+
+/// Whether the meeting shown (`hides`: whether it hides names, as last
+/// known), its people (`list`) and how its state is taken, for you (`me`)
+/// with what is `known` of it after `losses` losses: whom its masking is
+/// made from. Asked for in vain, or not in time ([`Taken::hides`]), it
+/// hides names and you are an attendee; and once updates were lost, an attendee's view goes by
+/// people's roles alone ([`hide_attendees`]).
+pub(crate) fn after_lost_updates(
+    hides: bool,
+    list: Vec<serde_json::Value>,
+    me: &str,
+    known: AfterLoss,
+    losses: u64,
+) -> (bool, Vec<serde_json::Value>, Taken) {
+    let privileged = list.iter().any(|p| {
+        p["id"]
+            .as_str()
+            .is_some_and(|id| id.eq_ignore_ascii_case(me))
+            && teams_cli::calling::roster::privileged(p["role"].as_str().unwrap_or_default())
+    });
+    let taken = known.taken(losses, !hides, privileged);
+    let strict = taken.hides();
+    if !strict && (!hides || privileged || !known.lost(losses)) {
+        return (hides, list, taken);
+    }
+    let mut people = serde_json::Value::Array(list);
+    hide_attendees(&mut people, me);
+    let serde_json::Value::Array(list) = people else {
+        return (true, Vec::new(), taken);
+    };
+    (true, list, taken)
+}
+
+/// What of the state of the meeting shown (call `id`) still counts after
+/// lost updates, as its call has it now (`known`), once what the call
+/// says is shown: its views go out again when that changed, and what was
+/// kept for its chat goes when it is known again that it doesn't hide
+/// names.
+pub(crate) fn show_after_loss(id: &str, known: AfterLoss) {
+    static AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let now = after_loss::losses();
+    let shown = Some((id.to_string(), known));
+    let same = std::mem::replace(&mut *shown_after_loss(), shown.clone()) == shown;
+    if AT.swap(now, std::sync::atomic::Ordering::SeqCst) == now && same {
+        return;
+    }
+    remask_call_views();
+    unkeep_call_chat();
+}
+
+/// The call's meeting says it doesn't hide names (its own word, from after
+/// any lost updates): what was kept for its chat goes (a meeting that
+/// stopped hiding them), and every view is published again without it
+/// (Codex). Only that meeting's: a channel's meetings share its thread, and
+/// a post not known removes nothing (TASK-0901, Codex).
+fn unkeep_call_chat() {
+    let word_known = shown_after_loss()
+        .as_ref()
+        .is_none_or(|(_, known)| known.word_known(after_loss::losses()));
+    let thread = call_thread_id().to_string();
+    if !call_identities_masked()
+        && word_known
+        && call_meeting()
+        && identity_mask::unkeep(&thread, identity_mask::call_post(&thread).as_deref())
+    {
+        crate::backend::republish_people_views();
     }
 }
 
@@ -1987,6 +2081,12 @@ pub(crate) struct PrejoinMasking {
     /// (identity_mask::note_name; Codex security review). In memory only:
     /// never logged.
     shown: std::collections::HashMap<String, Vec<String>>,
+    /// How often updates were lost since the preheat, and what of the
+    /// meeting's word and your role still counts after that (TASK-1221).
+    losses: u64,
+    known: AfterLoss,
+    /// Since when names show by what was known before a loss.
+    waits_since: Option<tokio::time::Instant>,
 }
 
 /// What [`PrejoinMasking`] asks for now.
@@ -2035,6 +2135,9 @@ impl PrejoinMasking {
             last: None,
             since: None,
             shown: std::collections::HashMap::new(),
+            losses: 0,
+            known: AfterLoss::new(0),
+            waits_since: None,
         }
         .with_roster(roster)
     }
@@ -2077,14 +2180,14 @@ impl PrejoinMasking {
     /// names given you while you were go, through the joined call's own
     /// rule (roster::drop_unmasked_if_demoted; Codex).
     pub(crate) fn note(&mut self, v: &serde_json::Value, json: &str, me: &str) -> bool {
-        let mut changed = false;
-        if let Some(named) = teams_cli::calling::meeting_options::masking_named(v)
-            && self.named != Some(named)
-        {
+        let before = (self.named, self.known);
+        self.known.hear(v, self.losses);
+        if let Some(named) = teams_cli::calling::meeting_options::masking_named(v) {
             self.named = Some(named);
-            changed = true;
         }
+        let mut changed = before != (self.named, self.known);
         if let Some(delta) = teams_cli::calling::roster::roster_delta(json) {
+            self.known.hear_roster(&delta, me, self.losses);
             if let Some(since) = self.since.as_mut() {
                 since.extend(delta.iter().map(|p| p.id.to_ascii_lowercase()));
             }
@@ -2146,14 +2249,90 @@ impl PrejoinMasking {
     /// Updates may have been lost (the event hub lagged, pushes were lost,
     /// or more came while it was placed than are kept): a word on the
     /// masking not had yet is taken as the strict one, that it hides names
-    /// (Codex security review). True when that changed it.
-    pub(crate) fn lost(&mut self) -> bool {
-        if self.named.is_some() {
-            return false;
+    /// (Codex security review), and what lets you see names (the meeting
+    /// not hiding them, your role) doesn't count until it is named again
+    /// ([`AfterLoss`]; TASK-1221).
+    pub(crate) fn lost(&mut self) {
+        self.losses += 1;
+        if self.named.is_none() {
+            tracing::info!(
+                "pre-join: updates were lost before the meeting named its masking; masked"
+            );
+            self.named = Some(true);
         }
-        tracing::info!("pre-join: updates were lost before the meeting named its masking; masked");
-        self.named = Some(true);
-        true
+    }
+
+    /// How often updates were lost since the preheat.
+    pub(crate) fn losses(&self) -> u64 {
+        self.losses
+    }
+
+    /// How the meeting's state is to be taken for you (`me`) after lost
+    /// updates. (A role not known yet masks nothing, so it counts as one
+    /// that lets you see names.)
+    fn taken(&self, me: &str) -> Taken {
+        let role = teams_cli::calling::roster::role_of(&self.roster, me);
+        self.known.taken(
+            self.losses,
+            self.named == Some(false),
+            !role.eq_ignore_ascii_case("attendee"),
+        )
+    }
+
+    /// Whether the meeting is to be asked how it stands: what lets you
+    /// (`me`) see names is from before updates were lost.
+    pub(crate) fn unanswered(&self, me: &str) -> bool {
+        self.losses > 0 && self.taken(me) != Taken::Known
+    }
+
+    /// By when the question on the last loss has to have gone, while names
+    /// show for you (`me`) by what was known before it: after_loss::
+    /// TURN_WAIT after they began to, on the first look after the loss.
+    /// None: they don't, or it went (`gone`: at how many losses).
+    pub(crate) fn ask_by(&mut self, gone: Option<u64>, me: &str) -> Option<tokio::time::Instant> {
+        if self.taken(me) != Taken::Waiting {
+            self.waits_since = None;
+            return None;
+        }
+        let since = *self
+            .waits_since
+            .get_or_insert_with(tokio::time::Instant::now);
+        (gone != Some(self.losses)).then(|| since + after_loss::TURN_WAIT)
+    }
+
+    /// The question is still in line for its turn ([`Self::ask_by`]): names
+    /// are hidden, as not known, until its answer ([`Taken::Unasked`],
+    /// never "asked, no answer").
+    pub(crate) fn not_asked_in_time(&mut self) {
+        self.known.not_asked_in_time(self.losses);
+        tracing::info!(
+            "pre-join: how the meeting stands: not asked yet, other requests are out; what isn't known is hidden until it answers"
+        );
+    }
+
+    /// What the meeting said when asked ([`ask_prejoin_meeting`]) after
+    /// `asked` losses, for you (`me`): its word on the masking and your
+    /// role, each unless an update named it since that loss. What is still
+    /// not known then counts as the strict side ([`Taken::Strict`]).
+    pub(crate) fn asked_again(&mut self, answer: MeetingAnswer, asked: u64, me: &str) {
+        if let Some(hides) = answer.hides
+            && !self.known.word_known(asked)
+        {
+            self.named = Some(hides);
+            self.known.word_named(asked);
+        }
+        if let Some(you) = answer.you
+            && !self.known.role_known(asked)
+        {
+            self.apply_roster(vec![you], me);
+            self.known.role_named(asked);
+        }
+        self.known.asking_over(asked);
+        let now = self.taken(me);
+        tracing::info!(
+            ?now,
+            "pre-join: the meeting was asked how it stands after lost updates"
+        );
     }
 
     /// What to do now for you (`me`). (Only a word on the masking either way
@@ -2163,27 +2342,40 @@ impl PrejoinMasking {
     /// you see the names there, as a word that it doesn't hide them would
     /// let you (Codex), but what was kept is held, so a demotion before
     /// joining starts from it (people who left meanwhile stay hidden;
-    /// Codex). A role not known yet keeps what was kept.
+    /// Codex). A role not known yet keeps what was kept. After lost updates
+    /// nothing shows more than it does ([`Taken::Waiting`]: no Lift or
+    /// Forget comes, the step given last stands) until what lets you see
+    /// names is named again; asked for in vain or not in time
+    /// ([`Taken::hides`]), the chat is masked, you taken for an attendee (TASK-1221).
     pub(crate) fn step(&self, me: &str) -> Option<PrejoinMaskStep> {
         if self.thread.is_empty() {
             return None;
         }
+        let taken = self.taken(me);
+        // (Known by your role alone: the word from before a loss counts as
+        // hiding, so what was kept is held, not dropped.)
+        let hides = match self.named {
+            _ if taken.hides() => true,
+            None => return None,
+            Some(hides) => hides || (taken == Taken::Known && !self.known.word_known(self.losses)),
+        };
+        let role = teams_cli::calling::roster::role_of(&self.roster, me);
         let (t, p) = (self.thread.clone(), self.post.clone());
-        match self.named? {
-            true if teams_cli::calling::roster::privileged(
-                &teams_cli::calling::roster::role_of(&self.roster, me),
-            ) =>
-            {
-                Some(PrejoinMaskStep::Lift(t, p))
+        let step = if !hides {
+            PrejoinMaskStep::Forget(t, p)
+        } else if !taken.hides() && teams_cli::calling::roster::privileged(&role) {
+            PrejoinMaskStep::Lift(t, p)
+        } else {
+            let mut people = serde_json::to_value(&self.roster).unwrap_or_default();
+            if taken.hides() || (self.losses > 0 && !role.is_empty()) {
+                hide_attendees(&mut people, me);
             }
-            true => Some(PrejoinMaskStep::Keep(
-                t,
-                p,
-                serde_json::to_value(&self.roster).unwrap_or_default(),
-                self.shown.clone(),
-            )),
-            false => Some(PrejoinMaskStep::Forget(t, p)),
+            PrejoinMaskStep::Keep(t, p, people, self.shown.clone())
+        };
+        if taken == Taken::Waiting && !matches!(step, PrejoinMaskStep::Keep(..)) {
+            return self.last.clone();
         }
+        Some(step)
     }
 
     /// [`Self::step`] for `me`, unless it is the one given last (then
@@ -2212,6 +2404,138 @@ impl PrejoinMasking {
             None => {}
         }
     }
+}
+
+/// `people` (a roster as the backend makes it, JSON) as a meeting that
+/// hides names would give it to you (`me`), an attendee: you as one, no
+/// real names beside hidden identities, and everyone but its organizers
+/// and presenters hidden. For after lost updates: whom the roster says it
+/// doesn't hide may be from before them (TASK-1221). (Someone only a
+/// participant list names is hidden from an attendee anyway:
+/// identity_mask::Mask::hide.)
+pub(crate) fn hide_attendees(people: &mut serde_json::Value, me: &str) {
+    if !people.is_array() {
+        *people = serde_json::json!([]);
+    }
+    let mut listed = false;
+    for p in people.as_array_mut().into_iter().flatten() {
+        if p["id"]
+            .as_str()
+            .is_some_and(|id| id.eq_ignore_ascii_case(me))
+        {
+            p["role"] = "attendee".into();
+            listed = true;
+            continue;
+        }
+        p["unmasked_name"] = serde_json::Value::Null;
+        let shown = teams_cli::calling::roster::privileged(p["role"].as_str().unwrap_or_default());
+        if !shown && p["listed_only"].as_bool() != Some(true) {
+            p["identity_masked"] = true.into();
+        }
+    }
+    if !listed && let Some(list) = people.as_array_mut() {
+        list.push(serde_json::json!({ "id": me, "name": "", "role": "attendee" }));
+    }
+}
+
+/// What a meeting says when it is asked how it stands (TASK-1221): whether
+/// it hides names, and you as its roster has you, with your role; None:
+/// it didn't say.
+#[derive(Default)]
+pub(crate) struct MeetingAnswer {
+    pub(crate) hides: Option<bool>,
+    pub(crate) you: Option<teams_cli::calling::roster::Participant>,
+}
+
+/// The preheated meeting at `link` asked how it stands, after updates were
+/// lost, for its preheat tagged `tag` and you (`me`). First its
+/// conversation, by registering the call's callbacks where they are
+/// (UpdateConversationLinks: one request, nobody sees it): its answer says
+/// whether names are hidden, but not your role. When they are (or it
+/// doesn't say), the meeting is preheated once more, whose answer has
+/// both, and left at once. Runs to its end whether or not anyone waits: a
+/// preheat still being placed is withdrawn, never dropped (it would stay
+/// in the meeting).
+pub(crate) fn ask_prejoin_meeting(
+    tag: String,
+    link: outgoing::MeetingLink,
+    me: String,
+    went: after_loss::Went,
+) -> tokio::sync::oneshot::Receiver<MeetingAnswer> {
+    let (answered, answer) = tokio::sync::oneshot::channel();
+    runtime().spawn(async move {
+        let update = {
+            let slot = call_slot().lock().await;
+            let Some(call) = slot
+                .preheat
+                .as_ref()
+                .filter(|p| p.tag == tag)
+                .and_then(|p| p.call.as_ref())
+            else {
+                // (Joined, left or ended meanwhile: nothing to ask on.)
+                return;
+            };
+            call.links_update_here()
+        };
+        let mut said = MeetingAnswer::default();
+        if let Some(update) = update {
+            match update.send_within(after_loss::ANSWER_WAIT, &went).await {
+                Ok(reply) => {
+                    said.hides = teams_cli::calling::meeting_options::masking_named(&reply);
+                }
+                Err(e) => {
+                    tracing::info!("pre-join: how the meeting stands: {}", short_error(&e));
+                }
+            }
+        }
+        if said.hides == Some(false) {
+            let _ = answered.send(said);
+            return;
+        }
+        // (Asked this way, whether or not the conversation could be.)
+        went.set();
+        let (cancel, cancelled) = tokio::sync::oneshot::channel();
+        let again = outgoing::new_call_tag();
+        // (Its events are no call's we show.)
+        call_slot().lock().await.left_tags.push(again.clone());
+        let placing = outgoing::preheat_meeting(&link, &again, cancelled);
+        tokio::pin!(placing);
+        let placed = match tokio::time::timeout(after_loss::ANSWER_WAIT, &mut placing).await {
+            Ok(placed) => placed,
+            Err(_) => {
+                tracing::info!("pre-join: preheated again for your role: no answer in time");
+                let _ = answered.send(said);
+                let _ = cancel.send(());
+                if let Ok(late) = placing.await
+                    && let Err(e) = late.leave().await
+                {
+                    tracing::warn!("leaving the second preheat: {}", short_error(&e));
+                }
+                return;
+            }
+        };
+        match placed {
+            Ok(call) => {
+                said.hides = call.masking_named().or(said.hides);
+                said.you = call
+                    .joined_roster()
+                    .into_iter()
+                    .find(|p| p.id.eq_ignore_ascii_case(&me) && !p.role.is_empty());
+                let _ = answered.send(said);
+                if let Err(e) = call.leave().await {
+                    tracing::warn!("leaving the second preheat: {}", short_error(&e));
+                }
+            }
+            Err(e) => {
+                tracing::info!(
+                    "pre-join: preheated again for your role: {}",
+                    short_error(&e)
+                );
+                let _ = answered.send(said);
+            }
+        }
+    });
+    answer
 }
 
 /// How many of a preheated call's updates are kept while it is placed
@@ -2264,21 +2588,29 @@ impl PrejoinMaskFeed {
     }
 
     /// Updates may have been lost: before the call is placed, noted for
-    /// then; after, the masking takes the strict side
-    /// ([`PrejoinMasking::lost`]). True when the masking changed.
-    pub(crate) fn lost(&mut self) -> bool {
+    /// then; after, the masking no longer counts on what let you see names
+    /// ([`PrejoinMasking::lost`]).
+    pub(crate) fn lost(&mut self) {
         match self.masking.as_mut() {
             Some(m) => m.lost(),
-            None => {
-                self.lost = true;
-                false
-            }
+            None => self.lost = true,
         }
     }
 
     /// The masking, once the call is placed.
     pub(crate) fn masking(&mut self) -> Option<&mut PrejoinMasking> {
         self.masking.as_mut()
+    }
+
+    /// The preheated call is over (joined, left, timed out or ended): no
+    /// answer comes here any more, so what lost updates left unknown
+    /// counts as the strict side until the meeting's call, or the next
+    /// pre-join, says ([`Taken::Strict`]; TASK-1221).
+    pub(crate) fn over(&mut self, qt: &cxx_qt::CxxQtThread<qobject::CallBackend>, request: u64) {
+        if let Some(m) = self.masking.as_mut() {
+            m.known.asking_over(m.losses);
+            m.apply(qt, request);
+        }
     }
 }
 
@@ -7289,7 +7621,10 @@ impl qobject::CallBackend {
         }
         calling::set_call_invite_url(QString::from(v.invite.as_str()));
         calling::set_call_meet_now(v.meet_now);
+        // (Noted first: what the capability says counts by it.)
+        *shown_after_loss() = Some((v.call_id.clone(), v.after_loss));
         self.as_mut().show_capability(v.capability, false);
+        remask_call_views();
         if !v.resumed {
             runtime().spawn(interpreter_joined(self.qt_thread()));
         }
@@ -7379,20 +7714,12 @@ impl qobject::CallBackend {
         if calling::call_identities_masked() != cap.mask_identities {
             calling::set_call_identities_masked(cap.mask_identities);
         }
-        // Its people may be shown now, as it lets them.
+        // Its people may be shown now, as it lets them: by what still counts
+        // of it after lost updates, never for a moment by its word alone
+        // (TASK-1221).
+        calling::remask_call_views();
         calling::await_capability(false);
-        // The meeting's own capability says it doesn't hide names: what was
-        // kept for its chat goes (a meeting that stopped hiding them), and
-        // every view is published again without it (Codex).
-        // Only that meeting's: a channel's meetings share its thread, and
-        // a post not known removes nothing (TASK-0901, Codex).
-        let thread = calling::call_thread_id().to_string();
-        if !cap.mask_identities
-            && calling::call_meeting()
-            && identity_mask::unkeep(&thread, identity_mask::call_post(&thread).as_deref())
-        {
-            crate::backend::republish_people_views();
-        }
+        calling::unkeep_call_chat();
         if calling::call_ai_facilitator() != cap.facilitator {
             calling::set_call_ai_facilitator(cap.facilitator);
             // Teams' meeting timer follows Facilitator at once: turned off,
@@ -14771,8 +15098,9 @@ pub(crate) fn held_main_compliance() -> std::sync::MutexGuard<'static, String> {
 pub(crate) fn reset_meeting_policy_state() {
     calling::set_call_reactions_off(false);
     calling::set_call_presenter_limited(false);
-    // (Before the masking: a change of it shows the views again.)
+    // (Both before the masking: a change of it shows the views again.)
     calling::forget_awaited();
+    calling::forget_after_loss();
     calling::set_call_identities_masked(false);
     calling::set_call_compliance_json(QString::default());
 }

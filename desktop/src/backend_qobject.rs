@@ -1732,6 +1732,7 @@ impl qobject::Backend {
                         // can't say so; TASK-0916.)
                         teams_cli::api::missing::forget_all();
                         super::note_pushes_lost();
+                        super::call_after_loss().await;
                         let _ = qt.queue(|mut this| {
                             this.as_mut().reload_messages();
                             this.as_mut().reload_chats_soon(true);
@@ -1770,6 +1771,7 @@ impl qobject::Backend {
                     // TASK-0917.)
                     teams_cli::api::missing::forget_all();
                     super::note_pushes_lost();
+                    super::call_after_loss().await;
                     let _ = qt.queue(|this| this.reload_chats_after_loss());
                     // A call push may be among the lost ones: the other-device
                     // banner reads the call store again (TASK-0910).
@@ -1804,6 +1806,7 @@ impl qobject::Backend {
                 if ev.kind == EventKind::Call {
                     if let Some(call) = CALL.thread() {
                         on_call_event(&call, &ev.json).await;
+                        super::call_after_loss().await;
                     }
                     continue;
                 }

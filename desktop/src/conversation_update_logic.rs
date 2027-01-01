@@ -80,6 +80,89 @@ pub(super) fn capability_changed(
     }
 }
 
+/// The call whose meeting was asked last how it stands (its id), and after
+/// how many losses (backend::ask_shown_meeting; TASK-1221).
+pub(super) struct AskedLast(Option<(String, u64)>);
+
+impl AskedLast {
+    pub(super) const fn new() -> Self {
+        Self(None)
+    }
+
+    /// Whether loss `lost` is still unasked for call `id`: it is asked from
+    /// here on.
+    pub(super) fn unasked(&mut self, id: &str, lost: u64) -> bool {
+        let new = !self.is(id, lost);
+        if new {
+            self.0 = Some((id.to_string(), lost));
+        }
+        new
+    }
+
+    /// Whether that was the last one asked.
+    pub(super) fn is(&self, id: &str, lost: u64) -> bool {
+        self.0.as_ref().is_some_and(|(i, l)| i == id && *l == lost)
+    }
+
+    /// Call `id` isn't the one shown as its question comes up: nobody was
+    /// asked, so that loss is unasked for it once it's shown again.
+    fn not_shown(&mut self, id: &str) {
+        self.0.take_if(|(i, _)| i == id);
+    }
+}
+
+/// Whether the word on hiding names of the call shown (`id`) is from after
+/// the last of `losses` losses. True too when that call isn't shown any
+/// more: nothing to ask, until it is again.
+pub(super) fn meeting_known(slot: &CallSlot, id: &str, losses: u64, last: &mut AskedLast) -> bool {
+    let Some(call) = slot.outgoing.as_ref().filter(|c| c.call_id() == id) else {
+        last.not_shown(id);
+        return true;
+    };
+    call.after_loss().word_known(losses)
+}
+
+/// The question on loss `lost` is still in line for its turn 60 s after it:
+/// noted on the call shown (`id`), which is given back. None when that call
+/// isn't shown any more.
+pub(super) fn not_asked_in_time<'a>(
+    slot: &'a mut CallSlot,
+    id: &str,
+    lost: u64,
+    last: &mut AskedLast,
+) -> Option<&'a OutgoingCall> {
+    let Some(call) = slot.outgoing.as_mut().filter(|c| c.call_id() == id) else {
+        last.not_shown(id);
+        return None;
+    };
+    call.not_asked_in_time(lost);
+    Some(call)
+}
+
+/// What a conversation answered (`reply`, none when it didn't) to a request
+/// sent when updates had been lost `asked` times, noted on its call: the
+/// one `key` names (as `key_of` does), shown or the main meeting held. That
+/// call, whether it's the one shown, and whether the answer changed what the
+/// meeting says of hiding names (OutgoingCall::apply_answer; TASK-1221).
+/// None when the call is gone or held for a waiting one (it is asked how it
+/// stands once it's shown again).
+pub(super) fn links_answer<'a>(
+    slot: &'a mut CallSlot,
+    key: &str,
+    key_of: fn(&OutgoingCall) -> &str,
+    reply: Option<&serde_json::Value>,
+    asked: u64,
+) -> Option<(&'a OutgoingCall, bool, bool)> {
+    let (shown, call) = links_update::call_now(
+        slot.outgoing.as_mut(),
+        slot.held_main.as_mut().map(|(c, _, _)| c),
+        key,
+        key_of,
+    )?;
+    let changed = reply.is_some_and(|r| call.apply_answer(r, asked));
+    Some((call, shown, changed))
+}
+
 /// The meeting turned attendees' mics on or off: it gives or takes away
 /// the link that asks it to unmute us (TASK-1152). Whether it can be asked
 /// now, when the link changed.

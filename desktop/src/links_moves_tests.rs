@@ -257,6 +257,59 @@ async fn moves_of_the_shown_and_a_held_call() {
     assert!(held.unwrap().0.processing().captions, "its state is lost");
 }
 
+/// Updates were lost and the move to the new push address failed too: the
+/// question on how the meeting stands (TASK-1221) is what the conversation
+/// answers there first. The missed move is made good with it, once.
+#[test]
+fn a_question_after_a_loss_makes_a_missed_move_good() {
+    with_the_slot(made_good_once(|id| async move {
+        let went = teams_cli::calling::after_loss::Went::default();
+        let _ = meeting_state(&id, &went).await;
+    }));
+}
+
+/// So with the callbacks registered again as no roster push came.
+#[test]
+fn the_callbacks_registered_again_make_a_missed_move_good() {
+    with_the_slot(made_good_once(resend_call_links));
+}
+
+/// Neither try of a move got there, and `ask` (with the call's id) is
+/// answered at the new address, twice: the app is told the first time only.
+async fn made_good_once<F: std::future::Future<Output = ()>>(ask: impl Fn(String) -> F) {
+    let server = MockServer::start();
+    server.sign_in();
+    let link = test_call::l("notificationLinks");
+    let answer = json!({ "roster": { "sequence": 1221 } });
+    server.json("POST", &link, 200, answer.clone());
+    let _live = Live::at(SESSION, EP);
+    let mut call = test_call::call();
+    let (id, tag) = (call.call_id().to_string(), call.call_tag().to_string());
+    // (The process's: other tests' calls may be told of there too.)
+    let mut made_good = teams_cli::calling::call_links::made_good();
+    let mut told = || {
+        std::iter::from_fn(|| made_good.try_recv().ok())
+            .filter(|m| m.answer == answer)
+            .map(|m| m.tag)
+            .collect::<Vec<_>>()
+    };
+    let moves = call.links_update_for(SESSION, EP).is_some();
+    let before = call.relinks();
+    call_slot().lock().await.outgoing = Some(call);
+    ask(id.clone()).await;
+    let first = told();
+    ask(id).await;
+    let second = told();
+    let call = call_slot().lock().await.outgoing.take();
+
+    // (Looked at once the slot is empty again.)
+    assert!(moves);
+    assert_eq!(server.requests_to(&link).len(), 2);
+    assert_eq!((before, call.unwrap().relinks()), (0, 1));
+    assert_eq!(first, [tag], "nobody hears that it was made good");
+    assert!(second.is_empty(), "made good twice");
+}
+
 /// The app listens for both from its start.
 #[test]
 fn the_app_follows_moves_and_those_made_good() {
