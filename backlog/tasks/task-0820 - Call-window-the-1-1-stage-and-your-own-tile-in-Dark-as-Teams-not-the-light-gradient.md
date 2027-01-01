@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-15T05:39:00Z'
-updated_date: '2027-01-01T00:08:00Z'
+updated_date: '2027-01-01T02:12:00Z'
 labels:
   - calls
   - theme
@@ -62,4 +62,6 @@ Built so far (#1684): in Light the 1:1 stage and your own tile are flat #F5F5F5 
 - tst_call_stage_dark.qml: colour, glows and alpha in all three themes, and a theme changed during a call. Red with the glow hidden in Light and with one set of glows for both themes. The 8 QML tests that load these windows are green on Qt 6.10 and 6.11.
 - docs/spec/call-and-meeting-window.md has both readings of Teams in Light.
 - #3 stays open: OST's own held call read live in Light, Dark and High contrast. It needs two test accounts signed in to OST and a slot of its own.
+
+- #3: not checked live: needs OST signed in to a test account.
 <!-- SECTION:NOTES:END -->
