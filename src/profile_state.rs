@@ -123,8 +123,8 @@ pub fn path(dir: &Path, file: File, profile: Option<&str>) -> PathBuf {
 
 /// A sign-out's part in the state folder `dir`: `profile`'s files that
 /// go ([`File::removed_at_sign_out`]), by their exact names (another
-/// profile's name may end in "-<this profile>"). A file that isn't there
-/// is fine.
+/// profile's name may end in "-<this profile>"), and what a write of one
+/// that was cut short left beside it. A file that isn't there is fine.
 pub fn remove_signed_out(dir: &Path, profile: Option<&str>) {
     for file in ALL.iter().copied().filter(|f| f.removed_at_sign_out()) {
         let f = path(dir, file, profile);
@@ -133,6 +133,7 @@ pub fn remove_signed_out(dir: &Path, profile: Option<&str>) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => tracing::warn!("couldn't remove {}: {e}", f.display()),
         }
+        crate::private_fs::remove_being_written(&f);
     }
 }
 

@@ -13042,10 +13042,25 @@ pub fn remove_profile_if_requested() {
 fn remove_profile_state_files() {
     if let Some(at) = teams_cli::sign_out::Places::here() {
         let downloads = download_dir();
-        let removed = teams_cli::sign_out::remove_account(&at, downloads.as_deref());
+        let removed = remove_account_at(&at, downloads.as_deref());
         after_removal(&at, removed.rescue, downloads.as_deref());
     }
     crate::launcher_badge::clear_own_up_next();
+}
+
+/// `sign_out::remove_account`, with no write of the meetings' masking still
+/// under way bringing its file back ([`identity_mask::remove_for_good`]).
+fn remove_account_at(
+    at: &teams_cli::sign_out::Places,
+    downloads: Option<&std::path::Path>,
+) -> teams_cli::sign_out::Removed {
+    let masks = at
+        .state
+        .as_deref()
+        .map(|dir| profile_state_path(dir, StateFile::MeetingMasks, at.profile.as_deref()));
+    identity_mask::remove_for_good(masks.as_deref(), || {
+        teams_cli::sign_out::remove_account(at, downloads)
+    })
 }
 
 /// Another account's sign-in: what the profile kept of the account before
@@ -13256,9 +13271,13 @@ pub(crate) fn clean_up_account_files() -> Option<std::path::PathBuf> {
 
 /// `remove_profile_state_files` in the state folder `dir`: the files on
 /// the engine's list that a sign-out removes, as `teams-cli logout`
-/// removes them (TASK-1222).
+/// removes them (TASK-1222), the meetings' masking for good
+/// ([`identity_mask::remove_for_good`]).
 fn remove_state_files_in(dir: &std::path::Path, profile: Option<&str>) {
-    teams_cli::profile_state::remove_signed_out(dir, profile);
+    let masks = profile_state_path(dir, StateFile::MeetingMasks, profile);
+    identity_mask::remove_for_good(Some(&masks), || {
+        teams_cli::profile_state::remove_signed_out(dir, profile);
+    });
 }
 
 /// What this run holds of its account goes: at its sign-out, and when

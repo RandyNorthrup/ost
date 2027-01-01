@@ -1131,6 +1131,114 @@ fn another_account_signing_in_waits_for_the_last_ones_writes() {
     signed_in(None);
 }
 
+/// Codex on #1732: the disk holds up what the last account's masking still
+/// has to write for longer than `goes` waits, which removes the files then
+/// (given their folder). The write comes through afterwards: it brings
+/// nothing back, whole or in part. The account's next ones are written.
+fn held_up_when_the_file_goes(test: &str, goes: impl FnOnce(&std::path::Path)) {
+    let mut alone = alone();
+    let path = alone.on_disk(test);
+    let dir = path.parent().unwrap();
+    forget();
+    signed_in(None);
+    assert_eq!(owner_now(&path), canon(ME));
+    assert!(path.exists());
+    let held = WRITER_HELD.lock().unwrap_or_else(|e| e.into_inner());
+    assert!(keep_prejoin(attendee(MEETING, &[hidden(IDA, "Ida Moss")])));
+    goes(dir);
+    assert!(!path.exists(), "gone, with the write still held up");
+    drop(held);
+    assert!(flush_kept(None));
+    let left: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.contains("meeting-masks"))
+        .collect();
+    assert!(left.is_empty(), "back after it went: {left:?}");
+    signed_in(None);
+    assert_eq!(owner_now(&path), canon(ME));
+    assert!(keep_prejoin(attendee(SECOND, &[hidden(RENE, "Rae Voss")])));
+    assert!(flush_kept(None));
+    assert!(read_kept(&path).by_owner[&canon(ME)].contains_key(SECOND));
+}
+
+#[test]
+fn a_write_held_up_over_a_sign_out_doesnt_bring_the_masks_back() {
+    held_up_when_the_file_goes("out-held-up", |dir| {
+        forget_signed_out(ME);
+        assert!(!flush_kept(Some(std::time::Duration::from_millis(100))));
+        let at = teams_cli::sign_out::Places {
+            cache: dir.join("cache"),
+            state: Some(dir.to_path_buf()),
+            config: None,
+            root: None,
+            runtime: None,
+            profile: None,
+        };
+        let removed = crate::backend::remove_account_at(&at, None);
+        removed.deleting.wait();
+    });
+}
+
+/// (It waits its 5 s here, as in the app.)
+#[test]
+fn a_write_held_up_over_another_accounts_sign_in_doesnt_bring_the_masks_back() {
+    held_up_when_the_file_goes("another-held-up", |dir| {
+        let files_go =
+            |me: &str| crate::backend::forget_another_accounts_files_in(dir, None, &work(me), &[]);
+        assert!(!files_go(ME), "the account that was there");
+        another_signs_in(&work(HAL), ME);
+        assert!(files_go(HAL));
+    });
+}
+
+/// A write that has looked and is about to take the file's place: the
+/// removal waits until it has, so what it wrote goes too.
+#[test]
+fn a_removal_waits_for_a_write_that_takes_the_files_place() {
+    let dir = std::env::temp_dir().join(format!("ost-mask-takes-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("meeting-masks.json");
+    let (there, at_the_look) = std::sync::mpsc::channel();
+    let (go_on, goes_on) = std::sync::mpsc::channel();
+    *STOPPED_AT_THE_LOOK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some((path.clone(), there, goes_on));
+    let kept = HashMap::from([(MEETING.to_string(), attendee(MEETING, &[]))]);
+    save_kept_later(path.clone(), "a".into(), kept);
+    at_the_look.recv().unwrap();
+    std::thread::scope(|s| {
+        let removal = s.spawn(|| crate::backend::remove_state_files_in(&dir, None));
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(!removal.is_finished(), "waits for the write");
+        go_on.send(()).unwrap();
+    });
+    assert!(flush_kept(None));
+    assert!(!path.exists(), "what it wrote goes");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A write asked while the file is being removed may have read it before:
+/// it isn't made either.
+#[test]
+fn a_write_asked_while_the_file_goes_isnt_made() {
+    let dir = std::env::temp_dir().join(format!("ost-mask-meanwhile-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("meeting-masks.json");
+    let kept = HashMap::from([(MEETING.to_string(), attendee(MEETING, &[]))]);
+    save_kept(&path, "a", &kept);
+    remove_for_good(Some(&path), || {
+        save_kept_later(path.clone(), "b".into(), kept.clone());
+        std::fs::remove_file(&path).unwrap();
+    });
+    assert!(flush_kept(None));
+    assert!(!path.exists());
+    save_kept_later(path.clone(), "b".into(), kept.clone());
+    assert!(flush_kept(None));
+    assert_eq!(read_kept(&path).by_owner["b"], kept, "asked afterwards");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn writes_for_two_files_wait_apart() {
     let mut alone = alone();

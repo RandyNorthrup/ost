@@ -44,6 +44,13 @@ fn a_sign_out_removes_every_listed_file_of_this_profile_only() {
         }
     }
     let there = |f: File, p: Option<&str>| path(&dir, f, p).exists();
+    // What a write of the masks that was cut short left, each profile's.
+    let cut_short = ["-work2", "", "-x-work2"]
+        .map(|p| dir.join(format!(".meeting-masks{p}.json.4711.0a1b2c.tmp")));
+    for f in &cut_short {
+        std::fs::write(f, "{}").unwrap();
+    }
+    let left = || cut_short.each_ref().map(|f| f.exists());
 
     remove_signed_out(&dir, Some("work2"));
     for &f in ALL {
@@ -52,16 +59,18 @@ fn a_sign_out_removes_every_listed_file_of_this_profile_only() {
         assert!(there(f, Some("x-work2")), "x-work2's {} stays", f.stem());
     }
     assert!(!dir.join("meeting-masks-work2.json").exists());
+    assert_eq!(left(), [false, true, true], "work2's cut short goes too");
 
     remove_signed_out(&dir, None);
     for &f in ALL {
         assert!(!there(f, None), "the first account: {} goes", f.stem());
     }
+    assert_eq!(left(), [false, false, true]);
     // Again, with nothing left: no harm.
     remove_signed_out(&dir, None);
     assert_eq!(
         std::fs::read_dir(&dir).unwrap().count(),
-        ALL.len(),
+        ALL.len() + 1,
         "only x-work2's are left"
     );
     std::fs::remove_dir_all(&dir).unwrap();

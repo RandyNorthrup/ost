@@ -846,8 +846,8 @@ fn a_kept_masks_write_that_fails_loses_only_itself() {
     *PANIC_WRITING.lock().unwrap_or_else(|e| e.into_inner()) = Some(bad.clone());
     let went_on = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         write_kept(vec![
-            (bad.clone(), "a".into(), kept.clone()),
-            (good.clone(), "a".into(), kept.clone()),
+            (bad.clone(), "a".into(), kept.clone(), 0),
+            (good.clone(), "a".into(), kept.clone(), 0),
         ]);
     }));
     *PANIC_WRITING.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -879,22 +879,22 @@ fn of_the_writes_waiting_the_last_per_file_and_owner_goes_in_first_order() {
     let at = |p: &str| std::path::PathBuf::from(p);
     let kept = |t: &str| HashMap::from([(t.to_string(), mask(true, "attendee"))]);
     let writes = vec![
-        (at("x"), "a".to_string(), kept("1")),
-        (at("x"), "b".to_string(), kept("2")),
-        (at("x"), "a".to_string(), kept("3")),
-        (at("y"), "a".to_string(), kept("4")),
+        (at("x"), "a".to_string(), kept("1"), 0),
+        (at("x"), "b".to_string(), kept("2"), 0),
+        (at("x"), "a".to_string(), kept("3"), 1),
+        (at("y"), "a".to_string(), kept("4"), 0),
     ];
     let out = latest_writes(writes.into_iter());
-    let got: Vec<(String, String, Vec<String>)> = out
+    let got: Vec<(String, String, Vec<String>, u64)> = out
         .into_iter()
-        .map(|(p, o, k)| (p.display().to_string(), o, k.into_keys().collect()))
+        .map(|(p, o, k, asked)| (p.display().to_string(), o, k.into_keys().collect(), asked))
         .collect();
     assert_eq!(
         got,
         vec![
-            ("x".into(), "a".into(), vec!["3".to_string()]),
-            ("x".into(), "b".into(), vec!["2".to_string()]),
-            ("y".into(), "a".into(), vec!["4".to_string()]),
+            ("x".into(), "a".into(), vec!["3".to_string()], 1),
+            ("x".into(), "b".into(), vec!["2".to_string()], 0),
+            ("y".into(), "a".into(), vec!["4".to_string()], 0),
         ]
     );
 }

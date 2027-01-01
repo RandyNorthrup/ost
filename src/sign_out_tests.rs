@@ -178,10 +178,11 @@ fn both_sign_outs_use_the_one_function() {
         let f = &src[src.find(name).unwrap_or_else(|| panic!("no {name}"))..];
         &f[..f.find("\n}\n").unwrap()]
     };
-    let desktop = body(
-        include_str!("../desktop/src/backend.rs"),
-        "fn remove_profile_state_files() {",
-    );
+    let backend = include_str!("../desktop/src/backend.rs");
+    let desktop = body(backend, "fn remove_account_at(");
+    let sign_out = body(backend, "fn remove_profile_state_files() {");
+    assert_eq!(sign_out.matches("remove_account_at(").count(), 1);
+    assert!(!sign_out.contains(".json") && !sign_out.contains("remove_dir"));
     let cli = body(
         include_str!("auth/oauth.rs"),
         "pub async fn logout() -> Result<()> {",
