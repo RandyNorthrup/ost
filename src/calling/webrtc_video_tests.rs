@@ -46,6 +46,7 @@ struct Sender {
     stop: Arc<AtomicBool>,
     keyframe: Arc<AtomicBool>,
     control: Arc<SendControl>,
+    line: Arc<RtpLine>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -60,15 +61,17 @@ fn start_sender_with(cfg: SendConfig, ssrc: u32, control: Arc<SendControl>) -> S
     let (otx, out) = tokio::sync::mpsc::unbounded_channel();
     let stop = Arc::new(AtomicBool::new(false));
     let keyframe = Arc::new(AtomicBool::new(true));
+    let line = RtpLine::new(ssrc);
     let thread = {
         let (stop, keyframe, control) = (stop.clone(), keyframe.clone(), control.clone());
+        let line = line.clone();
         std::thread::spawn(move || {
             send_loop(
                 frx,
                 RtpOut {
                     tx: otx,
                     pt: 107,
-                    line: RtpLine::new(ssrc),
+                    line,
                     bwe: None,
                 },
                 &stop,
@@ -84,6 +87,7 @@ fn start_sender_with(cfg: SendConfig, ssrc: u32, control: Arc<SendControl>) -> S
         stop,
         keyframe,
         control,
+        line,
         thread: Some(thread),
     }
 }
@@ -241,8 +245,9 @@ fn the_sender_encodes_frames_paces_them_and_follows_the_processors_limits() {
     let (w, h, idr) = decode(&mut depack2, &mut dec2, &second).expect("the small picture");
     assert!(idr || d1.is_some_and(|d| d.2 && (d.0, d.1) == (w, h)));
     assert!(w.div_ceil(16) * h.div_ceil(16) <= 4, "{w}x{h}");
+    assert_eq!(tx.line.target_bps(), 100_000);
     // A new bitrate at the same size and rate is set in place: no
-    // keyframe.
+    // keyframe (again from the second frame on).
     tx.control.set(SendLimits {
         max_fs: 4,
         max_kbps: 80,
@@ -250,12 +255,15 @@ fn the_sender_encodes_frames_paces_them_and_follows_the_processors_limits() {
         max_mbps: 0,
         fps_cap: 0,
     });
-    std::thread::sleep(Duration::from_millis(60));
-    let same = tx.frame(frame(16, W, H));
-    assert_eq!(
-        decode(&mut depack2, &mut dec2, &same).map(|d| d.2),
-        Some(false)
-    );
+    for n in [16, 17] {
+        std::thread::sleep(Duration::from_millis(60));
+        let same = tx.frame(frame(n, W, H));
+        assert_eq!(
+            decode(&mut depack2, &mut dec2, &same).map(|d| d.2),
+            Some(false)
+        );
+    }
+    assert_eq!(tx.line.target_bps(), 80_000);
     tx.finish();
 }
 
@@ -1111,6 +1119,9 @@ fn a_meetings_camera_is_sent_as_it_comes() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_busy_camera_picture_goes_out_a_size_smaller() {
+    // (A camera's sender answers whoever asks for a still: not beside the
+    // tests that ask for one.)
+    let _guard = still_test_lock();
     let cfg = SendConfig {
         fps: 15,
         kbps: 150,

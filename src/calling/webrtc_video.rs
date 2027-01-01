@@ -767,6 +767,14 @@ fn software_decoder(params: &ParamSets) -> Result<openh264::decoder::Decoder, op
 }
 
 fn decode_loop(rx: mpsc::Receiver<VideoPacket>, want: Arc<AtomicBool>, key: &str) {
+    decode_loop_with(&mut |wait| rx.recv_timeout(wait), want, key);
+}
+
+fn decode_loop_with(
+    recv: &mut dyn FnMut(std::time::Duration) -> Result<VideoPacket, mpsc::RecvTimeoutError>,
+    want: Arc<AtomicBool>,
+    key: &str,
+) {
     // Call health: what's decoded of others' cameras or a shared screen,
     // and where.
     let kind = if key == "share" {
@@ -802,7 +810,7 @@ fn decode_loop(rx: mpsc::Receiver<VideoPacket>, want: Arc<AtomicBool>, key: &str
     let mut received = ReceiveStats::default();
     let mut ordered = Vec::new();
     loop {
-        match rx.recv_timeout(REORDER_WAIT) {
+        match recv(REORDER_WAIT) {
             Ok(p) => {
                 received.packets += 1;
                 reorder.push(p, &mut ordered);
@@ -1137,7 +1145,7 @@ pub fn frame_stats(
         " | border bg {:.1}%",
         border_bg as f64 * 100.0 / border.max(1) as f64
     );
-    if x1 >= x0 && y1 >= y0 {
+    if x1 >= x0 {
         let _ = write!(
             s,
             " | person box x {:.2}..{:.2} y {:.2}..{:.2}",
@@ -1528,7 +1536,7 @@ pub fn wants_keyframe(rtcp: &[u8], ours: u32) -> bool {
     while i + 12 <= rtcp.len() {
         let (fmt, pt) = (rtcp[i] & 0x1f, rtcp[i + 1]);
         let len = (u16::from_be_bytes([rtcp[i + 2], rtcp[i + 3]]) as usize + 1) * 4;
-        if len < 4 || i + len > rtcp.len() {
+        if i + len > rtcp.len() {
             break;
         }
         let media = u32::from_be_bytes([rtcp[i + 8], rtcp[i + 9], rtcp[i + 10], rtcp[i + 11]]);
@@ -1719,35 +1727,54 @@ impl CameraPreview {
             .name("ost-camera-preview".into())
             .spawn(move || {
                 let _camera = camera;
-                // The preview shows the video effects as they'll be sent.
-                let mut effects =
-                    with_effects.then(|| ost_vfx::Processor::new().avatar_frames(avatar));
-                while !stop2.load(Ordering::Relaxed) {
-                    match frames.recv_timeout(std::time::Duration::from_millis(50)) {
-                        Ok(mut f) => {
-                            if with_effects {
-                                offer_still(&f.data, f.width, f.height);
-                            }
-                            if let Some(effects) = effects.as_mut() {
-                                effects.process(f.width, f.height, &mut f.data);
-                            }
-                            publish_preview(&key, &f.data, f.width, f.height);
-                        }
-                        Err(mpsc::RecvTimeoutError::Timeout) => {}
-                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                    }
-                }
-                super::frames::clear(&key);
-                if !stop2.load(Ordering::Relaxed)
-                    && let Some(ended) = ended
-                {
-                    ended();
-                }
+                preview_loop(
+                    &mut |wait| frames.recv_timeout(wait),
+                    &key,
+                    with_effects,
+                    avatar,
+                    &stop2,
+                    ended,
+                );
             })?;
         Ok(Self {
             stop,
             thread: Some(thread),
         })
+    }
+}
+
+fn preview_loop(
+    recv: &mut dyn FnMut(
+        std::time::Duration,
+    ) -> Result<super::camera::YuvFrame, mpsc::RecvTimeoutError>,
+    key: &str,
+    with_effects: bool,
+    avatar: bool,
+    stop: &AtomicBool,
+    ended: Option<Box<dyn FnOnce() + Send>>,
+) {
+    // The preview shows the video effects as they'll be sent.
+    let mut effects = with_effects.then(|| ost_vfx::Processor::new().avatar_frames(avatar));
+    while !stop.load(Ordering::Relaxed) {
+        match recv(std::time::Duration::from_millis(50)) {
+            Ok(mut f) => {
+                if with_effects {
+                    offer_still(&f.data, f.width, f.height);
+                }
+                if let Some(effects) = effects.as_mut() {
+                    effects.process(f.width, f.height, &mut f.data);
+                }
+                publish_preview(key, &f.data, f.width, f.height);
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    super::frames::clear(key);
+    if !stop.load(Ordering::Relaxed)
+        && let Some(ended) = ended
+    {
+        ended();
     }
 }
 
@@ -2643,7 +2670,7 @@ fn scale_plane(src: &[u8], w: usize, h: usize, nw: usize, nh: usize, out: &mut V
     let dst = &mut out[start..];
     let mut halved;
     let (mut src, mut w, mut h) = (src, w, h);
-    while w >= 2 * nw && h >= 2 * nh && w >= 2 && h >= 2 {
+    while w >= 2 * nw && h >= 2 * nh {
         if w == 2 * nw && h == 2 * nh {
             halve_into(src, w, dst, nw);
             return;
@@ -3268,34 +3295,6 @@ impl BitrateScaler {
         self.note_at(kbps, fps, std::time::Instant::now())
     }
 
-    /// [`Self::note`] where the next larger step goes at `up_fps`, not at
-    /// `fps` (a peer's level takes fewer frames a second of a larger
-    /// frame): a step up is priced at the rate it would go at.
-    pub fn note_up(&mut self, kbps: u32, fps: u32, up_fps: u32) -> Option<usize> {
-        self.note_up_at(kbps, fps, up_fps, std::time::Instant::now())
-    }
-
-    /// An encoded frame of `size` (`width`, `height`) had slice QP `qp`
-    /// (`0..=51`) and encoded size `frame_bytes` against `target_kbps` at
-    /// `fps`: the new effective step, if it changes.
-    pub fn note_frame(
-        &mut self,
-        qp: u8,
-        frame_bytes: usize,
-        target_kbps: u32,
-        fps: u32,
-        size: (u32, u32),
-    ) -> Option<usize> {
-        self.note_frame_at(
-            qp,
-            frame_bytes,
-            target_kbps,
-            fps,
-            size,
-            std::time::Instant::now(),
-        )
-    }
-
     /// The camera's last picture sent again to fill a slow camera's gap
     /// (TASK-1007): `frame_bytes` of the same encoder's budget of
     /// `target_kbps` at `fps`. Both count with the picture it repeats:
@@ -3318,6 +3317,9 @@ impl BitrateScaler {
         self.note_up_at(kbps, fps, fps, now)
     }
 
+    /// [`Self::note`] where the next larger step goes at `up_fps`, not at
+    /// `fps` (a peer's level takes fewer frames a second of a larger
+    /// frame): a step up is priced at the rate it would go at.
     fn note_up_at(
         &mut self,
         kbps: u32,
@@ -3356,6 +3358,9 @@ impl BitrateScaler {
         }
     }
 
+    /// An encoded frame of `size` (`width`, `height`) had slice QP `qp`
+    /// (`0..=51`) and encoded size `frame_bytes` against `target_kbps` at
+    /// `fps`: the new effective step, if it changes.
     fn note_frame_at(
         &mut self,
         qp: u8,
@@ -3700,6 +3705,80 @@ impl Drop for VideoWant {
     }
 }
 
+/// The process-wide switches [`send_loop_with`] goes by, as they are now.
+#[derive(Clone, Copy)]
+struct SendFlags {
+    efficiency: bool,
+    screen_motion: bool,
+    native_camera: bool,
+    presenter_mask: bool,
+    crop_sei: bool,
+    forced_send: Option<(u32, u32, u32)>,
+}
+
+/// What [`send_loop_with`] takes from outside: the clock, the camera's
+/// frames and the process-wide switches (a test gives its own).
+trait SendEnv {
+    fn now(&mut self) -> std::time::Instant;
+    fn recv(
+        &mut self,
+        rx: &mpsc::Receiver<super::camera::YuvFrame>,
+        wait: std::time::Duration,
+    ) -> Result<super::camera::YuvFrame, mpsc::RecvTimeoutError>;
+    fn try_recv(
+        &mut self,
+        rx: &mpsc::Receiver<super::camera::YuvFrame>,
+    ) -> Result<super::camera::YuvFrame, mpsc::TryRecvError>;
+    fn flags(&self) -> SendFlags;
+}
+
+struct SystemSendEnv;
+
+impl SendEnv for SystemSendEnv {
+    fn now(&mut self) -> std::time::Instant {
+        std::time::Instant::now()
+    }
+
+    fn recv(
+        &mut self,
+        rx: &mpsc::Receiver<super::camera::YuvFrame>,
+        wait: std::time::Duration,
+    ) -> Result<super::camera::YuvFrame, mpsc::RecvTimeoutError> {
+        rx.recv_timeout(wait)
+    }
+
+    fn try_recv(
+        &mut self,
+        rx: &mpsc::Receiver<super::camera::YuvFrame>,
+    ) -> Result<super::camera::YuvFrame, mpsc::TryRecvError> {
+        rx.try_recv()
+    }
+
+    fn flags(&self) -> SendFlags {
+        SendFlags {
+            efficiency: efficiency(),
+            screen_motion: screen_motion(),
+            native_camera: native_camera(),
+            presenter_mask: ost_vfx::presenter_mask(),
+            crop_sei: crop_sei_enabled(),
+            forced_send: forced_send(),
+        }
+    }
+}
+
+/// This call's estimate (bit/s, settled), if it has one, and whether it is
+/// a peer's REMB that holds (EstimateCap).
+fn estimate_now(
+    bwe: &Option<super::send_bwe::Shared>,
+    env: &mut dyn SendEnv,
+) -> Option<((u64, bool), bool)> {
+    bwe.as_ref().and_then(|b| {
+        let b = b.lock().unwrap_or_else(|e| e.into_inner());
+        let now = env.now();
+        b.estimate(now).map(|e| (e, b.remb_holds(now)))
+    })
+}
+
 fn send_loop(
     frames: mpsc::Receiver<super::camera::YuvFrame>,
     out: RtpOut,
@@ -3708,10 +3787,30 @@ fn send_loop(
     cfg: SendConfig,
     control: Option<Arc<SendControl>>,
 ) {
+    send_loop_with(
+        frames,
+        out,
+        stop,
+        keyframe,
+        cfg,
+        control,
+        &mut SystemSendEnv,
+    );
+}
+
+fn send_loop_with(
+    frames: mpsc::Receiver<super::camera::YuvFrame>,
+    out: RtpOut,
+    stop: &AtomicBool,
+    keyframe: &AtomicBool,
+    cfg: SendConfig,
+    control: Option<Arc<SendControl>>,
+    env: &mut dyn SendEnv,
+) {
     // The encoder and what it was made for.
     let mut encoder: Option<(EncoderKey, super::codec::H264Encoder)> = None;
     let mut last: Option<super::camera::YuvFrame> = None;
-    let mut last_sent = std::time::Instant::now();
+    let mut last_sent = env.now();
     let RtpOut {
         tx: out,
         pt,
@@ -3749,15 +3848,6 @@ fn send_loop(
     // The camera's frame size as it comes ((0, 0) until its first frame).
     let mut capture_size = (0u32, 0u32);
     let mut cadence = Cadence::default();
-    // This call's estimate (bit/s, settled), if it has one, and whether
-    // it is a peer's REMB that holds (EstimateCap).
-    let estimate_now = || {
-        bwe.as_ref().and_then(|b| {
-            let b = b.lock().unwrap_or_else(|e| e.into_inner());
-            let now = std::time::Instant::now();
-            b.estimate(now).map(|e| (e, b.remb_holds(now)))
-        })
-    };
     // A 1:1 call goes by its estimate only once it has been above this
     // sender's own rate (EstimateCap, #640).
     let mut estimate_cap = EstimateCap::for_sender(control.as_deref());
@@ -3765,7 +3855,7 @@ fn send_loop(
     let level_kbps = control.as_ref().map_or(u32::MAX, |c| c.level_kbps());
     // Without an estimate the size the configured rate suits from the
     // start (no extra encoder a moment into the call).
-    let first = estimate_now()
+    let first = estimate_now(&bwe, env)
         .filter(|((bps, _), remb)| {
             estimate_cap.follows(
                 rates(&cfg, false, None, None, level_kbps, &[]).kbps,
@@ -3777,23 +3867,28 @@ fn send_loop(
     let start = rates(&cfg, false, first, None, level_kbps, &others_now());
     let mut scaler = BitrateScaler::starting_at(start.scaler_kbps, start.fps);
     let mut stats = SendStats::default();
-    let mut logged = std::time::Instant::now();
+    let mut logged = env.now();
     // TASK-0342 research: the camera in X-H264UC once negotiated.
     let mut pacsi = NativePacsi::new(ssrc);
     let mut was_native = false;
     // Test builds: the camera at a size and rate set from outside.
-    let forced = if cfg.effects { forced_send() } else { None };
+    let forced = if cfg.effects {
+        env.flags().forced_send
+    } else {
+        None
+    };
     // A 1:1 call's camera: a slow camera's gaps filled with its last
     // picture, as it was sent (TASK-1007), and when the camera's last came.
     let filling = cfg.fill && control.as_ref().is_some_and(|c| c.one_to_one);
     let mut camera_at: Option<std::time::Instant> = None;
     // What went out since the last "video frames sent" line.
-    let (mut out_bytes, mut out_since) = (0usize, std::time::Instant::now());
+    let (mut out_bytes, mut out_since) = (0usize, env.now());
     // The call was on hold at the last picture.
     let mut was_held = control.as_ref().is_some_and(|c| c.call_held());
     while !stop.load(Ordering::Relaxed) {
+        let flags = env.flags();
         // Efficiency mode: the camera at a lower resolution and bitrate.
-        let efficient = cfg.effects && efficiency();
+        let efficient = cfg.effects && flags.efficiency;
         // What the sender holds frames to itself (efficiency mode, the
         // bitrate scaler, CPU overuse) and the camera's own size: the
         // level's frame rate is taken at that size.
@@ -3801,7 +3896,7 @@ fn send_loop(
         // A meeting's processor may ask for less (Teams' vdclc).
         let limits = control.as_ref().and_then(|c| c.get_at(local_fs));
         let level_kbps = control.as_ref().map_or(u32::MAX, |c| c.level_kbps());
-        let motion = cfg.health == super::call_health::Kind::ShareSend && screen_motion();
+        let motion = cfg.health == super::call_health::Kind::ShareSend && flags.screen_motion;
         // The size the peer's request and efficiency mode hold the camera
         // to, and whether Teams' rate for its size holds it (1:1).
         let held = smallest_fs([
@@ -3814,7 +3909,7 @@ fn send_loop(
         // it is sent under (efficiency mode's, Teams' rate for its size):
         // until then the camera keeps main's rate, and the scaler sizes it
         // to that.
-        let estimate = estimate_now()
+        let estimate = estimate_now(&bwe, env)
             .filter(|((bps, _), remb)| {
                 let own = rates(&cfg, motion, None, limits, level_kbps, &[]).kbps;
                 let own = own_kbps(own, efficient, capture_size, held, one_to_one);
@@ -3846,26 +3941,26 @@ fn send_loop(
         // the camera is sent at.
         let fill_at = match (camera_at, &last) {
             // (Not in X-H264UC, whose pictures carry a PACSI each.)
-            (Some(camera), Some(_)) if filling && !native_camera() => {
+            (Some(camera), Some(_)) if filling && !flags.native_camera => {
                 fill_due(camera, last_sent, frame_of(fps))
             }
             _ => None,
         };
         let wait = fill_at.map_or(std::time::Duration::from_millis(250), |at| {
-            at.saturating_duration_since(std::time::Instant::now())
+            at.saturating_duration_since(env.now())
         });
         let mut again = false;
-        let f = match frames.recv_timeout(wait) {
+        let f = match env.recv(&frames, wait) {
             // The newest frame: any that waited while we were busy are
             // skipped, so a slow moment never leaves the picture behind.
             Ok(mut f) => {
                 let mut arrived = 1;
-                while let Ok(newer) = frames.try_recv() {
+                while let Ok(newer) = env.try_recv(&frames) {
                     f = newer;
                     stats.skipped += 1;
                     arrived += 1;
                 }
-                let now = std::time::Instant::now();
+                let now = env.now();
                 cadence.note(now, arrived);
                 camera_at = Some(now);
                 f
@@ -3873,15 +3968,8 @@ fn send_loop(
             // The camera is late: its last picture again, as it was sent;
             // none once it is too old (woken late). Without `last` nothing
             // is due, so this never spins.
-            Err(mpsc::RecvTimeoutError::Timeout)
-                if fill_at.is_some_and(|at| std::time::Instant::now() >= at) =>
-            {
-                match fill_take(
-                    &mut last,
-                    camera_at,
-                    std::time::Instant::now(),
-                    frame_of(fps),
-                ) {
+            Err(mpsc::RecvTimeoutError::Timeout) if fill_at.is_some_and(|at| env.now() >= at) => {
+                match fill_take(&mut last, camera_at, env.now(), frame_of(fps)) {
                     Some(l) => {
                         again = true;
                         l
@@ -3891,11 +3979,15 @@ fn send_loop(
             }
             // Nothing new: resend the last picture now and then, if asked.
             Err(mpsc::RecvTimeoutError::Timeout) => match (&last, cfg.repeat) {
-                (Some(l), Some(every)) if last_sent.elapsed() >= every => super::camera::YuvFrame {
-                    width: l.width,
-                    height: l.height,
-                    data: l.data.clone(),
-                },
+                (Some(l), Some(every))
+                    if env.now().saturating_duration_since(last_sent) >= every =>
+                {
+                    super::camera::YuvFrame {
+                        width: l.width,
+                        height: l.height,
+                        data: l.data.clone(),
+                    }
+                }
                 _ => continue,
             },
             Err(mpsc::RecvTimeoutError::Disconnected) => return,
@@ -3941,7 +4033,7 @@ fn send_loop(
             }
             // Encoded as it was sent: no effects, no new size, nothing
             // computed twice; at the rate the encoder was made for.
-            let now = std::time::Instant::now();
+            let now = env.now();
             last_sent = now;
             let Some(made) = encoder.as_ref().map(|(m, _)| *m) else {
                 continue;
@@ -3968,7 +4060,7 @@ fn send_loop(
             if keyframe.swap(false, Ordering::Relaxed) {
                 enc.force_keyframe();
             }
-            let encoding = std::time::Instant::now();
+            let encoding = env.now();
             let nals = match enc.encode(&f.data) {
                 Ok(n) => n,
                 Err(e) => {
@@ -3977,7 +4069,7 @@ fn send_loop(
                 }
             };
             // Not in the CPU measure (overuse): logged on its own.
-            stats.fill_encode += encoding.elapsed();
+            stats.fill_encode += env.now().saturating_duration_since(encoding);
             scaler.note_fill(nals.iter().map(Vec::len).sum(), kbps, fps);
             // Turned off while it was encoded: it stays here.
             if stop.load(Ordering::Relaxed) {
@@ -4007,13 +4099,13 @@ fn send_loop(
         // fewer than the limit (a 15 fps camera at a 30 fps limit), so the
         // encoder spreads the bitrate over the frames there are; a 1:1
         // call's camera that is filled goes at the limit.
-        let now = std::time::Instant::now();
+        let now = env.now();
         let camera_rate = cfg.effects && !filling;
         let Some(send_fps) = admit_at(&cadence, &mut pacer, now, fps, camera_rate) else {
             continue;
         };
         last_sent = now;
-        let started = std::time::Instant::now();
+        let started = env.now();
         // Overloaded: the camera a step smaller, before the effects, and
         // at a low bitrate a sharper smaller picture (camera only).
         // (`cfg.effects` is true for every camera, with effects on or off,
@@ -4060,8 +4152,8 @@ fn send_loop(
                 stats.masks += 1;
             }
         }
-        let effects_done = std::time::Instant::now();
-        stats.effects += effects_done - started;
+        let effects_done = env.now();
+        stats.effects += effects_done.saturating_duration_since(started);
         if let Some(key) = cfg.preview {
             publish_preview(key, &f.data, f.width, f.height);
         }
@@ -4149,14 +4241,15 @@ fn send_loop(
         let Some((_, enc)) = encoder.as_mut() else {
             continue;
         };
+        let flags = env.flags();
         // X-H264UC starts with a keyframe: its first PACSI carries the full
         // stream layout.
-        let native = cfg.effects && native_camera();
+        let native = cfg.effects && flags.native_camera;
         if keyframe.swap(false, Ordering::Relaxed) || (native && !was_native) {
             enc.force_keyframe();
         }
         was_native = native;
-        let encoding = std::time::Instant::now();
+        let encoding = env.now();
         let mut nals = match enc.encode(&f.data) {
             Ok(n) => n,
             Err(e) => {
@@ -4164,17 +4257,18 @@ fn send_loop(
                 continue;
             }
         };
-        let done = std::time::Instant::now();
+        let done = env.now();
         if enc.is_hardware() != shown_hw {
             shown_hw = enc.is_hardware();
             media.set_codec(cfg.health, if shown_hw { "H264 hw" } else { "H264 sw" });
         }
-        stats.encode += done - encoding;
+        stats.encode += done.saturating_duration_since(encoding);
         stats.frames += 1;
         // (Every camera, effects or not; not a shared screen.)
         if cfg.effects {
             let interval = cadence.interval(fps);
-            let spent = (effects_done - started) + (done - encoding);
+            let spent = effects_done.saturating_duration_since(started)
+                + done.saturating_duration_since(encoding);
             // The next larger bitrate step's rate: what the peer's level
             // takes at its size (never more than now).
             let up_fps = scaler
@@ -4187,7 +4281,9 @@ fn send_loop(
                         .and_then(|c| c.get_at(fs))
                         .map_or(send_fps, |l| send_fps.min(l.max_fps.clamp(1, 30)))
                 });
-            if let Some(level) = scaler_kbps.and_then(|k| scaler.note_up(k, send_fps, up_fps)) {
+            if let Some(level) =
+                scaler_kbps.and_then(|k| scaler.note_up_at(k, send_fps, up_fps, env.now()))
+            {
                 tracing::info!(
                     level,
                     kbps,
@@ -4197,8 +4293,9 @@ fn send_loop(
             }
             if let Some(qp) = enc.last_qp() {
                 let frame_bytes: usize = nals.iter().map(Vec::len).sum();
+                let size = (f.width, f.height);
                 if let Some(level) =
-                    scaler.note_frame(qp, frame_bytes, kbps, send_fps, (f.width, f.height))
+                    scaler.note_frame_at(qp, frame_bytes, kbps, send_fps, size, env.now())
                 {
                     tracing::info!(
                         level,
@@ -4220,7 +4317,7 @@ fn send_loop(
                     .map_or(fps, |l| fps.min(l.max_fps.clamp(1, 30)));
                 overuse.up_interval(cadence.interval(up_fps));
             }
-            if let Some(level) = overuse.note(spent, interval, (f.width, f.height)) {
+            if let Some(level) = overuse.note_at(env.now(), spent, interval, (f.width, f.height)) {
                 tracing::info!(
                     level,
                     max_fs = OVERUSE_FS[level],
@@ -4229,15 +4326,13 @@ fn send_loop(
                 );
             }
         }
-        if logged.elapsed() >= LOG_EVERY && stats.frames > 0 {
+        let since_logged = env.now().saturating_duration_since(logged);
+        if since_logged >= LOG_EVERY {
             let ms = |d: std::time::Duration, n: u32| {
                 format!("{:.1}", d.as_secs_f64() * 1000.0 / n.max(1) as f64)
             };
             tracing::info!(
-                fps = format!(
-                    "{:.1}",
-                    stats.frames as f64 / logged.elapsed().as_secs_f64()
-                ),
+                fps = format!("{:.1}", stats.frames as f64 / since_logged.as_secs_f64()),
                 skipped = stats.skipped,
                 filled = stats.filled,
                 fill_encode_ms = ms(stats.fill_encode, stats.filled),
@@ -4254,10 +4349,11 @@ fn send_loop(
                 "camera send"
             );
             stats = SendStats::default();
-            logged = std::time::Instant::now();
+            logged = env.now();
         }
         // Standout and Reporter: where the person is (Teams' cropping info).
-        let crop = (cfg.effects && ost_vfx::presenter_mask() && (native || crop_sei_enabled()))
+        let flags = env.flags();
+        let crop = (cfg.effects && flags.presenter_mask && (native || flags.crop_sei))
             .then(|| person_window(&f.data, f.width, f.height))
             .flatten();
         let ts = line.timestamp();
@@ -4276,7 +4372,7 @@ fn send_loop(
             packets.extend(packetize(&nals, MTU));
             (super::webrtc_audio::PT_X_H264UC, packets)
         } else {
-            if let Some(win) = crop.filter(|_| crop_sei_enabled()) {
+            if let Some(win) = crop.filter(|_| flags.crop_sei) {
                 insert_before_slice(&mut nals, crop_info_sei(win, CROP_CONFIDENCE));
             }
             (pt, packetize(&nals, MTU))
@@ -4300,10 +4396,14 @@ fn send_loop(
         sent += 1;
         health.frame(f.width, f.height);
         if sent == 1 || sent.is_multiple_of(300) {
-            let secs = out_since.elapsed().as_secs_f64().max(0.001);
+            let secs = env
+                .now()
+                .saturating_duration_since(out_since)
+                .as_secs_f64()
+                .max(0.001);
             let kbps = (out_bytes as f64 * 8.0 / 1000.0 / secs).round() as u64;
             tracing::info!(sent, w = f.width, h = f.height, kbps, "video frames sent");
-            (out_bytes, out_since) = (0, std::time::Instant::now());
+            (out_bytes, out_since) = (0, env.now());
         }
         tracing::debug!(
             sent,
@@ -4365,6 +4465,7 @@ mod tests {
     /// One test, as the slot is one for the process.
     #[test]
     fn a_still_goes_to_its_request_and_a_dropped_request_keeps_nothing() {
+        let _guard = still_test_lock();
         // A 4 x 2 I420 picture: 8 luma bytes, 2 + 2 chroma.
         let pic = &[16u8; 12][..];
         // Nobody asked: nothing is taken.
@@ -5025,6 +5126,17 @@ mod more_tests;
 #[cfg(test)]
 #[path = "webrtc_video_qp_tests.rs"]
 mod qp_tests;
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+fn still_test_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[cfg(test)]
+#[path = "webrtc_video_loop_tests.rs"]
+mod loop_tests;
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
