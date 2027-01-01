@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-27T02:51:00Z'
-updated_date: '2027-01-01T03:23:00Z'
+updated_date: '2027-01-01T03:30:00Z'
 labels:
   - compose
   - rich-text
@@ -61,7 +61,7 @@ Two quotes right after each other and a quote inside a quote come back as one qu
 
 Built so far (#1167): #1, #2, #4 and #5, with their tests: an edited message keeps its quotes, in the box and as it is sent. Missing: #3 and #6, the live looks, in the next booked slot.
 
-#3 and #6 tried in the running app against the mock (2027-01-01, cloud run mockrun, the real program against ost-mock-services; main f3593b13b1 with the branch of TASK-1437 and TASK-1112 on it). Both stay open.
+#3 and #6 tried in the running app against the mock (2027-01-01, cloud run mockrun, the real program against ost-mock-services; main f3593b13b1 with e78431b9dd, the message box's next change, on it). Both stay open.
 #3: the edited message's quote and one typed under it in the same box have the same bar, edges, fill, left edge, width and text inset (read from the picture's pixels and the box), and one undo takes the whole import back, one redo brings it again. Missing: a line typed with Enter inside a quote keeps the first line's margins, so it stands 14 px further down than the imported quote's second line.
 #6: a scheduled message opened for editing shows its quote, and the service gets it back as <blockquote>. A draft from another device lost it: the drafts list of the run named no author (OST sends none with a draft), and OST then took the draft's plain text alone, so the save and the sent message had no quote. A draft in one's own list is always one's own.
 <!-- SECTION:NOTES:END -->
