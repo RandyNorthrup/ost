@@ -80,11 +80,13 @@ while IFS= read -r f; do
     export QT_QPA_PLATFORM="offscreen:configfile=$qcache/screens.json"
   fi
   echo "== $f${tz:+ (TZ=$tz)}${screens:+ (its own screens)}"
+  # (-maxwarnings 0: the runner prints 2000 warnings of a file and no more
+  # by itself, and a binding loop after them was not seen; TASK-1468.)
   set +e
   if [ -n "$tz" ]; then
-    TZ=$tz timeout 120 "$runner" -import "$mocks" -input "$f" -o -,txt > "$out" 2>&1
+    TZ=$tz timeout 120 "$runner" -import "$mocks" -input "$f" -maxwarnings 0 -o -,txt > "$out" 2>&1
   else
-    timeout 120 "$runner" -import "$mocks" -input "$f" -o -,txt > "$out" 2>&1
+    timeout 120 "$runner" -import "$mocks" -input "$f" -maxwarnings 0 -o -,txt > "$out" 2>&1
   fi
   status=$?
   set -e

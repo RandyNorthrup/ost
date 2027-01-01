@@ -38,8 +38,10 @@ job names it so it doesn't rely on that). The script:
   in one folder that it removes at the end;
 - fails when a test fails, when a file doesn't load, when a file runs no
   test function (no `test_` functions, or a `when:` that never comes true),
-  when a test skips (in CI a skip is a test that never runs), and when no
-  `tst_*.qml` exists at all, so the step can't pass by testing nothing.
+  when a test skips (in CI a skip is a test that never runs), when its
+  output has a "Binding loop detected" anywhere (Qt's own limit of 2000
+  printed warnings a file is off for that), and when no `tst_*.qml` exists
+  at all, so the step can't pass by testing nothing.
 
 On its first pull request (#509) the step took 0.1 s and the job's install
 and run times were unchanged, in a job that ends about 20 minutes before
