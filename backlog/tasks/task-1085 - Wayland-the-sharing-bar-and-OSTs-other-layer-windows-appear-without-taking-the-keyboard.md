@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-24T08:42:00Z'
-updated_date: '2026-12-27T02:51:00Z'
+updated_date: '2027-01-01T04:49:00Z'
 labels:
   - desktop
   - calls
@@ -78,4 +78,11 @@ On wlroots compositors a layer-shell window mapped with keyboard interactivity o
 - Fix built (branch task-1085-annotation-keys): while the window takes every click, the pointer says nothing; on-demand only once pressed in and while it holds the keyboard, and a press again once the keyboard has gone elsewhere; in click-through mode its toolbar follows the pointer as the other layer windows do. Unit tests in window_tool.rs; live before and after in a later sandbox slot.
 
 - Built so far (#1106): #1's code and tests; open for the look on sway and Hyprland.
+
+- 2027-01-01 04:28-04:43 UTC, #1's sway half, read from the keyboard trace (headless sway in a cloud container, no account, the program's own windows, 60 letters typed in the main window at each appearance). Commit 4d59b4fbf3, which has this task's code as on main:
+  - The sharing control bar, compact call window, call monitor suggestion, share border and annotation window each appear twice with no keyboard leave in the main window: each maps with none. With the pointer on the main window 60 of 60 letters stay there, for all five.
+  - The control, the same build with layer windows on-demand as they map: for each of the first four, the keyboard goes to the new window and comes back within 0.1 ms, 31 to 98 ms after it is made. No letter falls into so short a gap, so on sway the trace shows the fault and the letters don't. The annotation window wasn't in the control.
+  - The known limit, seen again: with the pointer where the window appears and moved by one pixel before each letter, the bar, the compact call window and the suggestion get the keyboard about 70 ms after the pointer enters them, and 34 of the 60 letters go there. That is the pointer moving over them, not their appearing.
+  - Not shown: Annotate's window while it takes every click. In this run it took the pointer for 76 ms only (the made-up board isn't Whiteboard's), so how it behaves then is known from the unit tests only.
+- #1 stays open for Hyprland: the share border has no trace there, and the suggestion's half with the pointer on it wasn't exercised.
 <!-- SECTION:NOTES:END -->
