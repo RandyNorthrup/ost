@@ -1740,18 +1740,19 @@ Item {
     /// 2:00 PM to 3:00 PM, Thursday, December 10, 2026, Busy, Private,
     /// Categorized as Red category" (Teams on the web, 2026-12-09).
     function tileName(e) {
-        return nameParts(e, [qsTr("%1 to %2").arg(theme.time(evStart(e))).arg(theme.time(evEnd(e))), longDay(evStart(e))])
+        return nameParts(e, [qsTr("%1 to %2").arg(clock(evStart(e))).arg(clock(evEnd(e))), longDay(evStart(e))])
     }
     /// The same for a bar of the all-day strip (Teams 26334, 2026-12-31):
     /// "Offsite, all day event, Thursday, January 14, 2027 to Tuesday,
     /// January 19, 2027, Free"; with times "Trip, 4:00 PM Friday, January
     /// 15, 2027 to 10:00 AM Monday, January 18, 2027, Busy".
     function barName(e) {
-        const s = evStart(e), en = evEnd(e), at = d => theme.time(d) + " " + longDay(d)
+        const s = evStart(e), en = evEnd(e), at = d => clock(d) + " " + longDay(d)
         if (!e.is_all_day) return nameParts(e, [qsTr("%1 to %2").arg(at(s)).arg(at(en))])
         const last = new Date(en - 1), days = sameDay(s, last) ? longDay(s) : qsTr("%1 to %2").arg(longDay(s)).arg(longDay(last))
         return nameParts(e, [days], qsTr("%1, all day event").arg(e.subject || qsTr("Event")))
     }
+    function clock(d) { return theme.time(d) }
     function longDay(d) { return theme.fmtDate(d, "dddd, MMMM d, yyyy") }
     function monthDay(d) { return theme.fmtDate(d, "MMM d") }
     function nameParts(e, when, title) {
