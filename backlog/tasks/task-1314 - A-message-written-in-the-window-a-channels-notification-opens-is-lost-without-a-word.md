@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-27T15:54:00Z'
-updated_date: '2026-12-31T17:32:00Z'
+updated_date: '2027-01-01T03:23:00Z'
 labels:
   - desktop
   - channels
@@ -33,7 +33,7 @@ Backend sends that returned without a word, and what happens to them:
 - [x] #1 A chat's window whose conversation its sends can't write to keeps the text and the files and says why (tests, red without the fix)
 - [x] #2 A channel's notification opens the channel's own window with Opening content on New window; a channel whose team isn't listed yet shows in the main window (test, red without the fix)
 - [x] #3 The channel's and the thread's sends say why too, and their boxes keep everything (tests, red without the fix)
-- [ ] #4 Looked at in the running app: a mention in a channel, New window, the click, a reply written and sent there
+- [x] #4 Looked at in the running app: a mention in a channel, New window, the click, a reply written and sent there
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -42,4 +42,6 @@ Backend sends that returned without a word, and what happens to them:
 Built so far: every send that returned without a word in a chat's window, a channel's window and a post's replies says why, and the box keeps its text and files (backend_chat.rs, ComposeSend.qml, ComposeBox.qml, ChannelWindow.qml, ChatSharedTab.qml); a channel's notification opens the channel's window (Main.qml). Tests: two in backend_chat_refusal_tests.rs, six in send_says_no.test.mjs and conversation_window.test.mjs, and tst_compose_box_refusal.qml and tst_compose_send.qml; each red on the code before, and red with a fault put in: a chat's window that takes a channel, a window's file send without its answer, a channel's post that doesn't ask. Open: #4, the look in the running app.
 
 #4, two tries (2026-12-29 and 2026-12-31, OST Test 2 writes in OST test channel and mentions OST Test 3, whose OST shows Notes and has Opening content on New window): NOT RUN, OST Test 3 got no notification in 40 s, so there was nothing to click. On 2026-12-31 its log shows three chat pushes 2 s after the post, at least one of them for the channel, none with a new message from somebody else (new=0): the code that makes the notification was never given the post. Not known yet: what those pushes held, whether the service took the mention, and how that account has the channel set (hidden, notifications). A next try logs the pushes (debug, "chat push classes") and reads the channel settings of the account first.
+
+#4, looked at in the running app against the mock (2027-01-01, cloud run mockrun, the real program against ost-mock-services; main f3593b13b1 with the branch of TASK-1437 and TASK-1112 on it): with Opening content on New window a colleague's post in a channel mentions the account. Two ways, each looked at in its pictures: OST's own banner, and the desktop's notification (a stand-in notification server that presses its Open). Both times the channel's own window opened and no chat's window, a reply was typed into the post's box and sent, the box was empty after it, the reply stood once under the post, and the service got exactly one message, in the mention's thread. With the fault put back in (a channel's notification opens a chat's window) the same run failed at the window, as predicted before it. Not checked live: the real service gave OST Test 3 no notification in two tries (above), and why isn't known; the mock can't tell.
 <!-- SECTION:NOTES:END -->
