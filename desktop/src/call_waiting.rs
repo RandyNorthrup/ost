@@ -23,7 +23,7 @@ use super::*;
 #[path = "call_waiting_logic.rs"]
 mod logic;
 use logic::*;
-pub(super) use logic::{left_before_it_was_on, still_answering, waiting_key, window_is_anothers};
+pub(super) use logic::{left_before_it_was_on, still_answering, window_is_anothers};
 
 /// The call or meeting put on hold to answer a waiting call.
 pub(super) struct Held {
@@ -833,7 +833,7 @@ pub(super) fn ring(
     if !can_ring_over(slot) {
         return;
     }
-    let call_id = call.call_id();
+    let key = call.invite_key();
     tracing::info!(
         video = call.has_video(),
         "call waiting: a second call rings"
@@ -844,8 +844,8 @@ pub(super) fn ring(
     // Attached as it rings, as Teams does with each call: only then does
     // the service send its end (its caller gave up, voicemail took it), so
     // the toast goes with it and not only at its ring time.
-    runtime().spawn(attach_early(qt.clone(), call_id.clone()));
-    runtime().spawn(ring_out(qt.clone(), call_id));
+    runtime().spawn(attach_early(qt.clone(), key));
+    runtime().spawn(ring_out(qt.clone(), key));
 }
 
 /// A ringing (or waiting) forked call's full invitation, fetched while it
@@ -853,23 +853,23 @@ pub(super) fn ring(
 /// call's spam verdict, the call's topic), and its events come from then on.
 pub(super) async fn attach_early(
     qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
-    call_id: Option<String>,
+    key: InviteKey,
 ) {
-    let key = {
+    let account = {
         let mut slot = call_slot().lock().await;
-        rung_mut(&mut slot, &call_id).map(|c| c.key().clone())
+        rung_mut(&mut slot, key).map(|c| c.key().clone())
     };
-    let Some(key) = key else { return };
-    let Ok(auth) = CallAuth::load(&key).await else {
+    let Some(account) = account else { return };
+    let Ok(auth) = CallAuth::load(&account).await else {
         return;
     };
     // Accept waits for the probe (its answer reuses the invitation), not
     // the call slot.
-    let probe = ringing_probe(call_id.as_deref());
+    let probe = ringing_probe(key);
     let _probing = probe.lock().await;
     let request = {
         let mut slot = call_slot().lock().await;
-        let Some(call) = rung_mut(&mut slot, &call_id) else {
+        let Some(call) = rung_mut(&mut slot, key) else {
             return;
         };
         auth.probe_video_request(call)
@@ -879,7 +879,7 @@ pub(super) async fn attach_early(
         None => None,
     };
     let mut slot = call_slot().lock().await;
-    let Some(call) = rung_mut(&mut slot, &call_id) else {
+    let Some(call) = rung_mut(&mut slot, key) else {
         return;
     };
     if let Some(probed) = probed {
@@ -888,11 +888,7 @@ pub(super) async fn attach_early(
     let video = call.has_video();
     let toast = super::incoming_toast_json(call);
     tracing::info!(video, "incoming call probed");
-    if slot
-        .waiting
-        .as_ref()
-        .is_some_and(|c| c.call_id() == call_id)
-    {
+    if slot.waiting.as_ref().is_some_and(|c| c.invite_key() == key) {
         show_waiting(&qt, &slot);
         return;
     }
@@ -904,17 +900,17 @@ pub(super) async fn attach_early(
     });
 }
 
-/// Stop ringing `call_id` if nobody answers it (the service sends it to
+/// Stop ringing the call `key` if nobody answers it (the service sends it to
 /// voicemail and Activity gets the missed call): the window's ringing call
 /// ends, the waiting call's toast goes. (Fully announced and missed: its
 /// invitation delivered again stays remembered, TASK-1135.)
 pub(super) async fn ring_out(
     qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
-    call_id: Option<String>,
+    key: InviteKey,
 ) {
     tokio::time::sleep(RING_TIMEOUT).await;
     let mut slot = call_slot().lock().await;
-    match rang_out(&mut slot, &call_id) {
+    match rang_out(&mut slot, key) {
         None => {}
         Some(RangOut::Waiting) => {
             tracing::info!("call waiting: the second call rang out");
@@ -968,33 +964,35 @@ pub(super) async fn waiting_event(
     }
 }
 
-/// Whether `call` is the one clicked on the waiting toast (`clicked`,
-/// [`toasted_id`]: "" for one without an id).
-fn is_clicked(call: &IncomingCall, clicked: &str) -> bool {
-    call.call_id().unwrap_or_default() == clicked
+/// Whether the call clicked on the waiting toast ([`toasted`]) is the ringing
+/// one now: the call it rang beside went as it was clicked. (Another may have
+/// come since, and wait beside it.)
+fn clicked_rings(slot: &CallSlot, clicked: InviteKey) -> bool {
+    slot.ringing
+        .as_ref()
+        .is_some_and(|c| c.invite_key() == clicked)
 }
 
-/// Whether the call clicked on the waiting toast is the ringing one now: the
-/// call it rang beside went as it was clicked. (Another may have come since,
-/// and wait beside it.)
-fn clicked_rings(slot: &CallSlot, clicked: &str) -> bool {
-    !clicked.is_empty()
-        && slot
-            .ringing
-            .as_ref()
-            .is_some_and(|c| is_clicked(c, clicked))
+/// Whether the call clicked on the waiting toast still waits.
+fn clicked_waits(slot: &CallSlot, clicked: InviteKey) -> bool {
+    slot.waiting
+        .as_ref()
+        .is_some_and(|c| c.invite_key() == clicked)
 }
 
 /// The call declined on the waiting toast, gone from here: the waiting one,
 /// or the ringing one it has become ([`clicked_rings`]; then true: the
 /// window shows it, and closes). None when it is gone already, whatever
 /// waits by then.
-pub(super) fn take_clicked(slot: &mut CallSlot, clicked: &str) -> Option<(IncomingCall, bool)> {
+pub(super) fn take_clicked(
+    slot: &mut CallSlot,
+    clicked: InviteKey,
+) -> Option<(IncomingCall, bool)> {
     let rings = clicked_rings(slot, clicked);
     let call = if rings {
         slot.ringing.take()
     } else {
-        slot.waiting.take_if(|c| is_clicked(c, clicked))
+        slot.waiting.take_if(|c| c.invite_key() == clicked)
     }?;
     slot.leave_rung(&call);
     Some((call, rings))
@@ -1003,7 +1001,7 @@ pub(super) fn take_clicked(slot: &mut CallSlot, clicked: &str) -> Option<(Incomi
 /// [`take_declined`], its toast taken down when it waited.
 pub(super) async fn declined(
     qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
-    key: Option<&(Option<String>, Option<String>)>,
+    key: Option<InviteKey>,
 ) -> Option<IncomingCall> {
     let mut slot = call_slot().lock().await;
     let (call, waited) = take_declined(&mut slot, key)?;
@@ -1023,12 +1021,18 @@ pub(super) async fn send_decline(call: &IncomingCall) {
     }
 }
 
-/// The call on the waiting toast, by its id ("" with none).
-fn toasted_id() -> String {
-    serde_json::from_str::<serde_json::Value>(&calling::call_waiting_json())
-        .ok()
-        .and_then(|v| Some(v.pointer("/toast/callId")?.as_str()?.to_string()))
-        .unwrap_or_default()
+/// Which call the waiting toast is (none: there's no such toast).
+fn toasted() -> Option<InviteKey> {
+    toast_key(&calling::call_waiting_json())
+}
+
+/// The key [`waiting_toast`] gave its toast.
+fn toast_key(json: &str) -> Option<InviteKey> {
+    let toast = serde_json::from_str::<serde_json::Value>(json).ok()?;
+    toast
+        .pointer("/toast/key")?
+        .as_u64()
+        .map(InviteKey::of_number)
 }
 
 /// A call ended that isn't the one in the window, nor the held one (the
@@ -1956,8 +1960,10 @@ impl calling::qobject::CallBackend {
     /// locally, as the service's hold is for 1:1 calls) and the window
     /// turns to the second call.
     pub fn accept_waiting_call(mut self: Pin<&mut Self>, with_video: bool) {
-        let clicked = toasted_id();
-        if !clicked.is_empty() && calling::call_state().to_string() == "connecting" {
+        let Some(clicked) = toasted() else {
+            return;
+        };
+        if calling::call_state().to_string() == "connecting" {
             self.accept_once_connected(clicked, with_video);
             return;
         }
@@ -1976,26 +1982,20 @@ impl calling::qobject::CallBackend {
             // The waiting call accepted and the first call held for it: the
             // switch goes on only with these two (while the hold is out, the
             // waiting call may hang up and another ring in its place).
-            let (hold_first, accepted, first_id) = {
+            let (hold_first, first_id) = {
                 let mut slot = call_slot().lock().await;
-                if clicked_rings(&slot, &clicked) {
+                if clicked_rings(&slot, clicked) {
                     let _ = qt.queue(move |this| this.accept_call(with_video));
                     return;
                 }
-                let accepted = slot
-                    .waiting
-                    .as_ref()
-                    .filter(|c| is_clicked(c, &clicked))
-                    .map(waiting_key);
                 let first_id = MediaCall::of(&mut slot).and_then(|c| media_call_id(&c));
                 (
                     holds_first(
                         accept_blocked(&slot, transferring).is_some(),
-                        accepted.is_some(),
+                        clicked_waits(&slot, clicked),
                         first_id.is_some(),
                         ui.meeting,
                     ),
-                    accepted,
                     first_id,
                 )
             };
@@ -2045,13 +2045,10 @@ impl calling::qobject::CallBackend {
                 undo_hold(&slot);
                 return;
             }
-            let Some(call) = slot
-                .waiting
-                .take_if(|c| accepted.as_ref() == Some(&waiting_key(c)))
-            else {
+            let Some(call) = slot.waiting.take_if(|c| c.invite_key() == clicked) else {
                 undo_hold(&slot);
                 // (It rings now: the call it rang beside went meanwhile.)
-                if clicked_rings(&slot, &clicked) {
+                if clicked_rings(&slot, clicked) {
                     let _ = qt.queue(move |this| this.accept_call(with_video));
                     return;
                 }
@@ -2109,6 +2106,11 @@ impl calling::qobject::CallBackend {
             // content_of finds it there by this).
             let held_for = first_id.clone().unwrap_or_default();
             let _ = qt.queue(move |mut this| {
+                // (Its caller hung up already, and another call rings.)
+                if this.rust().call_ids.rings_another(clicked) {
+                    tracing::info!("call waiting: the accepted call is gone; another rings");
+                    return;
+                }
                 // The held call's content sharing (Whiteboard, PowerPoint
                 // Live, Excel Live, Annotate) waits with it; the second
                 // call starts with none.
@@ -2153,7 +2155,7 @@ impl calling::qobject::CallBackend {
     /// Accept on the waiting toast while the window's own call still
     /// connects: there's no call to put on hold yet. The click is kept until
     /// that call is on, or gone; its toast stays, as the call rings on.
-    fn accept_once_connected(self: Pin<&mut Self>, clicked: String, with_video: bool) {
+    fn accept_once_connected(self: Pin<&mut Self>, clicked: InviteKey, with_video: bool) {
         tracing::info!("call waiting: accepted while the first call connects: kept");
         let qt = self.qt_thread();
         let until = std::time::Instant::now() + CLICK_KEEPS;
@@ -2161,11 +2163,10 @@ impl calling::qobject::CallBackend {
             while std::time::Instant::now() < until {
                 tokio::time::sleep(CLICK_LOOKS).await;
                 let (tell, told) = tokio::sync::oneshot::channel();
-                let clicked = clicked.clone();
                 let _ = qt.queue(move |this| {
-                    let ringing = this.rust().call_ids.ringing.clone().and_then(|r| r.0);
+                    let ringing = this.rust().call_ids.ringing;
                     let state = calling::call_state().to_string();
-                    let click = kept_click(&state, &clicked, &toasted_id(), ringing.as_deref());
+                    let click = kept_click(&state, clicked, toasted(), ringing);
                     let _ = tell.send(click == KeptClick::Keep);
                     match click {
                         KeptClick::Waits => this.accept_waiting_call(with_video),
@@ -2301,7 +2302,9 @@ impl calling::qobject::CallBackend {
 
     /// Decline the waiting call; the call goes on.
     pub fn decline_waiting_call(self: Pin<&mut Self>) {
-        let clicked = toasted_id();
+        let Some(clicked) = toasted() else {
+            return;
+        };
         calling::set_call_waiting_json(QString::default());
         let qt = self.qt_thread();
         let declining = call_teardown::running();
@@ -2309,7 +2312,7 @@ impl calling::qobject::CallBackend {
             let _declining = declining;
             let call = {
                 let mut slot = call_slot().lock().await;
-                let Some((call, rings)) = take_clicked(&mut slot, &clicked) else {
+                let Some((call, rings)) = take_clicked(&mut slot, clicked) else {
                     return;
                 };
                 if rings {

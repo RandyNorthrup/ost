@@ -63,7 +63,7 @@ Item {
             callBackend.mockCalls = []
             return w
         }
-        function toast(id, more) { return Object.assign({ title: "", subtitle: "is calling you", callId: id, ringtone: "Regular", videoAllowed: true }, more || {}) }
+        function toast(key, more) { return Object.assign({ title: "", subtitle: "is calling you", key: key, ringtone: "Regular", videoAllowed: true }, more || {}) }
         // As call_waiting.rs shows them (Rung::show, show_waiting).
         function rings(id, name, more) {
             callBackend.callPeer = name
@@ -271,13 +271,20 @@ Item {
             verify(ringsNow())
         }
 
-        function test_an_invitation_without_a_call_id() {
+        // (However the calls are named: each invitation has its own key.)
+        function test_another_call_in_its_place_has_its_own_card_data() { return held_data() }
+        function test_another_call_in_its_place_has_its_own_card(data) {
             const w = make()
-            rings("", "Ada")
-            waits("", "Bob")
-            compare(w.banners.onScreen, ["call", "waiting"])
-            callBackend.callState = "ended"
-            compare(w.banners.onScreen, ["waiting"])
+            rings(1, "Ada")
+            waits(2, "Bob")
+            if (data.held) w.banners.pin("call:2")
+            // Bob's caller gave up as Cat's call came.
+            waits(3, "Cat")
+            compare(w.banners.onScreen, ["call:1", "call:3"])
+            verify(says(w, "call:3", "Cat") && !says(w, "call:3", "Bob"))
+            press(w, "call:3", "Dismiss notification")
+            waits(4, "Dan")
+            compare(w.banners.onScreen, ["call:1", "call:4"], "only Cat's was dismissed")
         }
     }
 }

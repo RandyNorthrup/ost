@@ -537,7 +537,8 @@ async fn an_exit_waits_for_both_calls_declined_at_once() {
     };
     let first = slot.take_rung(|_| true).expect("the first");
     slot.ringing = slot.waiting.take();
-    let (second, _) = call_waiting::take_clicked(&mut slot, "second").expect("the second");
+    let clicked = slot.ringing.as_ref().unwrap().invite_key();
+    let (second, _) = call_waiting::take_clicked(&mut slot, clicked).expect("the second");
     for call in [first, second] {
         // (As decline_call and decline_waiting_call do: the test below.)
         let declining = running();

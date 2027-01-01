@@ -90,20 +90,12 @@ pub(super) fn toast_json(name: &str, id: &str, video: bool, toast: &str) -> Stri
     serde_json::json!({ "name": name, "id": id, "video": video, "toast": toast }).to_string()
 }
 
-/// Which waiting call it is (the service's call id, and the caller).
-pub(crate) fn waiting_key(c: &IncomingCall) -> (Option<String>, Option<String>) {
-    (c.call_id(), c.caller_id())
-}
-
-/// The call `id` still ringing here, as the ringing or the waiting one.
-pub(super) fn rung_mut<'a>(
-    slot: &'a mut CallSlot,
-    id: &Option<String>,
-) -> Option<&'a mut IncomingCall> {
+/// The call `key` still ringing here, as the ringing or the waiting one.
+pub(super) fn rung_mut(slot: &mut CallSlot, key: InviteKey) -> Option<&mut IncomingCall> {
     [slot.ringing.as_mut(), slot.waiting.as_mut()]
         .into_iter()
         .flatten()
-        .find(|c| c.call_id() == *id)
+        .find(|c| c.invite_key() == key)
 }
 
 /// The call ringing first is gone unanswered (declined, rung out, given up,
@@ -148,14 +140,14 @@ pub(super) fn answer_the_waiting(slot: &mut CallSlot, call: IncomingCall) -> boo
     true
 }
 
-/// The call declined in the window (`key`, [`waiting_key`]), gone from here:
-/// the ringing one, or the waiting one (then true: its toast's), when the
-/// call it rang beside was accepted just before.
+/// The call declined in the window (`key`; none: no call rang), gone from
+/// here: the ringing one, or the waiting one (then true: its toast's), when
+/// the call it rang beside was accepted just before.
 pub(super) fn take_declined(
     slot: &mut CallSlot,
-    key: Option<&(Option<String>, Option<String>)>,
+    key: Option<InviteKey>,
 ) -> Option<(IncomingCall, bool)> {
-    let its = |c: &IncomingCall| key == Some(&waiting_key(c));
+    let its = |c: &IncomingCall| key == Some(c.invite_key());
     if let Some(call) = slot.take_rung(its) {
         return Some((call, false));
     }
@@ -182,18 +174,18 @@ pub(crate) fn left_before_it_was_on(
     if let Some(cancel) = cancel {
         let _ = cancel.send(());
     }
-    let answering = (!placing).then(|| slot.answer_done()).flatten();
-    if let Some(id) = &answering {
-        slot.leave_rung_id(id);
+    let answering = !placing && slot.answering.is_some();
+    if answering {
+        slot.withdraw_answer();
     }
-    told || answering.is_some()
+    told || answering
 }
 
-/// Whether our answer to `call_id` is still wanted: looked at under the lock
-/// its call is stored under. Left or lost to another device meanwhile, it's
-/// out of the slot.
-pub(crate) fn still_answering(slot: &CallSlot, call_id: &str) -> bool {
-    slot.answering.as_deref() == Some(call_id)
+/// Whether our answer to the call `key` is still wanted: looked at under the
+/// lock its call is stored under. Left or lost to another device meanwhile,
+/// it's out of the slot.
+pub(crate) fn still_answering(slot: &CallSlot, key: InviteKey) -> bool {
+    slot.answering_invite.as_ref().is_some_and(|a| a.key == key)
 }
 
 /// Our answer to a call failed or was withdrawn, and is no longer in the
@@ -227,13 +219,13 @@ pub(super) enum KeptClick {
 /// call's `state`, the call on the waiting toast and the one ringing.
 pub(super) fn kept_click(
     state: &str,
-    clicked: &str,
-    toasted: &str,
-    ringing: Option<&str>,
+    clicked: InviteKey,
+    toasted: Option<InviteKey>,
+    ringing: Option<InviteKey>,
 ) -> KeptClick {
     if state == "ringing" && ringing == Some(clicked) {
         KeptClick::Rings
-    } else if toasted != clicked {
+    } else if toasted != Some(clicked) {
         KeptClick::Gone
     } else if state == "connecting" {
         KeptClick::Keep
@@ -251,9 +243,9 @@ pub(super) enum RangOut {
     Waiting,
 }
 
-/// The call `id`'s ring time is up: it's gone, if it still rang.
-pub(super) fn rang_out(slot: &mut CallSlot, id: &Option<String>) -> Option<RangOut> {
-    let rings = |c: &Option<IncomingCall>| c.as_ref().is_some_and(|c| c.call_id() == *id);
+/// The call `key`'s ring time is up: it's gone, if it still rang.
+pub(super) fn rang_out(slot: &mut CallSlot, key: InviteKey) -> Option<RangOut> {
+    let rings = |c: &Option<IncomingCall>| c.as_ref().is_some_and(|c| c.invite_key() == key);
     let (call, out) = if rings(&slot.ringing) {
         (slot.ringing.take()?, RangOut::Ringing)
     } else if rings(&slot.waiting) {

@@ -14,6 +14,24 @@ fn invite(id: &str) -> IncomingCall {
     .expect("an invitation")
 }
 
+/// An invitation that names no call id, the `n`th of them: by its link.
+/// (Every second one names an empty one.)
+fn nameless(n: u8) -> IncomingCall {
+    let mut push =
+        json!({ "callNotification": { "links": { "attach": format!("https://x/{n}") } } });
+    if n.is_multiple_of(2) {
+        push["debugContent"] = json!({ "callId": "" });
+    }
+    let call = IncomingCall::parse(&push.to_string()).expect("an invitation");
+    assert_eq!(call.call_id(), None);
+    call
+}
+
+/// Which invitation rings or waits there.
+fn key_of(call: &Option<IncomingCall>) -> InviteKey {
+    call.as_ref().expect("a call").invite_key()
+}
+
 fn roster(participants: serde_json::Value) -> Vec<teams_cli::calling::roster::Participant> {
     let ev = json!({"callAgentPath": "conversation/rosterUpdate/", "body": {"participants": participants}});
     teams_cli::calling::roster::roster_delta(&ev.to_string()).unwrap()
@@ -36,7 +54,6 @@ fn a_second_call_waits_only_in_a_call() {
         .unwrap(),
         json!({"name": "OST Test 3", "id": "8:orgid:x", "video": true, "toast": {"title": "OST Test 3"}})
     );
-    assert_eq!(waiting_key(&invite("w1")).0.as_deref(), Some("w1"));
 }
 
 /// `a` rings first, `b` beside it (as on_call_event leaves them).
@@ -124,17 +141,19 @@ fn the_first_call_gone_the_second_rings_on() {
 #[test]
 fn decline_on_the_waiting_toast_takes_its_call_waiting_or_ringing() {
     let mut slot = two_ringing();
-    let (call, rings) = take_clicked(&mut slot, "b").expect("the waiting one");
+    let b = key_of(&slot.waiting);
+    let (call, rings) = take_clicked(&mut slot, b).expect("the waiting one");
     assert_eq!(call.call_id().as_deref(), Some("b"));
     assert!(!rings, "the window shows the first");
     assert_eq!(id_of(&slot.ringing).as_deref(), Some("a"));
     assert!(slot.is_left_call_event(Some(&tag_of("b"))));
-    assert!(take_clicked(&mut slot, "b").is_none(), "once");
+    assert!(take_clicked(&mut slot, b).is_none(), "once");
     assert_eq!(id_of(&slot.ringing).as_deref(), Some("a"));
 
     let mut slot = two_ringing();
+    let b = key_of(&slot.waiting);
     slot.ringing = slot.waiting.take();
-    let (call, rings) = take_clicked(&mut slot, "b").expect("the ringing one");
+    let (call, rings) = take_clicked(&mut slot, b).expect("the ringing one");
     assert_eq!(call.call_id().as_deref(), Some("b"));
     assert!(rings, "the window's call: it closes");
     assert!(slot.ringing.is_none());
@@ -146,8 +165,9 @@ fn decline_on_the_waiting_toast_takes_its_call_waiting_or_ringing() {
 #[test]
 fn a_click_on_the_waiting_toast_never_takes_a_third_call() {
     let mut slot = two_ringing();
+    let b = key_of(&slot.waiting);
     slot.ringing = slot.waiting.replace(invite("c"));
-    let (call, rings) = take_clicked(&mut slot, "b").expect("the ringing one");
+    let (call, rings) = take_clicked(&mut slot, b).expect("the ringing one");
     assert_eq!(call.call_id().as_deref(), Some("b"));
     assert!(rings);
     assert_eq!(id_of(&slot.waiting).as_deref(), Some("c"), "it waits on");
@@ -157,10 +177,191 @@ fn a_click_on_the_waiting_toast_never_takes_a_third_call() {
 #[test]
 fn a_click_on_a_call_gone_by_then_takes_none() {
     let mut slot = two_ringing();
+    let b = key_of(&slot.waiting);
     slot.waiting = Some(invite("c"));
-    assert!(take_clicked(&mut slot, "b").is_none());
+    assert!(take_clicked(&mut slot, b).is_none());
     assert_eq!(id_of(&slot.ringing).as_deref(), Some("a"));
     assert_eq!(id_of(&slot.waiting).as_deref(), Some("c"));
+}
+
+/// Three calls that name no call id: A rings, B waits; as B's toast is
+/// clicked A goes, B rings in its place and C comes, and waits. Accept (with
+/// video or not: `a_click_on_the_waiting_toast_is_never_lost`) and Decline
+/// are B's. B gone as well, they take nobody, neither C waiting nor C
+/// ringing by then.
+#[test]
+fn a_click_on_a_call_without_an_id_takes_only_that_call() {
+    let tag = |call: &Option<IncomingCall>| call.as_ref().and_then(|c| c.callback_tag());
+    let (b_tag, c_tag) = (nameless(2).callback_tag(), nameless(3).callback_tag());
+    assert!(b_tag.is_some() && b_tag != c_tag);
+    let clicked = || {
+        let mut slot = CallSlot {
+            ringing: Some(nameless(1)),
+            waiting: Some(nameless(2)),
+            ..Default::default()
+        };
+        // (The key as the toast carries it.)
+        let b = toast_key(&waiting_toast(slot.waiting.as_ref().unwrap())).expect("its key");
+        assert!(
+            clicked_waits(&slot, b) && !clicked_rings(&slot, b),
+            "B waits"
+        );
+        slot.ringing = slot.waiting.replace(nameless(3));
+        (slot, b)
+    };
+    let (mut slot, b) = clicked();
+    assert!(clicked_rings(&slot, b), "Accept answers B, which rings");
+    assert!(!clicked_waits(&slot, b), "Accept would take C");
+    let (call, rings) = take_clicked(&mut slot, b).expect("B declined");
+    assert_eq!((call.callback_tag(), rings), (b_tag, true));
+    assert_eq!(tag(&slot.waiting), c_tag, "C waits on");
+
+    let (mut slot, b) = clicked();
+    slot.ringing = None;
+    for what in ["C waits", "C rings"] {
+        assert!(
+            !clicked_rings(&slot, b) && !clicked_waits(&slot, b),
+            "{what}"
+        );
+        assert!(take_clicked(&mut slot, b).is_none(), "{what}");
+        assert!(take_declined(&mut slot, Some(b)).is_none(), "{what}");
+        slot.ringing = slot.waiting.take().or(slot.ringing.take());
+    }
+    assert_eq!(tag(&slot.ringing), c_tag, "C rings on");
+}
+
+/// Nor does anything else of a call without an id reach another one: its
+/// ring's time, its early attach, its answer's end.
+#[test]
+fn a_call_without_an_id_is_never_taken_for_another() {
+    let mut slot = CallSlot {
+        ringing: Some(nameless(1)),
+        waiting: Some(nameless(2)),
+        ..Default::default()
+    };
+    let (a, b) = (key_of(&slot.ringing), key_of(&slot.waiting));
+    let found = rung_mut(&mut slot, b).map(|c| c.invite_key());
+    assert_eq!(found, Some(b), "the first's attach kept on the second");
+    assert!(!std::sync::Arc::ptr_eq(
+        &ringing_probe(a),
+        &ringing_probe(b)
+    ));
+    // A goes, B rings in its place: A's time up doesn't end it.
+    let gone = slot.take_rung(|c| c.invite_key() == a).expect("the first");
+    assert!(ring_the_waiting(&mut slot, false));
+    assert_eq!(rang_out(&mut slot, a), None, "the second's ring cut short");
+    assert!(slot.ringing.is_some());
+    // B is answered since: A's answer is not wanted, and its end isn't B's.
+    let second = slot.ringing.take().unwrap();
+    let mut slot = CallSlot::default();
+    slot.answer_out(&gone, &Default::default());
+    assert!(still_answering(&slot, a));
+    slot.answer_lost = slot.withdraw_answer();
+    assert!(slot.is_left_call_event(gone.callback_tag().as_deref()));
+    slot.answer_out(&second, &Default::default());
+    assert_eq!(slot.answer_lost, Some(a), "the first's loss is forgotten");
+    assert!(still_answering(&slot, b) && !still_answering(&slot, a));
+}
+
+/// A call that was to be answered and ended just before its answer began:
+/// the one that waited rings in its place by then, and isn't answered for it
+/// (a waiting call accepted, a transfer's replacement, a room's call).
+#[test]
+fn an_answer_about_to_begin_is_not_another_calls() {
+    let mut slot = CallSlot {
+        ringing: Some(nameless(1)),
+        waiting: Some(nameless(2)),
+        ..Default::default()
+    };
+    let a = key_of(&slot.ringing);
+    assert!(!CallIds::of(&slot).rings_another(a));
+    slot.ringing = None;
+    assert!(!CallIds::of(&slot).rings_another(a), "none: as it was");
+    assert!(ring_the_waiting(&mut slot, false));
+    assert!(CallIds::of(&slot).rings_another(a));
+    // Looked at on the Qt thread, before anything of the window changes.
+    let accept = include_str!("call_waiting.rs");
+    let begins = [
+        "if this.rust().call_ids.rings_another(clicked) {",
+        "return;",
+        "calling::set_call_peer(QString::from(peer.as_str()));",
+        "this.as_mut().answer_rung(with_video);",
+    ];
+    in_order(
+        body(accept, "pub fn accept_waiting_call(", "\n    }\n"),
+        &begins,
+    );
+    let begins = [
+        "if this.rust().call_ids.rings_another(key) {",
+        "return;",
+        "calling::set_call_peer(QString::from(peer.as_str()));",
+        "this.as_mut().accept_call(false);",
+    ];
+    in_order(
+        body(
+            include_str!("backend.rs"),
+            "async fn on_call_event(",
+            "\n}\n",
+        ),
+        &begins,
+    );
+    let begins = [
+        "if this.rust().call_ids.ringing != Some(key) {",
+        "return;",
+        "calling::set_call_peer(QString::from(peer.as_str()));",
+        "this.as_mut().accept_call(video);",
+    ];
+    in_order(
+        body(
+            include_str!("backend_calling.rs"),
+            "async fn room_incoming(",
+            "\n}\n",
+        ),
+        &begins,
+    );
+}
+
+/// A call's invitation delivered again (each comes twice: live) has a key of
+/// its own, and is still the same call: one toast each, as they were. Told
+/// by the call's id, or by its link when it names none.
+#[test]
+fn a_calls_invitation_again_stays_one_toast() {
+    let _serial = CANCEL_PLACING_TESTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    type Make = fn(u8) -> IncomingCall;
+    let named: Make = |n| invite(["a", "b"][usize::from(n - 1)]);
+    for (make, what) in [(named, "by its id"), (nameless as Make, "by its link")] {
+        assert_ne!(make(1).invite_key(), make(1).invite_key());
+        let (mut slot, mut seen) = (CallSlot::default(), delivered::Delivered::default());
+        // (No key of the delivery: what tells them is the slot.)
+        let mut comes = |slot: &mut CallSlot, n| {
+            incoming_action(slot, &make(n), None, &mut seen, std::time::Instant::now())
+        };
+        assert_eq!(comes(&mut slot, 1), Incoming::Rings, "{what}");
+        slot.ringing = Some(make(1));
+        assert_eq!(
+            comes(&mut slot, 1),
+            Incoming::Again,
+            "{what}: beside itself"
+        );
+        assert_eq!(comes(&mut slot, 2), Incoming::Waits, "{what}");
+        slot.waiting = Some(make(2));
+        let toasts = |slot: &CallSlot| {
+            let key = |c: &Option<IncomingCall>| toast_key(&waiting_toast(c.as_ref().unwrap()));
+            (key(&slot.ringing), key(&slot.waiting))
+        };
+        let before = toasts(&slot);
+        assert!(before.0.is_some() && before.1.is_some() && before.0 != before.1);
+        for n in [1, 2] {
+            assert_eq!(comes(&mut slot, n), Incoming::Again, "{what}: {n}");
+        }
+        assert_eq!(toasts(&slot), before, "{what}");
+        // Nor when the second is being answered, or is on.
+        let b = slot.waiting.take().unwrap();
+        slot.answer_out(&b, &Default::default());
+        assert_eq!(comes(&mut slot, 2), Incoming::Again, "{what}: answering");
+    }
 }
 
 /// Declined in the window just after the call beside it was accepted: it
@@ -168,10 +369,10 @@ fn a_click_on_a_call_gone_by_then_takes_none() {
 #[test]
 fn a_declined_call_goes_though_it_waits_by_then() {
     let mut slot = two_ringing();
+    let a = key_of(&slot.ringing);
     let b = slot.waiting.take().unwrap();
     assert!(answer_the_waiting(&mut slot, b));
-    let a = waiting_key(&invite("a"));
-    let (call, waited) = take_declined(&mut slot, Some(&a)).expect("the waiting one");
+    let (call, waited) = take_declined(&mut slot, Some(a)).expect("the waiting one");
     assert_eq!((call.call_id().as_deref(), waited), (Some("a"), true));
     assert!(slot.waiting.is_none());
     assert_eq!(id_of(&slot.ringing).as_deref(), Some("b"), "the accepted");
@@ -183,14 +384,14 @@ fn a_declined_call_goes_though_it_waits_by_then() {
 #[test]
 fn a_decline_takes_the_call_it_was_for() {
     let mut slot = two_ringing();
-    let (a, x) = (waiting_key(&invite("a")), waiting_key(&invite("x")));
-    assert!(take_declined(&mut slot, Some(&x)).is_none());
+    let (a, x) = (key_of(&slot.ringing), invite("x").invite_key());
+    assert!(take_declined(&mut slot, Some(x)).is_none());
     assert!(take_declined(&mut slot, None).is_none());
     assert_eq!(id_of(&slot.ringing).as_deref(), Some("a"));
-    let (call, waited) = take_declined(&mut slot, Some(&a)).expect("the ringing one");
+    let (call, waited) = take_declined(&mut slot, Some(a)).expect("the ringing one");
     assert_eq!((call.call_id().as_deref(), waited), (Some("a"), false));
     assert_eq!(id_of(&slot.waiting).as_deref(), Some("b"));
-    assert!(take_declined(&mut slot, Some(&a)).is_none(), "once");
+    assert!(take_declined(&mut slot, Some(a)).is_none(), "once");
 }
 
 /// A transferred call that replaces none of the calls here (the one it was
@@ -256,7 +457,8 @@ fn a_transferred_call_rings_beside_the_call_that_is_up() {
         slot.waiting = Some(call);
         assert_eq!(up(&slot), first, "it rings, the first call changed");
         // Declined on its toast.
-        let (call, rings) = take_clicked(&mut slot, "c").expect("the transferred call");
+        let clicked = key_of(&slot.waiting);
+        let (call, rings) = take_clicked(&mut slot, clicked).expect("the transferred call");
         assert_eq!((call.call_id().as_deref(), rings), (Some("c"), false));
         assert!(slot.waiting.is_none());
         assert_eq!(up(&slot), first, "declined, the first call changed");
@@ -306,8 +508,8 @@ fn a_transferred_call_rings_as_every_other_call() {
 /// it.
 fn a_left() -> CallSlot {
     let mut slot = two_ringing();
-    slot.ringing = None;
-    slot.answering = Some("a".into());
+    let a = slot.ringing.take().unwrap();
+    slot.answer_out(&a, &Default::default());
     assert!(!ring_the_waiting(&mut slot, false), "a is being answered");
     assert!(left_before_it_was_on(&mut slot, None, false));
     slot
@@ -472,7 +674,7 @@ fn a_meeting_that_asks_first_leaves_another_calls_window() {
             "if let Some(asked) = active.asks_first(&invitation) {",
             "slot.leave(Some(answered_id.clone()), answered_tag.clone());",
             "Err((active, asked.into()))",
-            "let end = answer_ended(&answered_id, taken).await;",
+            "let end = answer_ended(answered_key, taken).await;",
             "let left = !wanted || end == AnswerEnd::Left;",
         ],
     );
@@ -485,12 +687,13 @@ fn leave_takes_only_the_answer_it_was_for() {
     let mut slot = a_left();
     assert_eq!(slot.answering, None);
     assert!(slot.is_left_call_event(Some(&tag_of("a"))));
-    slot.answering = Some("b".into());
+    let (a, b) = (invite("a"), invite("b"));
+    slot.answer_out(&b, &Default::default());
     let (cancel, mut told) = tokio::sync::oneshot::channel();
     assert!(left_before_it_was_on(&mut slot, Some(cancel), true));
     assert_eq!(told.try_recv(), Ok(()), "a's own cancel");
     assert!(!left_before_it_was_on(&mut slot, None, true));
-    assert!(still_answering(&slot, "b") && !still_answering(&slot, "a"));
+    assert!(still_answering(&slot, b.invite_key()) && !still_answering(&slot, a.invite_key()));
     assert!(!slot.is_left_call_event(Some(&tag_of("b"))));
     // With it goes where its meeting's updates were noted (#1131).
     let mut out = CallSlot::default();
@@ -509,30 +712,36 @@ fn an_answers_end_leaves_another_calls_answer_out() {
         .enable_all()
         .build()
         .unwrap();
-    rt.block_on(async {
+    let ends = async |a: IncomingCall, b: IncomingCall| {
+        let (key_a, key_b) = (a.invite_key(), b.invite_key());
         // A was left, b answered since, and lost to another device.
         {
             let mut slot = call_slot().lock().await;
-            slot.answering = Some("b".into());
-            slot.answer_lost = Some("b".into());
+            slot.answer_out(&b, &Default::default());
+            slot.answer_lost = Some(key_b);
         }
-        assert_eq!(answer_ended("a", true).await, AnswerEnd::Left);
-        assert_eq!(call_slot().lock().await.answering.as_deref(), Some("b"));
-        assert_eq!(answer_ended("b", false).await, AnswerEnd::Lost);
+        assert_eq!(answer_ended(key_a, true).await, AnswerEnd::Left);
+        assert!(still_answering(&*call_slot().lock().await, key_b));
+        assert_eq!(answer_ended(key_b, false).await, AnswerEnd::Lost);
         // (Once: the loss was taken, b's answer is still out here.)
-        assert_eq!(answer_ended("b", false).await, AnswerEnd::Unanswered);
+        assert_eq!(answer_ended(key_b, false).await, AnswerEnd::Unanswered);
         assert_eq!(call_slot().lock().await.answering, None, "through");
+    };
+    rt.block_on(async {
+        ends(invite("a"), invite("b")).await;
+        ends(nameless(1), nameless(2)).await;
+        let c = invite("c");
         // Its meeting asks something while the answer is out: hung up by
         // us, its later events its own, but not left. Then left meanwhile.
         for (leave, end) in [(false, AnswerEnd::Unanswered), (true, AnswerEnd::Left)] {
             let mut slot = call_slot().lock().await;
-            slot.answering = Some("c".into());
+            slot.answer_out(&c, &Default::default());
             slot.leave(Some("c".into()), None);
             if leave {
                 assert!(left_before_it_was_on(&mut slot, None, false));
             }
             drop(slot);
-            assert_eq!(answer_ended("c", false).await, end);
+            assert_eq!(answer_ended(c.invite_key(), false).await, end);
         }
         *call_slot().lock().await = CallSlot::default();
     });
@@ -542,20 +751,21 @@ fn an_answers_end_leaves_another_calls_answer_out() {
 /// that one is on or gone, for the call clicked only.
 #[test]
 fn a_click_is_kept_while_the_first_call_connects() {
-    let click = |state, toasted, ringing| kept_click(state, "b", toasted, ringing);
-    assert_eq!(click("connecting", "b", None), KeptClick::Keep);
-    assert_eq!(click("connected", "b", None), KeptClick::Waits);
+    let (b, c) = (nameless(1).invite_key(), nameless(2).invite_key());
+    let click = |state, toasted, ringing| kept_click(state, b, toasted, ringing);
+    assert_eq!(click("connecting", Some(b), None), KeptClick::Keep);
+    assert_eq!(click("connected", Some(b), None), KeptClick::Waits);
     // The first left or failed: until the other rings in the window, and
     // then.
-    assert_eq!(click("ended", "b", None), KeptClick::Waits);
-    assert_eq!(click("ringing", "b", Some("b")), KeptClick::Rings);
-    assert_eq!(click("ringing", "", Some("b")), KeptClick::Rings);
+    assert_eq!(click("ended", Some(b), None), KeptClick::Waits);
+    assert_eq!(click("ringing", Some(b), Some(b)), KeptClick::Rings);
+    assert_eq!(click("ringing", None, Some(b)), KeptClick::Rings);
     // Its caller gave up, it was declined, or accepted by another click;
     // another call has its place.
-    assert_eq!(click("connecting", "", None), KeptClick::Gone);
-    assert_eq!(click("connected", "", None), KeptClick::Gone);
-    assert_eq!(click("connected", "c", None), KeptClick::Gone);
-    assert_eq!(click("ringing", "", Some("c")), KeptClick::Gone);
+    assert_eq!(click("connecting", None, None), KeptClick::Gone);
+    assert_eq!(click("connected", None, None), KeptClick::Gone);
+    assert_eq!(click("connected", Some(c), None), KeptClick::Gone);
+    assert_eq!(click("ringing", None, Some(c)), KeptClick::Gone);
     // Whatever was clicked, an answer still out keeps the window: the call
     // answered would come on beside the other, with none.
     let mut slot = two_ringing();
@@ -595,7 +805,11 @@ fn a_calls_end_is_queued_while_the_slot_is_held() {
     let rang_out = body(rings_out, "Some(RangOut::Ringing) =>", "\n        }\n");
     in_order(rang_out, &[ends, "drop(slot);"]);
     let event = body(backend, "\nasync fn on_call_event(", "\n}\n");
-    let lost = body(event, "slot.answer_lost = lost;", "return;");
+    let lost = body(
+        event,
+        "slot.answer_lost = slot.withdraw_answer();",
+        "return;",
+    );
     in_order(lost, &["show_answered_elsewhere(", ends]);
     assert!(!lost.contains("drop(slot)"));
     // (From the last place it goes back to a held call.)
@@ -676,7 +890,7 @@ fn a_calls_end_is_queued_while_the_slot_is_held() {
         answer,
         &[
             "let slot = call_slot().lock().await;",
-            "if wanted && call_waiting::still_answering(&slot, &answered_id) {",
+            "if wanted && call_waiting::still_answering(&slot, answered_key) {",
             "Ok((active, slot))",
             "drop(slot);",
             "Err(anyhow::anyhow!(\"Call cancelled\"))",
@@ -698,7 +912,7 @@ fn a_click_on_the_waiting_toast_is_never_lost() {
     let waiting = include_str!("call_waiting.rs");
     let accept = body(waiting, "pub fn accept_waiting_call(", "\n    }\n");
     let rings = [
-        "if clicked_rings(&slot, &clicked) {",
+        "if clicked_rings(&slot, clicked) {",
         "this.accept_call(with_video)",
         "return;",
     ];
@@ -709,8 +923,8 @@ fn a_click_on_the_waiting_toast_is_never_lost() {
             &["calling::set_call_waiting_json(QString::default());"],
             &rings,
             // (Only the call clicked, not one that came in its place.)
-            &[".filter(|c| is_clicked(c, &clicked))"],
-            &[".take_if(|c| accepted.as_ref() == Some(&waiting_key(c)))"],
+            &["clicked_waits(&slot, clicked),"],
+            &["slot.waiting.take_if(|c| c.invite_key() == clicked)"],
             &rings,
             &["isn't waiting any more"],
         ]
@@ -799,17 +1013,22 @@ fn a_waiting_calls_events_are_its_own_until_its_end() {
 /// Each call rings for its own time, whichever of the two it is by then.
 #[test]
 fn each_call_rings_out_on_its_own() {
-    let (a, b) = (Some("a".to_string()), Some("b".to_string()));
     let mut slot = two_ringing();
-    assert_eq!(rang_out(&mut slot, &b), Some(RangOut::Waiting));
-    assert_eq!(id_of(&slot.ringing), a, "the first rings on");
-    assert_eq!(rang_out(&mut slot, &b), None, "gone already");
+    let b = key_of(&slot.waiting);
+    assert_eq!(rang_out(&mut slot, b), Some(RangOut::Waiting));
+    assert_eq!(
+        id_of(&slot.ringing).as_deref(),
+        Some("a"),
+        "the first rings on"
+    );
+    assert_eq!(rang_out(&mut slot, b), None, "gone already");
     assert!(slot.is_left_call_event(Some(&tag_of("b"))));
 
     let mut slot = two_ringing();
-    assert_eq!(rang_out(&mut slot, &a), Some(RangOut::Ringing));
+    let (a, b) = (key_of(&slot.ringing), key_of(&slot.waiting));
+    assert_eq!(rang_out(&mut slot, a), Some(RangOut::Ringing));
     assert!(ring_the_waiting(&mut slot, false));
-    assert_eq!(rang_out(&mut slot, &b), Some(RangOut::Ringing));
+    assert_eq!(rang_out(&mut slot, b), Some(RangOut::Ringing));
     assert!(slot.ringing.is_none() && slot.waiting.is_none());
 }
 
@@ -819,13 +1038,13 @@ fn each_call_rings_out_on_its_own() {
 fn a_call_ringing_again_has_its_own_events() {
     let mut slot = CallSlot::default();
     slot.leave_rung(&invite("a"));
-    slot.leave_rung_id("a");
+    slot.leave_rung(&invite("a"));
     assert_eq!((slot.left_calls.len(), slot.left_tags.len()), (1, 1));
     slot.rings_now(&invite("a"));
     assert!(slot.left_calls.is_empty() && slot.left_tags.is_empty());
     // Only the newest few are kept.
     for i in 0..40 {
-        slot.leave_rung_id(&format!("c{i}"));
+        slot.leave_rung(&invite(&format!("c{i}")));
     }
     assert_eq!((slot.left_calls.len(), slot.left_tags.len()), (16, 16));
     assert!(call_end_logic::moved_out_ended(&slot, "c39"));
@@ -836,7 +1055,7 @@ fn a_call_ringing_again_has_its_own_events() {
     assert!(nameless.left_calls.is_empty());
     assert!(nameless.is_left_call_event(Some(&tag_of(""))));
     let mut none = CallSlot::default();
-    none.leave_rung_id("");
+    none.leave(Some(String::new()), None);
     assert!(none.left_calls.is_empty() && none.left_tags.is_empty());
 }
 
@@ -844,11 +1063,11 @@ fn a_call_ringing_again_has_its_own_events() {
 #[test]
 fn a_rung_call_is_found_ringing_or_waiting() {
     let mut slot = two_ringing();
-    for id in ["a", "b"] {
-        let found = rung_mut(&mut slot, &Some(id.into())).and_then(|c| c.call_id());
+    for (key, id) in [(key_of(&slot.ringing), "a"), (key_of(&slot.waiting), "b")] {
+        let found = rung_mut(&mut slot, key).and_then(|c| c.call_id());
         assert_eq!(found.as_deref(), Some(id));
     }
-    assert!(rung_mut(&mut slot, &Some("c".into())).is_none());
+    assert!(rung_mut(&mut slot, invite("a").invite_key()).is_none());
 }
 
 /// A consult, placed or on, keeps the window from turning to a waiting

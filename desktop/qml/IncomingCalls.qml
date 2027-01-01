@@ -9,7 +9,7 @@ import com.ost.desktop
 // call (callState "ringing"); a second is the waiting call (callWaitingJson),
 // over the call you're in (Teams' call waiting, TASK-0502) or beside the
 // first while that still rings (TASK-1138: Teams 26334 shows a toast for
-// each, and rings as long as one is left). A toast is its call's (callId):
+// each, and rings as long as one is left). A toast is its call's (`key`):
 // when the first call goes, or the second is accepted, the calls change
 // places in the backend and each toast stays as it is. Main.qml has one, and
 // takes the toasts' buttons to the backend.
@@ -49,7 +49,9 @@ Item {
         return own && own.value ? own.value : "Ring"
     }
 
-    function toastId(toast, without) { return toast && toast.callId ? "call:" + toast.callId : without }
+    /// (`key`: the invitation's own, in incoming_toast_json. A call's id isn't
+    /// it: not every call has one.)
+    function toastId(toast, without) { return toast && toast.key ? "call:" + toast.key : without }
 
     /// Teams' toast for a ringing call (TASK-0606): its lines under the
     /// picture, and the header naming who forwarded or transferred it, the

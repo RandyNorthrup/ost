@@ -16,6 +16,32 @@ use super::media::{MediaSession, MediaStats, VideoMediaSession};
 use super::task_guard::AbortOnDrop;
 use super::{CallNotification, ice, sdp, signaling, srtp, webrtc_audio};
 
+/// Which invitation a call is, in this process: each one taken in
+/// ([`IncomingCall::parse`]) has a key of its own, and its clones keep it.
+/// What's here goes by it: a toast and its buttons, how long a call rings,
+/// our answer. Not by [`IncomingCall::call_id`], which an invitation may not
+/// have: two without one are two calls. (The service's events don't know
+/// it: they name a call by its id or its callback tag.)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct InviteKey(u64);
+
+impl InviteKey {
+    fn fresh() -> Self {
+        static TAKEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        Self(TAKEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1)
+    }
+
+    /// The key as a toast carries it (never 0).
+    pub fn number(self) -> u64 {
+        self.0
+    }
+
+    /// The key a toast carries.
+    pub fn of_number(number: u64) -> Self {
+        Self(number)
+    }
+}
+
 /// A call invitation pushed over Trouter, not yet answered.
 ///
 /// Two shapes exist. The legacy one carries a `callInvitation` (SDP offer
@@ -24,6 +50,7 @@ use super::{CallNotification, ice, sdp, signaling, srtp, webrtc_audio};
 /// callee attaches to the call first and gets the `callInvitation` back.
 #[derive(Debug, Clone)]
 pub struct IncomingCall {
+    invite_key: InviteKey,
     notification: Option<CallNotification>,
     forked: Option<serde_json::Value>,
     /// A forked call's full invitation, fetched while it rings
@@ -89,6 +116,7 @@ impl IncomingCall {
             let group_thread = group_thread_of(&v);
             let context = super::call_toast::ToastContext::from_push(&v);
             return Some(Self {
+                invite_key: InviteKey::fresh(),
                 notification: None,
                 forked: Some(v),
                 attached: None,
@@ -107,6 +135,7 @@ impl IncomingCall {
             .acceptance
             .as_ref()?;
         Some(Self {
+            invite_key: InviteKey::fresh(),
             notification: Some(notification),
             forked: None,
             attached: None,
@@ -262,13 +291,20 @@ impl IncomingCall {
         self.caller_field("id")
     }
 
-    /// The service's call id, stable across the events of one call.
+    /// Which invitation this is ([`InviteKey`]).
+    pub fn invite_key(&self) -> InviteKey {
+        self.invite_key
+    }
+
+    /// The service's call id, stable across the events of one call. None for
+    /// an invitation that names none (an empty one is none).
     pub fn call_id(&self) -> Option<String> {
         match (&self.notification, &self.forked) {
             (Some(n), _) => n.debug_content.as_ref().and_then(|d| d.call_id.clone()),
             (None, Some(v)) => str_at(v, "/debugContent/callId"),
             _ => None,
         }
+        .filter(|id| !id.is_empty())
     }
 
     /// The invitation's `invitationData` (a forked call's once attached,

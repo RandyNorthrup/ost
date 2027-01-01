@@ -87,8 +87,7 @@ fn carry_mute(
     outgoing: Option<bool>,
     call: &IncomingCall,
 ) {
-    slot.replacement_muted =
-        carried_mute(active, outgoing).then(|| call_waiting::waiting_key(call));
+    slot.replacement_muted = carried_mute(active, outgoing).then(|| call.invite_key());
 }
 
 /// The replacement is the call ringing now, and what the window shows of

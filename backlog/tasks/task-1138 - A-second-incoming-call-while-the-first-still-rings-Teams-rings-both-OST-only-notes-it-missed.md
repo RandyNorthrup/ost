@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-25T07:08:00Z'
-updated_date: '2027-01-01T01:19:00Z'
+updated_date: '2027-01-01T05:45:00Z'
 labels:
   - calling
 dependencies: []
@@ -74,4 +74,6 @@ Open:
 - Not tried live yet: two real calls into this build (each toast's Accept and Decline, the first accepted while the second rings on). It waits for test accounts signed in by a person. A transferred call beside another one isn't part of that check; tests cover it.
 - Known limit: someone accepts a meeting, then a second call while the meeting still connects. If the meeting asks something first, its Join page opens and the second call is answered too, so both are on screen. From the code, not tried.
 - A call held in the moment between its answer and its "connected" can show the other call's time in its clock when it comes back from hold. Seen in the code, not on screen; cosmetic.
+
+- Accept, Decline, the time a call rings and our answer go by the invitation itself (a number it gets as it is taken in, on its toast too), not by the call's id as said above: not every invitation names one, and two without were taken for the same call. One delivered again stays one toast: told by the call's id, or by its link when it names none.
 <!-- SECTION:NOTES:END -->

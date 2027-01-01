@@ -92,7 +92,7 @@ fn a_replacement_starts_as_muted_as_the_call_it_replaces() {
         let mut slot = CallSlot::default();
         let call = replacement("r-1", "8:orgid:bob", "Bob");
         carry_mute(&mut slot, active, outgoing, &call);
-        let key = (Some("r-1".to_string()), Some("8:orgid:bob".to_string()));
+        let key = call.invite_key();
         assert_eq!(slot.replacement_muted, muted.then_some(key));
         let shown = ring_replacement(&mut slot, call);
         assert_eq!(shown.start_muted, muted, "{active:?} {outgoing:?}");

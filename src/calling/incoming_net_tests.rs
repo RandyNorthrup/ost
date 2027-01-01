@@ -553,6 +553,7 @@ async fn a_call_whose_media_failed_is_hung_up_and_the_answer_fails() {
 async fn an_invitation_with_nothing_to_answer_is_refused() {
     let server = MockServer::start();
     let call = IncomingCall {
+        invite_key: InviteKey::fresh(),
         notification: None,
         forked: None,
         attached: None,
@@ -2216,6 +2217,7 @@ fn invitations_tell_group_calls_meetings_and_tenants() {
     assert!(IncomingCall::parse(&wrapped.to_string()).is_some());
     assert!(IncomingCall::parse("not json").is_none());
     let empty = IncomingCall {
+        invite_key: InviteKey::fresh(),
         notification: None,
         forked: None,
         attached: None,
