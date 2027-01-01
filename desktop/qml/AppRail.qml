@@ -812,7 +812,7 @@ Rectangle {
             visible: railItem.activeFocus
             anchors.centerIn: parent
             width: 44; height: 44; radius: root.th.radius
-            color: "transparent"; border.color: root.th.text; border.width: 2
+            color: "transparent"; border.color: root.th.onFill(hcFill2, root.th.text); border.width: 2
         }
         // Teams' drag to reorder (its app bar's sortable list): a
         // pinned app dragged up or down takes the place of the app

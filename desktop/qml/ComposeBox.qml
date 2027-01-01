@@ -3878,7 +3878,7 @@ Item {
             visible: filled || tb.activeFocus
             color: filled ? "#1AEBFF" : "transparent"
             border.width: tb.activeFocus ? 2 : 0
-            border.color: tb.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+            border.color: tb.th.focusRing(tbHcFill)
         }
         FluentIcon {
             anchors.centerIn: parent; size: 20

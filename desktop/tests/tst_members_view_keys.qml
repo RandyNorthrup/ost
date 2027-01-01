@@ -167,6 +167,10 @@ Item {
             keyClick(Qt.Key_Right)
             on("Remove from team")
             ringSeenOn(row.color)
+            compare(faintInk(focused()), [], "its icon on the row (TASK-1280)")
+            mouseMove(focused(), 16, 16)
+            wait(30)
+            compare(faintInk(focused()), [], "the mouse on it")
         }
 
         function test_a_role_by_its_list() {

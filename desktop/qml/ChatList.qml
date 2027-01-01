@@ -1601,7 +1601,7 @@ Rectangle {
         Rectangle {
             visible: hb.activeFocus
             anchors.fill: parent; radius: root.th.radius; color: "transparent"
-            border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+            border.width: 2; border.color: root.th.focusRing(hb)
         }
         Keys.onPressed: e => {
             if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
@@ -2173,7 +2173,7 @@ Rectangle {
                 id: seeAllFill
                 x: 16; width: parent.width - 32; height: 28; radius: root.th.radius
                 color: root.yourTeamsOpen ? root.th.selected : "transparent"
-                border.color: root.ringColor; border.width: root.ringOn("seeAllTeams") ? 2 : 0
+                border.color: root.th.onFill(seeAllFill, root.ringColor); border.width: root.ringOn("seeAllTeams") ? 2 : 0
             }
             Text {
                 // (Channels only: "See all your teams and channels".)
@@ -2219,7 +2219,7 @@ Rectangle {
                 x: 16; width: parent.width - 32; height: 28; radius: root.th.radius
                 color: root.th.listRowFill(false, smHover.hovered, smTap.pressed)
                 // Fluent's keyboard focus ring (Up / Down reach it).
-                border.color: root.ringColor; border.width: root.ringOn(sm.navKey) ? 2 : 0
+                border.color: root.th.onFill(smFill, root.ringColor); border.width: root.ringOn(sm.navKey) ? 2 : 0
             }
             Text {
                 x: 36; anchors.verticalCenter: parent.verticalCenter
@@ -2268,7 +2268,7 @@ Rectangle {
                 id: crFill
                 x: 16; width: parent.width - 32; height: 32; radius: root.th.radius
                 color: root.th.listRowFill(cr.selected, crHover.hovered, crTap.pressed && !crMoreHover.hovered)
-                border.color: root.ringColor; border.width: root.ringOn(cr.community.id) ? 2 : 0
+                border.color: root.th.onFill(crFill, root.ringColor); border.width: root.ringOn(cr.community.id) ? 2 : 0
             }
             Avatar {
                 x: 32; y: 6
@@ -2304,7 +2304,7 @@ Rectangle {
                 x: parent.width - 16 - 32; y: 4; width: 24; height: 24; radius: 4
                 color: crMoreHover.hovered ? root.th.hover : "transparent"
                 FluentIcon { anchors.centerIn: parent; name: crMoreHover.hovered ? "more-horizontal-20-filled" : "more-horizontal-20"; size: 20; color: root.th.onFill([crMore, crFill], root.th.textStrong) }
-                ChatRing { visible: root.moreRingOn(cr.community.id) }
+                ChatRing { over: [crMore, crFill]; visible: root.moreRingOn(cr.community.id) }
                 HoverHandler { id: crMoreHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: cr.openMenu(0, 0, crMore) }
                 Accessible.role: Accessible.Button
@@ -2408,7 +2408,7 @@ Rectangle {
                         id: leaveNo
                         width: 96; height: 32; radius: 4
                         color: leaveNoHover.hovered ? root.th.menuHover : root.th.surface
-                        border.width: activeFocus ? 2 : 0.67; border.color: activeFocus ? root.th.text : root.th.stroke
+                        border.width: activeFocus ? 2 : 0.67; border.color: activeFocus ? root.th.onFill(leaveNo, root.th.text) : root.th.stroke
                         activeFocusOnTab: true
                         Keys.onReturnPressed: leaveAsk.close()
                         Keys.onEnterPressed: leaveAsk.close()
@@ -2791,7 +2791,7 @@ Rectangle {
             x: 16; width: parent.width - 32; height: parent.height; radius: root.th.radius
             color: root.th.listRowFill(row.selected, hover.hovered, rowTap.pressed && !moreHover.hovered)
             // Fluent's keyboard focus ring.
-            border.color: root.ringColor; border.width: root.ringOn(row.chat.id) ? 2 : 0
+            border.color: root.th.onFill(hcFill2, root.ringColor); border.width: root.ringOn(row.chat.id) ? 2 : 0
         }
         Avatar {
             visible: !row.chat.muted
@@ -2934,7 +2934,7 @@ Rectangle {
             x: parent.width - 16 - (row.twoLine ? 36 : 32); y: row.twoLine ? 14 : 4; width: 24; height: 24; radius: 4
             color: moreHover.hovered ? root.th.hover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: moreHover.hovered ? "more-horizontal-20-filled" : "more-horizontal-20"; size: 20; color: root.th.onFill([moreButton, hcFill2], root.th.textStrong) }
-            ChatRing { visible: root.moreRingOn(row.chat.id) }
+            ChatRing { over: [moreButton, hcFill2]; visible: root.moreRingOn(row.chat.id) }
             HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: row.openMenu(0, 0, moreButton) }
             Accessible.role: Accessible.Button
@@ -3302,7 +3302,7 @@ Rectangle {
             id: chFill
             x: 16; width: parent.width - 32; height: chRow.height; radius: root.th.radius
             color: root.th.listRowFill(chRow.selected, chHover.hovered, chTap.pressed && !chMoreHover.hovered)
-            border.color: root.ringColor; border.width: root.ringOn(chRow.navId) ? 2 : 0
+            border.color: root.th.onFill(chFill, root.ringColor); border.width: root.ringOn(chRow.navId) ? 2 : 0
         }
         Avatar {
             visible: chRow.flat
@@ -3413,7 +3413,7 @@ Rectangle {
             width: 24; height: 24; radius: root.th.radius
             color: chMoreHover.hovered ? root.th.hover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill([chMore, chFill], chRow.menuOpen ? root.th.brand : root.th.textStrong) }
-            ChatRing { visible: root.moreRingOn(chRow.navId) }
+            ChatRing { over: [chMore, chFill]; visible: root.moreRingOn(chRow.navId) }
             HoverHandler { id: chMoreHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.openChannelMenu(chRow.channel, chRow.team, chMore, null, null, chRow.dragGroup, chRow.underTeam) }
             Accessible.role: Accessible.Button
@@ -3454,7 +3454,7 @@ Rectangle {
         property bool up: true
         width: 24; height: 23.3; radius: 4
         color: rbHover.hovered ? root.th.hover : "transparent"
-        border.width: activeFocus ? 2 : 0; border.color: root.th.text
+        border.width: activeFocus ? 2 : 0; border.color: root.th.onFill(rbButton, root.th.text)
         activeFocusOnTab: true
         FluentIcon { anchors.centerIn: parent; name: rbButton.up ? "arrow-up-20" : "arrow-down-20"; size: 20; color: root.th.onFill(rbButton, root.th.textStrong) }
         HoverHandler { id: rbHover; cursorShape: Qt.PointingHandCursor }
@@ -3466,7 +3466,13 @@ Rectangle {
     }
 
     // Fluent's keyboard focus ring on a row's ··· (2 px, radius 4).
-    component ChatRing: Rectangle { anchors.fill: parent; radius: 4; color: "transparent"; border.width: 2; border.color: root.ringColor }
+    component ChatRing: Rectangle {
+        id: moreRing
+        /// What it's drawn on (Theme.onFill): the ··· and its row.
+        property var over: null
+        anchors.fill: parent; radius: 4; color: "transparent"
+        border.width: 2; border.color: root.th.onFill(moreRing.over, root.ringColor)
+    }
 
     // Teams' "New" badge: brand pill, 10/14 semibold.
     // (small: a channel row's, Fluent's small Badge as Teams 26334 draws it
@@ -3513,7 +3519,7 @@ Rectangle {
                 id: teamFill
                 x: 16; width: parent.width - 32; height: 32; radius: root.th.radius
                 color: root.th.listRowFill(false, teamHover.hovered, teamTap.pressed && !teamMoreHover.hovered)
-                border.color: root.ringColor; border.width: root.ringOn("team:" + teamRows.team.id) ? 2 : 0
+                border.color: root.th.onFill(teamFill, root.ringColor); border.width: root.ringOn("team:" + teamRows.team.id) ? 2 : 0
             }
             FluentIcon {
                 x: 18; y: 10
@@ -3557,7 +3563,7 @@ Rectangle {
                 width: 24; height: 24; radius: root.th.radius
                 color: teamMoreHover.hovered ? root.th.hover : "transparent"
                 FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill([teamMore, teamFill], teamHeader.menuOpen ? root.th.brand : root.th.textStrong) }
-                ChatRing { visible: root.moreRingOn("team:" + teamRows.team.id) }
+                ChatRing { over: [teamMore, teamFill]; visible: root.moreRingOn("team:" + teamRows.team.id) }
                 HoverHandler { id: teamMoreHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.openTeamMenu(teamRows.team, teamMore, 0, -teamMenu.menu.implicitHeight - 3) }
                 Accessible.role: Accessible.Button
@@ -3600,7 +3606,7 @@ Rectangle {
                 id: seeAllChFill
                 x: 16; width: parent.width - 32; height: 24; radius: root.th.radius
                 color: root.th.listRowFill(false, seeAllChHover.hovered, seeAllChTap.pressed)
-                border.color: root.ringColor; border.width: root.ringOn(seeAllCh.navId) ? 2 : 0
+                border.color: root.th.onFill(seeAllChFill, root.ringColor); border.width: root.ringOn(seeAllCh.navId) ? 2 : 0
             }
             Text {
                 x: 64; y: 2; text: qsTr("See all channels"); font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.onFill(seeAllChFill, root.th.brand)
@@ -3651,7 +3657,7 @@ Rectangle {
             id: lrFill
             x: 16; width: parent.width - 32; height: 32; radius: root.th.radius
             color: root.th.listRowFill(lr.selected, lrHover.hovered, lrTap.pressed && !lrMoreHover.hovered)
-            border.color: root.ringColor; border.width: lr.navId && root.ringOn(lr.navId) ? 2 : 0
+            border.color: root.th.onFill(lrFill, root.ringColor); border.width: lr.navId && root.ringOn(lr.navId) ? 2 : 0
         }
         // (Teams 26334, testpc2 2026-12-22: Copilot's and a quick view's
         // text goes from #616161 to #424242 hovered, NeutralForeground3's
@@ -3686,7 +3692,7 @@ Rectangle {
             x: parent.width - 16 - 32; y: 4; width: 24; height: 24; radius: 4
             color: lrMoreHover.hovered ? root.th.hover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: lrMoreHover.hovered ? "more-horizontal-20-filled" : "more-horizontal-20"; size: 20; color: root.th.onFill([lrMore, lrFill], root.th.textStrong) }
-            ChatRing { visible: !!lr.navId && root.moreRingOn(lr.navId) }
+            ChatRing { over: [lrMore, lrFill]; visible: !!lr.navId && root.moreRingOn(lr.navId) }
             HoverHandler { id: lrMoreHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: lr.moreRequested(lrMore, 0, 0) }
             Accessible.role: Accessible.Button
@@ -3781,7 +3787,7 @@ Rectangle {
             id: shFill
             x: 16; width: parent.width - 32; height: 28; radius: root.th.radius
             color: sh.th.listRowFill(false, sh.rowHovered, shTap.pressed && !smHover.hovered && !srbHover.hovered)
-            border.color: root.ringColor; border.width: sh.navId && root.ringOn(sh.navId) ? 2 : 0
+            border.color: root.th.onFill(shFill, root.ringColor); border.width: sh.navId && root.ringOn(sh.navId) ? 2 : 0
         }
         FluentIcon {
             x: 18; y: 8
@@ -3845,7 +3851,7 @@ Rectangle {
             x: parent.width - 16 - 32; y: 2; width: 24; height: 23.3; radius: 4
             color: smHover.hovered ? root.th.hover : "transparent"
             FluentIcon { id: hcIcon4; anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFill4, sh.moreOpen ? root.th.brand : root.th.textStrong) }
-            ChatRing { visible: root.moreRingOn(sh.navId) }
+            ChatRing { over: [hcFill4, shFill]; visible: root.moreRingOn(sh.navId) }
             HoverHandler { id: smHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: sh.menuRequested(parent.x, parent.y + parent.height) }
             Accessible.role: Accessible.Button

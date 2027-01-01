@@ -53,7 +53,7 @@ Item {
             Rectangle {
                 visible: rb.visualFocus
                 anchors.fill: parent; radius: parent.radius
-                color: "transparent"; border.width: 2; border.color: rb.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+                color: "transparent"; border.width: 2; border.color: rb.th.focusRing(parent)
             }
         }
         contentItem: Text {

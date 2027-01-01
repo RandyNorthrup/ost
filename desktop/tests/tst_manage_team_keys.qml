@@ -155,6 +155,7 @@ Item {
             keyClick(Qt.Key_Right)
             inRow("c0", "More section options")
             ringSeenOn(row.color)
+            compare(faintInk(focused()), [], "its icon on the row (TASK-1280)")
         }
 
         function test_arrows_in_the_channels() {

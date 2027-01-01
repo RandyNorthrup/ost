@@ -736,7 +736,7 @@ Rectangle {
                 color: opt.lit || optHover.hovered ? root.th.menuHover : "transparent"
                 // Fluent's StrokeFocus2 around the highlighted one.
                 border.width: opt.lit && field.activeFocus ? 2 : 0
-                border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+                border.color: root.th.focusRing(opt)
                 readonly property bool phone: opt.modelData.kind === "phone"
                 Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: opt.modelData.name || ""; photoId: opt.phone ? "" : (opt.modelData.mri || ""); phone: opt.phone }
                 Text {

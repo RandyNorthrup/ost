@@ -47,7 +47,7 @@ QC.AbstractButton {
             radius: root.th.radius
             color: "transparent"
             border.width: 2
-            border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+            border.color: root.th.onFill(hcFill1, root.th.pick("#000000", "#FFFFFF", "#FFFFFF"))
         }
     }
     contentItem: Text {

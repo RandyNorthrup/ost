@@ -808,7 +808,7 @@ Rectangle {
                     Rectangle {
                         visible: results.activeFocus && results.currentIndex === hitRow.index
                         anchors.fill: parent; radius: 4
-                        color: "transparent"; border.width: 2; border.color: root.th.text
+                        color: "transparent"; border.width: 2; border.color: root.th.onFill(hitRow, root.th.text)
                     }
                     FluentIcon {
                         x: 14; anchors.verticalCenter: parent.verticalCenter; size: 20

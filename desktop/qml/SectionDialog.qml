@@ -152,7 +152,7 @@ Popup {
                     FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.ui.onFill(clearButton, root.ui.textStrong) }
                     Rectangle {
                         anchors.fill: parent; radius: 4; color: "transparent"
-                        visible: clearButton.activeFocus; border.width: 2; border.color: root.ui.text
+                        visible: clearButton.activeFocus; border.width: 2; border.color: root.ui.onFill(clearButton, root.ui.text)
                     }
                     HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { field.clear(); field.forceActiveFocus() } }
@@ -178,7 +178,7 @@ Popup {
                 id: hcFill1
                 width: 96; height: 32; radius: 4
                 color: cancelHover.hovered ? root.ui.menuHover : root.ui.surface
-                border.width: activeFocus ? 2 : 0.67; border.color: activeFocus ? root.ui.text : root.ui.stroke
+                border.width: activeFocus ? 2 : 0.67; border.color: activeFocus ? root.ui.onFill(hcFill1, root.ui.text) : root.ui.stroke
                 activeFocusOnTab: true
                 Keys.onReturnPressed: root.close()
                 Keys.onSpacePressed: root.close()

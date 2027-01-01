@@ -162,6 +162,27 @@ Item {
             compare(v.page, "notifications")
         }
 
+        // High contrast fills the result under the mouse with #1AEBFF, where
+        // the keyboard's outline was white (1.5 to 1, TASK-1280).
+        function test_a_results_outline_in_high_contrast() {
+            failOnWarning(bad)
+            const v = view()
+            theme.dark = true; theme.highContrast = true
+            v.searchForTest("theme")
+            tryVerify(() => v.searchUiForTest().results.length === 2, 3000, "two results drawn")
+            const list = find(v, i => i.itemAtIndex !== undefined && i.count === 2 && i.visible)
+            list.forceActiveFocus(); list.currentIndex = 0
+            const row = list.itemAtIndex(0).children[0]
+            const ring = row.children.find(c => c.border && c.border.width === 2)
+            verify(ring.visible, "the result shows its outline")
+            compare([String(row.color), String(ring.border.color)], ["#00000000", "#ffffff"])
+            mouseMove(row, 60, 20)
+            tryCompare(row, "color", "#1aebff")
+            compare(String(ring.border.color), "#000000", "under the mouse")
+            mouseMove(top, 1090, 790)
+            theme.highContrast = false; theme.dark = false
+        }
+
         // A call card's "Go to Call settings" (TASK-1187) with Settings open
         // on another page: Calls, its top, no sub-page left over.
         function test_a_launch_at_calls_leaves_the_page_that_was_open() {

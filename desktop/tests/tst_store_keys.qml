@@ -53,6 +53,7 @@ Item {
         function requested(op) { return appHostBackend.mockCalls.filter(c => c[0] === "storeRequest" && c[1] === op) }
         function init() {
             guard()
+            theme.highContrast = false
             made.active = false
             appHostBackend.storePageJson = ""
             appHostBackend.storeSearchJson = ""
@@ -307,6 +308,39 @@ Item {
             keyClick(Qt.Key_Return)
             compare(v.devicePage, "")
             on("Home")
+        }
+
+        // High contrast fills a button, a chip and a device under the mouse
+        // with #1AEBFF, where their icons and texts were white (1.5 to 1,
+        // TASK-1280).
+        function test_icons_and_texts_under_the_mouse_in_high_contrast() {
+            theme.highContrast = true
+            const faint = []
+            const look = name => {
+                const it = named(v, name)[0]
+                verify(it, name + " shows")
+                mouseMove(it, 10, it.height / 2)
+                wait(30)
+                for (const ink of faintInk(it)) faint.push(name + ": " + ink)
+            }
+            look("Your agents and apps")
+            look("Manage your apps")
+            tabs(["Home", "Your agents and apps"])
+            keyClick(Qt.Key_Return)
+            appHostBackend.storeReply(v.yoursCall, JSON.stringify({ apps: [{ id: "Y0", name: "Y0", personal: true, source: "you" }] }))
+            waitForRendering(v)
+            look("Back")
+            look("Added by you")
+            v.openPage("f1")
+            page("f1", { apps: [app("E0", ["Free", "Bot"]), app("E1", ["Paid"])] })
+            look("Filter (0), 0 filter applied")
+            v.openDevices("headsets")
+            appHostBackend.storeReply(v.deviceCall, JSON.stringify({ key: "headsets", title: "Headsets", devices: [{ id: 0, name: "D0", maker: "M", price_text: "$1", price: 1, short: "Good", image: "" }] }))
+            waitForRendering(v)
+            look("Back")
+            look("Filter (0), 0 filter applied")
+            look("D0, M, $1")
+            compare(faint, [], "under 3 to 1")
         }
 
         function test_manage_your_apps_and_back() {

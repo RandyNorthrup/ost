@@ -89,7 +89,7 @@ Rectangle {
                 objectName: "focusRing"
                 visible: dismiss.visualFocus
                 anchors.fill: parent; radius: parent.radius
-                color: "transparent"; border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+                color: "transparent"; border.width: 2; border.color: root.th.focusRing(parent)
             }
         }
         contentItem: Item {

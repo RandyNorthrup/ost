@@ -499,7 +499,7 @@ Item {
                             Keys.onSpacePressed: { const s = Object.assign({}, root.selected); if (row.picked) delete s[row.it.url + row.it.ams]; else s[row.it.url + row.it.ams] = true; root.selected = s }
                             Keys.onMenuPressed: root.popupMenu(row.it, rowMore)
                             Keys.onPressed: e => { if (e.key === Qt.Key_F10 && (e.modifiers & Qt.ShiftModifier)) { root.popupMenu(row.it, rowMore); e.accepted = true } }
-                            Rectangle { anchors.fill: parent; color: "transparent"; border.width: row.activeFocus ? 2 : 0; border.color: root.ui.text; radius: 2 }
+                            Rectangle { anchors.fill: parent; color: "transparent"; border.width: row.activeFocus ? 2 : 0; border.color: root.ui.onFill(row, root.ui.text); radius: 2 }
                             Row {
                                 height: 56
                                 Item {
