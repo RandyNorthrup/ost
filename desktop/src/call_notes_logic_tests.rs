@@ -14,10 +14,13 @@ use teams_cli::calling::outgoing::test_call;
 use teams_cli::test_support::{MockServer, signed_in_config};
 
 const COMMIT: &str = "https://teams.microsoft.com/api/mcps/us/collab/commitresource";
+/// The meeting the notes are asked for in, and another.
+const PRESSED: &str = test_call::CONV;
+const OTHER: &str = test_call::OTHER_CONV;
 const PAGE: &str = "https://contoso-my.sharepoint.com/:fl:/g/personal/me/notes";
 
 /// `test` on a runtime of its own, with the one call slot to itself: the
-/// meeting the notes are made for (chain-1) shown in it.
+/// meeting the notes are made for shown in it.
 fn in_a_meeting<T: std::future::Future<Output = ()>>(test: impl FnOnce(Arc<MockServer>) -> T) {
     let _serial = CALL_SLOT_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     MAKING.lock().unwrap_or_else(|e| e.into_inner()).clear();
@@ -25,8 +28,10 @@ fn in_a_meeting<T: std::future::Future<Output = ()>>(test: impl FnOnce(Arc<MockS
     server.mint_tokens();
     server.sign_in_with(signed_in_config());
     for link in ["updateMeetingStates", "updateMeetingSettings"] {
-        for method in ["POST", "PUT"] {
-            server.json(method, &test_call::l(link), 200, json!({}));
+        for conversation in [test_call::CONV, test_call::OTHER_CONV] {
+            for method in ["POST", "PUT"] {
+                server.json(method, &format!("{conversation}/{link}/"), 200, json!({}));
+            }
         }
     }
     server.json("PATCH", COMMIT, 200, json!({ "wasSuccessful": true }));
@@ -79,13 +84,14 @@ async fn page_made(id: &str) -> bool {
     }
 }
 
-/// What the calls were asked, by their chain ids.
-fn chains(server: &MockServer) -> Vec<String> {
+/// The meetings that were asked for something, by their links: [`PRESSED`] or
+/// [`OTHER`], one for each request.
+fn asked(server: &MockServer) -> Vec<&'static str> {
     let all = server.requests();
-    let chain = |r: &teams_cli::test_support::Request| {
-        r.header("x-microsoft-skype-chain-id").map(str::to_string)
+    let meeting = |r: &teams_cli::test_support::Request| {
+        [PRESSED, OTHER].into_iter().find(|m| r.url.starts_with(m))
     };
-    all.iter().filter_map(chain).collect()
+    all.iter().filter_map(meeting).collect()
 }
 
 /// The link goes to the meeting's people once; the same page told of again
@@ -100,7 +106,7 @@ fn the_notes_made_are_shared_with_their_meeting() {
         assert!(sent[0].json()["meetingStates"].to_string().contains(PAGE));
         assert!(!page_made(&id).await, "shared twice");
         assert!(!page_made("").await && !page_made("1000000").await);
-        assert_eq!(chains(&server), [test_call::CALL_ID]);
+        assert_eq!(asked(&server), [PRESSED]);
     });
 }
 
@@ -113,10 +119,10 @@ fn a_meeting_on_hold_gets_its_own_notes() {
         {
             let mut slot = call_slot().lock().await;
             Held::hold_shown_for_tests(&mut slot);
-            slot.outgoing = Some(test_call::other_call());
+            slot.outgoing = Some(test_call::other_meeting());
         }
         assert!(page_made(&id).await);
-        assert_eq!(chains(&server), [test_call::CALL_ID]);
+        assert_eq!(asked(&server), [PRESSED]);
     });
 }
 
@@ -127,7 +133,7 @@ fn the_notes_of_a_meeting_that_ended_go_to_no_other() {
     for again in [false, true] {
         in_a_meeting(|server| async move {
             let mut slot = CallSlot {
-                outgoing: Some(test_call::other_call()),
+                outgoing: Some(test_call::other_meeting()),
                 ..Default::default()
             };
             Held::hold_shown_for_tests(&mut slot);
@@ -144,7 +150,7 @@ fn the_notes_of_a_meeting_that_ended_go_to_no_other() {
             let making = made(&id).expect("told to make them");
             assert!(!making.is_wanted().await);
             assert!(making.share(PAGE).await.is_err());
-            assert_eq!(chains(&server), [""; 0]);
+            assert_eq!(asked(&server), [""; 0]);
         });
     }
 }
@@ -159,20 +165,20 @@ fn a_claim_is_only_used_for_its_own_meetings_notes() {
         {
             let mut slot = call_slot().lock().await;
             Held::hold_shown_for_tests(&mut slot);
-            slot.outgoing = Some(test_call::other_call());
+            slot.outgoing = Some(test_call::other_meeting());
         }
         let meet_now = told_to_make(None).await;
         assert_ne!(weekly, meet_now);
         assert!(page_made(&meet_now).await);
         assert_eq!(server.requests_to(COMMIT).len(), 0, "another page's link");
-        assert_eq!(chains(&server), ["chain-2"]);
+        assert_eq!(asked(&server), [OTHER]);
 
         assert!(page_made(&weekly).await);
         let sent = server.requests_to(COMMIT);
         assert_eq!(sent.len(), 1);
         assert!(sent[0].json().to_string().contains("uid of Weekly"));
         // The refresh after it too, though that meeting is on hold.
-        assert_eq!(chains(&server), ["chain-2", test_call::CALL_ID]);
+        assert_eq!(asked(&server), [OTHER, PRESSED]);
     });
 }
 
@@ -185,7 +191,7 @@ fn a_call_makes_its_notes_once() {
         let second = told_to_make(None).await;
         assert!(!page_made(&first).await);
         assert!(page_made(&second).await);
-        assert_eq!(chains(&server).len(), 1);
+        assert_eq!(asked(&server), [PRESSED]);
     });
 }
 

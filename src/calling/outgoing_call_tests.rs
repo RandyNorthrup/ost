@@ -162,3 +162,12 @@ pub fn other_call() -> OutgoingCall {
     other.leave_link = Some(format!("{OTHER_CONV}/leave/"));
     other
 }
+
+/// [`other_call`] with the links to its meeting's states and settings too:
+/// those requests name no call but by their link.
+pub fn other_meeting() -> OutgoingCall {
+    let mut other = other_call();
+    other.meeting_states_link = Some(format!("{OTHER_CONV}/updateMeetingStates/"));
+    other.settings_link = Some(format!("{OTHER_CONV}/updateMeetingSettings/"));
+    other
+}
