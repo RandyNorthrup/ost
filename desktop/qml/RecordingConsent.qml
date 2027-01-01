@@ -43,7 +43,11 @@ Item {
     property string closedKey: ""
     onInfoChanged: if (!info) closedKey = ""
     /// Sending our answer failed: Teams' error alert in the notice's place.
+    /// Or an unmute opened nothing in a consult (`consult`; OST's own).
     property var failure: null
+    /// The latter: it goes once the mic is open, or the consult or call over.
+    readonly property bool heldBack: !!root.failure && !!root.failure.consult
+    function dropHeldBack() { if (root.heldBack) root.failure = null }
     /// What waits on our answer ("mic", "camera", "share").
     property string pendingAction: ""
     /// What runs once the starter continues.
@@ -254,13 +258,22 @@ Item {
         // connected) are the same call: they keep the question.
         function onCallStateChanged() {
             const s = Backends.call.callState
-            if (s === "" || s === "ended") root.dropQuestions()
+            if (s === "" || s === "ended") { root.dropQuestions(); root.dropHeldBack() }
         }
         // Another call took this one's place (a held or waiting call).
         function onCallThreadIdChanged() {
             if (root.askedThread !== "" && Backends.call.callThreadId !== root.askedThread) root.dropQuestions()
         }
+        function onCallMutedChanged() { if (!Backends.call.callMuted) root.dropHeldBack() }
+        function onCallConsultJsonChanged() { if (!Backends.call.callConsultJson) root.dropHeldBack() }
         function onRecordingConsentFailed(agree, reason) {
+            if (reason === "consult") {
+                root.failure = {
+                    consult: true, title: qsTr("Your microphone is muted"),
+                    text: qsTr("This call needs you to agree to being recorded or transcribed first, and OST can't ask that during a consult. Merge the calls to agree, or end the consult to go back to the first call.")
+                }
+                return
+            }
             root.failure = reason === "no-link"
                 ? { title: qsTr("Recording consent unavailable"), text: qsTr("This call can't take your answer, so your mic, camera and sharing stay off.") }
                 : { title: qsTr("Something went wrong"), text: qsTr("We couldn't process your request. Try again.") }
