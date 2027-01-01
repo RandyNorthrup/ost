@@ -34,6 +34,9 @@ job names it so it doesn't rely on that). The script:
 - runs each file on its own, offscreen (`QT_QPA_PLATFORM=offscreen`) with
   Qt Quick's software renderer (`QT_QUICK_BACKEND=software`: runners have
   no display or GPU), with a two-minute limit;
+- puts a stand-in in `FluentIcon.qml`'s place, an Item with the same
+  properties and no picture: the app's own picture provider isn't there, and
+  each icon warned about it;
 - keeps the run's QML disk cache and the tests' temporary folder (`TMPDIR`)
   in one folder that it removes at the end;
 - fails when a test fails, when a file doesn't load, when a file runs no
