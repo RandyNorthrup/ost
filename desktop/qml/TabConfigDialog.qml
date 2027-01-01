@@ -189,7 +189,10 @@ Popup {
     function appSaved(settings) {
         Backends.appHost.addAppTab(teamId, conversationId, app.id, app.name || "", JSON.stringify(settings || appSettings || {}), post.checked && !meetingPost)
     }
-    onOpened: if (root.calendarApp) nameField.forceActiveFocus(); else urlField.forceActiveFocus()
+    onOpened: {
+        if (root.calendarApp) nameField.forceActiveFocus()
+        else if (root.website) urlField.forceActiveFocus()
+    }
     Connections {
         target: Backends.appHost
         enabled: root.opened && root.saving
@@ -211,35 +214,18 @@ Popup {
         property color iconColor: root.th.brandFill
         width: 550.7; height: 32; radius: 4
         color: root.th.inputFilled; border.width: 0.67; border.color: root.th.transparentStroke
-        TextInput {
+        FieldLine {
             id: ti
+            th: root.th; box: fld; label: fld.a11yName
             x: 12; width: parent.width - 12 - (fld.iconName ? 40 : 12); anchors.verticalCenter: parent.verticalCenter
-            font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true
-            selectByMouse: true
             Keys.onReturnPressed: root.save()
             Keys.onEnterPressed: root.save()
-            Accessible.role: Accessible.EditableText
-            Accessible.name: fld.a11yName
         }
-        Rectangle { visible: ti.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: root.th.brand }
         FluentIcon {
             visible: !!fld.iconName
             anchors.right: parent.right; anchors.rightMargin: 10.7; anchors.verticalCenter: parent.verticalCenter
             name: fld.iconName || "dismiss-20"; size: 20; color: fld.iconColor
         }
-    }
-    component Button96: Rectangle {
-        id: b
-        property string label
-        property bool primary: false
-        signal clicked()
-        width: 96; height: 32; radius: 4
-        color: !enabled ? root.th.bgDisabled : primary ? (bh.hovered ? root.th.brandHover : root.th.brandFill) : (bh.hovered ? root.th.menuHover : root.th.surface)
-        border.width: 0.67; border.color: primary || !enabled ? "transparent" : root.th.stroke
-        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: b.label; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(b, !b.enabled ? root.th.disabled : b.primary ? root.th.textOnBrand : root.th.text) }
-        HoverHandler { id: bh; cursorShape: b.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
-        TapHandler { enabled: b.enabled; onTapped: b.clicked() }
-        Accessible.role: Accessible.Button; Accessible.name: label
     }
 
     // Header.
@@ -255,23 +241,21 @@ Popup {
             RoundedCorners { anchors.fill: parent; radius: 18; background: root.th.surface }
         }
         Text { x: 48; y: 11.6; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.app ? root.app.name : ""; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
-        Rectangle {
+        KeyStop {
             id: aboutBtn
+            th: root.th; label: qsTr("About")
             x: 422.6; y: 5.9; width: 96; height: 31.3; radius: 4
-            color: aboutHover.hovered ? root.th.menuHover : "transparent"
+            color: hovered ? root.th.menuHover : "transparent"
             Text { anchors.centerIn: parent; text: qsTr("About"); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(aboutBtn, root.th.brandLink) }
-            HoverHandler { id: aboutHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.about(root.app) }
-            Accessible.role: Accessible.Button; Accessible.name: qsTr("About")
+            onClicked: root.about(root.app)
         }
-        Rectangle {
+        KeyStop {
             id: closeBtn
+            th: root.th; label: qsTr("Close")
             x: 518.6; y: 5.9; width: 32; height: 31.3; radius: 4
-            color: closeHover.hovered ? root.th.menuHover : "transparent"
+            color: hovered ? root.th.menuHover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(closeBtn, root.th.textStrong) }
-            HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.close() }
-            Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
+            onClicked: root.close()
         }
     }
 
@@ -331,14 +315,14 @@ Popup {
             color: root.th.inputFilledDark; border.width: 0.67; border.color: root.th.stroke
             FluentIcon { x: 5.6; anchors.verticalCenter: parent.verticalCenter; name: "info-16"; size: 14; color: root.th.onFill(bar, root.th.text) }
             Text { x: 27.6; anchors.verticalCenter: parent.verticalCenter; text: qsTr("This site will be added as a tab and open in a browser window."); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(bar, root.th.text) }
-            Rectangle {
+            KeyStop {
                 id: barClose
+                th: root.th; label: qsTr("Close")
                 x: parent.width - 37.7; y: 0.7; width: 32; height: 31.3; radius: 4
-                color: barCloseHover.hovered ? root.th.menuHover : "transparent"
+                color: hovered ? root.th.menuHover : "transparent"
                 FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(barClose, root.th.textStrong) }
-                HoverHandler { id: barCloseHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.barShown = false }
-                Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
+                // (Gone, the keyboard goes on to the name.)
+                onClicked: { const here = activeFocus; root.barShown = false; if (here) root.nameField.forceActiveFocus(Qt.TabFocusReason) }
             }
             Accessible.role: Accessible.AlertMessage
             Accessible.name: qsTr("This site will be added as a tab and open in a browser window.")
@@ -400,8 +384,10 @@ Popup {
     // Footer.
     Item {
         x: 24.7; y: root.calendarApp ? 212 : root.update ? 520.9 : 526.7; width: 550.7; height: 42
-        Item {
+        KeyStop {
             id: post
+            th: root.th; label: postLabel.text; radius: 4
+            onClicked: checked = !checked
             visible: !root.update && !root.eventApp && !root.meetingPost && !root.calendarApp
             property bool checked: true
             y: 8; width: 56.7 - 24.7 + postLabel.implicitWidth + 12; height: 36
@@ -413,14 +399,14 @@ Popup {
                 FluentIcon { visible: post.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.onFill(box, root.th.textOnBrand) }
             }
             Text { id: postLabel; x: 36; anchors.verticalCenter: parent.verticalCenter; text: root.channel ? qsTr("Post to the channel about this tab") : qsTr("Post to the chat about this tab"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
-            HoverHandler { cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: post.checked = !post.checked }
-            Accessible.role: Accessible.CheckBox; Accessible.name: postLabel.text; Accessible.checked: checked
+            Accessible.role: Accessible.CheckBox
+            Accessible.checkable: true
+            Accessible.checked: checked
         }
         Row {
             anchors.right: parent.right; y: 10; spacing: 10
-            Button96 { visible: !root.update && !root.eventApp; label: qsTr("Back"); onClicked: { root.close(); root.back() } }
-            Button96 { label: qsTr("Save"); primary: true; enabled: root.valid && !root.saving; onClicked: root.save() }
+            DialogStop { th: root.th; visible: !root.update && !root.eventApp; label: qsTr("Back"); onClicked: { root.close(); root.back() } }
+            DialogStop { th: root.th; label: qsTr("Save"); primary: true; enabledState: root.valid && !root.saving; onClicked: root.save() }
         }
     }
 

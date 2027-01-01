@@ -58,15 +58,13 @@ Popup {
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
-            Rectangle {
-                id: hcFill1
+            KeyStop {
+                id: closeStop
+                th: root.th; label: qsTr("Close")
                 anchors.right: parent.right; width: 32; height: 31.33; radius: 4
-                color: closeHover.hovered ? root.th.menuHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
-                HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.close() }
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Close")
+                color: hovered ? root.th.menuHover : "transparent"
+                onClicked: root.close()
+                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(closeStop, root.th.textStrong) }
             }
         }
         Text {
@@ -105,16 +103,14 @@ Popup {
                 source: root.ready && root.audio ? root.captcha.dataUrl : ""
                 audioOutput: AudioOutput {}
             }
-            Rectangle {
-                id: hcFill3
+            KeyStop {
+                id: playStop
+                th: root.th; label: qsTr("Play captcha audio")
                 visible: root.ready && root.audio
                 anchors.centerIn: parent; width: 40; height: 40; radius: 20
-                color: playHover.hovered ? root.th.brandHover : root.th.brandFill
-                FluentIcon { anchors.centerIn: parent; name: player.playbackState === MediaPlayer.PlayingState ? "pause-20" : "play-20"; size: 20; color: root.th.onFill(hcFill3, root.th.textOnBrand) }
-                HoverHandler { id: playHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: player.playbackState === MediaPlayer.PlayingState ? player.pause() : player.play() }
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Play captcha audio")
+                color: hovered ? root.th.brandHover : root.th.brandFill
+                onClicked: player.playbackState === MediaPlayer.PlayingState ? player.pause() : player.play()
+                FluentIcon { anchors.centerIn: parent; name: player.playbackState === MediaPlayer.PlayingState ? "pause-20" : "play-20"; size: 20; color: root.th.onFill(playStop, root.th.textOnBrand) }
             }
         }
         Rectangle {
@@ -127,67 +123,60 @@ Popup {
                 width: parent.width - 2; height: field.activeFocus ? 2 : root.th.tableBorder
                 color: field.activeFocus ? root.th.brand : root.th.textSecondary
             }
-            TextInput {
+            FieldLine {
                 id: field
+                th: root.th
                 x: 12; width: parent.width - 24; height: 32
-                verticalAlignment: TextInput.AlignVCenter
                 enabled: root.ready
-                font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill4, root.th.text)
-                selectByMouse: true; clip: true
+                label: hint
+                hint: root.audio ? qsTr("Type what you hear") : qsTr("Type the characters you see")
+                hintColor: root.th.onFill(hcFill4, root.th.textSecondary)
+                color: root.th.onFill(hcFill4, root.th.text)
                 onAccepted: root.send()
-                Accessible.role: Accessible.EditableText
-                Accessible.name: placeholder.text
-                Text {
-                    id: placeholder
-                    visible: !field.text.length
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: root.audio ? qsTr("Type what you hear") : qsTr("Type the characters you see")
-                    font: field.font; color: root.th.onFill(hcFill4, root.th.textSecondary)
-                }
             }
         }
         // Teams' switch to the other kind (its HIP-Captcha-Switch-Type link).
         Text {
             visible: root.audioAllowed
             text: root.audio ? qsTr("Verify with an image instead") : qsTr("Verify with audio instead")
-            font.family: root.th.font; font.pixelSize: 14; font.underline: switchHover.hovered
+            font.family: root.th.font; font.pixelSize: 14; font.underline: switchStop.hovered
             color: root.th.brandForeground1
-            HoverHandler { id: switchHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: { field.text = ""; root.calls.fetchPrejoinCaptcha(root.audio ? "Visual" : "Audio") } }
-            Accessible.role: Accessible.Link
-            Accessible.name: text
+            KeyStop {
+                id: switchStop
+                anchors.fill: parent; radius: 2
+                th: root.th; label: parent.text
+                onClicked: { field.text = ""; root.calls.fetchPrejoinCaptcha(root.audio ? "Visual" : "Audio") }
+                Accessible.role: Accessible.Link
+            }
         }
         Row {
             width: parent.width; spacing: 8
-            Rectangle {
+            KeyStop {
                 id: hcFill5
+                th: root.th; label: qsTr("Submit the Captcha challenge")
+                enabledState: on
+                onClicked: root.send()
                 width: (parent.width - 8) / 2; height: 32; radius: 4
                 readonly property bool on: root.ready && field.text.trim().length > 0
-                color: !on ? root.th.bgDisabled : submitHover.hovered ? root.th.brandHover : root.th.brandFill
+                color: !on ? root.th.bgDisabled : hovered ? root.th.brandHover : root.th.brandFill
                 Row {
                     anchors.centerIn: parent; spacing: 6
                     FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "checkmark-20"; size: 20; color: root.th.onFill(hcFill5, hcFill5.on ? root.th.textOnBrand : root.th.disabled) }
                     Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Submit"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill5, hcFill5.on ? root.th.textOnBrand : root.th.disabled) }
                 }
-                HoverHandler { id: submitHover; cursorShape: hcFill5.on ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                TapHandler { enabled: hcFill5.on; onTapped: root.send() }
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Submit the Captcha challenge")
             }
-            Rectangle {
+            KeyStop {
                 id: hcFill6
+                th: root.th; label: qsTr("Refresh the Captcha challenge")
+                onClicked: { field.text = ""; root.calls.fetchPrejoinCaptcha(root.audio ? "Audio" : "Visual") }
                 width: (parent.width - 8) / 2; height: 32; radius: 4
-                color: refreshHover.hovered ? root.th.menuHover : root.th.surface
+                color: hovered ? root.th.menuHover : root.th.surface
                 border.color: root.th.stroke; border.width: 0.67
                 Row {
                     anchors.centerIn: parent; spacing: 6
                     FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-clockwise-20"; size: 20; color: root.th.onFill(hcFill6, root.th.textStrong) }
                     Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Refresh"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill6, root.th.text) }
                 }
-                HoverHandler { id: refreshHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { field.text = ""; root.calls.fetchPrejoinCaptcha(root.audio ? "Audio" : "Visual") } }
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Refresh the Captcha challenge")
             }
         }
     }

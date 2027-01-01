@@ -38,6 +38,7 @@ Popup {
     property var page: null
     // The link field, once the dialog's inside is made.
     property var fieldRef: null
+    property Item primaryRef: null
     readonly property bool confirming: !!page
     anchors.centerIn: Overlay.overlay
     modal: true; focus: true
@@ -67,7 +68,12 @@ Popup {
             const r = JSON.parse(Backends.appHost.pageLinkJson || "{}")
             if (!root.fieldRef || r.link !== root.fieldRef.text.trim()) return
             root.busy = false
-            if (r.page) root.page = r.page
+            if (r.page) {
+                // (The link can't be changed any more: the keyboard goes on to Confirm.)
+                const inField = root.fieldRef.activeFocus
+                root.page = r.page
+                if (inField) root.primaryRef.forceActiveFocus(Qt.TabFocusReason)
+            }
             else root.failure = r.error || ""
         }
         function onChannelTabResultChanged() {
@@ -81,19 +87,6 @@ Popup {
     function fillForTest(t) { fieldRef.text = t }
     function stateForTest() { return JSON.stringify({ link: fieldRef ? fieldRef.text : "", page: page, failure: failure, busy: busy, height: height }) }
 
-    component Button96: Rectangle {
-        id: b
-        property string label
-        property bool primary: false
-        signal clicked()
-        width: 96; height: 32; radius: 4
-        color: !enabled ? root.th.bgDisabled : primary ? (bh.hovered ? root.th.brandHover : root.th.brandFill) : (bh.hovered ? root.th.menuHover : root.th.surface)
-        border.width: 1; border.color: primary || !enabled ? "transparent" : root.th.stroke
-        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: b.label; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(b, !b.enabled ? root.th.disabled : b.primary ? root.th.textOnBrand : root.th.text) }
-        HoverHandler { id: bh; cursorShape: b.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
-        TapHandler { enabled: b.enabled; onTapped: b.clicked() }
-        Accessible.role: Accessible.Button; Accessible.name: label
-    }
     // What it shows, made when it first opens (TASK-0492).
     Loader {
         id: inside
@@ -102,7 +95,7 @@ Popup {
         sourceComponent: Component {
             Item {
                 width: root.availableWidth; height: root.availableHeight
-                Component.onCompleted: root.fieldRef = field
+                Component.onCompleted: { root.fieldRef = field; root.primaryRef = primaryBtn }
                 Text {
                     x: 25; y: 17; width: 550; height: 28
                     verticalAlignment: Text.AlignVCenter
@@ -119,21 +112,15 @@ Popup {
                     id: box
                     x: 25; y: 81; width: 550; height: 32; radius: 4
                     color: root.th.inputFilled; border.width: 1; border.color: root.th.transparentStroke
-                    TextInput {
+                    FieldLine {
                         id: field
+                        th: root.th; label: qsTr("Paste a link"); hint: label
                         x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
-                        font.family: root.th.font; font.pixelSize: 12; color: root.th.text; clip: true
-                        selectByMouse: true
+                        font.pixelSize: 12
                         enabled: !root.confirming
                         onTextChanged: if (!root.confirming) root.failure = ""
                         Keys.onReturnPressed: root.next()
                         Keys.onEnterPressed: root.next()
-                        Accessible.role: Accessible.EditableText; Accessible.name: qsTr("Paste a link")
-                    }
-                    Text {
-                        visible: !field.text
-                        x: 12; anchors.verticalCenter: parent.verticalCenter
-                        text: qsTr("Paste a link"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textTertiary
                     }
                     Rectangle { visible: field.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: root.th.brand }
                 }
@@ -164,24 +151,23 @@ Popup {
                         text: root.page && root.page.edited_by ? qsTr("Last edited by %1").arg(root.page.edited_by) : ""; elide: Text.ElideRight
                         font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.textStrong
                     }
-                    Rectangle {
+                    KeyStop {
                         id: openBtn
+                        th: root.th; label: qsTr("Open in Loop")
+                        onClicked: if (root.page && root.page.web_url) Backends.core.openExternal(root.page.web_url)
                         x: parent.width - 44; y: 16; width: 32; height: 32; radius: 4
-                        color: openHover.hovered ? root.th.menuHover : "transparent"
+                        color: openBtn.hovered ? root.th.menuHover : "transparent"
                         FluentIcon { anchors.centerIn: parent; name: "open-20"; size: 20; color: root.th.onFill(openBtn, root.th.textStrong) }
-                        HoverHandler { id: openHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: if (root.page && root.page.web_url) Backends.core.openExternal(root.page.web_url) }
-                        ToolTip.visible: openHover.hovered; ToolTip.text: qsTr("Open in Loop"); ToolTip.delay: 500
-                        Accessible.role: Accessible.Button; Accessible.name: qsTr("Open in Loop")
+                        ToolTip.visible: openBtn.hovered || openBtn.activeFocus; ToolTip.text: openBtn.label; ToolTip.delay: 500
                     }
                 }
                 Item {
                     x: 25; y: root.confirming ? 225 : 137 + (root.failure ? 20 : 0); width: 550; height: 32
-                    Button96 { label: qsTr("New Page"); onClicked: { root.close(); root.newPage() } }
+                    DialogStop { th: root.th; label: qsTr("New Page"); onClicked: { root.close(); root.newPage() } }
                     Row {
                         anchors.right: parent.right; spacing: 8
-                        Button96 { label: qsTr("Cancel"); onClicked: root.close() }
-                        Button96 { label: root.confirming ? qsTr("Confirm") : qsTr("Add page"); primary: true; enabled: !!field.text.trim() && !root.busy; onClicked: root.next() }
+                        DialogStop { th: root.th; label: qsTr("Cancel"); onClicked: root.close() }
+                        DialogStop { id: primaryBtn; th: root.th; label: root.confirming ? qsTr("Confirm") : qsTr("Add page"); primary: true; enabledState: !!field.text.trim() && !root.busy; onClicked: root.next() }
                     }
                 }
             }

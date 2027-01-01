@@ -824,9 +824,22 @@ class Fields(unittest.TestCase):
         src = (
             "import QtQuick\nItem {\n    TextInput { id: a; OWN }\n    TextEdit { id: b; activeFocusOnTab: true }\n}\n"
         )
-        for own in ("text: x", "activeFocusOnTab: false", "focus: true", "readOnly: root.locked", "readOnly: false"):
+        for own in (
+            "text: x",
+            "activeFocusOnTab: false",
+            "focus: true",
+            "readOnly: root.locked",
+            "readOnly: false",
+            "visible: root.on",
+        ):
             self.assertEqual(self.fields({"A": src.replace("OWN", own)}), [("A.qml", 3, "TextInput")], own)
-        for own in ("activeFocusOnTab: true", "activeFocusOnTab: root.on", "readOnly: true", "enabled: false"):
+        for own in (
+            "activeFocusOnTab: true",
+            "activeFocusOnTab: root.on",
+            "readOnly: true",
+            "enabled: false",
+            "visible: false",
+        ):
             self.assertEqual(self.fields({"A": src.replace("OWN", own)}), [], own)
 
     def test_a_qualifier_and_the_controls_that_are_one(self):

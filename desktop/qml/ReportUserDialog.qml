@@ -103,10 +103,28 @@ Popup {
                 text: qsTr("This report will only include the user's avatar.")
                 font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
             }
-            Column {
+            RovingColumn {
                 id: reasonsCol
+                // One stop, as radio buttons are: Tab lands on the chosen one,
+                // or on the first without choosing it, and the arrows choose.
+                property bool entered: false
+                items: [reasonsRep]
+                onCurrentChanged: {
+                    const i = root.reasons.findIndex((r, n) => reasonsRep.itemAt(n) === current)
+                    if (i >= 0 && entered) root.reason = root.reasons[i].key
+                    entered = i >= 0
+                }
+                Connections {
+                    target: root
+                    function onReasonChanged() {
+                        const i = root.reasons.findIndex(r => r.key === root.reason)
+                        reasonsCol.lastIndex = i
+                        reasonsCol.current = i < 0 ? null : reasonsRep.itemAt(i)
+                    }
+                }
                 x: 25; y: 100; width: 550; spacing: 10
                 Repeater {
+                    id: reasonsRep
                     model: root.reasons
                     Item {
                         id: radio
@@ -130,6 +148,7 @@ Popup {
                         }
                         HoverHandler { id: radioHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.reason = radio.modelData.key }
+                        FocusRing { th: root.th; radius: 4 }
                         Accessible.role: Accessible.RadioButton
                         Accessible.name: modelData.label
                         Accessible.checkable: true
@@ -148,16 +167,14 @@ Popup {
                     anchors { fill: parent; leftMargin: 12; rightMargin: 12; topMargin: 6; bottomMargin: 6 }
                     contentHeight: details.contentHeight; clip: true
                     boundsBehavior: Flickable.StopAtBounds
-                    TextEdit {
+                    FieldLines {
                         id: details
+                        th: root.th
                         width: detailsFlick.width
-                        wrapMode: TextEdit.Wrap
-                        font.family: root.th.font; font.pixelSize: 14; color: root.th.text
-                        selectByMouse: true
+                        label: qsTr("Include details about the offensive behavior")
+                        hint: label
+                        hintColor: root.th.textSecondary
                         onTextChanged: if (text.length > 1000) { const p = cursorPosition; text = text.substring(0, 1000); cursorPosition = Math.min(p, 1000) }
-                        Text { visible: !details.text && !details.preeditText; text: qsTr("Include details about the offensive behavior"); font: details.font; color: root.th.textSecondary }
-                        Accessible.role: Accessible.EditableText
-                        Accessible.name: qsTr("Include details about the offensive behavior")
                     }
                 }
             }
@@ -178,9 +195,10 @@ Popup {
                 onLinkActivated: l => Backends.core.openExternal(l)
                 font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
                 HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                LinkStop { th: root.th; label: qsTr("Privacy and cookies"); onFollowed: Backends.core.openExternal("https://go.microsoft.com/fwlink/?LinkId=521839") }
             }
             DlgButton { x: 375; y: parent.height - 57; label: qsTr("Cancel"); onClicked: root.close() }
-            DlgButton { x: 479; y: parent.height - 57; label: qsTr("Send"); primary: true; enabled: !!root.reason && !root.sending; onClicked: root.send() }
+            DlgButton { x: 479; y: parent.height - 57; label: qsTr("Send"); primary: true; enabledState: !!root.reason && !root.sending; onClicked: root.send() }
         }
         // ---- Thank you ----
         Column {
@@ -197,6 +215,7 @@ Popup {
                 text: qsTr("Thank you for reporting a concern to Microsoft. We take your safety seriously and are investigating your submission in accordance with our %1.").arg("<a href=\"https://go.microsoft.com/fwlink/?linkid=2112224\">" + qsTr("Code of Conduct") + "</a>")
                 textFormat: Text.StyledText; linkColor: root.th.brandForeground1
                 onLinkActivated: l => Backends.core.openExternal(l)
+                LinkStop { th: root.th; label: qsTr("Code of Conduct"); onFollowed: Backends.core.openExternal("https://go.microsoft.com/fwlink/?linkid=2112224") }
                 font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
             }
             Item { width: 1; height: 16 }
@@ -207,35 +226,28 @@ Popup {
         }
     }
 
-    component CloseX: Rectangle {
+    component CloseX: KeyStop {
         id: cx
+        th: root.th; label: qsTr("Close")
+        onClicked: root.close()
         width: 32; height: 32; radius: 4
-        color: cxHover.hovered ? root.th.menuHover : "transparent"
+        color: hovered ? root.th.menuHover : "transparent"
         FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(cx, root.th.textStrong) }
-        HoverHandler { id: cxHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: root.close() }
-        Accessible.role: Accessible.Button
-        Accessible.name: qsTr("Close")
     }
-    component DlgButton: Rectangle {
+    component DlgButton: KeyStop {
         id: db
-        property string label
+        th: root.th
         property bool primary: false
-        signal clicked()
         width: Math.max(96, dbText.implicitWidth + 24); height: 32; radius: 4
-        color: !enabled ? root.th.pick("#F0F0F0", "#404040", "#000000")
-            : primary ? (dbHover.hovered ? root.th.brandHover : root.th.brandFill)
-            : (dbHover.hovered ? root.th.rowHover : root.th.surface)
-        border.width: primary && enabled ? 0 : 1; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
+        color: !enabledState ? root.th.pick("#F0F0F0", "#404040", "#000000")
+            : primary ? (hovered ? root.th.brandHover : root.th.brandFill)
+            : (hovered ? root.th.rowHover : root.th.surface)
+        border.width: primary && enabledState ? 0 : 1; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
         Text {
             id: dbText
             anchors.centerIn: parent; textFormat: Text.PlainText; text: db.label
             font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: !db.enabled ? root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : db.primary ? root.th.onFill(db, "white") : root.th.onFill(db, root.th.text)
+            color: !db.enabledState ? root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : db.primary ? root.th.onFill(db, "white") : root.th.onFill(db, root.th.text)
         }
-        HoverHandler { id: dbHover; enabled: db.enabled; cursorShape: Qt.PointingHandCursor }
-        TapHandler { enabled: db.enabled; onTapped: db.clicked() }
-        Accessible.role: Accessible.Button
-        Accessible.name: db.label
     }
 }

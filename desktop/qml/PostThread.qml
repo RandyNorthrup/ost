@@ -947,6 +947,10 @@ Item {
                         onTapped: point => thost.openMessageMenu(postItem.m, postItem, true, point.position.x, point.position.y, "post")
                     }
                 }
+                DeleteFailedButtons {
+                    visible: thost.deleteFailed(postItem.m) && !postItem.editing && !win.selecting
+                    th: win.th; host: thost; messageId: postItem.m ? postItem.m.id : ""
+                }
                 // Some of its channels didn't get your post (TASK-1335).
                 MissedChannelsButtons { th: win.th; width: card.width; inset: 52; missed: win.selecting ? null : postItem.missed }
                 Rectangle {
@@ -1154,6 +1158,7 @@ Item {
             color: win.th.text
         }
         Row {
+            id: repStatus
             visible: rep.groupedStatus && !rep.editing && !rep.callRow && !win.selecting
             x: 50; y: 8; spacing: 8
             DeleteFailedNotice {
@@ -1172,6 +1177,7 @@ Item {
             MessageStatusIcons { y: 0.5; message: rep.modelData }
         }
         Row {
+            id: repLine
             visible: !rep.editing && !rep.callRow && !rep.grouped && !win.selecting && !rep.tomb
             x: win.wide ? 50 + repName.implicitWidth + 8 : 50; y: win.wide ? 9.4 : 25.1
             spacing: 8
@@ -1197,6 +1203,13 @@ Item {
                 color: win.th.textSecondary
             }
             MessageStatusIcons { y: 0.5; message: rep.modelData }
+        }
+        DeleteFailedButtons {
+            visible: rep.deleteFailed && !rep.editing && !rep.callRow && !win.selecting
+            inHeader: true
+            lineEnd: rep.grouped ? repStatus.x + repStatus.width : repLine.x + repLine.width
+            y: rep.grouped ? 4.6 : win.wide ? 6 : 21.7
+            th: win.th; host: thost; messageId: rep.modelData.id
         }
         PostBody {
             id: repBody

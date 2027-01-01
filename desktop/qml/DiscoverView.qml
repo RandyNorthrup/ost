@@ -717,6 +717,10 @@ Rectangle {
                         onTapped: point => cardHost.openMessageMenu(postItem.m, postItem, true, point.position.x, point.position.y, "discover")
                     }
                 }
+                DeleteFailedButtons {
+                    visible: cardHost.deleteFailed(postItem.m)
+                    th: card.th; host: cardHost; messageId: postItem.m ? postItem.m.id : ""
+                }
                 // Its replies (the last three).
                 Item {
                     visible: card.shownReplies.length > 0
@@ -750,6 +754,7 @@ Rectangle {
                                     opensProfile: true
                                 }
                                 Row {
+                                    id: repLine
                                     visible: rep.headH > 0
                                     x: 50; y: 1.4
                                     spacing: 8
@@ -757,6 +762,13 @@ Rectangle {
                                     Text { visible: !rep.cont; textFormat: Text.PlainText; text: cardHost.conversationStamp(rep.modelData.time); font.family: card.th.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; color: card.th.textSecondary }
                                     DeleteFailedNotice { visible: rep.deleteFailed || rep.editFailed; edit: !rep.deleteFailed; th: card.th; lineHeight: 17.14; lineHeightMode: Text.FixedHeight }
                                     Text { visible: rep.modelData.edited === true; text: qsTr("Edited"); font.family: card.th.font; font.pixelSize: 12; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; color: card.th.textSecondary }
+                                }
+                                DeleteFailedButtons {
+                                    visible: rep.deleteFailed
+                                    inHeader: true
+                                    lineEnd: repLine.x + repLine.width
+                                    y: -2
+                                    th: card.th; host: cardHost; messageId: rep.modelData.id
                                 }
                                 PostBody {
                                     id: repBody

@@ -1140,6 +1140,10 @@ Item {
                         onTapped: point => root.host.openMessageMenu(card.post, card, true, point.position.x, point.position.y, "post")
                     }
                 }
+                DeleteFailedButtons {
+                    visible: !!root.host && root.host.deleteFailed(card.post) && !postEdit.active && !root.selecting
+                    th: root.th; host: root.host; messageId: card.post ? card.post.id : ""
+                }
                 // A live channel meeting's banner (channel-ongoing-meeting-
                 // banner): the card's width, 70 tall, #333357, radius 4, 2
                 // under the reactions; a 32 px #5B5FC7 tile with the video
@@ -1394,6 +1398,7 @@ Item {
                                     opensProfile: true
                                 }
                                 Row {
+                                    id: repStatus
                                     visible: rep.groupedStatus && !rep.editing
                                     x: 50; y: 1.4; spacing: 8
                                     DeleteFailedNotice { visible: rep.deleteFailed || rep.editFailed; edit: !rep.deleteFailed; th: root.th }
@@ -1401,6 +1406,7 @@ Item {
                                     MessageStatusIcons { y: -1; message: rep.modelData }
                                 }
                                 Text {
+                                    id: repName
                                     visible: !rep.editing && !rep.grouped && !rep.tomb
                                     x: 50; y: root.compact ? 0 : 1.4
                                     textFormat: Text.PlainText
@@ -1408,6 +1414,7 @@ Item {
                                     HoverHandler { enabled: (rep.modelData.sender_mri || "").indexOf("8:orgid:") === 0; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { enabled: (rep.modelData.sender_mri || "").indexOf("8:orgid:") === 0; onTapped: Backends.core.requestProfile(rep.modelData.sender_mri, rep.modelData.sender || "", "") }
                                     Row {
+                                        id: repLine
                                         x: root.compact ? 0 : parent.implicitWidth + 8; y: root.compact ? 17.1 : 0
                                         spacing: 8
                                         // (A scheduled one: when it goes.)
@@ -1416,6 +1423,14 @@ Item {
                                         Text { visible: rep.modelData.edited === true; text: qsTr("Edited"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.textSecondary }
                                         MessageStatusIcons { y: -1; message: rep.modelData }
                                     }
+                                }
+                                // (On the middle of its status line, as in the other views.)
+                                DeleteFailedButtons {
+                                    visible: rep.deleteFailed && !rep.editing
+                                    inHeader: true
+                                    lineEnd: rep.grouped ? repStatus.x + repStatus.width : repName.x + repLine.x + repLine.width
+                                    y: root.compact && !rep.grouped ? 13.1 : -2.6
+                                    th: root.th; host: root.host; messageId: rep.modelData.id
                                 }
                                 // Cut at 80 (a Channel Agent's at 140), as
                                 // Teams' posts list (SeeMoreRules).

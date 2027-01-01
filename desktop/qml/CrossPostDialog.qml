@@ -40,10 +40,12 @@ Popup {
     property string source: ""
     property var selected: []
     property var initial: []
-    // The search box, once the dialog's inside is made.
+    // The search box and the rows, once the dialog's inside is made.
     property var searchRef: null
+    property RovingGrid treeRef: null
     signal updated(var channels)
     onAboutToShow: { inside.active = true; initial = selected.slice(); if (searchRef) searchRef.text = ""; open_ = {}; if (teams.length) open_[teams[0].id] = true; open_ = Object.assign({}, open_) }
+    onOpened: { treeRef.reset(); searchRef.forceActiveFocus() }
     // (Read once the dialog has been opened.)
     readonly property var teams: !inside.active ? [] : (Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []).filter(t => !t.archived)
     property var open_: Object.create(null)
@@ -62,6 +64,30 @@ Popup {
         }
         return out
     }
+    function rowKey(r) { return r.channel ? r.channel.id : "team:" + r.team.id }
+    function showTeam(t, on) { const o = Object.assign({}, open_); o[t.id] = on; open_ = o }
+    function press(r) { if (r.channel) toggle(r.channel.id); else showTeam(r.team, !open_[r.team.id]) }
+    /// Fluent's tree by keyboard: Up and Down go through the rows, Home and
+    /// End to the first and the last; Right opens a team, then goes to its
+    /// first channel; Left goes from a channel to its team, then closes it.
+    function step(key, i, stops) {
+        const r = rows[i], last = stops.length - 1
+        if (key === Qt.Key_Home) return 0
+        if (key === Qt.Key_End) return last
+        if (key === Qt.Key_Down) return Math.min(i + 1, last)
+        if (key === Qt.Key_Up) return Math.max(i - 1, 0)
+        const rtl = Application.layoutDirection === Qt.RightToLeft
+        if (!r || (key !== Qt.Key_Right && key !== Qt.Key_Left)) return -1
+        if ((key === Qt.Key_Right) !== rtl) {
+            if (r.channel) return i
+            if (rows[i + 1] && rows[i + 1].channel) return i + 1
+            showTeam(r.team, true)
+        } else {
+            if (r.channel) return rows.findIndex(x => !x.channel && x.team.id === r.team.id)
+            showTeam(r.team, false)
+        }
+        return i
+    }
     function toggle(id) {
         if (id === source) return
         selected = selected.indexOf(id) >= 0 ? selected.filter(c => c !== id) : selected.concat([id])
@@ -74,7 +100,7 @@ Popup {
         sourceComponent: Component {
             Item {
                 width: root.availableWidth; height: root.availableHeight
-                Component.onCompleted: root.searchRef = search
+                Component.onCompleted: { root.searchRef = search; root.treeRef = tree }
                 Text {
                     x: 30.7; y: 28.7; width: 538.7
                     text: qsTr("Choose channels")
@@ -93,15 +119,10 @@ Popup {
                 }
                 Item {
                     x: 30.7; y: 126.7; width: 538.7; height: 31.3
-                    TextInput {
+                    FieldLine {
                         id: search
+                        th: root.th; label: qsTr("Search"); hint: label; hintColor: root.th.textSecondary
                         x: 12; width: 506.7 - 14; anchors.verticalCenter: parent.verticalCenter
-                        font.family: root.th.font; font.pixelSize: 14
-                        color: root.th.text; clip: true
-                        selectByMouse: true
-                        Text { visible: !search.text && !search.preeditText; text: qsTr("Search"); font: search.font; color: root.th.textSecondary }
-                        Accessible.role: Accessible.EditableText
-                        Accessible.name: qsTr("Search")
                     }
                     FluentIcon { x: 508.6; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "search-20"; color: root.th.textSecondary }
                     Rectangle {
@@ -110,75 +131,88 @@ Popup {
                         color: search.activeFocus ? root.th.brand : root.th.textSecondary
                     }
                 }
-                ListView {
-                    id: list
+                RovingGrid {
+                    id: tree
                     x: 30.7; y: 180.7; width: 538.7; height: 360
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
-                    model: root.rows
-                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                    delegate: Item {
-                        id: row
-                        required property var modelData
-                        readonly property bool isTeam: !modelData.channel
-                        readonly property string cid: isTeam ? "" : modelData.channel.id
-                        readonly property bool own: cid !== "" && cid === root.source
-                        readonly property bool ticked: own || root.selected.indexOf(cid) >= 0
-                        width: list.width; height: isTeam ? 40 : 32
-                        Rectangle {
-                            id: rowFill
-                            anchors.fill: parent
-                            color: rowHover.hovered && !row.own ? root.th.rowHover : "transparent"
-                        }
-                        Avatar {
-                            visible: row.isTeam
-                            x: 5; y: 6; size: 28; square: true; squareRadius: 4
-                            name: row.modelData.team.name
-                            initialsText: String(row.modelData.team.name).split(/\s+/).filter(w => w).slice(0, 2).map(w => w[0]).join("").toUpperCase()
-                            photoId: "team:" + row.modelData.team.id
-                        }
-                        Text {
-                            id: label
-                            x: 43; anchors.verticalCenter: parent.verticalCenter
-                            width: Math.min(implicitWidth, row.width - 43 - 40)
-                            elide: Text.ElideRight
-                            textFormat: Text.PlainText
-                            text: row.isTeam ? row.modelData.team.name : root.channelName(row.modelData.channel) + (row.own ? " " + qsTr("(Source)") : "")
-                            font.family: root.th.font; font.pixelSize: 14
-                            lineHeight: 20; lineHeightMode: Text.FixedHeight
-                            color: root.th.onFill(rowFill, row.own ? root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : row.isTeam ? root.th.textStrong : root.th.text)
-                        }
-                        FluentIcon {
-                            visible: row.isTeam
-                            x: label.x + label.width; anchors.verticalCenter: parent.verticalCenter; size: 20
-                            name: root.open_[row.modelData.team.id] ? "chevron-up-20" : "chevron-down-20"
-                            color: root.th.onFill(rowFill, root.th.textStrong)
-                        }
-                        Rectangle {
-                            id: box
-                            visible: !row.isTeam
-                            x: label.x + label.width + 12; anchors.verticalCenter: parent.verticalCenter
-                            width: 16; height: 16; radius: 2
-                            color: row.own ? "transparent" : row.ticked ? root.th.brandFill : "transparent"
-                            border.width: 0.67
-                            border.color: row.own ? root.th.pick("#E0E0E0", "#3D3D3D", "#3FF23F") : root.th.onFill(rowFill, row.ticked ? root.th.brandFill : root.th.textStrong)
-                            FluentIcon {
-                                visible: row.ticked
-                                anchors.centerIn: parent; size: 12; name: "checkmark-12"
-                                color: row.own ? root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : root.th.onFill(box, "white")
+                    items: [rowsRep]
+                    step: root.step
+                    Flickable {
+                        id: list
+                        anchors.fill: parent
+                        contentHeight: rowsCol.height
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                        FocusFollow { view: list }
+                        Column {
+                            id: rowsCol
+                            Repeater {
+                                id: rowsRep
+                                model: root.rows
+                                // keyboard-group: the arrows go through the rows (step), Enter and Space press one
+                                Item {
+                                    id: row
+                                    required property var modelData
+                                    readonly property string stopKey: root.rowKey(modelData)
+                                    readonly property bool isTeam: !modelData.channel
+                                    readonly property string cid: isTeam ? "" : modelData.channel.id
+                                    readonly property bool own: cid !== "" && cid === root.source
+                                    readonly property bool ticked: own || root.selected.indexOf(cid) >= 0
+                                    width: list.width; height: isTeam ? 40 : 32
+                                    Rectangle {
+                                        id: rowFill
+                                        anchors.fill: parent
+                                        color: rowHover.hovered && !row.own ? root.th.rowHover : "transparent"
+                                    }
+                                    Avatar {
+                                        visible: row.isTeam
+                                        x: 5; y: 6; size: 28; square: true; squareRadius: 4
+                                        name: row.modelData.team.name
+                                        initialsText: String(row.modelData.team.name).split(/\s+/).filter(w => w).slice(0, 2).map(w => w[0]).join("").toUpperCase()
+                                        photoId: "team:" + row.modelData.team.id
+                                    }
+                                    Text {
+                                        id: label
+                                        x: 43; anchors.verticalCenter: parent.verticalCenter
+                                        width: Math.min(implicitWidth, row.width - 43 - 40)
+                                        elide: Text.ElideRight
+                                        textFormat: Text.PlainText
+                                        text: row.isTeam ? row.modelData.team.name : root.channelName(row.modelData.channel) + (row.own ? " " + qsTr("(Source)") : "")
+                                        font.family: root.th.font; font.pixelSize: 14
+                                        lineHeight: 20; lineHeightMode: Text.FixedHeight
+                                        color: root.th.onFill(rowFill, row.own ? root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : row.isTeam ? root.th.textStrong : root.th.text)
+                                    }
+                                    FluentIcon {
+                                        visible: row.isTeam
+                                        x: label.x + label.width; anchors.verticalCenter: parent.verticalCenter; size: 20
+                                        name: root.open_[row.modelData.team.id] ? "chevron-up-20" : "chevron-down-20"
+                                        color: root.th.onFill(rowFill, root.th.textStrong)
+                                    }
+                                    Rectangle {
+                                        id: box
+                                        visible: !row.isTeam
+                                        x: label.x + label.width + 12; anchors.verticalCenter: parent.verticalCenter
+                                        width: 16; height: 16; radius: 2
+                                        color: row.own ? "transparent" : row.ticked ? root.th.brandFill : "transparent"
+                                        border.width: 0.67
+                                        border.color: row.own ? root.th.pick("#E0E0E0", "#3D3D3D", "#3FF23F") : root.th.onFill(rowFill, row.ticked ? root.th.brandFill : root.th.textStrong)
+                                        FluentIcon {
+                                            visible: row.ticked
+                                            anchors.centerIn: parent; size: 12; name: "checkmark-12"
+                                            color: row.own ? root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : root.th.onFill(box, "white")
+                                        }
+                                    }
+                                    HoverHandler { id: rowHover; cursorShape: row.own ? Qt.ArrowCursor : Qt.PointingHandCursor }
+                                    TapHandler { onTapped: root.press(row.modelData) }
+                                    FocusRing { th: root.th; anchors.margins: 0; radius: 4; border.color: root.th.focusRing(rowFill) }
+                                    Accessible.onPressAction: root.press(row.modelData)
+                                    Accessible.role: row.isTeam ? Accessible.Button : Accessible.CheckBox
+                                    Accessible.checkable: !row.isTeam
+                                    Accessible.checked: row.ticked
+                                    Accessible.name: row.isTeam ? qsTr("Team, %1").arg(row.modelData.team.name) : qsTr("Channel, %1").arg(label.text)
+                                }
                             }
                         }
-                        HoverHandler { id: rowHover; cursorShape: row.own ? Qt.ArrowCursor : Qt.PointingHandCursor }
-                        TapHandler {
-                            onTapped: {
-                                if (row.isTeam) { const o = Object.assign({}, root.open_); o[row.modelData.team.id] = !o[row.modelData.team.id]; root.open_ = o }
-                                else root.toggle(row.cid)
-                            }
-                        }
-                        Accessible.role: row.isTeam ? Accessible.Button : Accessible.CheckBox
-                        Accessible.checkable: !row.isTeam
-                        Accessible.checked: row.ticked
-                        Accessible.name: row.isTeam ? qsTr("Team, %1").arg(row.modelData.team.name) : qsTr("Channel, %1").arg(label.text)
                     }
                 }
                 Text {
@@ -190,27 +224,8 @@ Popup {
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
                     color: root.th.text
                 }
-                Rectangle {
-                    id: cancelBtn
-                    x: 367.3; y: 552.7; width: 96; height: 32; radius: 4
-                    color: cancelHover.hovered ? root.th.hover : root.th.surface
-                    border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
-                    Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(cancelBtn, root.th.text) }
-                    HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: root.close() }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Cancel")
-                }
-                Rectangle {
-                    id: updateBtn
-                    x: 473.3; y: 552.7; width: 96; height: 32; radius: 4
-                    color: !root.changed ? root.th.pick("#F0F0F0", "#141414", "#000000") : updateHover.hovered ? root.th.brandHover : root.th.brandFill
-                    Text { anchors.centerIn: parent; text: qsTr("Update"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.changed ? root.th.onFill(updateBtn, "white") : root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
-                    HoverHandler { id: updateHover; enabled: root.changed; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { enabled: root.changed; onTapped: { root.updated(root.selected.slice()); root.close() } }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Update")
-                }
+                DialogStop { th: root.th; x: 367.3; y: 552.7; label: qsTr("Cancel"); onClicked: root.close() }
+                DialogStop { th: root.th; x: 473.3; y: 552.7; label: qsTr("Update"); primary: true; enabledState: root.changed; onClicked: { root.updated(root.selected.slice()); root.close() } }
             }
         }
     }

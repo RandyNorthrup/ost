@@ -1138,8 +1138,8 @@ def fields_without_stop(tree):
             base, text = tree.base(path, o)
             if base.rsplit(".", 1)[-1] not in PLAIN_FIELDS or is_set(text, "activeFocusOnTab") or said(src, o):
                 continue
-            if value(text, "readOnly") == "true" or value(text, "enabled") == "false":
-                continue
+            if value(text, "readOnly") == "true" or "false" in (value(text, "enabled"), value(text, "visible")):
+                continue  # (A hidden one, which only copies a text, is never typed in.)
             made_here = tree.definition(path, o["type"])
             if (
                 made_here

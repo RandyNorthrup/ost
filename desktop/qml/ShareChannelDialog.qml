@@ -36,6 +36,11 @@ Popup {
     property var sharedTeamIds: []
     property var picked: null
     property var results: []
+    /// The person in the list that Enter takes (the arrows move it).
+    property int at: 0
+    readonly property var offered: picked ? [] : results.slice(0, 6)
+    onOfferedChanged: at = 0
+    function pick(p) { picked = p; results = []; picker.text = p ? p.name : ""; picker.forceActiveFocus() }
     property string ownTeam: ""
     property bool busy: false
     property string error: ""
@@ -101,6 +106,7 @@ Popup {
             linkColor: dlg.th.brandForeground1
             font.family: dlg.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: dlg.th.text
             onLinkActivated: l => Backends.core.openExternal(l)
+            LinkStop { th: dlg.th; label: qsTr("What’s shared with the invite?"); onFollowed: Backends.core.openExternal("https://go.microsoft.com/fwlink/?linkid=2201215") }
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
         // The team owner: Teams' filled picker.
@@ -111,26 +117,34 @@ Popup {
                 width: parent.width; height: 32; radius: 4
                 color: dlg.th.pick("#F0F0F0", "#141414", "#000000")
                 Rectangle { visible: picker.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: dlg.th.brand }
-                TextInput {
+                FieldLine {
                     id: picker
+                    th: dlg.th; label: qsTr("Type a name or email of a team owner"); hint: label; hintColor: dlg.th.textSecondary
                     x: 12; width: parent.width - 40; anchors.verticalCenter: parent.verticalCenter
-                    font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.text; clip: true
                     readOnly: !!dlg.picked
-                    text: dlg.picked ? dlg.picked.name : ""
                     onTextEdited: { dlg.results = []; debounce.restart() }
-                    Text { visible: !picker.text; text: qsTr("Type a name or email of a team owner"); font: picker.font; color: dlg.th.textSecondary }
-                    Accessible.name: qsTr("Type a name or email of a team owner")
+                    Keys.onUpPressed: dlg.at = Math.max(0, dlg.at - 1)
+                    Keys.onDownPressed: dlg.at = Math.min(dlg.offered.length - 1, dlg.at + 1)
+                    Keys.onReturnPressed: if (dlg.offered[dlg.at]) dlg.pick(dlg.offered[dlg.at])
+                    Keys.onEnterPressed: if (dlg.offered[dlg.at]) dlg.pick(dlg.offered[dlg.at])
                 }
-                FluentIcon { visible: !!dlg.picked; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; size: 16; name: "dismiss-20"; color: dlg.th.textSecondary
-                    TapHandler { onTapped: { dlg.picked = null; picker.text = ""; picker.forceActiveFocus() } } }
+                KeyStop {
+                    visible: !!dlg.picked
+                    th: dlg.th; label: qsTr("Remove %1").arg(dlg.picked ? dlg.picked.name : "")
+                    anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
+                    width: 16; height: 16; radius: 4
+                    onClicked: dlg.pick(null)
+                    FluentIcon { anchors.centerIn: parent; size: 16; name: "dismiss-20"; color: dlg.th.textSecondary }
+                }
             }
             Repeater {
-                model: dlg.picked ? [] : dlg.results.slice(0, 6)
+                model: dlg.offered
                 Rectangle {
                     id: row
                     required property var modelData
+                    required property int index
                     width: parent.width; height: 50; radius: 4
-                    color: rh.hovered ? dlg.th.menuHover : "transparent"
+                    color: rh.hovered || (picker.activeFocus && dlg.at === index) ? dlg.th.menuHover : "transparent"
                     Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: row.modelData.name || ""; photoId: row.modelData.mri || "" }
                     Column {
                         x: 60; anchors.verticalCenter: parent.verticalCenter
@@ -138,9 +152,12 @@ Popup {
                         Text { textFormat: Text.PlainText; text: row.modelData.detail || row.modelData.mail || ""; font.family: dlg.th.font; font.pixelSize: 12; color: dlg.th.onFill(row, dlg.th.textSecondary) }
                     }
                     HoverHandler { id: rh; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { dlg.picked = row.modelData; dlg.results = [] } }
-                    Accessible.role: Accessible.Button
+                    // keyboard: the field's: Up and Down choose the row, Enter takes it
+                    TapHandler { onTapped: dlg.pick(row.modelData) }
+                    Accessible.role: Accessible.ListItem
                     Accessible.name: row.modelData.name || ""
+                    Accessible.selected: dlg.at === index
+                    Accessible.onPressAction: dlg.pick(row.modelData)
                 }
             }
         }
@@ -157,28 +174,15 @@ Popup {
             id: buttons
             anchors.right: parent.right; anchors.bottom: parent.bottom
             spacing: 8
-            ShareButton { text: dlg.allShared ? qsTr("Close") : qsTr("Cancel"); onClicked: dlg.close() }
-            ShareButton {
+            DialogStop { th: dlg.th; height: 31.3; label: dlg.allShared ? qsTr("Close") : qsTr("Cancel"); onClicked: dlg.close() }
+            DialogStop {
                 visible: !dlg.allShared
-                text: dlg.mode === "team" ? qsTr("Send invite") : qsTr("Share"); primary: true
-                enabled: !dlg.busy && (dlg.mode === "team" ? !!dlg.picked : dlg.ownTeam.length > 0)
+                th: dlg.th; height: 31.3
+                label: dlg.mode === "team" ? qsTr("Send invite") : qsTr("Share"); primary: true
+                enabledState: !dlg.busy && (dlg.mode === "team" ? !!dlg.picked : dlg.ownTeam.length > 0)
                 onClicked: dlg.send()
             }
         }
-    }
-    component ShareButton: Rectangle {
-        id: sb
-        property string text
-        property bool primary: false
-        signal clicked()
-        width: Math.max(96, sbText.implicitWidth + 24); height: 31.3; radius: 4
-        color: !enabled ? dlg.th.bgDisabled : primary ? (sbh.hovered ? dlg.th.brandHover : dlg.th.brandFill) : (sbh.hovered ? dlg.th.menuHover : dlg.th.surface)
-        border.color: primary || !enabled ? "transparent" : dlg.th.stroke; border.width: 0.67
-        Text { id: sbText; anchors.centerIn: parent; textFormat: Text.PlainText; text: sb.text; font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(sb, !sb.enabled ? dlg.th.disabled : sb.primary ? dlg.th.textOnBrand : dlg.th.text) }
-        HoverHandler { id: sbh; enabled: sb.enabled; cursorShape: Qt.PointingHandCursor }
-        TapHandler { enabled: sb.enabled; onTapped: sb.clicked() }
-        Accessible.role: Accessible.Button
-        Accessible.name: text
     }
     function stateForTest() { return { mode: mode, allShared: allShared, heading: heading.text, ownTeams: ownTeams.map(t => t.name), picked: picked ? picked.name : "" } }
 }

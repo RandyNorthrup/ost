@@ -5,7 +5,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
-import "key_press.mjs" as KeyPress
 
 // Edit channel (Teams' edit-channel dialog, measured on winpc 2026-11-09):
 // 600 wide, padding 24, radius 8.
@@ -151,16 +150,8 @@ Popup {
             text: qsTr("This is the first-created channel in the team. It uses the team description, and it’s automatically shown for all members in their lists") + " <a href=\"https://go.microsoft.com/fwlink/?linkid=2275168\">" + qsTr("Learn about first-created channels") + "</a>"
             font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.text
             linkColor: dlg.th.brandForeground1
-            // (The link is the text's only one: the text is its stop.)
-            function learn() { Backends.core.openExternal("https://go.microsoft.com/fwlink/?linkid=2275168") }
             onLinkActivated: link => Backends.core.openExternal(link)
-            activeFocusOnTab: true
-            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) learn() }
-            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) learn() }
-            FocusRing { th: dlg.th; radius: 4 }
-            Accessible.role: Accessible.Link
-            Accessible.name: qsTr("Learn about first-created channels")
-            Accessible.onPressAction: learn()
+            LinkStop { th: dlg.th; label: qsTr("Learn about first-created channels"); onFollowed: Backends.core.openExternal("https://go.microsoft.com/fwlink/?linkid=2275168") }
         }
         Item { width: 1; height: 4 }
         Row {

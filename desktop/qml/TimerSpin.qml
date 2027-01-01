@@ -26,6 +26,7 @@ Rectangle {
     function set(v) { const c = Math.max(0, Math.min(root.max, v)); input.text = pad(c); root.edited(c) }
     TextInput {
         id: input
+        activeFocusOnTab: true
         width: 46; height: parent.height
         horizontalAlignment: TextInput.AlignRight
         verticalAlignment: TextInput.AlignVCenter
@@ -60,6 +61,7 @@ Rectangle {
             color: st.th.onFill(st, st.th.textSecondary)
         }
         HoverHandler { id: sh; cursorShape: Qt.PointingHandCursor }
+        // keyboard: Up and Down in the box step it
         TapHandler { onTapped: st.stepped() }
         Accessible.role: Accessible.Button
         Accessible.name: st.up ? qsTr("Increment value") : qsTr("Decrement value")
@@ -69,5 +71,6 @@ Rectangle {
     ToolTip.visible: hov.hovered
     ToolTip.delay: 500
     ToolTip.text: root.tip
+    FieldUnderline { th: root.th; field: input; box: root }
     HoverHandler { id: hov }
 }

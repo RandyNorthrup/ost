@@ -45,16 +45,14 @@ Popup {
         font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
         color: root.th.text
     }
-    Rectangle {
-        id: hcFill1
+    KeyStop {
+        id: closeStop
+        th: root.th; label: qsTr("Close")
         visible: root.rename
         x: root.width - 56.67; y: 24.67; width: 32; height: 31.33; radius: 4
-        color: closeHover.hovered ? root.th.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
-        HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: root.close() }
-        Accessible.role: Accessible.Button
-        Accessible.name: qsTr("Close")
+        color: hovered ? root.th.menuHover : "transparent"
+        onClicked: root.close()
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(closeStop, root.th.textStrong) }
     }
     Rectangle {
         id: hcFill2
@@ -66,46 +64,24 @@ Popup {
             width: parent.width - 2; height: field.activeFocus ? 2 : (root.rename ? 0 : root.th.tableBorder)
             color: field.activeFocus ? root.th.brand : root.th.textSecondary
         }
-        TextInput {
+        FieldLine {
             id: field
+            th: root.th
             x: 12; width: parent.width - 24; height: 32
-            verticalAlignment: TextInput.AlignVCenter
-            font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill2, root.th.text)
-            selectByMouse: true; clip: true
+            label: root.rename ? root.title : qsTr("Make an announcement")
+            hint: root.placeholder
+            hintColor: root.th.onFill(hcFill2, root.th.textSecondary)
+            color: root.th.onFill(hcFill2, root.th.text)
             onAccepted: if (root.ready) { root.close(); root.confirmed(text.trim()) }
-            Accessible.role: Accessible.EditableText
-            Accessible.name: root.rename ? root.title : qsTr("Make an announcement")
-            Text {
-                visible: !field.text.length
-                anchors.verticalCenter: parent.verticalCenter
-                textFormat: Text.PlainText
-                text: root.placeholder
-                font: field.font; color: root.th.onFill(hcFill2, root.th.textSecondary)
-            }
         }
     }
     Row {
         x: root.width - 24.67 - width; y: root.height - 24.67 - 31.33; spacing: 8
-        Rectangle {
-            id: hcFill3
-            width: 96; height: 31.33; radius: 4
-            color: cancelHover.hovered ? root.th.menuHover : root.th.surface
-            border.color: root.th.stroke; border.width: 0.67
-            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, root.th.text) }
-            HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.close() }
-            Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Cancel")
-        }
-        Rectangle {
-            id: hcFill4
-            width: 96; height: 31.33; radius: 4
-            color: !root.ready ? root.th.bgDisabled : okHover.hovered ? root.th.brandHover : root.th.brandFill
-            Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: root.confirmText; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill4, root.ready ? root.th.textOnBrand : root.th.disabled) }
-            HoverHandler { id: okHover; cursorShape: root.ready ? Qt.PointingHandCursor : Qt.ArrowCursor }
-            TapHandler { enabled: root.ready; onTapped: { root.close(); root.confirmed(field.text.trim()) } }
-            Accessible.role: Accessible.Button
-            Accessible.name: root.confirmText
+        DialogStop { th: root.th; label: qsTr("Cancel"); height: 31.33; onClicked: root.close() }
+        DialogStop {
+            th: root.th; label: root.confirmText; primary: true; enabledState: root.ready
+            height: 31.33
+            onClicked: { root.close(); root.confirmed(field.text.trim()) }
         }
     }
 }

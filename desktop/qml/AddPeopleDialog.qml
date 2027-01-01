@@ -32,6 +32,7 @@ Popup {
     property var members: []
     /// Teams' history choice: -1 none, 1 the past `days` days, 0 all.
     property int history: -1
+    readonly property var histories: [{ v: -1, t: qsTr("Don't include chat history") }, { v: 1, t: qsTr("Include history from the past number of days:") }, { v: 0, t: qsTr("Include all chat history") }]
     property int days: 1
     /// people, and days as add_chat_members takes them (< 0 none, 0 all).
     signal accepted(var people, int days)
@@ -59,11 +60,22 @@ Popup {
                 }
                 // The history choice: 12 px labels at 44.7, 20 apart; the chosen one
                 // in the text colour, the others secondary.
-                Column {
+                RovingColumn {
                     id: choices
                     x: 16.7; y: picker.y + picker.height + 4
+                    // One stop, as radio buttons are: Tab lands on the chosen one, the arrows choose.
+                    items: [choicesRep]
+                    onCurrentChanged: {
+                        const i = root.histories.findIndex((h, n) => choicesRep.itemAt(n) === current)
+                        if (i >= 0) root.history = root.histories[i].v
+                    }
+                    Connections {
+                        target: root
+                        function onHistoryChanged() { choices.current = choicesRep.itemAt(root.histories.findIndex(h => h.v === root.history)) }
+                    }
                     Repeater {
-                        model: [{ v: -1, t: qsTr("Don't include chat history") }, { v: 1, t: qsTr("Include history from the past number of days:") }, { v: 0, t: qsTr("Include all chat history") }]
+                        id: choicesRep
+                        model: root.histories
                         Item {
                             id: historyChoice
                             required property var modelData
@@ -90,20 +102,22 @@ Popup {
                                 x: label.x + label.implicitWidth + 4; anchors.verticalCenter: parent.verticalCenter
                                 width: Math.max(20, daysField.implicitWidth + 8); height: 18.7; radius: 2
                                 color: root.th.pick("#F0F0F0", "#2E2E2E", "#000000")
-                                TextInput {
+                                FieldLine {
                                     id: daysField
+                                    th: root.th; label: qsTr("Include history from the past %n days.", "messaging:k1st1c5ls_mf", root.days)
                                     anchors.centerIn: parent
                                     text: String(root.days)
                                     validator: IntValidator { bottom: 1; top: 999 }
-                                    font.family: root.th.font; font.pixelSize: 12; color: root.th.text
+                                    font.pixelSize: 12; clip: false
                                     onTextEdited: { const n = parseInt(text); if (n >= 1 && n <= 999) { root.days = n; root.history = 1 } }
-                                    Accessible.name: qsTr("Include history from the past %n days.", "messaging:k1st1c5ls_mf", root.days)
                                 }
                             }
                             TapHandler { onTapped: root.history = parent.modelData.v }
+                            FocusRing { th: root.th; radius: 4 }
                             Accessible.role: Accessible.RadioButton
                             Accessible.name: modelData.t
                             Accessible.checked: on
+                            Accessible.onPressAction: root.history = modelData.v
                         }
                     }
                 }
@@ -111,27 +125,8 @@ Popup {
                     id: buttons
                     x: 185.3; y: choices.y + choices.height + 16
                     spacing: 8
-                    Rectangle {
-                        id: hcFill1
-                        width: 96; height: 31.3; radius: 4
-                        color: cancelHover.hovered ? root.th.menuHover : root.th.surface; border.color: root.th.stroke
-                        Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill1, root.th.text) }
-                        HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: root.close() }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Cancel")
-                    }
-                    Rectangle {
-                        id: hcFill2
-                        readonly property bool can: picker.picked.length > 0
-                        width: 96; height: 31.3; radius: 4
-                        color: !can ? root.th.pick("#F0F0F0", "#141414", "#000000") : addHover.hovered ? root.th.brandHover : root.th.brandFill
-                        Text { anchors.centerIn: parent; text: qsTr("Add"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, parent.can ? "white" : root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
-                        HoverHandler { id: addHover; cursorShape: parent.can ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                        TapHandler { enabled: parent.can; onTapped: root.finish() }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Add")
-                    }
+                    DialogStop { th: root.th; height: 31.3; label: qsTr("Cancel"); onClicked: root.close() }
+                    DialogStop { th: root.th; height: 31.3; label: qsTr("Add"); primary: true; enabledState: picker.picked.length > 0; onClicked: root.finish() }
                 }
                 PeopleTagPicker {
                     id: picker

@@ -391,32 +391,30 @@ Rectangle {
                 height: 24
                 Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Show greater than"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                 Rectangle {
+                    id: filterFill
                     width: 91; height: 24; radius: 4
                     color: root.th.pick("#F5F5F5", "#292929", "#000000")
-                    TextInput {
+                    FieldLine {
                         id: filterBox
+                        th: root.th; box: filterFill; label: qsTr("Show greater than")
                         x: 8; width: parent.width - 16; height: parent.height
-                        verticalAlignment: TextInput.AlignVCenter
-                        font.family: root.th.font; font.pixelSize: 12; color: root.th.text
+                        font.pixelSize: 12
                         validator: IntValidator { bottom: 0; top: 100000 }
-                        selectByMouse: true
                         Keys.onUpPressed: text = String(Math.min(100000, (parseInt(text) || 0) + 1))
                         Keys.onDownPressed: text = String(Math.max(0, (parseInt(text) || 0) - 1))
                         Keys.onReturnPressed: root.applyFilter()
-                        Accessible.name: qsTr("Show greater than")
+                        Keys.onEnterPressed: root.applyFilter()
                     }
                 }
             }
-            Rectangle {
+            KeyStop {
                 id: hcFill2
+                th: root.th; label: qsTr("Apply")
+                onClicked: root.applyFilter()
                 width: parent.width; height: 31.3; radius: 4
-                color: applyH.hovered ? root.th.menuHover : root.th.surface
+                color: hovered ? root.th.menuHover : root.th.surface
                 border.color: root.th.stroke; border.width: 0.67
                 Text { anchors.centerIn: parent; text: qsTr("Apply"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, root.th.text) }
-                HoverHandler { id: applyH; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.applyFilter() }
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Apply")
             }
         }
     }

@@ -40,15 +40,13 @@ Popup {
     }
 
     Text { x: 25; y: 25; height: 28; verticalAlignment: Text.AlignVCenter; text: qsTr("Report a security concern"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
-    Rectangle {
-        id: hcFill1
+    KeyStop {
+        id: closeStop
+        th: root.th; label: qsTr("Close")
         x: 543; y: 25; width: 32; height: 32; radius: 4
-        color: closeHover.hovered ? root.th.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
-        HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: root.close() }
-        Accessible.role: Accessible.Button
-        Accessible.name: qsTr("Close")
+        color: hovered ? root.th.menuHover : "transparent"
+        onClicked: root.close()
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(closeStop, root.th.textStrong) }
     }
     QuoteCard {
         x: 25; y: 68
@@ -59,15 +57,15 @@ Popup {
     Rectangle {
         x: 25; y: 139; width: 551; height: 52; radius: 4
         color: root.th.surface; border.color: why.activeFocus ? root.th.brand : root.th.divider
-        TextInput {
+        FieldLine {
             id: why
+            th: root.th
             x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
+            label: qsTr("Enter an explanation (optional)")
+            hint: label
+            hintColor: root.th.textSecondary
+            font.pixelSize: root.th.base
             maximumLength: 250
-            clip: true
-            font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
-            Text { visible: !why.text; text: qsTr("Enter an explanation (optional)"); font: why.font; color: root.th.textSecondary }
-            Accessible.role: Accessible.EditableText
-            Accessible.name: qsTr("Enter an explanation (optional)")
         }
     }
     Text { x: 25; y: 199; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: qsTr("%1/%2 maximum characters").arg(why.text.length).arg(250); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
@@ -79,6 +77,7 @@ Popup {
         linkColor: root.th.brandForeground2
         font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
         onLinkActivated: link => Backends.core.openExternal(link)
+        LinkStop { th: root.th; label: qsTr("Learn more"); onFollowed: Backends.core.openExternal("https://learn.microsoft.com") }
         HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
     }
     Row {
@@ -89,25 +88,11 @@ Popup {
     }
     Row {
         x: 375; y: 293 + (root.failed ? 28 : 0); spacing: 8
-        Rectangle {
-            id: hcFill2
-            width: 96; height: 32; radius: 4
-            color: cancelHover.hovered && !root.sending ? root.th.menuHover : root.th.surface; border.color: root.th.stroke
-            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, root.sending ? root.th.disabled : root.th.text) }
-            HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { enabled: !root.sending; onTapped: root.close() }
-            Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Cancel")
-        }
-        Rectangle {
-            id: hcFill3
-            width: 96; height: 32; radius: 4
-            color: root.sending ? root.th.bgDisabled : reportHover.hovered ? root.th.brandHover : root.th.brandFill
-            Text { anchors.centerIn: parent; text: root.sending ? qsTr("Reporting") : qsTr("Report"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, root.sending ? root.th.disabledStrong : "white") }
-            HoverHandler { id: reportHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { enabled: !root.sending; onTapped: Backends.chat.reportMessage(root.message.id, why.text) }
-            Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Report")
+        DialogStop { th: root.th; label: qsTr("Cancel"); enabledState: !root.sending; onClicked: root.close() }
+        DialogStop {
+            th: root.th; label: root.sending ? qsTr("Reporting") : qsTr("Report")
+            primary: true; enabledState: !root.sending
+            onClicked: Backends.chat.reportMessage(root.message.id, why.text)
         }
     }
 }

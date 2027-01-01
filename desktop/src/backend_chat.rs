@@ -862,6 +862,11 @@ pub mod qobject {
         /// Delete one of our messages in the open chat.
         #[qinvokable]
         fn delete_message(self: Pin<&mut ChatBackend>, message_id: &QString);
+        /// Give up a delete that was refused (Teams' Cancel beside it):
+        /// nothing is asked of the service, delete_canceled says so to every
+        /// view.
+        #[qinvokable]
+        fn cancel_delete(self: Pin<&mut ChatBackend>, message_id: &QString);
         /// Undo a delete made in this session.
         #[qinvokable]
         fn undo_delete_message(self: Pin<&mut ChatBackend>, message_id: &QString);
@@ -1363,6 +1368,10 @@ pub mod qobject {
         /// TASK-0616).
         #[qsignal]
         fn delete_failed(self: Pin<&mut ChatBackend>, message_id: QString);
+        /// A refused delete was given up (cancel_delete), for every view that
+        /// shows the message (TASK-1253).
+        #[qsignal]
+        fn delete_canceled(self: Pin<&mut ChatBackend>, message_id: QString);
         /// Who reacted with `key` to a message (`load_reaction_users`): a
         /// JSON list of {mri, name, key, me}, in the service's order.
         #[qsignal]
@@ -9007,6 +9016,14 @@ impl qobject::ChatBackend {
 
     pub fn dismiss_missed_channels(self: Pin<&mut Self>, id: &QString) {
         api::cross_post::dismiss(&id.to_string());
+    }
+
+    /// Give a refused delete up (Teams' Cancel): only the views are told,
+    /// and one kept over a quit and then dropped (TASK-1204) is forgotten.
+    pub fn cancel_delete(mut self: Pin<&mut Self>, message_id: &QString) {
+        crate::user_actions::forget_failed_delete(&message_id.to_string());
+        self.as_mut().publish_failed_actions();
+        self.delete_canceled(message_id.clone());
     }
 
     /// Undo a delete made in this session (Teams' Undo on the tombstone).
