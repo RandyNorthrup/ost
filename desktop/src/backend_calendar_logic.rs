@@ -48,6 +48,7 @@ pub(crate) fn file_trouble_text(t: &FileTrouble, cause: &str) -> String {
         ),
         FileWhy::Refused => tr("Couldn't attach \"%1\", so nothing was saved."),
         FileWhy::Save => tr("The event wasn't saved (%1)."),
+        FileWhy::Unknown => tr("No answer came. Look at the event before you send again."),
     };
     let of = if t.why == FileWhy::Save {
         cause
@@ -589,6 +590,10 @@ mod tests {
         assert_eq!(
             said(FileWhy::Save, "", &["a.txt", "b.pdf"]),
             "The event wasn't saved (Outlook said no). This may still be on the event: \"a.txt\", \"b.pdf\"."
+        );
+        assert_eq!(
+            said(FileWhy::Unknown, "", &[]),
+            "No answer came. Look at the event before you send again."
         );
         // The log gets no file's name.
         let log = trouble(FileWhy::Refused, "b.pdf", &["a.txt"]).to_string();

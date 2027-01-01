@@ -743,6 +743,8 @@ pub enum FileWhy {
     Refused,
     /// The save itself failed.
     Save,
+    /// No answer came to the save: it may have gone through.
+    Unknown,
 }
 
 /// An event with picked files that wasn't saved ([`with_files`]). Its text
@@ -840,11 +842,25 @@ pub(crate) async fn with_files(
         Some(t) => t,
         None => match save.await {
             Ok(()) => return Ok(()),
+            Err(e) if unanswered(&e) => FileTrouble::of(FileWhy::Unknown, "", e),
             Err(e) => FileTrouble::of(FileWhy::Save, "", e),
         },
     };
     trouble.left = take_back(id, before.as_deref(), tried).await;
     Err(trouble.into())
+}
+
+/// Whether the update may have gone through all the same: it was sent, and no
+/// answer came (cut off, timed out, or a gateway's).
+fn unanswered(e: &anyhow::Error) -> bool {
+    let gateway = |s| {
+        e.to_string()
+            .starts_with(&format!("UpdateCalendarEvent: {s} "))
+    };
+    [408, 502, 504].into_iter().any(gateway)
+        || e.chain()
+            .filter_map(|c| c.downcast_ref::<reqwest::Error>())
+            .any(|r| !r.is_connect())
 }
 
 /// Takes the files `tried` off the event `id` again and returns those that

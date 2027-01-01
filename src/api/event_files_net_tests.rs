@@ -40,6 +40,8 @@ struct Event {
     faults: Vec<(&'static str, Fault)>,
     /// Its updates fail.
     update_fails: bool,
+    /// Its updates are taken, and their answer is lost.
+    update_unanswered: bool,
     /// Its attachments can't be read.
     unreadable: bool,
     /// What reached it, in order, with the event's id.
@@ -168,6 +170,9 @@ fn event() -> (MockServer, TeamsClient, Arc<Mutex<Event>>) {
             e.log.push(line);
             if e.update_fails {
                 return Reply::json(200, no("ErrorIrresolvableConflict"));
+            }
+            if e.update_unanswered {
+                return Reply::status(504);
             }
             Reply::json(200, ok())
         },
@@ -331,6 +336,19 @@ async fn an_update_that_fails_takes_its_files_off_and_a_second_try_works() {
         .await
         .unwrap();
     assert_eq!(on_it(&event), ["old.txt", "a.txt", "b.pdf"]);
+}
+
+/// The update may be at the guests: it isn't called "not saved".
+#[tokio::test]
+async fn an_update_whose_answer_is_lost_is_not_called_failed() {
+    let (_server, client, event) = event();
+    event.lock().unwrap().update_unanswered = true;
+    let a = TempFile::new("a.txt", b"aaa");
+    let files = picked(&[&a]).await;
+    let t = trouble(send_event_update_with(&client, "EV1", &form(), &files).await);
+    assert_eq!(t.why, FileWhy::Unknown);
+    assert!(t.left.is_empty());
+    assert_eq!(on_it(&event), ["old.txt"]);
 }
 
 #[tokio::test]
