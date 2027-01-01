@@ -1,0 +1,26 @@
+# KeyTyper (desktop/src/key_typer.rs, TASK-0657.25) sends the window it is in
+# real key presses and mouse events: seed/probe.qml puts a text field and a
+# mouse area under one, and each step checks what those two then show.
+timeout 90
+rc js (() => { const c = Qt.createComponent("file://{work}/probe.qml"); return c.createObject(window.contentItem) ? "made" : c.errorString() })()
+wait 10 RC js "made"
+expect 5 Array.from(window.contentItem.children).find(c => c.objectName === "keyTyperProbe").mouse == [false,0,0]
+# Letters, Backspace, Left, Right, Home and End.
+rc js Array.from(window.contentItem.children).find(c => c.objectName === "keyTyperProbe").type("abc\bd\uE001_\uE002!\uE005[\uE006]")
+expect 5 Array.from(window.contentItem.children).find(c => c.objectName === "keyTyperProbe").text == "[ab_d!]"
+# Text with a NUL can't be passed on: none of it is typed, and the next is.
+rc js Array.from(window.contentItem.children).find(c => c.objectName === "keyTyperProbe").type("bad\u0000text")
+rc js Array.from(window.contentItem.children).find(c => c.objectName === "keyTyperProbe").type("ok")
+expect 5 Array.from(window.contentItem.children).find(c => c.objectName === "keyTyperProbe").text == "[ab_d!]ok"
+# A drag selects.
+expect 5 Array.from(window.contentItem.children).find(c => c.objectName === "keyTyperProbe").selected == ""
+rc js Array.from(window.contentItem.children).find(c => c.objectName === "keyTyperProbe").select()
+expect 10 Array.from(window.contentItem.children).find(c => c.objectName === "keyTyperProbe").selected == "[ab_d!]ok"
+# A hover, a press and a release (one click), and off again.
+rc js Array.from(window.contentItem.children).find(c => c.objectName === "keyTyperProbe").over(0)
+expect 5 Array.from(window.contentItem.children).find(c => c.objectName === "keyTyperProbe").mouse == [true,1,0]
+rc js [Array.from(window.contentItem.children).find(c => c.objectName === "keyTyperProbe").over(1), Array.from(window.contentItem.children).find(c => c.objectName === "keyTyperProbe").over(2)].length
+expect 5 Array.from(window.contentItem.children).find(c => c.objectName === "keyTyperProbe").mouse == [true,1,1]
+rc js Array.from(window.contentItem.children).find(c => c.objectName === "keyTyperProbe").away()
+expect 5 Array.from(window.contentItem.children).find(c => c.objectName === "keyTyperProbe").mouse == [false,1,1]
+nolog RC js error
