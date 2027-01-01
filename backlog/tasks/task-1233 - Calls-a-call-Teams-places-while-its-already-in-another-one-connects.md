@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-27T00:12:00Z'
-updated_date: '2026-12-28T11:32:00Z'
+updated_date: '2027-01-01T04:45:00Z'
 labels:
   - bug
   - calling
@@ -36,4 +36,7 @@ How: a check of the caller's that is signed with our ICE password and carries US
 - #3: the first two of these, against a peer that answers DTLS only on the path it nominated.
 Run p1233a at 58fe1c1f1, the same commit before its rebases: clippy 3 ways without a warning, desktop 1724 and the engine's tests 5196 passed, 0 failed; six faults in four builds, red as predicted.
 Built so far: #1 to #3. Open: #4, the live call. Until then it isn't shown that this was the reason for the two calls in the description. For that comparison a test-harness build can turn the following off with OST_ICE_FOLLOW_NOMINATION=0.
+
+Run 1233b at 1233f0fad, the same code on main d1c55af45: cargo check of both crates and both clippys without a warning, 221 of the engine's ICE, DTLS and media tests and 73 of the desktop's call tests passed, 0 failed. With the nomination not read, four of the tests are red, the two of #3 among them (no DTLS handshake).
+For the live call: never with OST on the PC whose Teams it calls. Between OST in the WSL of a PC and Teams on that same PC, 8 of 8 answered calls failed (2026-12-27 to 12-29: ICE came up, four ClientHellos went out, nothing came back). At least three of them were placed by OST, where this task changes nothing; between two PCs all 21 handshakes came up. Why is open; it is a matter of the test setup.
 <!-- SECTION:NOTES:END -->
