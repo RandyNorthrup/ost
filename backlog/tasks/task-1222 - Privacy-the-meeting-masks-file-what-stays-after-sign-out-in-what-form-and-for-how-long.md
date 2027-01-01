@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@coverage-agent'
 created_date: '2026-12-26T16:49:00Z'
-updated_date: '2026-12-27T15:50:00Z'
+updated_date: '2027-01-01T05:21:00Z'
 labels:
   - privacy
 dependencies: []
@@ -61,4 +61,6 @@ Built so far on task-1222-profile-files (231b38276, on the kept-masks writer gua
 AC #3: PRIVACY.md's table of ~/.local/state/ost/ and docs/security/data-flows.md name meeting-masks.json, what it holds (the names a masked meeting hides) and that it goes at sign-out, in OST and with teams-cli logout.
 AC #6: src/profile_state.rs is the one list (File, ALL, KEPT_AT_SIGN_OUT); the desktop's sign-out and teams-cli logout both call remove_signed_out. The test every_per_profile_file_the_code_names_is_on_the_list scans the source for per-profile file names and fails for one on neither list; it was red in cloud run 1222b's drill P2 (a name taken off the exceptions).
 Still open: AC #1's second half (clear text or keyed hashes) and AC #2 (when kept masks end). AC #4 stays open with them: the sign-out's tests are there and red-drilled, the end's can't be yet.
+
+On main in one PR with teams-cli logout (both sign-outs now go through one function) and the masking of a call that goes on. The list has draft-deletes and missed-channels too, which main got meanwhile. Built so far: the one list (src/profile_state.rs) for both sign-outs, meeting-masks removed at a sign-out with its masking forgotten first, PRIVACY.md and data-flows. Cloud run cov1222m (ec6272cf60) on today's main: both crates' tests green but one, which asks for a reason where the stored sign-in is read as it is (TASK-1205); the two reads have theirs now, and that test passes by itself.
 <!-- SECTION:NOTES:END -->
