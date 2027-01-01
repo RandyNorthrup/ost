@@ -446,6 +446,87 @@ fn an_edit_that_kept_a_picture_reads_as_saved_after_a_restart() {
     assert_ne!(made("<p>new </p>"), shown_print(&read(&sent)));
 }
 
+/// What the chat service made of two edits (read back from it on
+/// 2026-12-31, ids replaced): line breaks of its own between the tags, also
+/// inside a list and after a `<br>`. Both were saved, and read so. An edit
+/// that left something else is still another message.
+#[test]
+fn an_edit_reads_as_saved_with_the_services_own_line_breaks() {
+    const ME: &str = "8:orgid:me";
+    let read = |content: &str| {
+        let m = serde_json::json!({
+            "id": "1797900000050", "messagetype": "RichText/Html",
+            "from": format!("https://x/contacts/{ME}"), "content": content,
+            "properties": { "mentions": "[]" },
+        });
+        view_of(&m, ME, "").unwrap()
+    };
+    let none = EditExtras::default();
+
+    let before = read("<p>old</p>");
+    let list = |two: &str| {
+        let editor = format!(
+            "<ul><li><p>one</p></li><li><p>{two}</p></li></ul><ol><li><p>three</p></li></ol>"
+        );
+        let (sent, people) = teams_html_with_media(&editor, &[]);
+        edited_print(&before, &sent, None, Some(&people), &none, ME).unwrap()
+    };
+    let kept = "<ul>\r\n<li>\r\n<p>one</p>\r\n</li><li>\r\n<p>two</p>\r\n</li></ul>\r\n<ol>\r\n<li>\r\n<p>three</p>\r\n</li></ol>";
+    assert_eq!(list("two"), shown_print(&read(kept)), "the list");
+    assert_ne!(list("2"), shown_print(&read(kept)), "another word in it");
+    assert_ne!(list("two"), shown_print(&read(&kept.replace("ol>", "ul>"))));
+
+    // (The same after a code block: its text is in the flow.)
+    let code = "<pre class=\"language-rust\"><code>fn main() {\n}</code></pre>";
+    let sent = format!("{code}<ul><li><p>one</p></li></ul>");
+    let kept = read(&format!(
+        "{code}\r\n<ul>\r\n<li>\r\n<p>one</p>\r\n</li></ul>"
+    ));
+    assert!(kept.flow.iter().any(|p| p.html.contains("\r\n")));
+    let print = edited_print(&before, &sent, None, Some(&[]), &none, ME).unwrap();
+    assert_eq!(print, shown_print(&kept), "after a code block");
+
+    let quote = "<blockquote itemscope=\"\" itemtype=\"http://schema.skype.com/Reply\" itemid=\"1797900000040\">\r\n<strong itemprop=\"mri\" itemid=\"8:orgid:me\">OST Test 3</strong><span itemprop=\"time\" itemid=\"1797900000040\"></span>\r\n<p itemprop=\"preview\">the quoted words</p>\r\n</blockquote>\r\n";
+    let before = read(&format!("{quote}<p>my answer</p>"));
+    assert!(before.quote.is_some());
+    let plain =
+        |text: &str| edited_print(&before, &plain_content(text), None, None, &none, ME).unwrap();
+    let kept = read(&format!(
+        "{quote}<p>two<br>\r\nlines &amp; &lt;b&gt;not bold&lt;/b&gt;</p>"
+    ));
+    assert_eq!(plain("two\nlines & <b>not bold</b>"), shown_print(&kept));
+    assert_ne!(plain("two lines & <b>not bold</b>"), shown_print(&kept));
+    assert_ne!(plain("two\n\nlines & <b>not bold</b>"), shown_print(&kept));
+}
+
+/// Only what shows nothing is evened out: a space between words or before
+/// a tag inside a line stays, a hard one too, and code is left as it is.
+#[test]
+fn only_spaces_that_show_nothing_are_evened_out() {
+    for (html, even) in [
+        ("<p>a  b\r\nc</p>\r\n<p>d</p>", "<p>a b c</p><p>d</p>"),
+        (
+            "<p>\r\n a <b>b</b> c <br />\r\n d </p>",
+            "<p>a <b>b</b> c<br />d</p>",
+        ),
+        ("<p>a<b>b</b></p>", "<p>a<b>b</b></p>"),
+        ("<p> <b> a</b></p>", "<p><b>a</b></p>"),
+        ("<p><img src=\"x\"> a</p>", "<p><img src=\"x\"> a</p>"),
+        (
+            "<p>\u{a0} a\u{a0}\u{a0}b</p>",
+            "<p>\u{a0} a\u{a0}\u{a0}b</p>",
+        ),
+        (
+            "<pre><code>a\n  b </code></pre>\r\n<p>c</p>",
+            "<pre><code>a\n  b </code></pre><p>c</p>",
+        ),
+        ("<p title=\"a > b\">c  d", "<p title=\"a > b\">c d"),
+        ("a <", "a <"),
+    ] {
+        assert_eq!(evened(html), even, "{html}");
+    }
+}
+
 /// Reading a message's tags stays linear whatever is written: `<a=">"`
 /// over and over with no unquoted `>` after it (every `>` inside a closed
 /// quote, so no tag has a real end) is read about once per reader, not

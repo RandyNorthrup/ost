@@ -1,11 +1,11 @@
 ---
 id: TASK-1179
 title: User actions under a hold wait it out as Teams' do, background reads don't
-status: In Progress
+status: Done
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-26T00:10:00Z'
-updated_date: '2026-12-28T08:08:00Z'
+updated_date: '2026-12-31T12:40:00Z'
 labels:
   - chat
 dependencies: []
@@ -23,7 +23,7 @@ Teams 26334's chat-service transport retries every call after a 429: its retry p
 - [x] #1 A person's own chat-service actions wait out a hold (up to Teams' 4 tries, each max(Retry-After, backoff)) through the one wait helper, instead of being refused at once; background reads keep being refused as TASK-0728 has them
 - [x] #2 While an action waits, its place in the UI says so (as Teams shows it, read from the bundle first); a final failure says so where the action was made
 - [x] #3 A wait ends early at quit, sign-out or an account change, and the action never runs with another account's client
-- [ ] #4 Tests with a 429 then 200 for each action kind (one request reaches the server once), red-drilled
+- [x] #4 Tests with a 429 then 200 for each action kind (one request reaches the server once), red-drilled
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -62,4 +62,19 @@ Built so far: the code for all four criteria (desktop/src/user_actions.rs, the c
 - Runs in the cloud: clippy clean, all 1756 desktop unit tests and 160 engine tests green. Drills, each red only where it was expected: the asked wait dropped (the post's edit again after 1.0 s); a refusal no longer told as one (a plain edit fails at once, and a second group is made); an action sent once more after its success (an undone delete three times, a forward's group twice).
 - A work account's answer to a chat request goes to the middle tier, not the chat service. Teams 26334 fails a 429 there at once, and so does OST: nothing to wait out. What Teams does there after a lost connection is a task of its own.
 - Criterion 4 stays open for one thing: an edited message read back from the real service and compared with the print kept at the press.
+
+- An edited message read back from the real service (2026-12-31, OST Test 3's own notes, today's engine; both messages deleted afterwards and read as gone): eight edits, each print made at the press compared with the one of the message as read. Six were the same: a mention with a custom emoji, an emoticon, a link, code, a quote, and an edit with a delivery option. Two weren't: a list, and a plain edit with a line break under a kept quote. Both were saved as sent; the service writes line breaks of its own into the HTML, inside a list's items and after a <br> too, and the print counted them. So such an edit whose answer was lost always read as "may not have been saved", and its text came back.
+- Mended in shown_print (evened, src/api/messages.rs): spaces and line breaks that show nothing don't count, as HTML collapses them; the text of a code block and hard spaces do. Only the comparison changed, not what is shown or sent. The service's two replies are the test's data (an_edit_reads_as_saved_with_the_services_own_line_breaks); the eight edits weren't sent again after the change.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A person's own changes in a chat (a reaction, an edit or a delete, pin, save, follow, rename, mute, hide, leave, members, forwarding) wait out a "too many requests" pause of the chat service and then go, in the order they were made, instead of failing at once.
+
+- **Waiting:** up to 4 tries after a 429, each after what the service asked. A timeout or a 5xx isn't asked again, because the change may have gone through. An edit or a delete says "Retrying..." on its message; Teams shows nothing for the other kinds, so OST doesn't either.
+- **Quit, sign-out, another account:** the wait ends, and no action goes with another account's sign-in. What was left is said once at that account's next start, as not saved or maybe not saved, read from the message first; an edit's text comes back.
+- **Told as saved:** an edit whose answer was lost counts as saved when the message reads as the edit leaves it. Line breaks the service adds between the tags don't count.
+
+Tests: each of the 20 kinds meets a 429 and then a 200 through the real calls; a 500 and a dropped connection are one request; the read-back uses two replies recorded from the service. Red drills for each part are named in the notes.
+<!-- SECTION:FINAL_SUMMARY:END -->
