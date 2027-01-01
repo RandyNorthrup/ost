@@ -64,6 +64,7 @@ fn main() {
         "qml/MeetNowTitle.qml",
         "qml/ComposeSend.qml",
         "qml/KeptBoxes.qml",
+        "qml/WindowBoxes.qml",
         "qml/UnsentQuickMessages.qml",
         "qml/discover_ids.js",
         "qml/keyed_rows.js",

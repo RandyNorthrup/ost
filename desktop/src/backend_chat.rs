@@ -397,6 +397,12 @@ pub mod qobject {
         /// another box took it first, which this one leaves (TASK-1014).
         #[qinvokable]
         fn take_returned(self: Pin<&mut ChatBackend>, chat_id: &QString, clip_taken: bool) -> bool;
+        /// The draft of `chat_id`'s box `from` moved whole to its other box
+        /// `to` (the main window's: the chat's id; its own window's:
+        /// "{chat};window"), as that window opens or closes: only where that
+        /// box has none (TASK-1112). Whether it moved.
+        #[qinvokable]
+        fn move_draft(self: Pin<&mut ChatBackend>, from: &QString, to: &QString) -> bool;
         /// The files of messages to `chat_id` that didn't go while no box
         /// showed it, taken out (a JSON list of the box's file lines).
         #[qinvokable]
@@ -2242,6 +2248,9 @@ pub(super) struct RichSend {
     pub(super) draft_at_send: Option<u64>,
     /// Sent from a chat's own window (its timeline "win:{chat}").
     pub(super) window: bool,
+    /// Sent from that window's box with a draft of its own (TASK-1112; a
+    /// call's chat pane sends as a window too, with the chat's draft).
+    pub(super) own_window: bool,
 }
 
 /// A rich message that couldn't go, back to its chat (0.6.1): `draft` is
@@ -2251,6 +2260,9 @@ pub(super) struct RichSend {
 pub(super) struct RichBack {
     pub(super) chat: String,
     pub(super) open: bool,
+    /// Sent from the box of the chat's own window: offered to that one
+    /// first (TASK-1112).
+    pub(super) own_window: bool,
     /// The sign-in session it was sent under: never back under another.
     pub(super) session: u64,
     /// Its recorded clip (the box's `{id, url, duration, width, height,
@@ -2324,6 +2336,7 @@ impl ChatRust {
             session: teams_cli::auth::session(),
             draft_at_send,
             window: false,
+            own_window: false,
         })
     }
 
@@ -2357,6 +2370,7 @@ impl ChatRust {
             session: teams_cli::auth::session(),
             draft_at_send: None,
             window: true,
+            own_window: false,
         }
     }
 
@@ -2406,6 +2420,7 @@ impl ChatRust {
             }),
             chat: send.chat,
             open,
+            own_window: send.own_window,
             session: send.session,
             clip: serde_json::Value::Null,
             clip_files: Vec::new(),
@@ -2897,6 +2912,17 @@ pub(super) fn refusal(len: usize, schedule: Option<i64>, now: i64) -> Option<Str
     None
 }
 
+/// Where a window's send goes (`to`, its box's draft key): the chat, and
+/// whether it is from the box of the chat's own window, which keeps a draft
+/// of its own (TASK-1112).
+fn window_box(to: &QString) -> (String, bool) {
+    let to = to.to_string();
+    (
+        draft_boxes::draft_chat(&to).to_string(),
+        draft_boxes::is_window_key(&to),
+    )
+}
+
 /// Why a chat's own window can't send to `chat`, or None: a channel, a
 /// post's thread or no conversation at all. The window's sends give it back,
 /// so its box keeps the text and the files (before, they returned without a
@@ -3054,6 +3080,7 @@ pub(super) fn clip_back(
     let mut back = RichBack {
         chat: chat.to_string(),
         open: false,
+        own_window: false,
         session: teams_cli::auth::session(),
         clip: clip.clone(),
         clip_files: clip_local_files(clip),
@@ -3128,6 +3155,7 @@ pub(super) fn reply_back(reply: &ThreadReply, media: &[api::messages::ComposeMed
     let mut back = RichBack {
         chat: format!("{};messageid={}", reply.channel, reply.root),
         open: false,
+        own_window: false,
         session: reply.session,
         clip: reply.clip_json.clone(),
         clip_files: if reply.clip_json.is_null() {
@@ -9025,10 +9053,10 @@ impl qobject::ChatBackend {
     }
 
     pub fn shown_quote(&self, chat_id: &QString, quote_json: &QString) -> QString {
+        let key = chat_id.to_string();
+        let chat = draft_boxes::draft_chat(&key);
         // identity_mask: shown_quote_json masks it as the chat is now
-        QString::from(
-            identity_mask::shown_quote_json(&chat_id.to_string(), &quote_json.to_string()).as_str(),
-        )
+        QString::from(identity_mask::shown_quote_json(chat, &quote_json.to_string()).as_str())
     }
 
     pub fn edit_draft_json(&self, message_id: &QString) -> QString {
@@ -10543,6 +10571,7 @@ impl qobject::ChatBackend {
             let returned = self.as_mut().give_back(RichBack {
                 chat,
                 open: false,
+                own_window: false,
                 session: back.session,
                 clip: serde_json::Value::Null,
                 clip_files: Vec::new(),
@@ -11286,7 +11315,8 @@ impl qobject::ChatBackend {
         if !back.clip.is_null() {
             handed["clip"] = back.clip.clone();
         }
-        let (taken, clip_taken) = self.as_mut().hand_back(&back.chat, &handed);
+        let (taker, clip_taken) = self.as_mut().hand_back(&back, &handed);
+        let taken = taker.is_some();
         // Its clip where no box took it (a draft can't hold one): its
         // recording to Downloads, never left for the clean-up to take.
         if !back.clip.is_null() && !clip_taken {
@@ -11315,10 +11345,10 @@ impl qobject::ChatBackend {
             );
         }
         let drafts = self.as_mut().drafts_mut();
-        let changed = if taken {
-            // Its quote, delivery option and schedule in the draft too: the
-            // box's saves keep them from there (TASK-0978).
-            returned_options_kept(drafts, &back.chat, &back.draft)
+        let changed = if let Some(key) = &taker {
+            // Its quote, delivery option and schedule in that box's draft
+            // too: the box's saves keep them from there (TASK-0978).
+            returned_options_kept(drafts, key, &back.draft)
         } else if returns_text(&back.draft) {
             let old = drafts.remove(&back.chat).unwrap_or_default();
             drafts.insert(back.chat.clone(), returned_draft(back.draft, old));
@@ -11364,7 +11394,8 @@ impl qobject::ChatBackend {
         // held alone. (Its clip to Downloads, as for no box; its files for
         // its chat's box should the same account sign in again before the
         // restart.)
-        let (taken, _) = self.as_mut().hand_back(&back.chat, &back.draft);
+        let (taker, _) = self.as_mut().hand_back(back, &back.draft);
+        let taken = taker.is_some();
         if !back.clip.is_null() {
             keep_unsent_clip(&back.clip_files);
         }
@@ -11389,7 +11420,9 @@ impl qobject::ChatBackend {
         }
         // (Written here and now: the completion that gave it back, and the
         // hold it has on the restart, end after.)
-        match aside.keep(&back.chat, back.draft.clone()) {
+        // (Under that box's own key, as its save.)
+        let key = taker.unwrap_or_else(|| back.chat.clone());
+        match aside.keep(&key, back.draft.clone()) {
             InFile::Written if taken => Some(Returned::Box),
             InFile::Written => Some(Returned::File),
             InFile::Failed => {
@@ -11413,19 +11446,52 @@ impl qobject::ChatBackend {
         )
     }
 
-    /// A message that didn't go (`json`, its draft) offered to the box
-    /// showing `chat` (compose_returned; that box calls take_returned):
-    /// whether one took it, and its clip. Every way back goes through here
-    /// (TASK-1014), so each is offered afresh: a second failure in a row
-    /// comes back too.
-    fn hand_back(mut self: Pin<&mut Self>, chat: &str, draft: &serde_json::Value) -> (bool, bool) {
-        offer_starts(&mut self.as_mut().rust_mut().returned_taken);
+    /// A message that didn't go (`draft`, its box as at Send) offered to the
+    /// boxes of its chat (compose_returned; the one that takes it calls
+    /// take_returned), first the one it was sent from
+    /// (`draft_boxes::offered_keys`, TASK-1112): the draft key of the box
+    /// that took it, and whether its clip too. Every way back goes through
+    /// here (TASK-1014), so each is offered afresh: a second failure in a
+    /// row comes back too.
+    fn hand_back(
+        mut self: Pin<&mut Self>,
+        back: &RichBack,
+        draft: &serde_json::Value,
+    ) -> (Option<String>, bool) {
         // (Its quote as the chat's meeting allows, as the box shows it.)
-        let json = identity_mask::shown_draft(chat, draft).to_string();
-        let this = self.as_mut();
-        // identity_mask: shown_draft (above)
-        this.compose_returned(QString::from(chat), QString::from(json.as_str()));
-        offer_ends(&mut self.as_mut().rust_mut().returned_taken, chat)
+        let json = identity_mask::shown_draft(&back.chat, draft).to_string();
+        for key in draft_boxes::offered_keys(&back.chat, back.own_window) {
+            offer_starts(&mut self.as_mut().rust_mut().returned_taken);
+            let this = self.as_mut();
+            // identity_mask: shown_draft (above)
+            this.compose_returned(QString::from(key.as_str()), QString::from(json.as_str()));
+            let (taken, clip) = offer_ends(&mut self.as_mut().rust_mut().returned_taken, &key);
+            if taken {
+                return (Some(key), clip);
+            }
+        }
+        (None, false)
+    }
+
+    pub fn move_draft(mut self: Pin<&mut Self>, from: &QString, to: &QString) -> bool {
+        // (Sealed: the box is the account's before, going away.)
+        if drafts_sealed() {
+            return false;
+        }
+        let (old, new) = (from.to_string(), to.to_string());
+        if !draft_boxes::move_draft(self.as_mut().drafts_mut(), &old, &new) {
+            return false;
+        }
+        if let Err(e) = save_drafts(self.as_mut().drafts_mut()) {
+            tracing::warn!("saving drafts failed: {}", short_error(&e));
+        }
+        self.as_mut().publish_drafts();
+        // (Any other view of either box follows, unless it was typed in
+        // since: a call's chat pane shows the main window's draft too, and
+        // would save its older copy over it.)
+        self.as_mut().draft_arrived(from.clone());
+        self.as_mut().draft_arrived(to.clone());
+        true
     }
 
     pub fn take_returned_files(mut self: Pin<&mut Self>, chat_id: &QString) -> QString {
@@ -11705,7 +11771,7 @@ impl qobject::ChatBackend {
         media_json: &QString,
         quote_json: &QString,
     ) -> QString {
-        let chat = chat_id.to_string();
+        let (chat, own_window) = window_box(chat_id);
         if let Some(why) = window_send_refusal(&chat) {
             return QString::from(why.as_str());
         }
@@ -11718,10 +11784,11 @@ impl qobject::ChatBackend {
         // captioned stickers uploaded first, then sent with what its box
         // set (its delivery option, link preview, app card and Loop
         // component, taken now); refused or not uploaded, back to its chat.
-        let send =
+        let mut send =
             self.as_mut()
                 .rust_mut()
                 .window_send(chat, editor_html.to_string(), box_media, quote);
+        send.own_window = own_window;
         self.send_rich_as(send, media);
         QString::default()
     }
@@ -11732,7 +11799,7 @@ impl qobject::ChatBackend {
         paths: &QString,
         text: &QString,
     ) -> QString {
-        let chat = chat_id.to_string();
+        let (chat, own_window) = window_box(chat_id);
         if let Some(why) = window_send_refusal(&chat) {
             return QString::from(why.as_str());
         }
@@ -11741,7 +11808,8 @@ impl qobject::ChatBackend {
         // before.)
         let importance = std::mem::take(&mut self.as_mut().rust_mut().next_importance);
         let schedule_ms = self.as_mut().rust_mut().next_schedule_ms.take();
-        let with = FilesWith::timed(importance, schedule_ms);
+        let mut with = FilesWith::timed(importance, schedule_ms);
+        with.own_window = own_window;
         self.send_files_in(chat.clone(), chat, paths, text, None, with);
         QString::default()
     }
@@ -11754,7 +11822,7 @@ impl qobject::ChatBackend {
         media_json: &QString,
         quote_json: &QString,
     ) -> QString {
-        let chat = chat_id.to_string();
+        let (chat, own_window) = window_box(chat_id);
         if let Some(why) = window_send_refusal(&chat) {
             return QString::from(why.as_str());
         }
@@ -11766,7 +11834,8 @@ impl qobject::ChatBackend {
         let quote = self.quote_from_view(&chat, quote_json);
         let importance = std::mem::take(&mut self.as_mut().rust_mut().next_importance);
         let schedule_ms = self.as_mut().rust_mut().next_schedule_ms.take();
-        let with = FilesWith::timed(importance, schedule_ms);
+        let mut with = FilesWith::timed(importance, schedule_ms);
+        with.own_window = own_window;
         self.send_chat_files_html_as(
             chat,
             paths.to_string(),
@@ -12236,6 +12305,7 @@ impl qobject::ChatBackend {
             RichBack {
                 chat: chat.clone(),
                 open: false,
+                own_window: false,
                 session: teams_cli::auth::session(),
                 clip_files: if clip.is_null() {
                     Vec::new()
@@ -14230,8 +14300,14 @@ impl qobject::ChatBackend {
     }
 
     pub(super) fn drafts_mut(self: Pin<&mut Self>) -> &mut HashMap<String, Draft> {
-        self.rust_mut().get_mut().drafts.get_or_insert_with(|| {
-            let all = load_drafts();
+        let rust = self.rust_mut().get_mut();
+        let windows = &rust.chat_window_refs;
+        rust.drafts.get_or_insert_with(|| {
+            let mut all = load_drafts();
+            // (Before their roaming places: each chat has one.)
+            draft_boxes::windows_at_start(&mut all, |chat| {
+                windows.contains_key(&format!("win:{chat}"))
+            });
             // The roaming tasks start from the ids kept with the drafts, and
             // those of the drafts still to be deleted.
             let now = teams_cli::clock::now_ms();
@@ -14386,11 +14462,18 @@ impl qobject::ChatBackend {
     /// debounce), the chat's draft goes to the chat service: POST when it
     /// has no id there yet, PUT when it has, DELETE once it is sent or
     /// cleared. Only where enableRoamMessageDraft is on, as in Teams.
-    pub(super) fn roam_draft(mut self: Pin<&mut Self>, chat: String) {
+    ///
+    /// Of a chat's two boxes (`changed`, a draft's key: the main window's or
+    /// its own window's) one draft goes: `draft_boxes::to_roam`.
+    pub(super) fn roam_draft(mut self: Pin<&mut Self>, changed: String) {
         // (Sealed: never with the next account's tokens.)
-        if !api::drafts::roaming_enabled() || chat.starts_with("48:") || drafts_sealed() {
+        if !api::drafts::roaming_enabled() || changed.starts_with("48:") || drafts_sealed() {
             return;
         }
+        let Some(at) = draft_boxes::to_roam(self.as_mut().drafts_mut(), &changed) else {
+            return;
+        };
+        let chat = draft_boxes::draft_chat(&at).to_string();
         let now = teams_cli::clock::now_ms();
         let name = core_user_name();
         // Whose draft it is: the window's account; its requests go only
@@ -14400,7 +14483,7 @@ impl qobject::ChatBackend {
         let draft = self
             .as_mut()
             .drafts_mut()
-            .get(&chat)
+            .get(&at)
             .filter(|d| !post_fields_only(d))
             .cloned();
         // A stable clientmessageid for the draft's life.
@@ -14418,7 +14501,7 @@ impl qobject::ChatBackend {
         if let Some(d) = self
             .as_mut()
             .drafts_mut()
-            .get_mut(&chat)
+            .get_mut(&at)
             .filter(|d| !post_fields_only(d))
         {
             let r = d.roam.get_or_insert_with(Default::default);
@@ -14511,8 +14594,11 @@ impl qobject::ChatBackend {
             };
             let _ = qt.queue(move |mut this| {
                 let synced = teams_cli::clock::now_ms() as u64;
+                // (The box it is in now: its window may have opened or
+                // closed meanwhile.)
+                let at = draft_boxes::roams_key(this.as_mut().drafts_mut(), &chat);
                 if let Some(id) = id
-                    && let Some(d) = this.as_mut().drafts_mut().get_mut(&chat)
+                    && let Some(d) = this.as_mut().drafts_mut().get_mut(&at)
                 {
                     let r = d.roam.get_or_insert_with(Default::default);
                     r.id = id;
@@ -14560,7 +14646,9 @@ impl qobject::ChatBackend {
                 .unwrap()
                 .get(&chat)
                 .and_then(|s| s.id.clone());
-            let local = self.as_mut().drafts_mut().get(&chat).cloned();
+            // (The box whose draft is the one there, TASK-1112.)
+            let at = draft_boxes::roams_key(self.as_mut().drafts_mut(), &chat);
+            let local = self.as_mut().drafts_mut().get(&at).cloned();
             let set_place = |there: Option<&api::drafts::Roamed>| {
                 let (id, text) = there
                     .map(|r| (r.id.clone(), api::drafts::text_mark(&r.content)))
@@ -14580,9 +14668,9 @@ impl qobject::ChatBackend {
                 RoamStep::Cleared { remove } => {
                     set_place(None);
                     if remove {
-                        self.as_mut().drafts_mut().remove(&chat);
+                        self.as_mut().drafts_mut().remove(&at);
                         tracing::info!("DRAFT cleared on another device: {chat}");
-                        arrived.push(chat);
+                        arrived.push(at);
                     }
                 }
                 RoamStep::Adopt(i) => {
@@ -14590,36 +14678,36 @@ impl qobject::ChatBackend {
                     let shared = known.as_ref() == Some(&rd.id);
                     set_place(Some(&roamed[i]));
                     let taken = taken_draft(&rd, local.as_ref(), rd.time.min(now), now);
-                    self.as_mut().drafts_mut().insert(chat.clone(), taken);
+                    self.as_mut().drafts_mut().insert(at.clone(), taken);
                     if shared {
                         tracing::info!("DRAFT changed on another device: {chat}");
                     } else {
                         tracing::info!("DRAFT from another device: {chat}");
                     }
-                    arrived.push(chat);
+                    arrived.push(at);
                 }
                 RoamStep::Quote(i) => {
                     let Some(rd) = view(&roamed[i]) else { continue };
                     if let Some(d) = local {
                         let d = with_their_quote(d, &rd, now);
-                        self.as_mut().drafts_mut().insert(chat.clone(), d);
+                        self.as_mut().drafts_mut().insert(at.clone(), d);
                     }
                     tracing::info!("DRAFT quote changed on another device: {chat}");
-                    arrived.push(chat);
+                    arrived.push(at);
                 }
                 RoamStep::Conflict(i) => {
                     let Some(rd) = view(&roamed[i]) else { continue };
-                    if let Some(d) = self.as_mut().drafts_mut().get_mut(&chat) {
+                    if let Some(d) = self.as_mut().drafts_mut().get_mut(&at) {
                         d.conflict = Some(rd);
                     }
                     tracing::info!("DRAFT conflict from another device: {chat}");
-                    arrived.push(chat);
+                    arrived.push(at);
                 }
                 RoamStep::Same(i) => {
                     let r = &roamed[i];
                     set_place(Some(r));
                     let quote = api::messages::split_quote(&r.content).0;
-                    if let Some(d) = self.as_mut().drafts_mut().get_mut(&chat) {
+                    if let Some(d) = self.as_mut().drafts_mut().get_mut(&at) {
                         d.roam = Some(RoamState {
                             id: r.id.clone(),
                             client_message_id: r.client_message_id.clone(),
@@ -14635,8 +14723,8 @@ impl qobject::ChatBackend {
                 tracing::warn!("saving drafts failed: {}", short_error(&e));
             }
             self.as_mut().publish_drafts();
-            for chat in arrived {
-                self.as_mut().draft_arrived(QString::from(chat.as_str()));
+            for key in arrived {
+                self.as_mut().draft_arrived(QString::from(key.as_str()));
             }
         }
     }
@@ -14681,11 +14769,13 @@ impl qobject::ChatBackend {
     }
 
     pub fn resolve_draft_conflict(mut self: Pin<&mut Self>, chat_id: &QString, use_it: bool) {
-        let chat = chat_id.to_string();
+        let key = chat_id.to_string();
+        // (Its place at Teams is the chat's, whichever box asks.)
+        let chat = draft_boxes::draft_chat(&key).to_string();
         let Some(conflict) = self
             .as_mut()
             .drafts_mut()
-            .get_mut(&chat)
+            .get_mut(&key)
             .and_then(|d| d.conflict.take())
         else {
             return;
@@ -14699,9 +14789,9 @@ impl qobject::ChatBackend {
             slot.took(Some(conflict.id.clone()), String::new());
             drop(slots);
             let now = teams_cli::clock::now_ms() as u64;
-            let local = self.as_mut().drafts_mut().remove(&chat);
+            let local = self.as_mut().drafts_mut().remove(&key);
             self.as_mut().drafts_mut().insert(
-                chat.clone(),
+                key.clone(),
                 taken_draft(&conflict, local.as_ref(), now, now),
             );
             old.filter(|o| *o != conflict.id)
@@ -14712,7 +14802,7 @@ impl qobject::ChatBackend {
             tracing::warn!("saving drafts failed: {}", short_error(&e));
         }
         self.as_mut().publish_drafts();
-        self.as_mut().draft_arrived(QString::from(chat.as_str()));
+        self.as_mut().draft_arrived(QString::from(key.as_str()));
         if let Some(id) = gone {
             // (Not offered again by a list read before it's gone.)
             roam_slots()
@@ -14904,7 +14994,10 @@ impl qobject::ChatBackend {
                     || d.post.is_some()
                 {
                     // (As the chat's meeting allows: the box shows it.)
-                    j["quote"] = identity_mask::shown_quote(&id, &json!(d.quote));
+                    j["quote"] = identity_mask::shown_quote(
+                        draft_boxes::draft_chat(&id),
+                        &json!(d.quote),
+                    );
                     j["scheduleAt"] = d.schedule_ms.into();
                     j["importance"] = d.importance.clone().into();
                     j["post"] = json!(d.post);
@@ -14939,9 +15032,14 @@ impl qobject::ChatBackend {
         let json: Vec<serde_json::Value> = list
             .into_iter()
             .map(|(id, text, t)| {
-                let (name, peer) = draft_row_name(&id, chats, &teams);
+                let chat = draft_boxes::draft_chat(&id);
+                let (name, peer) = draft_row_name(chat, chats, &teams);
                 json!({
                     "id": id,
+                    // (Its chat, and whether it is in that chat's own
+                    // window: the row opens that window, TASK-1112.)
+                    "chat": chat,
+                    "window": draft_boxes::is_window_key(&id),
                     "name": name,
                     "peerMri": peer,
                     "text": text,
@@ -17281,6 +17379,7 @@ impl qobject::ChatBackend {
                 let _ = this.as_mut().give_back_to(RichBack {
                     chat,
                     open: false,
+                    own_window: with.own_window,
                     session,
                     clip: serde_json::Value::Null,
                     clip_files: Vec::new(),
@@ -17417,6 +17516,7 @@ impl qobject::ChatBackend {
                 let _ = this.give_back_to(RichBack {
                     chat: thread,
                     open: false,
+                    own_window: false,
                     session,
                     clip: serde_json::Value::Null,
                     clip_files: Vec::new(),
@@ -17538,6 +17638,7 @@ impl qobject::ChatBackend {
         // box or kept draft, under this sign-in only.
         let mut back = files_back_draft(&text, editor_html.as_ref(), &with.importance);
         with.onto(&mut back);
+        let own_window = with.own_window;
         let session = teams_cli::auth::session();
         let lines: Vec<String> = parts.iter().map(|(l, _)| l.clone()).collect();
         // (A reply's pictures are uploaded already: their files go once it
@@ -17713,6 +17814,7 @@ impl qobject::ChatBackend {
                 let to = this.as_mut().give_back_to(RichBack {
                     chat: conversation,
                     open: false,
+                    own_window,
                     session,
                     clip: serde_json::Value::Null,
                     clip_files: Vec::new(),
@@ -18042,17 +18144,17 @@ impl qobject::ChatBackend {
         // or it came from a chat's own window: that window's box takes it
         // while the main window shows another chat.)
         if offered_to_boxes(back.open, window) {
-            // Its quote, delivery option and schedule in its chat's draft
-            // too: the box's saves keep them from there (TASK-0978).
-            if returned_options_kept(self.as_mut().drafts_mut(), &back.chat, &back.draft) {
-                if let Err(e) = save_drafts(self.as_mut().drafts_mut()) {
-                    tracing::warn!("saving drafts failed: {}", short_error(&e));
-                }
-                self.as_mut().publish_drafts();
-            }
             // (No box took it, a window's say: its kept draft, below.)
-            let (taken, _) = self.as_mut().hand_back(&back.chat, &back.draft);
-            if taken {
+            let (taker, _) = self.as_mut().hand_back(&back, &back.draft);
+            if let Some(key) = taker {
+                // Its quote, delivery option and schedule in that box's
+                // draft too: its saves keep them from there (TASK-0978).
+                if returned_options_kept(self.as_mut().drafts_mut(), &key, &back.draft) {
+                    if let Err(e) = save_drafts(self.as_mut().drafts_mut()) {
+                        tracing::warn!("saving drafts failed: {}", short_error(&e));
+                    }
+                    self.as_mut().publish_drafts();
+                }
                 return;
             }
         }

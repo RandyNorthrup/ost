@@ -321,15 +321,18 @@ QtObject {
     // top of a stylesheet's, so only Teams' measured sizes apply this way.
     // (Each edit is made on a whole tag the message cleaner wrote, never
     // on the markup as a string: html_text.mjs.)
-    function messageHtml(h) {
-        const html = String(h || "")
+    function messageHtml(h) { return htmlForQt(String(h || ""), false) }
+    /// The same for the edit box, which sends what it holds: headings stay
+    /// headings, and code is marked for RichText (html_text.mjs; TASK-1437).
+    function editBoxHtml(h) { return htmlForQt(HtmlText.forEditBox(h), true) }
+    function htmlForQt(html, editing) {
         // (Most messages have none of these tags: nothing to do.)
         if (html.indexOf("ost-contact-card") < 0 && html.indexOf("<h") < 0 && html.indexOf("</h") < 0 && html.indexOf("<table") < 0) return html
         const icon = Qt.resolvedUrl("../assets/icons/contact-card-inline-" + (dark ? "dark" : "light") + ".svg")
         return HtmlText.rewriteTags(html, tag => {
             if (/^<img\s/i.test(tag)) return tag.replace(/(\s)src="ost-contact-card"/, '$1style="vertical-align: middle" src="' + icon + '"')
             var head = /^<(\/?)h([123])>$/i.exec(tag)
-            if (head) return head[1] ? "</p>" : '<p class="h' + head[2] + '">'
+            if (head) return editing ? tag : head[1] ? "</p>" : '<p class="h' + head[2] + '">'
             // Table borders: 0.67 px, but at least one device pixel (a
             // thinner line falls between pixel rows and vanishes).
             if (/^<table border="0\.67"/.test(tag)) return tag.replace('border="0.67"', 'border="' + tableBorder + '"')

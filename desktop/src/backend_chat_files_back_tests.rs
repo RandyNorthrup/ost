@@ -776,11 +776,19 @@ fn a_second_failure_in_a_row_comes_back_too() {
     assert!(body("hand_back").contains(".compose_returned("));
     assert!(body("hand_back").contains("offer_starts("));
     assert!(body("hand_back").contains("offer_ends("));
-    assert!(body("give_back_to").contains("self.as_mut().hand_back(&back.chat"));
+    assert!(body("give_back_to").contains("self.as_mut().hand_back(&back, &handed);"));
     // A message with pictures no box took goes on to its kept draft.
     let rich = body("rich_failed");
-    assert!(rich.contains("let (taken, _) = self.as_mut().hand_back(&back.chat, &back.draft);"));
-    assert!(rich.contains("if taken {\n                return;"));
+    let (took, kept) = rich
+        .split_once("let (taker, _) = self.as_mut().hand_back(&back, &back.draft);")
+        .expect("offered in rich_failed")
+        .1
+        .split_once("let drafts = self.as_mut().drafts_mut();")
+        .expect("its kept draft after that");
+    assert!(took.contains("if let Some(key) = taker {") && took.contains("return;"));
+    // Its options go into the draft of the box that took it (TASK-1112).
+    assert!(took.contains("returned_options_kept(self.as_mut().drafts_mut(), &key, &back.draft)"));
+    assert!(kept.contains("drafts.insert(back.chat.clone(), draft);"));
     assert!(rich.contains("returned_draft(back.draft, old)"));
 }
 

@@ -52,7 +52,15 @@ Window {
         if (attendance) { width = 1283; height = 730 }
         Backends.chat.openChatWindow(chatId)
     }
-    onClosing: Backends.chat.closeChatWindow(chatId)
+    onClosing: {
+        // (First: what its box holds, while its chat is still loaded.)
+        win.leaving()
+        Backends.chat.closeChatWindow(chatId)
+    }
+    /// The window closes: its unsent message goes back to the main window
+    /// (WindowBoxes.closing).
+    signal leaving()
+    readonly property alias conversation: chat
 
     /// Show the Attendance report (again, when the window is already open).
     function showAttendance() {
@@ -102,6 +110,8 @@ Window {
         id: chat
         anchors { top: titleRow.bottom; left: parent.left; right: copilot.left; bottom: parent.bottom }
         popout: true
+        // (Its unsent message is this window's alone, TASK-1112.)
+        ownDraft: true
         chatId: win.chatId
         chatName: win.chatName
         onRenamedHere: name => win.chatName = name

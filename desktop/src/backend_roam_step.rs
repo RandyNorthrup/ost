@@ -7,7 +7,9 @@
 //! for the text; a draft's quote is part of it since TASK-1058.
 
 use super::{
-    Draft, HashMap, RemoteDraft, RoamSlot, RoamState, api, chat::post_fields_only,
+    Draft, HashMap, RemoteDraft, RoamSlot, RoamState, api,
+    chat::post_fields_only,
+    draft_boxes::{draft_chat, roams_key},
     draft_teams_form, quoted_id, same_draft_html,
 };
 use api::drafts::Roamed;
@@ -21,11 +23,16 @@ pub(super) fn places_at_start(
     kept: Vec<crate::draft_deletes::Kept>,
     slots: &mut HashMap<String, RoamSlot>,
 ) -> Vec<String> {
-    for (chat, d) in all {
+    for (key, d) in all {
         let Some(r) = d.roam.as_ref().filter(|r| !r.id.is_empty()) else {
             continue;
         };
-        let slot = slots.entry(chat.clone()).or_default();
+        // (A chat's place there is its one: of its two boxes' drafts, the
+        // one Teams has, TASK-1112.)
+        if roams_key(all, key) != *key {
+            continue;
+        }
+        let slot = slots.entry(draft_chat(key).to_string()).or_default();
         if slot.id.is_none() {
             slot.id = Some(r.id.clone());
             // (Changed here since, it is another text there.)

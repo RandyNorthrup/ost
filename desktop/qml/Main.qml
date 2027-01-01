@@ -4674,6 +4674,8 @@ Window {
     // chat: opening it again brings it forward.
     Component { id: chatWindowComponent; ChatWindow {} }
     property var chatWindows: ({})
+    // The chat's unsent message goes with it, and back (TASK-1112).
+    WindowBoxes { id: windowBoxes; main: conversation; chats: chatBackend }
     // A chat's Share screen (Ctrl+Shift+E): call the chat, and share once
     // that call connects (Teams' share picker); a refused call shares in
     // no later one (TASK-0955).
@@ -4684,8 +4686,12 @@ Window {
     function openChatWindow(chatId, name, photoId, presence, attendance) {
         const open = window.chatWindows[chatId]
         if (open) { if (attendance) open.showAttendance(); open.raise(); open.requestActivate(); return open }
+        // (Not into the report's window, whose box isn't shown.)
+        const box = attendance ? null : windowBoxes.opening(chatId)
         const w = chatWindowComponent.createObject(null, { chatId: chatId, chatName: name, photoId: photoId || "", presence: presence || "", attendance: !!attendance })
         const all = Object.assign({}, window.chatWindows); all[chatId] = w; window.chatWindows = all
+        windowBoxes.opened(w.conversation, box)
+        w.leaving.connect(() => windowBoxes.closing(w.conversation))
         w.startCall.connect(id => oneOnOneCall.callChat(id, name, false))
         w.startVideoCall.connect(id => oneOnOneCall.callChat(id, name, true))
         w.shareScreen.connect(id => { chatBackend.selectChat(id, name); if (chatBackend.currentChatId === id) window.callAndShare() })
@@ -4965,7 +4971,7 @@ Window {
         windowWidth: window.width
         composing: window.composing
         onOpenComposing: window.composing = true
-        draftIds: (chatBackend.draftsJson ? JSON.parse(chatBackend.draftsJson) : []).map(d => d.id)
+        draftIds: (chatBackend.draftsJson ? JSON.parse(chatBackend.draftsJson) : []).map(d => d.chat || d.id)
         onOpenDrafts: window.leaving(() => { window.composing = false; copilotOpen = false; mentionsOpen = false; yourTeamsOpen = false; quickOpen = ""; requestsOpen = false; draftsOpen = true })
         hasMentions: mentionsView.mentions.length > 0
         onOpenMentions: window.leaving(() => { window.composing = false; copilotOpen = false; draftsOpen = false; yourTeamsOpen = false; quickOpen = ""; requestsOpen = false; mentionsOpen = true; mentionsView.selectedId = "" })
@@ -5527,6 +5533,9 @@ Window {
         // message link does (its thread, whose box has the text), not as a
         // chat of that key (TASK-1014).
         onOpenDraft: (id, name) => {
+            // (One left in its chat's own window: that window.)
+            const own = DraftKeys.windowOf(id)
+            if (own) { const c = chatStore.byId[own] || {}; window.openChatWindow(own, name, c.peerMri || "", c.presence || ""); return }
             chatList.draftsOpen = false
             const link = DraftKeys.openLink(id)
             if (link) window.openTeamsLink(link)

@@ -20266,6 +20266,9 @@ fn taken_draft(rd: &RemoteDraft, local: Option<&Draft>, time: u64, now: u64) -> 
     }
 }
 
+#[path = "backend_draft_boxes.rs"]
+mod draft_boxes;
+
 #[path = "backend_roam_step.rs"]
 mod roam_step;
 use roam_step::{

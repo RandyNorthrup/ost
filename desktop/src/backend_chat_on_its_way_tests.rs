@@ -58,6 +58,7 @@ fn message(chat: &str, text: &str, session: u64) -> RichBack {
     RichBack {
         chat: chat.into(),
         open: true,
+        own_window: false,
         session,
         clip: serde_json::Value::Null,
         clip_files: Vec::new(),

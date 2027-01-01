@@ -79,7 +79,7 @@ fn a_chat_windows_message_that_couldnt_go_goes_back_to_its_window() {
     let b = body_of("rich_failed");
     assert!(b.contains("let window = send.window;"), "{b}");
     let offer = b.find("if offered_to_boxes(back.open, window) {").unwrap();
-    let hand = b.find(".hand_back(&back.chat").unwrap();
+    let hand = b.find(".hand_back(&back, &back.draft)").unwrap();
     let draft = b.find("drafts.insert(back.chat.clone(), draft);").unwrap();
     assert!(offer < hand && hand < draft);
 }

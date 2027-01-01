@@ -13,6 +13,20 @@
 import { isChannelIn } from "./collab_pane.mjs";
 
 const REPLY = ";messageid=";
+// A chat open in a window of its own has two boxes, that window's and the
+// main window's, and each its own draft (TASK-1112): the window's is under
+// "{chat};window" (ChatBackend's draft_boxes).
+const WINDOW = ";window";
+
+/// The draft key of `chat`'s own window.
+export function windowKey(chat) { return String(chat) + WINDOW }
+
+/// The chat whose own window the draft `id` is in; "" for any other.
+export function windowOf(id) { return String(id).endsWith(WINDOW) ? String(id).slice(0, -WINDOW.length) : "" }
+
+/// Whether the draft (or kept box) `id` is `chat`'s: its own, its window's
+/// or one of its threads'.
+export function isOf(id, chat) { return id === chat || id === windowKey(chat) || String(id).startsWith(chat + REPLY) }
 
 /// A reply's draft key as {channel, post}; null for any other.
 export function replyOf(id) {

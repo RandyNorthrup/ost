@@ -117,3 +117,21 @@ test("plainText leaves plain text as it is, its white space collapsed", () => {
     assert.equal(plainText(undefined), "");
     assert.equal(plainText(null), "");
 });
+
+// The cases are shared with rich_text.rs, which has their other half: what
+// the box makes of `box`, and that it goes out as `out` (TASK-1437).
+test("an edited message's headings, code and lines are marked for the edit box", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { forEditBox } = await import("../qml/html_text.mjs");
+    const cases = JSON.parse(readFileSync(new URL("edit_format_cases.json", import.meta.url), "utf8"));
+    assert.ok(cases.length > 10);
+    for (const c of cases) assert.equal(forEditBox(c.edit), c.box, c.name);
+    // A line break between two blocks goes; a space between two words stays.
+    assert.equal(forEditBox("<h1>T</h1>\r\n<ul>\r\n<li>a</li></ul>\r\n<hr>\r\n<p><b>b</b> <i>c</i></p>"), "<h1>T</h1><ul><li>a</li></ul><hr><p><b>b</b> <i>c</i></p>");
+    // Only a language's name gets into the mark.
+    for (const lang of ["x'; color:red", "a b", ""])
+        assert.equal(forEditBox(`<pre class="language-${lang}">x</pre>`), "<pre><span style=\"font-family:'ost-code-plaintext'\">x</span></pre>");
+    // What Qt keeps by itself isn't touched, nor is code's own text.
+    for (const html of ["", "a<br>b", "<p>a <b>b</b></p>", "<p>&lt;code&gt;</p>", "<p><img src=\"a.png\"></p>"]) assert.equal(forEditBox(html), html);
+    assert.equal(forEditBox(null), "");
+});

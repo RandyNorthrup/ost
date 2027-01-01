@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import "draft_keys.mjs" as DraftKeys
 
 // What a compose box holds besides its draft, kept for each chat while
 // another is open, back when you return to it (TASK-0978): its files from
@@ -15,7 +16,8 @@ import QtQuick
 // account's or chat's shows up elsewhere. A session that ends (its sign-in
 // asked again) keeps them until it's known who signs in: still the same
 // person, whose files would otherwise be gone without a word.
-// A chat's key is its draft's (a thread's is "{channel};messageid={post}").
+// A chat's key is its draft's (a thread's is "{channel};messageid={post}",
+// its own window's "{chat};window": WindowBoxes).
 // - chats: chatLeft(chat), chatRemoved(chat) (deleted for you).
 // - session: userMri, userName.
 QtObject {
@@ -46,8 +48,8 @@ QtObject {
         const all = Object.assign({}, boxes); delete all[chat]; boxes = all
         return k
     }
-    function belongs(key, chat) { return key === chat || key.startsWith(chat + ";messageid=") }
-    /// `chat`'s and its threads', gone.
+    function belongs(key, chat) { return DraftKeys.isOf(key, chat) }
+    /// `chat`'s, its window's and its threads', gone.
     function forget(chat) {
         const all = {}
         for (const key in boxes) if (!kb.belongs(key, chat)) all[key] = boxes[key]

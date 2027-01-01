@@ -1240,7 +1240,7 @@ Item {
         // typed after it is plain text, not the mention's.
         const tokens = String(m.edit_html || "").replace(/<a href="(mention[^"]*)">/g, '<a href="$1" style="color:' + root.th.brandForeground1 + '; text-decoration:none">')
             .replace(/(<a href="mention[^"]*"[^>]*>(?:(?!<\/a>)[\s\S])*<\/a>)(?=<\/p>|<br|<\/li>|<\/td>|$)/g, "$1" + root.afterPick)
-        setHtml(m.edit_html ? root.th.messageHtml(tokens) : (m.html || escapeHtml(m.text || "")))
+        setHtml(m.edit_html ? root.th.editBoxHtml(tokens) : (m.html || escapeHtml(m.text || "")))
         // An edit of this message that wasn't saved comes back, over the
         // message as it is now (edited elsewhere since or not: the person
         // decides at Done; TASK-1012).
@@ -3214,6 +3214,15 @@ Item {
         const hex = n => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join("")
         const cardId = hex(8) + "-" + hex(4) + "-4" + hex(3) + "-" + "89ab"[Math.floor(Math.random() * 4)] + hex(3) + "-" + hex(12)
         root.loop = { key: "loop" + Date.now().toString(36), cardId: cardId, url: "", driveId: "", itemId: "", description: "", title: "", linking: false }
+    }
+    /// The component as its link, after the text on a line of its own, where
+    /// the box goes and only its draft stays (TASK-1112), as ChatBackend's
+    /// rich_back gives one back.
+    function loopAsLink() {
+        const l = root.loop
+        root.loop = null
+        if (!l || !l.url) return
+        input.insert(input.length, (root.plainText().trim() ? "<br>" : "") + root.escapeHtml(l.url))
     }
     /// What the message carries ("" without a made component).
     function loopForSend() {
