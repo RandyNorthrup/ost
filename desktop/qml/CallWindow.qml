@@ -1488,7 +1488,11 @@ Window {
     /// The app tabs afresh for this call's conversation (none from an
     /// earlier call, a breakout room or the meeting before it moved).
     function loadAppTabs() {
-        meetingAppTabs = []; pendingAppTabId = ""; pendingAppAdd = ""; pendingStaticPanel = null
+        // (Only when there are any: a new empty list is a change too, and as
+        // the window is made this runs while More's rows are being worked
+        // out, which the tabs are part of; TASK-1409.)
+        if (meetingAppTabs.length > 0) meetingAppTabs = []
+        pendingAppTabId = ""; pendingAppAdd = ""; pendingStaticPanel = null
         pendingAppPick = null; staticPages = ({})
         if (side === "app") side = ""
         meetingAppTab = null
