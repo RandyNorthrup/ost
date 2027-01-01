@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-26T14:30:00Z'
-updated_date: '2026-12-31T10:27:00Z'
+updated_date: '2027-01-01T01:32:00Z'
 labels:
   - calls
 dependencies: []
@@ -17,7 +17,11 @@ priority: high
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Hold (the Hold button and consult: set_first_held_in in desktop/src/backend.rs; the main meeting while we are in a breakout room: join_room_holding_main in desktop/src/backend_calling.rs) only calls set_held(true), which stops our sound. The camera sender and a screen share go on sending to the other side while the call is held; in the breakout room case OST even shows the camera as off. Call waiting (hold_shown in desktop/src/call_waiting.rs) turns camera and share off itself. 0.6.9 and earlier have the same places.
+Until 0.6.9 a hold stopped only our sound: the camera and a screen share went on being sent to the other side while the call was held, and in the breakout room case OST even showed the camera as off. Hold here means the Hold button and consult (set_first_held_in in desktop/src/backend.rs) and the main meeting while you are in a breakout room (join_room_holding_main in desktop/src/backend_calling.rs). Call waiting (hold_shown in desktop/src/call_waiting.rs) turned the camera and the share off itself.
+
+Fixed in 0.6.10: nothing of the camera, the avatar or a share is sent while we hold a call, and the first picture after Resume is a keyframe. From 0.6.10 to 0.6.13 one case was left: a share that was still starting when Hold was pressed began during the hold and was sent after Resume; 0.6.14 ends it with the hold. Since 0.6.15 the camera itself is closed during a hold too (on main with the merge-back of 0.6.15); before, it stayed open and its pictures were thrown away.
+
+What is left: a test for a share's sound, the place in Teams' code for what comes back after Resume, and what Teams sends while the other side holds the call (not looked at yet).
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
