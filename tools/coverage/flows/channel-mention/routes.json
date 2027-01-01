@@ -1,0 +1,364 @@
+[
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats",
+  "json": {
+   "conversations": [],
+   "_metadata": {}
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=msnp24Equivalent",
+  "json": {
+   "conversations": [],
+   "_metadata": {}
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties",
+  "status": 404,
+  "json": {
+   "errorCode": 404,
+   "message": "UserProperties not found"
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://teams.microsoft.com/api/csa/amer/api/v1/teams/users/me/teams?",
+  "json": [
+   {
+    "id": "19:flowa@thread.tacv2",
+    "displayName": "Flow team A",
+    "channels": [
+     {
+      "id": "19:flowa@thread.tacv2",
+      "displayName": "General",
+      "isGeneral": true,
+      "groupId": "66666666-0000-4000-8000-000000000001",
+      "isFavorite": true,
+      "isMessageRead": true
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "method": "GET",
+  "prefix": "https://teams.microsoft.com/api/csa/amer/api/v3/teams/users/me?",
+  "json": {
+   "chats": [],
+   "metadata": {
+    "syncToken": "flow-sync-1"
+   }
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://teams.microsoft.com/api/csa/amer/api/v3/teams/users/me/updates?",
+  "json": {
+   "chats": [],
+   "metadata": {
+    "syncToken": "flow-sync-1"
+   }
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48%3Anotifications?",
+  "json": {
+   "id": "48:notifications",
+   "properties": {
+    "consumptionhorizon": "1797500000000;1797500000000;0"
+   }
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:notifications/messages",
+  "json": {
+   "messages": [],
+   "_metadata": {}
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:notifications/messages",
+  "phase": "post",
+  "json": {
+   "messages": [
+    {
+     "id": "1797500000011",
+     "messagetype": "Text",
+     "conversationid": "48:notifications",
+     "properties": {
+      "activity": "{\"activityId\": \"1797500000011\", \"activityType\": \"mention\", \"activitySubtype\": \"person\", \"messagePreview\": \"Test User Flow check: a post\", \"sourceMessageId\": \"1797500000001\", \"sourceReplyChainId\": \"1797500000001\", \"sourceThreadId\": \"19:flowa@thread.tacv2\", \"sourceThreadType\": \"space\", \"sourceThreadTopic\": \"Flow team A\", \"sourceUserId\": \"8:orgid:55555555-0000-4000-8000-000000000002\", \"sourceUserImDisplayName\": \"Flow Colleague\", \"targetUserId\": \"8:orgid:11111111-2222-3333-4444-555555555555\"}",
+      "isread": false
+     }
+    }
+   ],
+   "_metadata": {}
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:notifications/messages",
+  "phase": "reply",
+  "json": {
+   "messages": [
+    {
+     "id": "1797500000012",
+     "messagetype": "Text",
+     "conversationid": "48:notifications",
+     "properties": {
+      "activity": "{\"activityId\": \"1797500000012\", \"activityType\": \"mention\", \"activitySubtype\": \"person\", \"messagePreview\": \"Test User Flow check: a reply\", \"sourceMessageId\": \"1797500000102\", \"sourceReplyChainId\": \"1797500000001\", \"sourceThreadId\": \"19:flowa@thread.tacv2\", \"sourceThreadType\": \"space\", \"sourceThreadTopic\": \"Flow team A\", \"sourceUserId\": \"8:orgid:55555555-0000-4000-8000-000000000002\", \"sourceUserImDisplayName\": \"Flow Colleague\", \"targetUserId\": \"8:orgid:11111111-2222-3333-4444-555555555555\"}",
+      "isread": false
+     }
+    },
+    {
+     "id": "1797500000011",
+     "messagetype": "Text",
+     "conversationid": "48:notifications",
+     "properties": {
+      "activity": "{\"activityId\": \"1797500000011\", \"activityType\": \"mention\", \"activitySubtype\": \"person\", \"messagePreview\": \"Test User Flow check: a post\", \"sourceMessageId\": \"1797500000001\", \"sourceReplyChainId\": \"1797500000001\", \"sourceThreadId\": \"19:flowa@thread.tacv2\", \"sourceThreadType\": \"space\", \"sourceThreadTopic\": \"Flow team A\", \"sourceUserId\": \"8:orgid:55555555-0000-4000-8000-000000000002\", \"sourceUserImDisplayName\": \"Flow Colleague\", \"targetUserId\": \"8:orgid:11111111-2222-3333-4444-555555555555\"}",
+      "isread": false
+     }
+    }
+   ],
+   "_metadata": {}
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:notifications/messages",
+  "status": 500,
+  "phase": "refusing",
+  "json": {
+   "message": "flow: refused"
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:notifications/messages",
+  "phase": "answering",
+  "json": {
+   "messages": [
+    {
+     "id": "1797500000013",
+     "messagetype": "Text",
+     "conversationid": "48:notifications",
+     "properties": {
+      "activity": "{\"activityId\": \"1797500000013\", \"activityType\": \"mention\", \"activitySubtype\": \"person\", \"messagePreview\": \"Test User Flow check: the read fails\", \"sourceMessageId\": \"1797500000003\", \"sourceReplyChainId\": \"1797500000003\", \"sourceThreadId\": \"19:flowa@thread.tacv2\", \"sourceThreadType\": \"space\", \"sourceThreadTopic\": \"Flow team A\", \"sourceUserId\": \"8:orgid:55555555-0000-4000-8000-000000000002\", \"sourceUserImDisplayName\": \"Flow Colleague\", \"targetUserId\": \"8:orgid:11111111-2222-3333-4444-555555555555\"}",
+      "isread": false
+     }
+    },
+    {
+     "id": "1797500000012",
+     "messagetype": "Text",
+     "conversationid": "48:notifications",
+     "properties": {
+      "activity": "{\"activityId\": \"1797500000012\", \"activityType\": \"mention\", \"activitySubtype\": \"person\", \"messagePreview\": \"Test User Flow check: a reply\", \"sourceMessageId\": \"1797500000102\", \"sourceReplyChainId\": \"1797500000001\", \"sourceThreadId\": \"19:flowa@thread.tacv2\", \"sourceThreadType\": \"space\", \"sourceThreadTopic\": \"Flow team A\", \"sourceUserId\": \"8:orgid:55555555-0000-4000-8000-000000000002\", \"sourceUserImDisplayName\": \"Flow Colleague\", \"targetUserId\": \"8:orgid:11111111-2222-3333-4444-555555555555\"}",
+      "isread": false
+     }
+    },
+    {
+     "id": "1797500000011",
+     "messagetype": "Text",
+     "conversationid": "48:notifications",
+     "properties": {
+      "activity": "{\"activityId\": \"1797500000011\", \"activityType\": \"mention\", \"activitySubtype\": \"person\", \"messagePreview\": \"Test User Flow check: a post\", \"sourceMessageId\": \"1797500000001\", \"sourceReplyChainId\": \"1797500000001\", \"sourceThreadId\": \"19:flowa@thread.tacv2\", \"sourceThreadType\": \"space\", \"sourceThreadTopic\": \"Flow team A\", \"sourceUserId\": \"8:orgid:55555555-0000-4000-8000-000000000002\", \"sourceUserImDisplayName\": \"Flow Colleague\", \"targetUserId\": \"8:orgid:11111111-2222-3333-4444-555555555555\"}",
+      "isread": false
+     }
+    }
+   ],
+   "_metadata": {}
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:notifications/messages",
+  "phase": "late",
+  "json": {
+   "messages": [
+    {
+     "id": "1797500000014",
+     "messagetype": "Text",
+     "conversationid": "48:notifications",
+     "properties": {
+      "activity": "{\"activityId\": \"1797500000014\", \"activityType\": \"mention\", \"activitySubtype\": \"person\", \"messagePreview\": \"Test User Flow check: the page comes late\", \"sourceMessageId\": \"1797500000004\", \"sourceReplyChainId\": \"1797500000004\", \"sourceThreadId\": \"19:flowa@thread.tacv2\", \"sourceThreadType\": \"space\", \"sourceThreadTopic\": \"Flow team A\", \"sourceUserId\": \"8:orgid:55555555-0000-4000-8000-000000000002\", \"sourceUserImDisplayName\": \"Flow Colleague\", \"targetUserId\": \"8:orgid:11111111-2222-3333-4444-555555555555\"}",
+      "isread": false
+     }
+    },
+    {
+     "id": "1797500000013",
+     "messagetype": "Text",
+     "conversationid": "48:notifications",
+     "properties": {
+      "activity": "{\"activityId\": \"1797500000013\", \"activityType\": \"mention\", \"activitySubtype\": \"person\", \"messagePreview\": \"Test User Flow check: the read fails\", \"sourceMessageId\": \"1797500000003\", \"sourceReplyChainId\": \"1797500000003\", \"sourceThreadId\": \"19:flowa@thread.tacv2\", \"sourceThreadType\": \"space\", \"sourceThreadTopic\": \"Flow team A\", \"sourceUserId\": \"8:orgid:55555555-0000-4000-8000-000000000002\", \"sourceUserImDisplayName\": \"Flow Colleague\", \"targetUserId\": \"8:orgid:11111111-2222-3333-4444-555555555555\"}",
+      "isread": false
+     }
+    },
+    {
+     "id": "1797500000012",
+     "messagetype": "Text",
+     "conversationid": "48:notifications",
+     "properties": {
+      "activity": "{\"activityId\": \"1797500000012\", \"activityType\": \"mention\", \"activitySubtype\": \"person\", \"messagePreview\": \"Test User Flow check: a reply\", \"sourceMessageId\": \"1797500000102\", \"sourceReplyChainId\": \"1797500000001\", \"sourceThreadId\": \"19:flowa@thread.tacv2\", \"sourceThreadType\": \"space\", \"sourceThreadTopic\": \"Flow team A\", \"sourceUserId\": \"8:orgid:55555555-0000-4000-8000-000000000002\", \"sourceUserImDisplayName\": \"Flow Colleague\", \"targetUserId\": \"8:orgid:11111111-2222-3333-4444-555555555555\"}",
+      "isread": false
+     }
+    },
+    {
+     "id": "1797500000011",
+     "messagetype": "Text",
+     "conversationid": "48:notifications",
+     "properties": {
+      "activity": "{\"activityId\": \"1797500000011\", \"activityType\": \"mention\", \"activitySubtype\": \"person\", \"messagePreview\": \"Test User Flow check: a post\", \"sourceMessageId\": \"1797500000001\", \"sourceReplyChainId\": \"1797500000001\", \"sourceThreadId\": \"19:flowa@thread.tacv2\", \"sourceThreadType\": \"space\", \"sourceThreadTopic\": \"Flow team A\", \"sourceUserId\": \"8:orgid:55555555-0000-4000-8000-000000000002\", \"sourceUserImDisplayName\": \"Flow Colleague\", \"targetUserId\": \"8:orgid:11111111-2222-3333-4444-555555555555\"}",
+      "isread": false
+     }
+    }
+   ],
+   "_metadata": {}
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:notifications/messages",
+  "phase": "lost",
+  "json": {
+   "messages": [
+    {
+     "id": "1797500000015",
+     "messagetype": "Text",
+     "conversationid": "48:notifications",
+     "properties": {
+      "activity": "{\"activityId\": \"1797500000015\", \"activityType\": \"mention\", \"activitySubtype\": \"person\", \"messagePreview\": \"Test User Flow check: its pushes are lost\", \"sourceMessageId\": \"1797500000005\", \"sourceReplyChainId\": \"1797500000005\", \"sourceThreadId\": \"19:flowa@thread.tacv2\", \"sourceThreadType\": \"space\", \"sourceThreadTopic\": \"Flow team A\", \"sourceUserId\": \"8:orgid:55555555-0000-4000-8000-000000000002\", \"sourceUserImDisplayName\": \"Flow Colleague\", \"targetUserId\": \"8:orgid:11111111-2222-3333-4444-555555555555\"}",
+      "isread": false
+     }
+    },
+    {
+     "id": "1797500000014",
+     "messagetype": "Text",
+     "conversationid": "48:notifications",
+     "properties": {
+      "activity": "{\"activityId\": \"1797500000014\", \"activityType\": \"mention\", \"activitySubtype\": \"person\", \"messagePreview\": \"Test User Flow check: the page comes late\", \"sourceMessageId\": \"1797500000004\", \"sourceReplyChainId\": \"1797500000004\", \"sourceThreadId\": \"19:flowa@thread.tacv2\", \"sourceThreadType\": \"space\", \"sourceThreadTopic\": \"Flow team A\", \"sourceUserId\": \"8:orgid:55555555-0000-4000-8000-000000000002\", \"sourceUserImDisplayName\": \"Flow Colleague\", \"targetUserId\": \"8:orgid:11111111-2222-3333-4444-555555555555\"}",
+      "isread": false
+     }
+    },
+    {
+     "id": "1797500000013",
+     "messagetype": "Text",
+     "conversationid": "48:notifications",
+     "properties": {
+      "activity": "{\"activityId\": \"1797500000013\", \"activityType\": \"mention\", \"activitySubtype\": \"person\", \"messagePreview\": \"Test User Flow check: the read fails\", \"sourceMessageId\": \"1797500000003\", \"sourceReplyChainId\": \"1797500000003\", \"sourceThreadId\": \"19:flowa@thread.tacv2\", \"sourceThreadType\": \"space\", \"sourceThreadTopic\": \"Flow team A\", \"sourceUserId\": \"8:orgid:55555555-0000-4000-8000-000000000002\", \"sourceUserImDisplayName\": \"Flow Colleague\", \"targetUserId\": \"8:orgid:11111111-2222-3333-4444-555555555555\"}",
+      "isread": false
+     }
+    },
+    {
+     "id": "1797500000012",
+     "messagetype": "Text",
+     "conversationid": "48:notifications",
+     "properties": {
+      "activity": "{\"activityId\": \"1797500000012\", \"activityType\": \"mention\", \"activitySubtype\": \"person\", \"messagePreview\": \"Test User Flow check: a reply\", \"sourceMessageId\": \"1797500000102\", \"sourceReplyChainId\": \"1797500000001\", \"sourceThreadId\": \"19:flowa@thread.tacv2\", \"sourceThreadType\": \"space\", \"sourceThreadTopic\": \"Flow team A\", \"sourceUserId\": \"8:orgid:55555555-0000-4000-8000-000000000002\", \"sourceUserImDisplayName\": \"Flow Colleague\", \"targetUserId\": \"8:orgid:11111111-2222-3333-4444-555555555555\"}",
+      "isread": false
+     }
+    },
+    {
+     "id": "1797500000011",
+     "messagetype": "Text",
+     "conversationid": "48:notifications",
+     "properties": {
+      "activity": "{\"activityId\": \"1797500000011\", \"activityType\": \"mention\", \"activitySubtype\": \"person\", \"messagePreview\": \"Test User Flow check: a post\", \"sourceMessageId\": \"1797500000001\", \"sourceReplyChainId\": \"1797500000001\", \"sourceThreadId\": \"19:flowa@thread.tacv2\", \"sourceThreadType\": \"space\", \"sourceThreadTopic\": \"Flow team A\", \"sourceUserId\": \"8:orgid:55555555-0000-4000-8000-000000000002\", \"sourceUserImDisplayName\": \"Flow Colleague\", \"targetUserId\": \"8:orgid:11111111-2222-3333-4444-555555555555\"}",
+      "isread": false
+     }
+    }
+   ],
+   "_metadata": {}
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats",
+  "phase": "lost",
+  "json": {
+   "conversations": [
+    {
+     "id": "48:notifications",
+     "lastMessage": {
+      "id": "1797500000015",
+      "messagetype": "Text",
+      "version": "1797500000015"
+     }
+    }
+   ],
+   "_metadata": {}
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=msnp24Equivalent",
+  "phase": "lost",
+  "json": {
+   "conversations": [
+    {
+     "id": "48:notifications",
+     "lastMessage": {
+      "id": "1797500000015",
+      "messagetype": "Text",
+      "version": "1797500000015"
+     }
+    }
+   ],
+   "_metadata": {}
+  }
+ },
+ {
+  "method": "PUT",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48%3Anotifications/messages/",
+  "json": {}
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowa%40thread.tacv2/messages?",
+  "json": {
+   "messages": [
+    {
+     "id": "1797500000102",
+     "clientmessageid": "c1797500000102",
+     "messagetype": "RichText/Html",
+     "contenttype": "Text",
+     "content": "<p><span itemtype=\"http://schema.skype.com/Mention\" itemscope itemid=\"0\">Test User</span> Flow check: a reply</p>",
+     "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:55555555-0000-4000-8000-000000000002",
+     "imdisplayname": "Flow Colleague",
+     "version": "1797500000102",
+     "originalarrivaltime": "2026-12-15T10:00:00.000Z",
+     "composetime": "2026-12-15T10:00:00.000Z",
+     "type": "Message",
+     "rootMessageId": "1797500000001",
+     "properties": {
+      "mentions": "[{\"@type\": \"http://schema.skype.com/Mention\", \"itemid\": 0, \"mri\": \"8:orgid:11111111-2222-3333-4444-555555555555\", \"mentionType\": \"person\", \"displayName\": \"Test User\"}]"
+     },
+     "parentMessageId": "1797500000001"
+    },
+    {
+     "id": "1797500000001",
+     "clientmessageid": "c1797500000001",
+     "messagetype": "RichText/Html",
+     "contenttype": "Text",
+     "content": "<p><span itemtype=\"http://schema.skype.com/Mention\" itemscope itemid=\"0\">Test User</span> Flow check: a post</p>",
+     "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:55555555-0000-4000-8000-000000000002",
+     "imdisplayname": "Flow Colleague",
+     "version": "1797500000001",
+     "originalarrivaltime": "2026-12-15T10:00:00.000Z",
+     "composetime": "2026-12-15T10:00:00.000Z",
+     "type": "Message",
+     "rootMessageId": "1797500000001",
+     "properties": {
+      "mentions": "[{\"@type\": \"http://schema.skype.com/Mention\", \"itemid\": 0, \"mri\": \"8:orgid:11111111-2222-3333-4444-555555555555\", \"mentionType\": \"person\", \"displayName\": \"Test User\"}]"
+     }
+    }
+   ],
+   "_metadata": {}
+  }
+ }
+]

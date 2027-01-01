@@ -11,7 +11,7 @@
 //! chat's wake-up and the missed count come only from items a read or a
 //! push brings in ([`FeedSeen`]).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use serde_json::{Value, json};
@@ -246,34 +246,95 @@ pub(super) fn write(path: &std::path::Path, body: &Value) {
 }
 
 /// What has been announced of the feed. The first read of a run announces
-/// nothing (it's what was there), the later ones what they bring that no
-/// read brought before. Kept items don't count as read: a start shows them
-/// and announces nothing, and its first read announces exactly what a
-/// start without them would (nothing).
+/// what came since it was asked for and nothing older (that was there), the
+/// later ones what they bring that no read brought before. Kept items don't
+/// count as read: a start shows them and announces nothing, and its first
+/// read announces exactly what a start without them would.
 #[derive(Default)]
 pub(super) struct FeedSeen {
     read_once: bool,
+    /// When a run's first read was asked for (ms): one that failed, or that
+    /// a notification overtook, doesn't swallow what came after
+    /// (TASK-1465).
+    asked_at: Option<i64>,
     announced: HashSet<String>,
 }
 
 impl FeedSeen {
-    /// The keys of a read's (or a push's read's) items to announce now.
-    pub(super) fn read(&mut self, keys: &[String]) -> Vec<String> {
+    /// A read is asked for at `now` (ms).
+    pub(super) fn asked(&mut self, now: i64) {
+        self.asked_at.get_or_insert(now);
+    }
+
+    /// The keys of a read's (or a push's read's) items to announce now;
+    /// each comes with its item's time (ms; None: it names none).
+    pub(super) fn read(&mut self, keys: &[(String, Option<i64>)]) -> Vec<String> {
         let first = !self.read_once;
         self.read_once = true;
+        let since = self.asked_at;
+        let came_since = |at: Option<i64>| at.zip(since).is_some_and(|(at, since)| at >= since);
         let fresh: Vec<String> = keys
             .iter()
-            .filter(|k| !self.announced.contains(*k))
-            .cloned()
+            .filter(|(k, at)| !self.announced.contains(k) && (!first || came_since(*at)))
+            .map(|(k, _)| k.clone())
             .collect();
-        self.announced.extend(keys.iter().cloned());
-        if first { Vec::new() } else { fresh }
+        self.announced.extend(keys.iter().map(|(k, _)| k.clone()));
+        fresh
     }
 
     /// Whether a read has come in this run (the feed shown isn't only the
     /// kept one).
     pub(super) fn has_read(&self) -> bool {
         self.read_once
+    }
+}
+
+/// The notifications a push named that no read of the feed has brought
+/// yet. A read that fails, or whose page lacks one of them, is made again
+/// once, so that none is lost without a word (TASK-1465).
+#[derive(Default)]
+pub(super) struct FeedAwaited {
+    /// Each item's id, and whether the feed was asked for it a second time.
+    ids: HashMap<String, bool>,
+    /// The last read failed, and was made again for it.
+    failed: bool,
+}
+
+impl FeedAwaited {
+    /// A push named these items.
+    pub(super) fn pushed(&mut self, ids: Vec<String>) {
+        if !ids.is_empty() {
+            self.failed = false;
+        }
+        for id in ids {
+            self.ids.entry(id).or_default();
+        }
+    }
+
+    /// What a read that begins now has to bring.
+    pub(super) fn waiting(&self) -> Vec<String> {
+        self.ids.keys().cloned().collect()
+    }
+
+    /// The read that began with `waiting` ended with `page`'s items (None:
+    /// it failed). Whether the feed is read again for what's missing.
+    pub(super) fn read(&mut self, waiting: &[String], page: Option<&[String]>) -> bool {
+        let Some(page) = page else {
+            return !std::mem::replace(&mut self.failed, true);
+        };
+        self.failed = false;
+        let mut again = false;
+        for id in waiting {
+            if page.contains(id) {
+                self.ids.remove(id);
+            } else if self.ids.get(id) == Some(&false) {
+                self.ids.insert(id.clone(), true);
+                again = true;
+            } else if self.ids.remove(id).is_some() {
+                tracing::warn!("activity: a pushed notification isn't in the feed");
+            }
+        }
+        again
     }
 }
 
@@ -1252,13 +1313,68 @@ mod tests {
     /// it brings that no read brought before (also an item that was kept).
     #[test]
     fn reads_announce_what_they_bring_new_after_the_first() {
-        let k = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let k = |v: &[&str]| v.iter().map(|s| (s.to_string(), None)).collect::<Vec<_>>();
         let mut s = FeedSeen::default();
         assert!(!s.has_read());
-        assert_eq!(s.read(&k(&["c", "a", "b"])), k(&[]));
+        assert!(s.read(&k(&["c", "a", "b"])).is_empty());
         assert!(s.has_read());
-        assert_eq!(s.read(&k(&["d", "c", "a", "b"])), k(&["d"]));
-        assert_eq!(s.read(&k(&["d", "c", "a", "b"])), k(&[]));
+        assert_eq!(s.read(&k(&["d", "c", "a", "b"])), ["d"]);
+        assert!(s.read(&k(&["d", "c", "a", "b"])).is_empty());
+    }
+
+    /// A start whose first read failed, or that a mention overtook: what
+    /// came after the read was asked for is announced, what was there isn't
+    /// (TASK-1465).
+    #[test]
+    fn a_first_read_announces_what_came_after_it_was_asked_for() {
+        let item = |id: &str, at: i64| (id.to_string(), Some(at));
+        let mut s = FeedSeen::default();
+        s.asked(1_000);
+        // (The one that failed brought nothing; its second try, later.)
+        s.asked(4_000);
+        let page = [item("new", 2_500), item("old", 999), ("?".into(), None)];
+        assert_eq!(s.read(&page), ["new"]);
+        assert!(s.read(&page).is_empty());
+        // Away and back: what came meanwhile is new to the next read,
+        // whenever it was (its age is banner_wanted's to judge).
+        let mut back = page.to_vec();
+        back.insert(0, item("while away", 500));
+        assert_eq!(s.read(&back), ["while away"]);
+        // Never asked (no time to count from): a start's first read.
+        assert!(FeedSeen::default().read(&page).is_empty());
+    }
+
+    /// A pushed notification the feed's read doesn't bring (an empty page,
+    /// or a failure) is asked for once more, and only once (TASK-1465).
+    #[test]
+    fn a_notification_the_feed_lacks_is_asked_for_once_more() {
+        let k = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let mut a = FeedAwaited::default();
+        // Nothing awaited: a read is a read.
+        assert!(!a.read(&a.waiting(), Some(&[])));
+        // The page came empty, then with it.
+        a.pushed(k(&["7"]));
+        assert!(a.read(&k(&["7"]), Some(&[])));
+        assert!(!a.read(&k(&["7"]), Some(&k(&["7", "6"]))));
+        assert!(a.waiting().is_empty());
+        // Missing twice: let go.
+        a.pushed(k(&["8"]));
+        assert!(a.read(&k(&["8"]), Some(&k(&["7"]))));
+        assert!(!a.read(&k(&["8"]), Some(&k(&["7"]))));
+        assert!(a.waiting().is_empty());
+        // Failed, then failed again; the next push starts afresh.
+        a.pushed(k(&["9"]));
+        assert!(a.read(&k(&["9"]), None));
+        assert!(!a.read(&k(&["9"]), None));
+        a.pushed(k(&["10"]));
+        assert!(a.read(&a.waiting(), None));
+        assert!(!a.read(&a.waiting(), Some(&k(&["10", "9"]))));
+        assert!(a.waiting().is_empty());
+        // One pushed while a read was under way isn't that read's to bring.
+        let began = a.waiting();
+        a.pushed(k(&["11"]));
+        assert!(!a.read(&began, Some(&[])));
+        assert_eq!(a.waiting(), ["11"]);
     }
 
     /// The way from a keep to the file, as the app goes it: the list and
@@ -1413,7 +1529,7 @@ mod tests {
     /// stay its own, and a read the first one held back still comes.
     #[test]
     fn a_read_from_an_ended_sign_in_lands_nowhere() {
-        let k = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let k = |v: &[&str]| v.iter().map(|s| (s.to_string(), None)).collect::<Vec<_>>();
         // Account B after the sign-out (forget_activity): no read yet.
         let mut seen = FeedSeen::default();
         let mut badge = 0;
@@ -1426,8 +1542,8 @@ mod tests {
         assert!(!seen.has_read());
         // B's own first read announces nothing; its next only what's new.
         assert!(lands_in(2, 2));
-        assert_eq!(seen.read(&k(&["b1", "b2"])), k(&[]));
-        assert_eq!(seen.read(&k(&["b3", "b1", "b2"])), k(&["b3"]));
+        assert!(seen.read(&k(&["b1", "b2"])).is_empty());
+        assert_eq!(seen.read(&k(&["b3", "b1", "b2"])), ["b3"]);
         // The two reads of the feed check it before anything else, and the
         // read held back while A's ran still comes.
         let src = include_str!("backend_chat.rs");

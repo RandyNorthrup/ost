@@ -182,6 +182,20 @@ impl ChatPush {
             .collect()
     }
 
+    /// The notifications it brought to your Activity feed, by their ids
+    /// there: what the feed's next page has to hold (TASK-1465).
+    pub fn feed_items(&self) -> Vec<String> {
+        self.events
+            .iter()
+            .filter(|ev| ev.get("resourceType").and_then(|t| t.as_str()) == Some("NewMessage"))
+            .filter(|ev| {
+                event_conversation_id(ev)
+                    .is_some_and(|id| crate::api::activity::is_feed_conversation(&id))
+            })
+            .filter_map(|ev| Some(ev.pointer("/resource/id")?.as_str()?.to_string()))
+            .collect()
+    }
+
     /// [`notification_streams`].
     pub fn notification_streams(&self) -> Vec<String> {
         notification_streams_in(&self.events)
@@ -1366,6 +1380,42 @@ mod tests {
 
     fn batch(events: &[serde_json::Value]) -> String {
         serde_json::json!({ "eventMessages": events }).to_string()
+    }
+
+    /// An @mention in a channel as its pushes come when the channel's own
+    /// message isn't among them (TASK-1465): the channel changed, and a
+    /// record each for your feed and your Mentions, both of them "from" you.
+    /// Nothing unread, no message to announce; the feed's item is named.
+    #[test]
+    fn a_mention_pushed_through_the_feed_names_its_item() {
+        const ME: &str = "8:orgid:me";
+        let channel = serde_json::json!({
+            "resourceType": "ConversationUpdate",
+            "resourceLink": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:c@thread.tacv2",
+            "resource": { "id": "19:c@thread.tacv2" },
+        });
+        let mine = serde_json::json!({
+            "from": format!("https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/{ME}"),
+            "imdisplayname": "",
+        });
+        let feed = pushed("48:notifications", "1795000000101", mine.clone());
+        let mentions = pushed("48:mentions", "1795000000201", mine);
+        for (ev, items) in [
+            (&channel, vec![]),
+            (&feed, vec!["1795000000101"]),
+            (&mentions, vec![]),
+        ] {
+            let push = ChatPush::parse(&ev.to_string());
+            assert_eq!(push.conversation_ids().len(), 1, "{ev}");
+            assert!(push.unread_conversation_ids(ME).is_empty(), "{ev}");
+            assert_eq!(push.feed_items(), items, "{ev}");
+        }
+        // In one batch too; an item read elsewhere (an update) isn't new.
+        let push = ChatPush::parse(&batch(&[channel, feed.clone(), mentions]));
+        assert_eq!(push.feed_items(), ["1795000000101"]);
+        let mut read = feed;
+        read["resourceType"] = "MessageUpdate".into();
+        assert!(ChatPush::parse(&read.to_string()).feed_items().is_empty());
     }
 
     #[test]

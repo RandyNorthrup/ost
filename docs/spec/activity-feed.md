@@ -163,11 +163,18 @@ Teams decides a banner for each new feed item in its toast resolvers
 
 - Read items, deleted ones, items older than five minutes and items while
   notifications are paused (`temporarilyPauseUntil`) don't banner.
+- A channel's banner comes from its feed item alone: Teams'
+  `channelToastEvent` (26334) hears the feed and the followed threads, never
+  a message push, and whether the channel is shown, hidden or followed isn't
+  asked. So a channel's message push makes no banner in OST either, and a
+  personal @mention there banners from its item (TASK-1465: its message may
+  never be pushed). Teams' test data for one such mention is three pushes:
+  the message, `48:notifications` and `48:mentions`, the last two "from" you.
 - A channel item's `activityContext.displayBannerV2` ("true"/"false") and
   then `displayBanner` decide first; "GNS" or none falls to the settings.
 - Settings (userPersonalSettings.toastSettings, Teams' defaults when
   unsaved): reaction `Like`, reply `Reply`, replyToReply `ReplyToReply`,
-  @team `Mention_Team`, @channel `Visible_ChannelMention_v2`, tag
+  @you `Mention_Person`, @team `Mention_Team`, @channel `Visible_ChannelMention_v2`, tag
   `Mention_Tag`, a followed channel's new post `Visible_ChannelNewMessage_v2`
   (always in a threads-layout channel), its replies
   `Visible_ChannelReplyMessage_v2`, shared-channel changes
@@ -175,10 +182,18 @@ Teams decides a banner for each new feed item in its toast resolvers
   `DLP_NotifySender` / `DLP_Warning`; a chat's reaction `LikeInChat_v2`.
 - An app's item (msGraph) banners unless userGraphSettings[app] turns its
   subtype's toast off or the app's notifications off.
-- Personal @mentions and chat messages banner from the message itself (as
-  Teams' chat path), so their feed items don't banner twice.
+- A chat's messages and @mentions banner from the message itself, so their
+  feed items don't banner twice.
+- A read of the feed that fails, or whose page lacks the item a push named,
+  is made once more three seconds later. A run's first read banners only what
+  came after it was asked for. When pushes may have been lost, the chat
+  list's row for the feed tells whether it moved on (Teams'
+  `syncActivityConversationIfNeeded`); if so it is read again, and what is
+  under five minutes old banners, as Teams' synced items do.
 
 The banner reads the item's headline over its place ("Team > Channel")
-and the preview; clicking it opens the item in Activity. Mute all, calls,
+and the preview; clicking it opens the item in Activity, or, for a personal
+@mention in a channel, the channel at the message (in its thread for a
+reply: Teams' toast names the channel, the post and the message). Mute all, calls,
 presence (Do not disturb) and the desktop's Do not disturb (when opted in)
 hold it as they hold chat banners.

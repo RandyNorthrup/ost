@@ -187,13 +187,14 @@ pub async fn feed_page(
         note_personal_stream(&id);
     }
     let mut items = parse_feed_for(&text, client.self_mri().as_deref());
-    let raw_count = serde_json::from_str::<serde_json::Value>(&text)
-        .ok()
-        .and_then(|v| v.get("messages").and_then(|m| m.as_array()).map(Vec::len))
-        .unwrap_or(0);
-    let more = serde_json::from_str::<serde_json::Value>(&text)
-        .ok()
-        .and_then(|v| v.get("_metadata").and_then(super::messages::backward_token));
+    let raw = serde_json::from_str::<serde_json::Value>(&text).unwrap_or_default();
+    if sync.is_none() {
+        feed_read::note_page(client, &raw);
+    }
+    let raw_count = raw["messages"].as_array().map_or(0, Vec::len);
+    let more = raw
+        .get("_metadata")
+        .and_then(super::messages::backward_token);
     let cutoff = retention_cutoff(&crate::clock::now_iso_ms());
     let (kept, older) = within_retention(items, &cutoff);
     items = kept;
@@ -253,6 +254,62 @@ pub mod feed_read {
             .unwrap_or(0)
     }
 
+    /// What tells a feed gone stale, by account (TASK-1465).
+    #[derive(Default)]
+    struct Newest {
+        /// The newest item, as the feed's row in the chat list named it.
+        listed: Option<String>,
+        /// The ids on the newest page read last (None: none read yet), those
+        /// of items OST doesn't show too.
+        page: Option<Vec<String>>,
+    }
+    static NEWEST: Mutex<Option<HashMap<String, Newest>>> = Mutex::new(None);
+
+    fn with_newest<T>(client: &TeamsClient, f: impl FnOnce(&mut Newest) -> T) -> T {
+        let mut all = NEWEST.lock().unwrap_or_else(|e| e.into_inner());
+        let all = all.get_or_insert_with(Default::default);
+        f(all.entry(whose(client)).or_default())
+    }
+
+    /// The chat list's newest page was read: its row for the feed names the
+    /// feed's newest item.
+    pub fn note_listed(client: &TeamsClient, rows: &[serde_json::Value]) {
+        let Some(feed) = super::feed_conversation(client) else {
+            return;
+        };
+        let row = rows
+            .iter()
+            .find(|c| c["id"].as_str() == Some(feed.as_str()));
+        if let Some(newest) = row.and_then(|c| c["lastMessage"]["id"].as_str()) {
+            with_newest(client, |n| n.listed = Some(newest.to_string()));
+        }
+    }
+
+    /// The feed's newest page was read.
+    pub(super) fn note_page(client: &TeamsClient, page: &serde_json::Value) {
+        let messages = page["messages"].as_array().into_iter().flatten();
+        let ids = messages.filter_map(|m| m["id"].as_str().map(String::from));
+        let ids = ids.collect();
+        with_newest(client, |n| n.page = Some(ids));
+    }
+
+    /// The ids on the newest page read last.
+    pub fn brought(client: &TeamsClient) -> Vec<String> {
+        with_newest(client, |n| n.page.clone()).unwrap_or_default()
+    }
+
+    /// Whether the chat list names a newest item the page read last didn't
+    /// have: the feed moved on since, as Teams tells it by the feed's
+    /// conversation. (Not before a first read: that one is on its way.)
+    pub fn behind(client: &TeamsClient) -> bool {
+        with_newest(client, |n| {
+            let (listed, page) = (n.listed.as_ref(), n.page.as_ref());
+            listed
+                .zip(page)
+                .is_some_and(|(newest, page)| !page.contains(newest))
+        })
+    }
+
     /// Something new in the feed (a push named it): the next read asks.
     pub fn changed() {
         *CHANGES
@@ -288,6 +345,9 @@ pub mod feed_read {
             // in tests, this test's server's alone go.)
             let mine = format!("{} ", scope());
             slots.retain(|key, _| !key.contains(&mine));
+        }
+        if let Some(newest) = NEWEST.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            newest.retain(|whose, _| !whose.ends_with(&scope()));
         }
     }
 
@@ -1693,8 +1753,10 @@ pub fn banner_key(item: &ActivityItem) -> String {
 /// `toastSettings`, `apps` userGraphSettings (per app), `now_ms` the time,
 /// `conversational`: the channel is in the threads layout.
 ///
-/// Chat messages and personal @mentions banner from the message itself
-/// (OST's message path, as Teams' chat path), so they're not counted here.
+/// A chat's messages and @mentions banner from the message itself (OST's
+/// message path), so they're not counted here. In a channel nothing does:
+/// Teams' channel toasts come from the feed alone (its `channelToastEvent`
+/// hears no message push), a personal @mention's too (TASK-1465).
 pub fn banner_wanted(
     item: &ActivityItem,
     toast: &serde_json::Value,
@@ -1780,8 +1842,9 @@ pub fn banner_wanted(
             .unwrap_or_default()
     };
     match kind {
-        // (A personal one comes from the message.)
         "mention" => match sub {
+            // (Anywhere else the message's push makes it.)
+            "person" => mentions_you_in_channel(item) && set("Mention_Person"),
             "team" => set("Mention_Team"),
             "channel" => set("Visible_ChannelMention_v2"),
             "tag" => set("Mention_Tag"),
@@ -1814,6 +1877,19 @@ pub fn banner_wanted(
     }
 }
 
+/// Whether an item is a personal @mention in a channel: its banner comes
+/// from here, never from the message's own push (TASK-1465), and a click on
+/// it opens the message, as Teams' does.
+pub fn mentions_you_in_channel(item: &ActivityItem) -> bool {
+    let channel = match item.thread_type.as_str() {
+        "space" | "topic" => true,
+        "chat" => false,
+        // (A channel's meeting, or a kind not named.)
+        _ => super::chat::is_channel_thread(&item.thread_id),
+    };
+    channel && item.activity_type == "mention" && item.activity_subtype == "person"
+}
+
 /// Where a banner says an activity happened, as Teams' toast words it
 /// (its toast resolvers, not the feed's rows): a reaction in a chat is in
 /// "Chat with <who reacted>" (Teams desktop 26334.1703.5459.7547 on
@@ -1839,13 +1915,14 @@ pub fn toast_place(item: &ActivityItem, actor_shown: &str) -> String {
 /// A banner's headline, as Teams' toast words it where it differs from the
 /// feed's (Teams desktop 26334.1703.5459.7547 on testpc2, 2026-12-19, its
 /// toastNotifications strings): a reply in a channel "<who> replied in a
-/// thread" (the feed: "replied to message"); an @team mention "<who>
-/// @mentioned <team> in <channel>", or "in a thread" in a reply (the feed:
-/// "mentioned <team>"). Anything else keeps the feed's headline
-/// (`title_shown`, as the banner may show it). `actor_shown`: who did it,
-/// as the banner may show it.
+/// thread" (the feed: "replied to message"); an @mention of you "<who>
+/// @mentioned you", or "… in a thread" in a reply (the feed: "mentioned
+/// you"); an @team mention "<who> @mentioned <team> in <channel>", or "in a
+/// thread" in a reply (the feed: "mentioned <team>"). Anything else keeps
+/// the feed's headline (`title_shown`, as the banner may show it).
+/// `actor_shown`: who did it, as the banner may show it.
 pub fn toast_title(item: &ActivityItem, actor_shown: &str, title_shown: &str) -> String {
-    use crate::i18n::{fill, tr_id};
+    use crate::i18n::{fill, tr, tr_id};
     let in_channel = matches!(item.thread_type.as_str(), "space" | "topic");
     let in_reply = !item.reply_chain.is_empty() && item.reply_chain != item.message_id;
     if actor_shown.is_empty() || !in_channel {
@@ -1856,6 +1933,10 @@ pub fn toast_title(item: &ActivityItem, actor_shown: &str, title_shown: &str) ->
             &tr_id("%1 replied in a thread", "toastNotifications:karcmegxi"),
             &[actor_shown],
         ),
+        ("mention", "person") if in_reply => {
+            fill(&tr("%1 @mentioned you in a thread"), &[actor_shown])
+        }
+        ("mention", "person") => fill(&tr("%1 @mentioned you"), &[actor_shown]),
         ("mention", "team") if !item.context.is_empty() => {
             if in_reply || item.channel.is_empty() {
                 fill(
@@ -1878,11 +1959,12 @@ pub fn toast_title(item: &ActivityItem, actor_shown: &str, title_shown: &str) ->
 
 /// The badge Teams' toast puts on the sender's picture for an activity,
 /// besides a reaction's own emoticon: "team" (a red team glyph in a white
-/// circle) for an @team mention; "" for none (Teams 26334 on testpc2,
-/// 2026-12-19: none on a reply).
+/// circle) for an @team mention, "mention" (a red @) for one of you; "" for
+/// none (Teams 26334 on testpc2, 2026-12-19: none on a reply).
 pub fn toast_badge(item: &ActivityItem) -> &'static str {
     match (item.activity_type.as_str(), item.activity_subtype.as_str()) {
         ("mention", "team") => "team",
+        ("mention", "person") => "mention",
         _ => "",
     }
 }
@@ -2016,8 +2098,11 @@ mod tests {
             ("mention", "team", "space", true),
             ("mention", "channel", "space", true),
             ("mention", "tag", "space", true),
-            // (a personal @mention and chat messages banner from the message)
-            ("mention", "person", "space", false),
+            // A personal @mention in a channel: from here alone, as Teams'
+            // (TASK-1465). One in a chat banners from its message.
+            ("mention", "person", "space", true),
+            ("mention", "person", "topic", true),
+            ("mention", "person", "chat", false),
             ("mentionInChat", "person", "chat", false),
             ("follow", "channelNewMessage", "space", false),
             ("follow", "channelReplyMessage", "space", false),
@@ -2038,6 +2123,7 @@ mod tests {
             ("reactionInChat", "like", "chat", "LikeInChat_v2"),
             ("reply", "", "space", "Reply"),
             ("replyToReply", "", "space", "ReplyToReply"),
+            ("mention", "person", "space", "Mention_Person"),
             ("mention", "team", "space", "Mention_Team"),
             ("mention", "channel", "space", "Visible_ChannelMention_v2"),
             ("mention", "tag", "space", "Mention_Tag"),
@@ -2116,6 +2202,93 @@ mod tests {
         ));
     }
     use super::*;
+
+    /// A personal @mention in a channel, by Teams' rules in Teams' order
+    /// (TASK-1465): the item's own flags before your setting, nothing once
+    /// it's read, older than five minutes or while notifications are paused.
+    #[test]
+    fn a_mention_of_you_in_a_channel_banners_by_teams_rules() {
+        let now = "2026-12-31T17:30:00Z".parse::<jiff::Timestamp>().unwrap();
+        let now_ms = crate::clock::millis(now);
+        let none = serde_json::json!({});
+        let off = serde_json::json!({ "Mention_Person": false });
+        let mention = ActivityItem {
+            unread: true,
+            time: "2026-12-31T17:29:58Z".into(),
+            activity_type: "mention".into(),
+            activity_subtype: "person".into(),
+            thread_type: "space".into(),
+            ..Default::default()
+        };
+        assert!(mentions_you_in_channel(&mention));
+        let on = |i: &ActivityItem, t: &serde_json::Value| banner_wanted(i, t, &none, now_ms);
+        for (v2, v1, by_default, turned_off) in [
+            ("", "", true, false),
+            ("GNS", "", true, false),
+            // (GNS leaves it to your settings, whatever the older flag says.)
+            ("GNS", "false", true, false),
+            ("true", "false", true, true),
+            ("false", "true", false, false),
+            ("", "true", true, true),
+            ("", "false", false, false),
+        ] {
+            let i = ActivityItem {
+                display_banner_v2: v2.into(),
+                display_banner: v1.into(),
+                ..mention.clone()
+            };
+            assert_eq!(on(&i, &none), by_default, "{v2}/{v1} by default");
+            assert_eq!(on(&i, &off), turned_off, "{v2}/{v1} turned off");
+        }
+        // (Even where the service says so itself.)
+        let sure = ActivityItem {
+            display_banner_v2: "true".into(),
+            ..mention
+        };
+        let read = ActivityItem {
+            unread: false,
+            ..sure.clone()
+        };
+        assert!(!on(&read, &none));
+        let at = |time: &str| ActivityItem {
+            time: time.into(),
+            ..sure.clone()
+        };
+        assert!(on(&at("2026-12-31T17:25:00Z"), &none));
+        assert!(!on(&at("2026-12-31T17:24:59Z"), &none));
+        let paused = serde_json::json!({ "temporarilyPauseUntil": "2026-12-31T18:00:00Z" });
+        assert!(!on(&sure, &paused));
+        // Nothing else is one: a team's, a chat's, a reply.
+        for (kind, sub, thread) in [
+            ("mention", "team", "space"),
+            ("mention", "person", "chat"),
+            ("mentionInChat", "person", "chat"),
+            ("reply", "", "space"),
+        ] {
+            let other = ActivityItem {
+                activity_type: kind.into(),
+                activity_subtype: sub.into(),
+                thread_type: thread.into(),
+                ..Default::default()
+            };
+            assert!(!mentions_you_in_channel(&other), "{kind}/{sub} {thread}");
+        }
+        // A meeting's: a channel's own meeting, not a chat's (whose message
+        // makes the banner).
+        for (id, channel) in [
+            ("19:c@thread.tacv2", true),
+            ("19:meeting_c@thread.v2", false),
+        ] {
+            let met = ActivityItem {
+                thread_type: "meeting".into(),
+                thread_id: id.into(),
+                display_banner_v2: String::new(),
+                ..sure.clone()
+            };
+            assert_eq!(mentions_you_in_channel(&met), channel, "{id}");
+            assert_eq!(on(&met, &none), channel, "{id}");
+        }
+    }
 
     #[test]
     fn a_banner_names_a_chat_reaction_chat_with_whoever_reacted() {
@@ -2200,6 +2373,26 @@ mod tests {
             toast_title(&team_in_reply, "OST Test 3", &team.title),
             "OST Test 3 @mentioned OST Test Team in a thread"
         );
+        // One of you: Teams' two headlines (26334's) and its red @.
+        let you = ActivityItem {
+            activity_subtype: "person".into(),
+            title: "OST Test 3 mentioned you".into(),
+            ..team.clone()
+        };
+        assert_eq!(
+            toast_title(&you, "OST Test 3", &you.title),
+            "OST Test 3 @mentioned you"
+        );
+        let you_in_reply = ActivityItem {
+            activity_subtype: "person".into(),
+            title: "OST Test 3 mentioned you in a thread".into(),
+            ..team_in_reply.clone()
+        };
+        assert_eq!(
+            toast_title(&you_in_reply, "OST Test 3", &you_in_reply.title),
+            "OST Test 3 @mentioned you in a thread"
+        );
+        assert_eq!(toast_badge(&you), "mention");
         // The name the banner may show (a meeting that hides names) is the one used.
         assert_eq!(
             toast_title(&reply, "Participant 2", &reply.title),

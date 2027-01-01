@@ -30,6 +30,14 @@ pub(crate) const MAX_KEYS: usize = 1000;
 /// within this.
 pub(crate) const MAX_AGE: Duration = Duration::from_secs(30 * 60);
 
+/// What makes the banner of an @mention of you: its message, or its
+/// Activity item (a channel's).
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum MentionBy {
+    Message,
+    Item,
+}
+
 /// The announcements remembered, oldest first.
 #[derive(Default)]
 pub(crate) struct Delivered {
@@ -89,6 +97,32 @@ impl Delivered {
     pub(crate) fn announced(&mut self, key: Option<&str>, now: Instant) -> bool {
         self.prune(now);
         key.is_some_and(|k| self.keys.contains_key(k))
+    }
+
+    /// Whether an @mention of you (`message` in `conversation`) gets its
+    /// banner from `by`: not when the other one made it already (TASK-1465).
+    /// The same one may again (an urgent chat message's repeats); a channel's
+    /// item comes here once, as the feed's reads bring it once.
+    pub(crate) fn mention_from(
+        &mut self,
+        by: MentionBy,
+        conversation: &str,
+        message: &str,
+        now: Instant,
+    ) -> bool {
+        let key = |by: MentionBy| {
+            let conversation = conversation.to_ascii_lowercase();
+            format!("mention\n{by:?}\n{conversation}\n{message}")
+        };
+        let other = match by {
+            MentionBy::Message => MentionBy::Item,
+            MentionBy::Item => MentionBy::Message,
+        };
+        if self.announced(Some(&key(other)), now) {
+            return false;
+        }
+        self.first(&key(by), now);
+        true
     }
 
     /// Asked with an optional key: none (no account, no id) always goes

@@ -4957,6 +4957,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         .and_then(|c| c.as_array())
         .map(Vec::as_slice)
         .unwrap_or_default();
+    super::activity::feed_read::note_listed(client, first);
     // Each kept chat brought up to date from the first page; the ones it
     // doesn't hold copied into the list.
     let with = |o: &mut Older| {

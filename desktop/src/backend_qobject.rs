@@ -1915,7 +1915,11 @@ impl qobject::Backend {
                 // (What it says of each chat's messages: the open chat's are
                 // applied in place, TASK-0849.)
                 let events = push.chat_events();
+                // (The notifications it names: the feed's read has to bring
+                // them, TASK-1465.)
+                let notified = push.feed_items();
                 let _ = qt.queue(move |mut this| {
+                    this.as_mut().rust_mut().activity_awaited.pushed(notified);
                     this.as_mut().on_chat_push(
                         ids,
                         unread,
@@ -2376,6 +2380,7 @@ impl qobject::Backend {
                         name,
                         chats,
                         losses,
+                        ..
                     }) => {
                         this.as_mut().rust_mut().reload_after_renewal = false;
                         this.as_mut().rust_mut().renewed_after_refusal = false;

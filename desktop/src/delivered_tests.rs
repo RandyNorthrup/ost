@@ -215,6 +215,66 @@ fn an_invitation_redelivered_is_the_same_key_and_a_changed_one_isnt() {
     );
 }
 
+/// An @mention of you gets one banner, whether its message or its Activity
+/// item comes first (TASK-1465); an urgent message's repeats still come, and
+/// another message, or the same id elsewhere, is another mention.
+#[test]
+fn one_mention_gets_one_banner() {
+    use MentionBy::{Item, Message};
+    let at = Instant::now();
+    for (first, second) in [(Message, Item), (Item, Message)] {
+        let mut seen = Delivered::default();
+        assert!(seen.mention_from(first, "19:C@thread.skype", "1", at));
+        assert!(!seen.mention_from(second, "19:c@thread.skype", "1", at));
+        assert!(seen.mention_from(first, "19:c@thread.skype", "1", at));
+        assert!(seen.mention_from(second, "19:c@thread.skype", "2", at));
+        assert!(seen.mention_from(second, "19:d@thread.skype", "1", at));
+    }
+}
+
+/// A channel's message makes no banner of its own: the first thing
+/// maybe_notify asks is whether it's one (TASK-1465).
+#[test]
+fn a_channels_message_makes_no_banner() {
+    let src = include_str!("backend_chat.rs");
+    let at = src
+        .find("pub(super) fn maybe_notify(")
+        .expect("maybe_notify");
+    let body = &src[at..];
+    let body = &body[..body.find("\n    }\n").expect("its end")];
+    let channel = body
+        .find("if self.is_channel_conversation(&m.conversation_id) {\n            return;")
+        .expect("a channel's goes no further");
+    let urgent = body.find("schedule_urgent_repeats(").expect("the repeats");
+    assert!(channel < urgent);
+}
+
+/// The banners of every window of an account come from one place, and a
+/// sign-out takes what the last account's mentions left with it: another
+/// account's banner is never held back for it (TASK-1465).
+#[test]
+fn banners_are_shown_once_and_for_their_own_account() {
+    let qml = concat!(env!("CARGO_MANIFEST_DIR"), "/qml");
+    let mut shown_by = Vec::new();
+    for entry in std::fs::read_dir(qml).expect("qml") {
+        let path = entry.expect("its entry").path();
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        // (The harness's own looks at the banners aren't in the app's way.)
+        if name.ends_with(".qml") && !name.starts_with("HarnessMode_") {
+            let text = std::fs::read_to_string(&path).expect("its text");
+            let times = text.matches("function onBannerRequested(").count();
+            shown_by.extend(std::iter::repeat_n(name.to_string(), times));
+        }
+    }
+    assert_eq!(shown_by, ["Main.qml"]);
+    let src = include_str!("backend_chat.rs");
+    let forgets = &src[src.find("fn forget_activity(").expect("forget_activity")..];
+    let forgets = &forgets[..forgets.find("\n    }\n").expect("its end")];
+    for field in ["activity_seen", "activity_awaited", "mention_banners"] {
+        assert!(forgets.contains(&format!("r.{field} = ")), "{field}");
+    }
+}
+
 /// The urgent message's repeats (schedule_urgent_repeats) notify again on
 /// purpose through maybe_notify: the delivery check is at the push loop,
 /// never inside maybe_notify.
