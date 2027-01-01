@@ -312,7 +312,7 @@ fn only_the_desktop_records_an_account() {
 /// Every function that reads the stored sign-in as it is, past
 /// [`Config::of_window`], and why it needn't be this window's account's:
 /// nothing of it goes into a request.
-const AS_STORED: [(&str, &str, &str); 38] = [
+const AS_STORED: [(&str, &str, &str); 40] = [
     // The engine.
     (
         "src/api/client.rs",
@@ -334,6 +334,7 @@ const AS_STORED: [(&str, &str, &str); 38] = [
         "whether anything is stored",
     ),
     ("src/auth/oauth.rs", "login", COMMAND_LINE),
+    ("src/auth/oauth.rs", "logout", COMMAND_LINE),
     ("src/auth/oauth.rs", "personal_session", KIND),
     (
         "src/auth/oauth.rs",
@@ -399,6 +400,11 @@ const AS_STORED: [(&str, &str, &str); 38] = [
         "desktop/src/backend_qobject.rs",
         "refresh",
         "whom the load that begins is for: recorded, or a restart",
+    ),
+    (
+        "desktop/src/backend_qobject.rs",
+        "refresh",
+        "compared with who signed out: another one's masking stays closed",
     ),
     (
         "desktop/src/backend_qobject.rs",

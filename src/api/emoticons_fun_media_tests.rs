@@ -50,9 +50,9 @@ fn gifs_on_screen_are_counted_and_the_folder_goes_at_sign_out() {
     let folder = dir.0.join(fun_media_folder());
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("a.gif"), b"GIF89a").unwrap();
-    forget_fun_media(&dir.0);
+    forget_fun_media(&dir.0, crate::config::profile().as_deref());
     assert!(!folder.exists());
-    forget_fun_media(&dir.0);
+    forget_fun_media(&dir.0, crate::config::profile().as_deref());
 }
 
 #[tokio::test]

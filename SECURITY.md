@@ -115,8 +115,8 @@ logs don't hold tokens, but check anyway).
   only to a hosted app's own pages (its declared valid domains) and only as
   its App permissions allow; any other origin is refused. Values OST puts
   into the pages it builds are serialized so they can't break out of their
-  script. Each profile has its own web storage, and signing out of the
-  desktop app clears it (`teams-cli logout` doesn't yet).
+  script. Each profile has its own web storage, and signing out clears it
+  (after `teams-cli logout`, when the desktop app next starts).
 - **Logs and feedback.** Tokens, cookies and signed-address parameters are
   removed from every log line before it is written. Report a problem opens
   the issue form with only your text; logs are saved to a file you review
@@ -469,8 +469,10 @@ headset call setup.
   profile (cookies, local storage, IndexedDB, cache and service workers of
   the sign-in page and every embedded Microsoft 365 app); other signed-in
   accounts keep theirs, since each account has its own web profile.
-  `teams-cli logout` deletes the tokens but not yet the web profile. Caches,
-  drafts and the log stay until you delete them
+  Drafts, unsent messages, kept timelines, the account's own files and
+  what can be fetched again go too. `teams-cli logout` deletes the same,
+  the web profile when the desktop app next starts. The log stays until
+  you delete it
   ([data flows](docs/security/data-flows.md#retention-and-deletion)).
 - **Release builds have no test hooks.** The desktop test harness (launch
   flags that drive the app, take screenshots or run JavaScript, and the

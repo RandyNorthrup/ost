@@ -95,82 +95,7 @@ pub fn request_open_link(link: String) {
     }
 }
 
-/// Where a profile's instance socket lives (main.rs listens on it), ""
-/// for the default profile. Inside Flatpak, in the app's own runtime
-/// folder, the one every instance of the app shares.
-pub fn instance_socket_for(profile: &str) -> Option<std::path::PathBuf> {
-    let runtime = std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
-    instance_socket_in(&runtime, std::env::var_os("FLATPAK_ID"), profile)
-}
-
-/// [`instance_socket_for`] in runtime folder `runtime`: only when that is
-/// a real folder of this user's that no one else can enter (0700, as XDG
-/// requires), so nobody else can put a socket of theirs where another
-/// launch hands its links, or reach this one.
-fn instance_socket_in(
-    runtime: &std::path::Path,
-    flatpak_id: Option<std::ffi::OsString>,
-    profile: &str,
-) -> Option<std::path::PathBuf> {
-    if !teams_cli::private_files::users_own_dir(runtime) {
-        static WARNED: std::sync::Once = std::sync::Once::new();
-        WARNED.call_once(|| {
-            tracing::warn!(
-                "the runtime folder isn't this user's own or others can write to it: no single-instance socket"
-            )
-        });
-        return None;
-    }
-    let mut dir = runtime.to_path_buf();
-    if let Some(id) = flatpak_id.filter(|i| !i.is_empty()) {
-        dir = dir.join("app").join(id);
-    }
-    Some(if profile.is_empty() {
-        dir.join("ost-desktop.sock")
-    } else {
-        dir.join(format!("ost-desktop-{profile}.sock"))
-    })
-}
-
-#[cfg(test)]
-#[cfg_attr(ost_coverage, coverage(off))]
-mod instance_socket_tests {
-    use super::instance_socket_in;
-    use std::os::unix::fs::PermissionsExt;
-
-    /// The socket goes only in a runtime folder that is the user's own and
-    /// not writable by others: not a shared folder, a link or a file.
-    #[test]
-    fn the_socket_needs_the_users_own_runtime_folder() {
-        let base = std::env::temp_dir().join(format!("ost-instance-socket-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        let run = base.join("run");
-        std::fs::create_dir_all(&run).unwrap();
-        std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o700)).unwrap();
-        assert_eq!(
-            instance_socket_in(&run, None, ""),
-            Some(run.join("ost-desktop.sock"))
-        );
-        assert_eq!(
-            instance_socket_in(&run, Some("io.github.ost".into()), "test2"),
-            Some(run.join("app/io.github.ost/ost-desktop-test2.sock"))
-        );
-        for mode in [0o777, 0o775, 0o757, 0o1777, 0o755, 0o750, 0o710, 0o701] {
-            std::fs::set_permissions(&run, std::fs::Permissions::from_mode(mode)).unwrap();
-            assert_eq!(instance_socket_in(&run, None, ""), None, "{mode:o}");
-        }
-        std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let link = base.join("link");
-        std::os::unix::fs::symlink(&run, &link).unwrap();
-        assert_eq!(instance_socket_in(&link, None, ""), None);
-        let file = base.join("file");
-        std::fs::write(&file, "").unwrap();
-        assert_eq!(instance_socket_in(&file, None, ""), None);
-        assert_eq!(instance_socket_in(&base.join("missing"), None, ""), None);
-        assert_eq!(instance_socket_in(std::path::Path::new(""), None, ""), None);
-        std::fs::remove_dir_all(&base).unwrap();
-    }
-}
+pub use teams_cli::instance::socket_for as instance_socket_for;
 
 /// A running profile's instance socket (main.rs's), if one answers.
 fn profile_socket(profile: &str) -> Option<std::os::unix::net::UnixStream> {
@@ -7163,12 +7088,29 @@ impl CallIds {
             .map(|(id, thread, _, _)| (id.clone(), thread.clone()))
             .unwrap_or_default()
     }
+
+    /// Whether one is on or held (not only ringing).
+    fn any_on(&self) -> bool {
+        self.placed.is_some()
+            || self.answered.is_some()
+            || self.held_main.is_some()
+            || !self.held_waiting.is_empty()
+    }
 }
 
 /// The ids last published, to queue only changes.
 fn last_call_ids() -> &'static std::sync::Mutex<CallIds> {
     static LAST: OnceLock<std::sync::Mutex<CallIds>> = OnceLock::new();
     LAST.get_or_init(Default::default)
+}
+
+/// Whether a call of ours is on or held, as the call slot was last let go
+/// of (any thread; one that only rings isn't).
+fn a_call_is_on() -> bool {
+    last_call_ids()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .any_on()
 }
 
 /// Mirror the calls' ids on the call's object (Qt thread), when they changed.
@@ -9084,32 +9026,7 @@ fn graphics_data_uri(path: &std::path::Path, sticker: bool) -> anyhow::Result<(S
 /// Where downloads go: Settings ▸ Files and links' location, else
 /// $XDG_DOWNLOAD_DIR, else ~/Downloads.
 fn download_dir() -> Option<std::path::PathBuf> {
-    use teams_cli::private_fs::env_os;
-    // The folder the organization's policy sets, made when it's missing;
-    // never another one (no download when it can't be made).
-    if setting_locked("downloadDir") {
-        let dir = load_settings()
-            .get("downloadDir")
-            .and_then(|d| d.as_str().map(std::path::PathBuf::from))?;
-        if !dir.is_dir()
-            && let Err(e) = std::fs::create_dir_all(&dir)
-        {
-            tracing::warn!("the download folder the policy sets: {e}");
-            return None;
-        }
-        return Some(dir);
-    }
-    if let Some(dir) = load_settings()
-        .get("downloadDir")
-        .and_then(|d| d.as_str())
-        .filter(|d| !d.is_empty())
-        && std::path::Path::new(dir).is_dir()
-    {
-        return Some(std::path::PathBuf::from(dir));
-    }
-    env_os("XDG_DOWNLOAD_DIR")
-        .map(std::path::PathBuf::from)
-        .or_else(|| env_os("HOME").map(|h| std::path::PathBuf::from(h).join("Downloads")))
+    teams_cli::config::download_dir_in(&load_settings(), setting_locked("downloadDir"))
 }
 
 /// Teams' notification for a finished download, "1 file was downloaded."
@@ -11114,23 +11031,26 @@ mod picture_source_tests {
     }
 }
 
-/// The state files each account keeps (`state_file` stems): a removed
-/// profile's go with it.
-const OUTBOX_STEM: &str = "outbox";
-const DRAFTS_STEM: &str = "drafts";
-const REQUESTS_STEM: &str = "chat-requests";
+use teams_cli::profile_state::File as StateFile;
+
+/// The state files each account keeps (`state_file`s, all on the engine's
+/// one list, `teams_cli::profile_state`, TASK-1222): a removed profile's
+/// go with it.
+const OUTBOX_STEM: StateFile = StateFile::Outbox;
+const DRAFTS_STEM: StateFile = StateFile::Drafts;
+const REQUESTS_STEM: StateFile = StateFile::ChatRequests;
 /// The account (its MRI) whose queued sends, drafts and answered chat
 /// requests this profile keeps, recorded beside them (0.6.1).
-const ACCOUNT_STEM: &str = "account";
+const ACCOUNT_STEM: StateFile = StateFile::Account;
 /// Scheduled messages' cancels still on their way, as earlier versions kept
 /// them (TASK-1178): in user-actions now, which takes this file over once
 /// (TASK-1204). Still one of the state files: a profile not started since
 /// the update has it.
-pub(crate) const CANCELS_STEM: &str = "scheduled-cancels";
+pub(crate) const CANCELS_STEM: StateFile = StateFile::ScheduledCancels;
 /// The drafts sent or cleared here whose delete isn't answered (TASK-1381).
-const DRAFT_DELETES_STEM: &str = "draft-deletes";
+const DRAFT_DELETES_STEM: StateFile = StateFile::DraftDeletes;
 /// Your posts for several channels that didn't reach each of them (TASK-1335).
-const MISSED_CHANNELS_STEM: &str = "missed-channels";
+const MISSED_CHANNELS_STEM: StateFile = StateFile::MissedChannels;
 /// The sign-in's own account (its token's identity, lowercased as my_mri
 /// is), or None while none is known (TASK-1178). Not my_mri: that copy
 /// may lag behind an account change.
@@ -11158,19 +11078,6 @@ pub(crate) async fn cancel_client(account: &str) -> anyhow::Result<TeamsClient> 
     }
     Ok(client)
 }
-
-const PROFILE_STATE_STEMS: &[&str] = &[
-    OUTBOX_STEM,
-    crate::event_forms_kept::STEM,
-    DRAFTS_STEM,
-    HELD_STEM,
-    REQUESTS_STEM,
-    USER_ACTIONS_STEM,
-    ACCOUNT_STEM,
-    CANCELS_STEM,
-    DRAFT_DELETES_STEM,
-    MISSED_CHANNELS_STEM,
-];
 
 /// The chat requests you answered here, by chat id ("Accepted" or
 /// "Blocked"): Teams keeps them as the chat's `interopconversationstatus`
@@ -11224,7 +11131,7 @@ fn request_listed(chat_id: &str, request: bool) -> bool {
 /// another's.
 /// None without a state folder (no HOME): nothing is kept rather than
 /// kept in the shared temp folder.
-fn state_file(stem: &str) -> Option<std::path::PathBuf> {
+fn state_file(stem: StateFile) -> Option<std::path::PathBuf> {
     let dir = teams_cli::private_fs::state_dir()?;
     Some(profile_state_path(
         &dir,
@@ -11235,7 +11142,7 @@ fn state_file(stem: &str) -> Option<std::path::PathBuf> {
 
 /// A person's own actions still waiting out a hold (TASK-1179), and
 /// scheduled messages' cancels on their way (TASK-1204).
-pub(crate) const USER_ACTIONS_STEM: &str = "user-actions";
+pub(crate) const USER_ACTIONS_STEM: StateFile = StateFile::UserActions;
 
 /// The kept actions' file (TASK-1179), for the code outside this module
 /// that opens the store.
@@ -11246,13 +11153,10 @@ pub(crate) fn user_actions_file() -> Option<std::path::PathBuf> {
 /// `dir` is OST's state folder (`private_fs::state_dir`).
 fn profile_state_path(
     dir: &std::path::Path,
-    stem: &str,
+    stem: StateFile,
     profile: Option<&str>,
 ) -> std::path::PathBuf {
-    match profile {
-        Some(p) => dir.join(format!("{stem}-{p}.json")),
-        None => dir.join(format!("{stem}.json")),
-    }
+    teams_cli::profile_state::path(dir, stem, profile)
 }
 
 /// Messages being sent (Teams' send pipeline and offline queue), kept in
@@ -11273,8 +11177,8 @@ fn open_outbox() -> std::sync::Arc<api::outbox::Outbox> {
 
 /// Whether one of this profile's state files (`stems`) names the file `p`
 /// (or can't be read: then nothing is deleted on a guess).
-fn state_names(stems: &[&str], p: &std::path::Path) -> bool {
-    let files: Vec<_> = stems.iter().filter_map(|s| state_file(s)).collect();
+fn state_names(stems: &[StateFile], p: &std::path::Path) -> bool {
+    let files: Vec<_> = stems.iter().filter_map(|s| state_file(*s)).collect();
     crate::account_files::named_in(&files, p)
 }
 
@@ -13096,6 +13000,9 @@ pub fn wipe_web_storage_if_signed_out() {
     // timelines and listings and the account's state files too: they go
     // here, before anything can show or send them (a draft saved as the
     // window closed after signing out goes too).
+    // (Not forget_what_is_held: this runs before the application is made
+    // and once it has quit, and clearing the outbox wakes the window's
+    // listener, there at neither.)
     crate::timeline_cache::clear();
     forget_kept_listings_everywhere();
     remove_profile_state_files();
@@ -13129,41 +13036,69 @@ pub fn remove_profile_if_requested() {
     crate::timeline_cache::clear();
 }
 
-/// This profile's state files (outbox, drafts, answered chat requests),
-/// by their exact names (another profile's name may end in
-/// "-<this profile>"), and its cached GIFs and stickers (its own folder).
+/// This profile's part of the account on this device, as `teams-cli
+/// logout` removes it (`sign_out::remove_account`, TASK-1293): its state
+/// files (outbox, drafts, answered chat requests, ...) and what
+/// [`after_removal`] names.
 fn remove_profile_state_files() {
-    if let Some(dir) = teams_cli::private_fs::state_dir() {
-        remove_state_files_in(&dir, teams_cli::config::profile().as_deref());
+    if let Some(at) = teams_cli::sign_out::Places::here() {
+        let downloads = download_dir();
+        let removed = remove_account_at(&at, downloads.as_deref());
+        after_removal(&at, removed.rescue, downloads.as_deref());
     }
-    api::emoticons::forget_fun_media(&cache_base());
-    // (Its clip recordings and pasted pictures, and its meetings in the
-    // launcher: TASK-0995/0996.)
-    remove_account_files();
     crate::launcher_badge::clear_own_up_next();
-    remove_fetchable_account_content();
 }
 
-/// This profile's own account files (`account_files`): documents edited
-/// in their app since they were opened are moved to Downloads first, or
-/// kept aside when they can't be. Where they went is kept for the next
-/// start of any profile, which tells the person ([`show_sign_out_notices`]):
-/// OST quits or restarts in the same turn as a sign-out.
-fn remove_account_files() {
-    use crate::account_files::{SignOutNotice, keep_sign_out_notice};
-    let downloads = download_dir();
-    let rescue = crate::account_files::remove_at_sign_out(downloads.as_deref());
-    let Some(state) = teams_cli::private_fs::state_dir() else {
+/// `sign_out::remove_account`, with no write of the meetings' masking still
+/// under way bringing its file back ([`identity_mask::remove_for_good`]).
+fn remove_account_at(
+    at: &teams_cli::sign_out::Places,
+    downloads: Option<&std::path::Path>,
+) -> teams_cli::sign_out::Removed {
+    let masks = at
+        .state
+        .as_deref()
+        .map(|dir| profile_state_path(dir, StateFile::MeetingMasks, at.profile.as_deref()));
+    identity_mask::remove_for_good(masks.as_deref(), || {
+        teams_cli::sign_out::remove_account(at, downloads)
+    })
+}
+
+/// Another account's sign-in: what the profile kept of the account before
+/// goes as at a sign-out, but for the state files (already this account's).
+fn remove_account_content() {
+    if let Some(at) = teams_cli::sign_out::Places::here() {
+        let downloads = download_dir();
+        let removed = teams_cli::sign_out::remove_account_content(&at, downloads.as_deref());
+        after_removal(&at, removed.rescue, downloads.as_deref());
+    }
+    crate::launcher_badge::clear_own_up_next();
+}
+
+/// The desktop's own rest of a sign-out's removal: earlier versions' drawn
+/// pictures in Qt's cache, and where documents edited in their app went
+/// (moved to Downloads, or kept aside when they couldn't be), kept for the
+/// next start of any profile, which tells the person
+/// ([`show_sign_out_notices`]): OST quits or restarts in the same turn as
+/// a sign-out.
+fn after_removal(
+    at: &teams_cli::sign_out::Places,
+    rescue: teams_cli::sign_out::Rescue,
+    downloads: Option<&std::path::Path>,
+) {
+    use crate::account_files::{QT_CACHE_DIR, SignOutNotice, keep_sign_out_notice};
+    let Some(state) = at.state.as_deref() else {
         return;
     };
+    crate::account_files::remove_drawn_pictures(&at.cache.join(QT_CACHE_DIR), state);
     if rescue.moved > 0
         && let Some(d) = downloads
     {
-        let to = d.join(crate::account_files::EDITED_COPIES);
-        keep_sign_out_notice(&state, SignOutNotice::Moved(to));
+        let to = d.join(teams_cli::sign_out::EDITED_COPIES);
+        keep_sign_out_notice(state, SignOutNotice::Moved(to));
     }
     if let Some(kept) = rescue.kept_in {
-        keep_sign_out_notice(&state, SignOutNotice::Kept(kept));
+        keep_sign_out_notice(state, SignOutNotice::Kept(kept));
     }
 }
 
@@ -13305,23 +13240,6 @@ pub(crate) fn one_toast(notices: Vec<(String, &'static str)>) -> Option<(String,
     Some((texts.join(" "), intent))
 }
 
-/// What can be fetched again, the shared caches for every profile, and
-/// this profile's settings and lists (`account_files`, TASK-0995).
-fn remove_fetchable_account_content() {
-    let Some(cache) = teams_cli::private_fs::cache_base() else {
-        return;
-    };
-    let gone =
-        crate::account_files::remove_fetchable_at_sign_out(&crate::account_files::SignOutPlaces {
-            qt_cache: cache.join(crate::account_files::QT_CACHE_DIR),
-            cache,
-            config: teams_cli::config::Config::config_dir().ok(),
-            state: teams_cli::private_fs::state_dir(),
-            profile: teams_cli::config::profile(),
-        });
-    tracing::info!("signed out: {gone} cached folders and files removed");
-}
-
 /// At start: account files nothing names any more, and earlier versions'
 /// leftovers (`account_files`). Returns where earlier versions' documents
 /// opened in an app were moved, when any were (the person is told).
@@ -13349,19 +13267,18 @@ pub(crate) fn clean_up_account_files() -> Option<std::path::PathBuf> {
     (moved > 0)
         .then_some(downloads)
         .flatten()
-        .map(|d| d.join(crate::account_files::EDITED_COPIES))
+        .map(|d| d.join(teams_cli::sign_out::EDITED_COPIES))
 }
 
-/// `remove_profile_state_files` in the state folder `dir`.
+/// `remove_profile_state_files` in the state folder `dir`: the files on
+/// the engine's list that a sign-out removes, as `teams-cli logout`
+/// removes them (TASK-1222), the meetings' masking for good
+/// ([`identity_mask::remove_for_good`]).
 fn remove_state_files_in(dir: &std::path::Path, profile: Option<&str>) {
-    for stem in PROFILE_STATE_STEMS {
-        let f = profile_state_path(dir, stem, profile);
-        match std::fs::remove_file(&f) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => tracing::warn!("couldn't remove {}: {e}", f.display()),
-        }
-    }
+    let masks = profile_state_path(dir, StateFile::MeetingMasks, profile);
+    identity_mask::remove_for_good(Some(&masks), || {
+        teams_cli::profile_state::remove_signed_out(dir, profile);
+    });
 }
 
 /// What this run holds of its account goes: at its sign-out, and when
@@ -13420,6 +13337,10 @@ pub(crate) fn forget_signed_out_account_state(upn: Option<&str>) {
     // (Its actions still waiting go unsaid: the sign-out's dialog said its
     // offline data goes, TASK-1179.)
     forget_what_is_held(outbox());
+    // (Its meetings' kept masking, with the real names it hides: nothing
+    // of it is written again after the file goes, TASK-1222.)
+    identity_mask::forget_signed_out(&core_user_mri());
+    identity_mask::flush_kept(Some(std::time::Duration::from_secs(5)));
     remove_profile_state_files();
 }
 
@@ -13509,6 +13430,9 @@ pub(crate) fn forget_another_accounts_state() {
     // (What an earlier run left waiting is read before its file may go:
     // the account before's is told at the next start, TASK-1179.)
     crate::user_actions::open(state_file(USER_ACTIONS_STEM));
+    // (Its meetings' kept masking, as at Sign out: nothing writes the file
+    // again once it went.)
+    identity_mask::another_signs_in(&me, &core_user_mri());
     if !forget_another_accounts_files_in(&dir, profile.as_deref(), &me, &outbox().senders()) {
         return;
     }
@@ -13517,10 +13441,7 @@ pub(crate) fn forget_another_accounts_state() {
     // (Its actions still waiting: said once at the next start, a count
     // only, never whose, nor their chats or words, TASK-1179.)
     keep_ended_actions_notice(&ended);
-    api::emoticons::forget_fun_media(&cache_base());
-    remove_account_files();
-    crate::launcher_badge::clear_own_up_next();
-    remove_fetchable_account_content();
+    remove_account_content();
     roam_slots().lock().unwrap().clear();
     CHAT.with(|c| c.forget_kept_drafts());
 }
@@ -20692,7 +20613,7 @@ fn held_file_opened(id: &str, path: &str) -> anyhow::Result<std::fs::File> {
 
 /// Messages you pressed Send on that hadn't gone when OST closed
 /// (`held`, TASK-1083).
-const HELD_STEM: &str = "held";
+const HELD_STEM: StateFile = StateFile::Held;
 
 /// The account's held messages (TASK-1083), as a JSON list: read from its
 /// held file, without those the outbox already has under their id (handed
@@ -20739,15 +20660,11 @@ fn set_held_at(path: &std::path::Path, json: &str) -> bool {
 /// test-harness run can have a file of its own (`OST_HARNESS_SETTINGS`),
 /// so a mode that changes a setting never writes the device's (TASK-0778).
 fn settings_path() -> Option<std::path::PathBuf> {
-    use teams_cli::private_fs::env_os;
     #[cfg(feature = "test-harness")]
     if let Some(own) = std::env::var_os("OST_HARNESS_SETTINGS").filter(|p| !p.is_empty()) {
         return Some(std::path::PathBuf::from(own));
     }
-    env_os("XDG_CONFIG_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| env_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
-        .map(|b| b.join("ost").join("desktop.json"))
+    teams_cli::config::desktop_settings_path()
 }
 
 /// Settings ▸ Privacy ▸ Extended diagnostics data (Teams' clientPreferences
@@ -22606,15 +22523,15 @@ mod draft_tests {
     fn each_account_keeps_its_own_outbox_and_drafts() {
         let base = std::path::Path::new("/s/ost");
         assert_eq!(
-            profile_state_path(base, "outbox", None),
+            profile_state_path(base, OUTBOX_STEM, None),
             std::path::Path::new("/s/ost/outbox.json")
         );
         assert_eq!(
-            profile_state_path(base, "outbox", Some("test2")),
+            profile_state_path(base, OUTBOX_STEM, Some("test2")),
             std::path::Path::new("/s/ost/outbox-test2.json")
         );
         assert_eq!(
-            profile_state_path(base, "drafts", Some("test3")),
+            profile_state_path(base, DRAFTS_STEM, Some("test3")),
             std::path::Path::new("/s/ost/drafts-test3.json")
         );
     }
@@ -25854,6 +25771,39 @@ mod call_slot_tests {
             ids.placed_id_thread(),
             ("c1".into(), "19:m@thread.v2".into())
         );
+    }
+
+    /// A call placed, answered or held is on; one that rings isn't.
+    #[test]
+    fn a_ringing_call_alone_isnt_on() {
+        let on = [
+            CallIds {
+                placed: Some(("c1".into(), "19:m@thread.v2".into(), "p".into(), "e".into())),
+                ..Default::default()
+            },
+            CallIds {
+                answered: Some("c2".into()),
+                ..Default::default()
+            },
+            CallIds {
+                held_main: Some("c3".into()),
+                ..Default::default()
+            },
+            CallIds {
+                held_waiting: vec!["c4".into()],
+                ..Default::default()
+            },
+        ];
+        for ids in on {
+            assert!(ids.any_on(), "{ids:?}");
+        }
+        let rings = CallIds {
+            ringing_group: Some("19:g@thread.v2".into()),
+            ringing: Some((Some("c5".into()), None)),
+            ..Default::default()
+        };
+        assert!(!rings.any_on());
+        assert!(!CallIds::default().any_on());
     }
 
     /// The Qt thread puts and takes the placing call's cancel without the

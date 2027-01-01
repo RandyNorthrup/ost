@@ -2391,6 +2391,14 @@ impl qobject::Backend {
                         // refusal may restart this process, TASK-1188.)
                         crate::notify_bus::withdraw_sign_in_note();
                         crate::account_restart::load_finished();
+                        // (A sign-out's account may own its meetings' masking
+                        // again, signed in anew in this run: TASK-1222.)
+                        identity_mask::signed_in(
+                            teams_cli::config::Config::load()
+                                .ok()
+                                .as_ref()
+                                .and_then(|c| c.identity()),
+                        );
                         // (Sealed at a sign-out, or for another account not
                         // known then: opened now, for this account once it
                         // is known.)
@@ -7002,8 +7010,9 @@ fn open_this_accounts_drafts() {
 fn forget_shown_account() {
     chat::set_chats_json(QString::from("[]"));
     chat::set_messages_json(QString::from("[]"));
-    // No meeting's masking carries over to the next account (TASK-0642).
-    identity_mask::forget();
+    // No meeting's masking carries over to the next account (TASK-0642); a
+    // call still on keeps it until OST restarts.
+    identity_mask::forget_with_the_views(a_call_is_on());
     chat::set_messages_cached(false);
     // The messages kept from chats' last visits (shown again when one
     // reopens) go with the account.

@@ -14,7 +14,7 @@ fn folder(test: &str) -> (std::path::PathBuf, std::path::PathBuf) {
     let dir = std::env::temp_dir().join(format!("ost-event-forms-{test}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join(format!("{STEM}.json"));
+    let path = dir.join(format!("{}.json", STEM.stem()));
     (dir, path)
 }
 

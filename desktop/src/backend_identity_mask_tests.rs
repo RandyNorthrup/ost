@@ -846,8 +846,8 @@ fn a_kept_masks_write_that_fails_loses_only_itself() {
     *PANIC_WRITING.lock().unwrap_or_else(|e| e.into_inner()) = Some(bad.clone());
     let went_on = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         write_kept(vec![
-            (bad.clone(), "a".into(), kept.clone()),
-            (good.clone(), "a".into(), kept.clone()),
+            (bad.clone(), "a".into(), kept.clone(), 0),
+            (good.clone(), "a".into(), kept.clone(), 0),
         ]);
     }));
     *PANIC_WRITING.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -879,22 +879,22 @@ fn of_the_writes_waiting_the_last_per_file_and_owner_goes_in_first_order() {
     let at = |p: &str| std::path::PathBuf::from(p);
     let kept = |t: &str| HashMap::from([(t.to_string(), mask(true, "attendee"))]);
     let writes = vec![
-        (at("x"), "a".to_string(), kept("1")),
-        (at("x"), "b".to_string(), kept("2")),
-        (at("x"), "a".to_string(), kept("3")),
-        (at("y"), "a".to_string(), kept("4")),
+        (at("x"), "a".to_string(), kept("1"), 0),
+        (at("x"), "b".to_string(), kept("2"), 0),
+        (at("x"), "a".to_string(), kept("3"), 1),
+        (at("y"), "a".to_string(), kept("4"), 0),
     ];
     let out = latest_writes(writes.into_iter());
-    let got: Vec<(String, String, Vec<String>)> = out
+    let got: Vec<(String, String, Vec<String>, u64)> = out
         .into_iter()
-        .map(|(p, o, k)| (p.display().to_string(), o, k.into_keys().collect()))
+        .map(|(p, o, k, asked)| (p.display().to_string(), o, k.into_keys().collect(), asked))
         .collect();
     assert_eq!(
         got,
         vec![
-            ("x".into(), "a".into(), vec!["3".to_string()]),
-            ("x".into(), "b".into(), vec!["2".to_string()]),
-            ("y".into(), "a".into(), vec!["4".to_string()]),
+            ("x".into(), "a".into(), vec!["3".to_string()], 1),
+            ("x".into(), "b".into(), vec!["2".to_string()], 0),
+            ("y".into(), "a".into(), vec!["4".to_string()], 0),
         ]
     );
 }
@@ -9289,6 +9289,39 @@ fn a_mask_lifted_for_a_presenter_outlasts_a_restart() {
     assert!(!unkeep(THREAD, None), "nothing kept stopped masking");
     assert_eq!(marked(), 0, "no names hidden: the mark goes from the file");
     let _ = std::fs::remove_dir_all(&dir);
+    forget();
+}
+
+/// TASK-1222: after a sign-out, the signed-out account isn't taken as the
+/// owner again while the views still ask (its file would be read, or
+/// written again with an empty entry); another account is, and a start's
+/// load lets it go.
+#[test]
+fn a_signed_out_account_isnt_taken_as_the_owner_again() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    forget_signed_out("8:orgid:Aaa");
+    let owner = |me: &str| {
+        let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        own(&mut s, canon(me), None);
+        s.owner.clone()
+    };
+    assert_eq!(owner("8:orgid:aaa"), "", "signed out: not taken");
+    assert_eq!(
+        owner("8:orgid:bbb"),
+        canon("8:orgid:bbb"),
+        "another account"
+    );
+    forget();
+    load_for_start_in("8:orgid:aaa", None);
+    assert_eq!(owner("8:orgid:aaa"), canon("8:orgid:aaa"), "a start's load");
+    forget_signed_out("8:orgid:aaa");
+    signed_in(None);
+    assert_eq!(
+        owner("8:orgid:aaa"),
+        canon("8:orgid:aaa"),
+        "signed in again"
+    );
     forget();
 }
 

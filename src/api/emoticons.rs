@@ -1013,7 +1013,11 @@ pub async fn fun_media_file(url: &str, cache_dir: &Path) -> Result<PathBuf> {
 /// account profile (`fun-media`, `fun-media-<OST_PROFILE>`), since each
 /// account's process knows only its own GIFs on screen (Codex on #275).
 pub fn fun_media_folder() -> String {
-    match crate::config::profile() {
+    fun_media_folder_of(crate::config::profile().as_deref())
+}
+
+fn fun_media_folder_of(profile: Option<&str>) -> String {
+    match profile {
         Some(p) => format!("{FUN_MEDIA_DIR}-{p}"),
         None => FUN_MEDIA_DIR.to_string(),
     }
@@ -1026,12 +1030,12 @@ pub const FUN_MEDIA_DIR: &str = "fun-media";
 /// may delete it: well past a download's [`FUN_MEDIA_TIMEOUT`].
 const STALE_TEMP: std::time::Duration = std::time::Duration::from_secs(600);
 
-/// Remove this profile's GIF and sticker folder from the cache
+/// Remove `profile`'s GIF and sticker folder from the cache
 /// (`cache_dir`): it goes with the account at sign-out, as the profile's
 /// other kept data does (release candidate 2 M-3). Another profile's
 /// folder stays.
-pub fn forget_fun_media(cache_dir: &Path) {
-    let dir = cache_dir.join(fun_media_folder());
+pub fn forget_fun_media(cache_dir: &Path, profile: Option<&str>) {
+    let dir = cache_dir.join(fun_media_folder_of(profile));
     match std::fs::remove_dir_all(&dir) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -1702,11 +1706,11 @@ mod tests {
             std::fs::create_dir_all(d).unwrap();
             std::fs::write(d.join("0123456789abcdef.gif"), b"GIF89a").unwrap();
         }
-        forget_fun_media(&cache);
+        forget_fun_media(&cache, crate::config::profile().as_deref());
         assert!(!mine.exists());
         assert!(other.join("0123456789abcdef.gif").exists());
         // Nothing left to remove is fine.
-        forget_fun_media(&cache);
+        forget_fun_media(&cache, crate::config::profile().as_deref());
         std::fs::remove_dir_all(&cache).unwrap();
     }
 

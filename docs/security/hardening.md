@@ -256,8 +256,9 @@ see the buttons, and Settings ▸ Devices says why.
   to a 0600 file.
 - Don't set `OST_NO_KEYRING`; it has the same effect.
 - On shared or kiosk machines, make sure users sign out from OST's
-  desktop app, not with `teams-cli logout`. Only the desktop sign-out
-  deletes the web profile's cookies (threat model, TB3).
+  desktop app, not with `teams-cli logout`: after that one the web
+  profile's cookies go only when the desktop app next starts (threat model,
+  TB3).
 
 ## Logging and diagnostics
 

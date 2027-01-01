@@ -27,13 +27,16 @@ pub mod help;
 pub mod html_safe;
 pub mod i18n;
 pub mod identity;
+pub mod instance;
 pub mod log_file;
 pub mod message_bus;
 pub mod net;
 pub mod policy;
 pub mod private_files;
 pub mod private_fs;
+pub mod profile_state;
 pub mod redact;
+pub mod sign_out;
 pub mod svg;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]

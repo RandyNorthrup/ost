@@ -2881,7 +2881,7 @@ struct KeptFile {
 
 #[cfg(not(test))]
 fn kept_path() -> Option<std::path::PathBuf> {
-    super::state_file("meeting-masks")
+    super::state_file(teams_cli::profile_state::File::MeetingMasks)
 }
 
 /// Unit tests keep nothing on disk (the file's tests use their own), but
@@ -2919,8 +2919,47 @@ fn kept_from(bytes: &[u8]) -> Result<KeptFile, serde_json::Error> {
     Ok(file)
 }
 
+/// How often the kept file at a path was removed for good
+/// ([`remove_for_good`]). Every write has the number it was asked at.
+static GONE: Mutex<Vec<(std::path::PathBuf, u64)>> = Mutex::new(Vec::new());
+
+/// Held while a write takes the kept file's place, from the look whether
+/// it still may ([`GONE`]), and while the file is removed.
+static IN_PLACE: Mutex<()> = Mutex::new(());
+
+fn times_gone(path: &std::path::Path) -> u64 {
+    let gone = GONE.lock().unwrap_or_else(|e| e.into_inner());
+    gone.iter().find(|g| g.0 == path).map_or(0, |g| g.1)
+}
+
+/// Let `remove` remove the kept file at `path` (its account signed out, or
+/// another one signed in), and no write asked before its end bring it back,
+/// however long the disk holds that up: [`flush_kept`] with a limit may
+/// have given up on it. A write looks at the number and takes the file's
+/// place under one lock with this, so it is through before the removal or
+/// finds the number changed, and drops what it has. (Counted after the
+/// removal: a write asked during it may have read the file before.)
+pub(crate) fn remove_for_good<R>(path: Option<&std::path::Path>, remove: impl FnOnce() -> R) -> R {
+    let _place = IN_PLACE.lock().unwrap_or_else(|e| e.into_inner());
+    let removed = remove();
+    if let Some(path) = path {
+        let mut gone = GONE.lock().unwrap_or_else(|e| e.into_inner());
+        match gone.iter_mut().find(|g| g.0 == path) {
+            Some(g) => g.1 += 1,
+            None => gone.push((path.to_path_buf(), 1)),
+        }
+    }
+    removed
+}
+
 /// Put `owner`'s kept masks in the file at `path` (other accounts' stay).
 fn save_kept(path: &std::path::Path, owner: &str, kept: &HashMap<String, Mask>) {
+    save_kept_asked(path, owner, kept, times_gone(path));
+}
+
+/// [`save_kept`], asked when the file had gone `asked` times: nothing is
+/// written once it went again ([`remove_for_good`]).
+fn save_kept_asked(path: &std::path::Path, owner: &str, kept: &HashMap<String, Mask>, asked: u64) {
     #[cfg(test)]
     if PANIC_WRITING
         .lock()
@@ -2932,15 +2971,23 @@ fn save_kept(path: &std::path::Path, owner: &str, kept: &HashMap<String, Mask>) 
     }
     let mut file = read_kept(path);
     file.by_owner.insert(owner.to_string(), kept.clone());
+    let may_take_its_place = || {
+        let place = IN_PLACE.lock().unwrap_or_else(|e| e.into_inner());
+        let place = (times_gone(path) == asked).then_some(place);
+        #[cfg(test)]
+        past_the_look(path);
+        place
+    };
     if let Ok(bytes) = serde_json::to_vec(&file)
-        && let Err(e) = teams_cli::private_fs::write_private(path, &bytes)
+        && let Err(e) = teams_cli::private_fs::write_private_if(path, &bytes, may_take_its_place)
     {
         tracing::warn!("couldn't keep the meetings' name masking: {e}");
     }
 }
 
-/// One owner's kept masks for the file at a path, to be written.
-type KeptWrite = (std::path::PathBuf, String, HashMap<String, Mask>);
+/// One owner's kept masks for the file at a path, to be written, and how
+/// often that file had gone when it was asked ([`GONE`]).
+type KeptWrite = (std::path::PathBuf, String, HashMap<String, Mask>, u64);
 
 /// What waits for the kept masks' writer: the newest masks asked to be
 /// written for each file and owner (one copy each, however fast they're
@@ -2994,12 +3041,12 @@ fn write_kept(writes: Vec<KeptWrite>) {
     }
     #[cfg(test)]
     let _held = WRITER_HELD.lock().unwrap_or_else(|e| e.into_inner());
-    for (path, owner, kept) in latest_writes(writes.into_iter()) {
+    for (path, owner, kept, asked) in latest_writes(writes.into_iter()) {
         // (A write that panics loses only itself: the writer thread goes
         // on, the writes after it are done, and whoever waits for them is
         // answered, not left waiting for good.)
         let wrote = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            save_kept(&path, &owner, &kept);
+            save_kept_asked(&path, &owner, &kept, asked);
         }));
         if wrote.is_err() {
             tracing::warn!("couldn't keep the meetings' name masking: its write failed");
@@ -3014,6 +3061,30 @@ static PANIC_WRITING: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
 /// Held by a test to keep the writer from writing (a slow disk).
 #[cfg(test)]
 static WRITER_HELD: Mutex<()> = Mutex::new(());
+
+/// The file whose next write a test stops between its look and its taking
+/// the file's place: who is told that it's there, and what it waits for.
+#[cfg(test)]
+type Stopped = (
+    std::path::PathBuf,
+    std::sync::mpsc::Sender<()>,
+    std::sync::mpsc::Receiver<()>,
+);
+#[cfg(test)]
+static STOPPED_AT_THE_LOOK: Mutex<Option<Stopped>> = Mutex::new(None);
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+fn past_the_look(path: &std::path::Path) {
+    let stopped = STOPPED_AT_THE_LOOK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take_if(|s| s.0 == path);
+    if let Some((_, there, go_on)) = stopped {
+        let _ = there.send(());
+        let _ = go_on.recv();
+    }
+}
 
 /// How many writes for the file at `path` wait for the writer (a test's
 /// count).
@@ -3043,9 +3114,10 @@ fn save_kept_later(path: std::path::PathBuf, owner: String, kept: HashMap<String
         return;
     }
     let mut q = KEPT_QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+    let asked = times_gone(&path);
     match q.pending.iter_mut().find(|w| w.0 == path && w.1 == owner) {
-        Some(w) => w.2 = kept,
-        None => q.pending.push((path, owner, kept)),
+        Some(w) => (w.2, w.3) = (kept, asked),
+        None => q.pending.push((path, owner, kept, asked)),
     }
     KEPT_WAKE.notify_one();
 }
@@ -3117,10 +3189,60 @@ fn load_kept_known(path: &std::path::Path, owner: &str) -> (HashMap<String, Mask
     }
 }
 
+/// The account signed out in this run (its MRI): never taken as the
+/// owner again, so nothing reads or writes its kept masks after its file
+/// went (TASK-1222); a start's load ([`load_for_start`]) lets it go.
+static SIGNED_OUT: Mutex<String> = Mutex::new(String::new());
+
+/// Signing out of `me`: its meetings' masking forgotten, and not taken
+/// again for it while the views still ask ([`SIGNED_OUT`]: said first, so
+/// none that asks between the two takes it).
+pub(crate) fn forget_signed_out(me: &str) {
+    *SIGNED_OUT.lock().unwrap_or_else(|e| e.into_inner()) = me.to_string();
+    forget();
+}
+
+/// `me` signed in while this run is still the account `last`'s (OST
+/// restarts for it, once a call has ended): surely another account, `last`
+/// isn't taken as the owner again and nothing more of its masking is
+/// written; what was asked before is written when this returns (if the disk
+/// does it in time; what it doesn't is dropped with the file:
+/// [`remove_for_good`]), so its file can go with its others and stays gone
+/// (TASK-1293). What the call and the views hide stays hidden, from memory.
+/// (Not told for sure: only the writes are waited for.)
+pub(crate) fn another_signs_in(me: &teams_cli::identity::AccountIdentity, last: &str) {
+    let same = me.same_account(last);
+    if last.is_empty() || same == Some(true) {
+        return;
+    }
+    if same == Some(false) {
+        let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        if s.owner == canon(last) {
+            s.owner.clear();
+        }
+        *SIGNED_OUT.lock().unwrap_or_else(|e| e.into_inner()) = last.to_string();
+    }
+    flush_kept(Some(std::time::Duration::from_secs(5)));
+}
+
+/// An overview is in, `me` the account signed in (None: not known): a
+/// sign-out's account may be taken as the owner again ([`SIGNED_OUT`]),
+/// unless `me` is surely another. (The overview may be the last account's,
+/// asked for before another signed in: TASK-1293.)
+pub(crate) fn signed_in(me: Option<&teams_cli::identity::AccountIdentity>) {
+    let mut out = SIGNED_OUT.lock().unwrap_or_else(|e| e.into_inner());
+    if me.and_then(|me| me.same_account(&out)) != Some(false) {
+        out.clear();
+    }
+}
+
 /// Take `me` as the owner, with its kept masks from `path`, when no owner
 /// is known yet (a mask kept before then stays, beside them).
 fn own(s: &mut State, me: String, path: Option<&std::path::Path>) {
-    if me.is_empty() || !s.owner.is_empty() {
+    if me.is_empty()
+        || !s.owner.is_empty()
+        || canon(&SIGNED_OUT.lock().unwrap_or_else(|e| e.into_inner())) == me
+    {
         return;
     }
     let (kept, known) = path.map_or((HashMap::new(), false), |p| load_kept_known_now(p, &me));
@@ -3163,6 +3285,7 @@ pub(crate) fn load_for_start(me: &str) -> bool {
 
 fn load_for_start_in(me: &str, path: Option<&std::path::Path>) -> bool {
     let me = canon(me);
+    SIGNED_OUT.lock().unwrap_or_else(|e| e.into_inner()).clear();
     let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
     own(&mut s, me.clone(), path);
     !me.is_empty() && s.owner == me && s.known
@@ -4052,6 +4175,17 @@ pub(crate) fn forget() {
         .unwrap_or_else(|e| e.into_inner())
         .clear();
     note_call_post(None);
+}
+
+/// The account's views went (a refused sign-in, another account's):
+/// [`forget`], unless a call of it is still on (`call_on`). That goes on
+/// showing people, so it keeps what its meeting hides, and what the
+/// meetings before it did, until OST restarts at its end (the same account
+/// back meanwhile goes on with it; TASK-1337).
+pub(crate) fn forget_with_the_views(call_on: bool) {
+    if !call_on {
+        forget();
+    }
 }
 
 #[cfg(test)]

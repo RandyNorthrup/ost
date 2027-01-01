@@ -15,6 +15,9 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use teams_cli::private_fs;
+use teams_cli::sign_out::{
+    COPY_FOLDERS, EDITED_COPIES, GONE_PREFIX, app_lock_file, move_into, new_kept_folder,
+};
 
 /// Earlier versions' leftovers younger than this stay. An OST of an
 /// earlier version may still be running in another profile after an
@@ -274,90 +277,23 @@ fn sweep_tree(dir: &Path, depth: u32, age: Duration) -> usize {
     gone
 }
 
-/// Sign out: this profile's folders of account files go, all of it
-/// (never following a link in them): the cache's and the runtime
-/// folder's (a voicemail played). Documents opened in an app and saved
-/// there since are moved to `downloads` first (a folder of their own);
-/// what can't be moved is set aside, never deleted ([`Rescue`]).
-pub(crate) fn remove_at_sign_out(downloads: Option<&Path>) -> Rescue {
-    remove_account_root(
+/// This profile's folders of account files, removed as at a sign-out (for
+/// the tests of what is in them).
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub(crate) fn remove_at_sign_out(downloads: Option<&Path>) -> teams_cli::sign_out::Rescue {
+    teams_cli::sign_out::remove_account_folders(
         private_fs::account_root(),
         private_fs::account_runtime_root(),
         downloads,
+        &mut Default::default(),
     )
 }
-
-/// What [`remove_at_sign_out`] did with documents edited in their app.
-#[derive(Debug, Default, PartialEq)]
-pub(crate) struct Rescue {
-    /// How many were moved to Downloads' [`EDITED_COPIES`].
-    pub moved: usize,
-    /// Where those that couldn't be moved are (no Downloads folder, a
-    /// full or read-only disk, a folder that couldn't be read): their
-    /// folders set aside beside the account's, which the start clean-up
-    /// and later sign-outs never take; or, when even that failed, the
-    /// account's own folder, left with them in it.
-    pub kept_in: Option<PathBuf>,
-}
-
-/// The folders of copies handed to an app to open, where someone may
-/// have saved their own changes: documents opened in their app
-/// (`open/<item>/<name>`) and calendar attachments (`attachments/<name>`).
-const COPY_FOLDERS: [&str; 2] = ["open", "attachments"];
 
 /// The folder of a new meeting's options still to be set (TASK-1091:
 /// their meetings' links). Never set aside: set_aside takes only the copy
 /// folders; it goes with the account's folder.
 pub(crate) const MEETING_OPTIONS: &str = "meeting-options";
-
-/// The name a folder of edited copies set aside at a sign-out starts with.
-const KEPT_PREFIX: &str = "kept-";
-
-/// [`remove_at_sign_out`] for the account folder `root` and the runtime
-/// one `runtime`.
-fn remove_account_root(
-    root: Option<PathBuf>,
-    runtime: Option<PathBuf>,
-    downloads: Option<&Path>,
-) -> Rescue {
-    let mut rescue = Rescue::default();
-    let mut wipe_root = true;
-    if let Some(r) = &root {
-        let to = downloads.map(|d| d.join(EDITED_COPIES));
-        let mut stuck = false;
-        for kind in COPY_FOLDERS {
-            let (moved, left) = rescue_edited_copies(&r.join(kind), to.as_deref());
-            rescue.moved += moved;
-            stuck |= left;
-        }
-        if stuck {
-            rescue.kept_in = set_aside(r);
-            if rescue.kept_in.is_none() {
-                // (Not even that: the copies' folders stay where they
-                // are, everything else of the account goes.)
-                keep_only_copies(r);
-                rescue.kept_in = Some(r.clone());
-                wipe_root = false;
-            }
-            tracing::warn!("account files: edited copies kept on the device, not moved");
-        }
-    }
-    let roots = [root.filter(|_| wipe_root), runtime];
-    for root in roots.into_iter().flatten() {
-        remove_soon(&root);
-    }
-    if rescue.moved > 0 {
-        tracing::info!(
-            "account files: {} edited copies moved to Downloads",
-            rescue.moved
-        );
-    }
-    rescue
-}
-
-/// The folder in Downloads that documents edited in their app are moved
-/// to when their account's files go.
-pub(crate) const EDITED_COPIES: &str = "OST edited copies";
 
 /// The state file that keeps what a sign-out did with edited documents
 /// until the next start: OST quits or restarts in the same turn as the
@@ -415,108 +351,6 @@ pub(crate) fn take_sign_out_notices(state: &Path) -> Vec<SignOutNotice> {
 /// couldn't be scheduled and no box took the clip back.
 pub(crate) const UNSENT_CLIPS: &str = "OST unsent clips";
 
-/// An app's lock file beside a document it has open (LibreOffice's
-/// `.~lock.<name>#`, Microsoft Office's `~$<name>`): never a document.
-fn app_lock_file(name: &str) -> bool {
-    (name.starts_with(".~lock.") && name.ends_with('#')) || name.starts_with("~$")
-}
-
-/// Copies handed to an app in `dir` (and the folders in it) that were
-/// changed since OST wrote them (saved from that app), or that OST has no
-/// record of: moved into `to` (None: there's no Downloads folder),
-/// owner-only, under a free name, so nothing typed there is lost with the
-/// account's folder. Unchanged copies, OST's records and part files, an
-/// app's lock files and links stay where they are. How many moved, and
-/// whether any changed copy is left (one that couldn't be moved, or a
-/// folder that couldn't be read).
-fn rescue_edited_copies(dir: &Path, to: Option<&Path>) -> (usize, bool) {
-    match std::fs::symlink_metadata(dir) {
-        Ok(m) if m.file_type().is_dir() => {}
-        Ok(_) => return (0, false),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (0, false),
-        Err(_) => return (0, true),
-    }
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return (0, true);
-    };
-    let (mut moved, mut left) = (0, false);
-    for e in entries {
-        let Ok(e) = e else {
-            left = true;
-            continue;
-        };
-        let Ok(t) = e.file_type() else {
-            left = true;
-            continue;
-        };
-        let name = e.file_name().to_string_lossy().into_owned();
-        if t.is_dir() {
-            let (m, l) = rescue_edited_copies(&e.path(), to);
-            moved += m;
-            left |= l;
-            continue;
-        }
-        if !t.is_file()
-            || teams_cli::api::drive::is_copies_record(&name)
-            || (name.starts_with(".ost-") && name.ends_with(".part"))
-            || app_lock_file(&name)
-            || teams_cli::api::drive::copy_is_unchanged(dir, &name)
-        {
-            continue;
-        }
-        match to.map(|to| move_into(&e.path(), to, &name)) {
-            Some(Ok(())) => moved += 1,
-            Some(Err(e)) => {
-                tracing::warn!("an edited copy couldn't be moved: {e}");
-                left = true;
-            }
-            None => left = true,
-        }
-    }
-    (moved, left)
-}
-
-/// The copies' folders of the account folder `root` ([`COPY_FOLDERS`]),
-/// moved into a new owner-only folder beside it (`kept-<id>`), out of the
-/// sign-out's way: its path. None when that failed (then any of them
-/// still in `root` is there).
-fn set_aside(root: &Path) -> Option<PathBuf> {
-    let kept = new_kept_folder(root)?;
-    let mut all = true;
-    for kind in COPY_FOLDERS {
-        let from = root.join(kind);
-        // (Only a folder that surely isn't there, or isn't a folder, is
-        // passed over: one that can't even be looked at may hold copies.)
-        let moved = match std::fs::symlink_metadata(&from) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Ok(m) if !m.file_type().is_dir() => Ok(()),
-            Ok(_) => std::fs::rename(&from, kept.join(kind)),
-            Err(e) => Err(e),
-        };
-        if let Err(e) = moved {
-            tracing::warn!("edited copies not set aside: {e}");
-            all = false;
-        }
-    }
-    all.then_some(kept)
-}
-
-/// A new owner-only folder beside the account folder `root`
-/// (`kept-<id>`), which the start clean-up and later sign-outs never take:
-/// for what couldn't be moved to Downloads and mustn't be lost.
-fn new_kept_folder(root: &Path) -> Option<PathBuf> {
-    let kept = root
-        .parent()?
-        .join(format!("{KEPT_PREFIX}{}", uuid::Uuid::new_v4().simple()));
-    match private_fs::create_private_dir(&kept) {
-        Ok(()) => Some(kept),
-        Err(e) => {
-            tracing::warn!("account files not set aside: {e}");
-            None
-        }
-    }
-}
-
 /// Where [`keep_unsent`] put an unsent clip's files.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct UnsentKept {
@@ -573,64 +407,6 @@ pub(crate) fn keep_unsent(
     out
 }
 
-/// Everything in the account folder `root` but the copies' folders goes.
-fn keep_only_copies(root: &Path) {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return;
-    };
-    for e in entries.flatten() {
-        let name = e.file_name();
-        if COPY_FOLDERS.iter().any(|k| name == *k) {
-            continue;
-        }
-        if e.file_type().is_ok_and(|t| t.is_dir()) {
-            remove_soon(&e.path());
-        } else {
-            private_fs::remove_file_inside(root, &e.path());
-        }
-    }
-}
-
-/// Move the file `from` into the folder `to` (made owner-only when
-/// missing) as `name`, or `name (2)`... when that's taken: renamed, or
-/// copied and then removed across file systems. Never over a file.
-pub(crate) fn move_into(from: &Path, to: &Path, name: &str) -> std::io::Result<()> {
-    if std::fs::symlink_metadata(to).is_err() {
-        private_fs::create_private_dir(to)?;
-    }
-    if !std::fs::symlink_metadata(to)?.file_type().is_dir() {
-        return Err(std::io::Error::other("not a folder"));
-    }
-    let (stem, ext) = match name.rsplit_once('.') {
-        Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
-        _ => (name.to_string(), String::new()),
-    };
-    for i in 1..1000 {
-        let n = if i == 1 {
-            name.to_string()
-        } else {
-            format!("{stem} ({i}){ext}")
-        };
-        let target = to.join(&n);
-        // (Made first, empty and new, so nothing already there is ever
-        // replaced; then the file takes its place.)
-        match private_fs::create_private_file(to, &n) {
-            Ok(_) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e),
-        }
-        return match std::fs::rename(from, &target) {
-            Ok(()) => Ok(()),
-            Err(_) => std::fs::copy(from, &target)
-                .and_then(|_| std::fs::remove_file(from))
-                .inspect_err(|_| {
-                    let _ = std::fs::remove_file(&target);
-                }),
-        };
-    }
-    Err(std::io::Error::other("no free name"))
-}
-
 /// Copies earlier versions handed to an app (`<cache>/ost/open/<item>/
 /// <name>`, `<cache>/ost/attachments/<name>`), whose writes they didn't
 /// record: every one is moved to `to` (Downloads' edited copies), never
@@ -682,35 +458,7 @@ fn move_old_copies_in(dir: &Path, to: &Path) -> usize {
     moved
 }
 
-/// The name a folder being deleted gets beside its old place.
-const GONE_PREFIX: &str = ".gone-";
-
-/// Delete `dir` without making anyone wait for it: renamed beside itself
-/// at once (`.gone-<id>`), then deleted on a thread of its own; one left
-/// half-deleted by a quit goes at the next start ([`remove_gone`]). A
-/// link is removed itself, never followed; when the rename fails it's
-/// deleted here.
-pub(crate) fn remove_soon(dir: &Path) -> Option<std::thread::JoinHandle<()>> {
-    let m = std::fs::symlink_metadata(dir).ok()?;
-    let parent = dir.parent()?;
-    let aside = parent.join(format!("{GONE_PREFIX}{}", uuid::Uuid::new_v4().simple()));
-    if m.file_type().is_symlink() || std::fs::rename(dir, &aside).is_err() {
-        if let Err(e) = private_fs::remove_private_dir(dir) {
-            tracing::warn!("account files not removed: {e}");
-        }
-        return None;
-    }
-    std::thread::Builder::new()
-        .name("ost-remove".into())
-        .spawn(move || {
-            if let Err(e) = private_fs::remove_private_dir(&aside) {
-                tracing::warn!("account files not removed: {e}");
-            }
-        })
-        .ok()
-}
-
-/// What [`remove_soon`] didn't finish in `dir` (OST quit meanwhile).
+/// What `sign_out::remove_soon` didn't finish in `dir` (OST quit meanwhile).
 fn remove_gone(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -723,36 +471,6 @@ fn remove_gone(dir: &Path) {
             let _ = private_fs::remove_private_dir(&e.path());
         }
     }
-}
-
-/// What can be fetched again, kept where every profile shares it: gone
-/// at a sign-out for all of them (another profile signed in fetches it
-/// again: a picture's file looked for before it's used, a profile picture
-/// remembered by name fetched again when its file is gone).
-const SHARED_CACHE_FOLDERS: [&str; 11] = [
-    "images",
-    "videos",
-    "card-images",
-    "thumbs",
-    "thumbnails",
-    "preview",
-    "sitelogos",
-    "photos",
-    "custom-emoji",
-    "tenant-backgrounds",
-    // Your organization's meeting theme pictures (video_effects.rs,
-    // TASK-0780 on main), as its backgrounds above.
-    "meeting-themes",
-];
-
-/// Where the sign-out wipe looks: `<cache>`, Qt's `<cache>/OST`, this
-/// profile's config folder and the state folder.
-pub(crate) struct SignOutPlaces {
-    pub cache: PathBuf,
-    pub qt_cache: PathBuf,
-    pub config: Option<PathBuf>,
-    pub state: Option<PathBuf>,
-    pub profile: Option<String>,
 }
 
 /// Qt's cache folder in `<cache>` (StandardPaths.CacheLocation: the
@@ -769,46 +487,14 @@ fn qt_cache_name(n: &str) -> bool {
         && n.ends_with(".png")
 }
 
-/// Sign out: what can be fetched again goes, for every profile (the
-/// shared caches), with this profile's tenant settings, people and hub
-/// lists, and the list of downloads; the downloaded files themselves, in
-/// Downloads, are never touched. Links are never followed. How many
-/// folders and files went.
-pub(crate) fn remove_fetchable_at_sign_out(at: &SignOutPlaces) -> usize {
-    let ost = at.cache.join("ost");
-    let mut gone = 0;
-    for f in SHARED_CACHE_FOLDERS {
-        let d = ost.join(f);
-        if std::fs::symlink_metadata(&d).is_ok() {
-            remove_soon(&d);
-            gone += 1;
-        }
-    }
-    let ecs = [false, true]
-        .map(|personal| teams_cli::api::ecs::cache_name(at.profile.as_deref(), personal));
-    for name in ecs.iter().map(String::as_str).chain(["link-apps-2.json"]) {
-        gone += usize::from(private_fs::remove_file_inside(&ost, &ost.join(name)));
-    }
-    // (Earlier versions' drawn pictures in Qt's shared cache: as at start,
-    // only those 7 days old that no profile's draft or outbox names:
-    // another profile running may hold one unsent. Codex on #897.)
-    if let Some(text) = at
-        .state
-        .as_deref()
-        .and_then(all_profiles_state)
+/// Sign out: the pictures earlier versions drew in Qt's shared cache `qt`
+/// go as at start, only those 7 days old that no profile's draft or outbox
+/// (in the state folder `state`) names: another profile running may hold
+/// one unsent (Codex on #897). How many went.
+pub(crate) fn remove_drawn_pictures(qt: &Path, state: &Path) -> usize {
+    all_profiles_state(state)
         .and_then(|f| state_text(&f))
-    {
-        gone += sweep(&at.qt_cache, qt_cache_name, &text, LEGACY_MIN_AGE);
-    }
-    if let Some(c) = &at.config {
-        for name in ["hub.json", "topn-people.json"] {
-            gone += usize::from(private_fs::remove_file_inside(c, &c.join(name)));
-        }
-    }
-    if let Some(s) = &at.state {
-        gone += usize::from(private_fs::remove_file_inside(s, &s.join("downloads.json")));
-    }
-    gone
+        .map_or(0, |text| sweep(qt, qt_cache_name, &text, LEGACY_MIN_AGE))
 }
 
 /// The state file that says which version removed earlier versions' logs.
@@ -872,6 +558,22 @@ pub(crate) fn clean_up_old_logs(
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+    use teams_cli::sign_out::{
+        KEPT_PREFIX, Places, Rescue, remove_account_content, remove_soon, rescue_edited_copies,
+    };
+
+    fn remove_account_root(
+        root: Option<PathBuf>,
+        runtime: Option<PathBuf>,
+        downloads: Option<&Path>,
+    ) -> Rescue {
+        teams_cli::sign_out::remove_account_folders(
+            root,
+            runtime,
+            downloads,
+            &mut Default::default(),
+        )
+    }
 
     /// Three pictures pasted into a report, the first deleted, one more
     /// pasted: all three files are there, each its own picture, and all are
@@ -1589,14 +1291,15 @@ mod tests {
             format!("[{{\"path\":\"{}\"}}]", dl.join("Report.pdf").display()),
         )
         .unwrap();
-        let at = SignOutPlaces {
+        let at = Places {
             cache: cache.clone(),
-            qt_cache: qt.clone(),
             config: Some(config.clone()),
             state: Some(state.clone()),
             profile: Some("work".into()),
+            ..Places::default()
         };
-        assert!(remove_fetchable_at_sign_out(&at) > 0);
+        remove_account_content(&at, None).deleting.wait();
+        assert_eq!(remove_drawn_pictures(&qt, &state), 2);
         for gone in [
             ost.join("images"),
             ost.join("photos"),
@@ -1650,14 +1353,12 @@ mod tests {
         let mode = std::fs::metadata(&p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
         // Another profile signs out: this profile's folder stays.
-        let other = SignOutPlaces {
+        let other = Places {
             cache: root.join("c"),
-            qt_cache: root.join("c/OST"),
-            config: None,
-            state: None,
             profile: Some("other".into()),
+            ..Places::default()
         };
-        remove_fetchable_at_sign_out(&other);
+        remove_account_content(&other, None).deleting.wait();
         assert!(p.exists());
         for (f, src, asks) in [
             (

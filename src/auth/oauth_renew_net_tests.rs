@@ -347,68 +347,6 @@ async fn a_token_asked_before_a_sign_out_is_not_minted_after_it() {
     );
 }
 
-/// A sign-out removes the desktop's files for this profile (its kept
-/// timelines, queued sends, drafts, held messages, answered chat requests, and
-/// what still waits out a hold), keeps another profile's, and doesn't mind ones
-/// that aren't there.
-#[test]
-fn a_sign_out_removes_only_this_profiles_desktop_files() {
-    let dir = std::env::temp_dir().join(format!("ost-sign-out-files-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    let (cache, state) = (dir.join("cache"), dir.join("state"));
-    for p in ["", "-work2"] {
-        std::fs::create_dir_all(cache.join(format!("timelines{p}/x"))).unwrap();
-        std::fs::write(cache.join(format!("timelines{p}/x/t.json")), "{}").unwrap();
-    }
-    std::fs::create_dir_all(&state).unwrap();
-    for stem in [
-        // (One to a line: branches add theirs side by side.)
-        "outbox",
-        "event-forms",
-        "drafts",
-        "held",
-        "chat-requests",
-        "account",
-        "scheduled-cancels",
-        "user-actions",
-        "draft-deletes",
-        "missed-channels",
-    ] {
-        for p in ["", "-work2"] {
-            std::fs::write(state.join(format!("{stem}{p}.json")), "[]").unwrap();
-        }
-    }
-    // (No drafts for the first account: it's fine.)
-    std::fs::remove_file(state.join("drafts.json")).unwrap();
-
-    remove_desktop_account_files(&cache, &state, None);
-    assert!(!cache.join("timelines").exists());
-    for stem in [
-        // (One to a line: branches add theirs side by side.)
-        "outbox",
-        "event-forms",
-        "drafts",
-        "held",
-        "chat-requests",
-        "account",
-        "scheduled-cancels",
-        "user-actions",
-        "draft-deletes",
-        "missed-channels",
-    ] {
-        assert!(!state.join(format!("{stem}.json")).exists());
-        assert!(state.join(format!("{stem}-work2.json")).exists());
-    }
-    assert!(cache.join("timelines-work2/x/t.json").exists());
-
-    remove_desktop_account_files(&cache, &state, Some("work2"));
-    assert!(!cache.join("timelines-work2").exists());
-    assert_eq!(std::fs::read_dir(&state).unwrap().count(), 0);
-    // Again, with nothing left: no harm.
-    remove_desktop_account_files(&cache, &state, Some("work2"));
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
 /// A work account's renewal that Azure AD throttles, or that can't reach
 /// it, fails and keeps the sign-in whole: the refresh token and every
 /// token stay as they were, and nobody is signed out (only a refused

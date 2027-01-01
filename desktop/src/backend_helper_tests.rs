@@ -1842,11 +1842,11 @@ fn web_storage_is_per_profile() {
 fn state_files_are_per_profile() {
     let dir = std::path::Path::new("/state");
     assert_eq!(
-        profile_state_path(dir, "drafts", None),
+        profile_state_path(dir, DRAFTS_STEM, None),
         dir.join("drafts.json")
     );
     assert_eq!(
-        profile_state_path(dir, "drafts", Some("test2")),
+        profile_state_path(dir, DRAFTS_STEM, Some("test2")),
         dir.join("drafts-test2.json")
     );
 }
@@ -2044,6 +2044,8 @@ fn sign_out_removes_only_this_profiles_state_files() {
         "chat-requests-test2.json",
         "held.json",
         "held-test2.json",
+        "meeting-masks.json",
+        "meeting-masks-test2.json",
         "desktop.json",
     ];
     for n in names {
@@ -2062,6 +2064,7 @@ fn sign_out_removes_only_this_profiles_state_files() {
             "desktop.json",
             "drafts-test2.json",
             "held-test2.json",
+            "meeting-masks-test2.json",
             "outbox-test2.json"
         ]
     );
@@ -2087,6 +2090,36 @@ fn sign_out_removes_only_this_profiles_event_forms() {
     remove_state_files_in(&dir, Some("test2"));
     assert_eq!(forms.each_ref().map(|f| f.exists()), [false, false]);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A sign-out takes the meetings' kept masking out of memory, for good
+/// while the signed-out account is the core's (identity_mask::own), and lets
+/// what waits for its writer be written before its file goes, so nothing
+/// writes it again afterwards (TASK-1222).
+#[test]
+fn a_sign_out_forgets_the_meetings_masking_before_its_file_goes() {
+    let src = include_str!("backend.rs");
+    let at = src
+        .find("pub(crate) fn forget_signed_out_account_state(")
+        .unwrap();
+    let f = &src[at..at + src[at..].find("\n}\n").unwrap()];
+    let pos = |what: &str| f.find(what).unwrap_or_else(|| panic!("no {what} in:\n{f}"));
+    // (And not taken again for the account while the views still ask.)
+    assert!(
+        pos("identity_mask::forget_signed_out(&core_user_mri());")
+            < pos("identity_mask::flush_kept(")
+    );
+    assert!(pos("identity_mask::flush_kept(") < pos("remove_profile_state_files();"));
+    // Another account's sign-in in the same run, too (TASK-1293).
+    let at = src
+        .find("pub(crate) fn forget_another_accounts_state(")
+        .unwrap();
+    let f = &src[at..at + src[at..].find("\n}\n").unwrap()];
+    let pos = |what: &str| f.find(what).unwrap_or_else(|| panic!("no {what} in:\n{f}"));
+    assert!(
+        pos("identity_mask::another_signs_in(&me, &core_user_mri());")
+            < pos("forget_another_accounts_files_in(")
+    );
 }
 
 /// Codex on #870 (security): signing out with a chat open whose box has a
@@ -2900,20 +2933,6 @@ fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
     *timeline_cache::TEST_DIR.lock().unwrap() = None;
     let _ = std::fs::remove_dir_all(listings_dir().unwrap());
     std::fs::remove_dir_all(&dir).unwrap();
-}
-
-/// `teams-cli logout` removes the same state files as a sign-out here: the
-/// engine names them itself, so each of this list must be in its own. (What
-/// waited out a hold, an edit's text with it, stayed on disk until OST's
-/// next start; TASK-1179.)
-#[test]
-fn teams_cli_logout_removes_every_state_file_a_sign_out_does() {
-    let engine = include_str!("../../src/auth/oauth.rs");
-    let at = engine.find("\nfn remove_desktop_account_files(").unwrap();
-    let body = &engine[at..at + engine[at..].find("\n}\n").unwrap()];
-    for stem in PROFILE_STATE_STEMS {
-        assert!(body.contains(&format!("\"{stem}\",")), "{stem}: {body}");
-    }
 }
 
 // backend.rs' network helpers against the engine's test server.

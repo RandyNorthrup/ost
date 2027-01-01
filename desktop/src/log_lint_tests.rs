@@ -37,7 +37,7 @@ const CONTENT: &[&str] = &[
 /// endpoint (no body).
 const REVIEWED: &[(&str, &str, usize)] = &[
     ("desktop/src/backend.rs", "%text", 3),
-    ("desktop/src/backend.rs", ".display()", 7),
+    ("desktop/src/backend.rs", ".display()", 6),
     ("desktop/src/backend.rs", "name=%", 1),
     ("desktop/src/backend.rs", "path=%", 1),
     ("desktop/src/backend_qobject.rs", "%title", 2),
@@ -50,7 +50,6 @@ const REVIEWED: &[(&str, &str, usize)] = &[
     ("src/api/calendar.rs", "answer=%", 1),
     ("src/api/meeting_notes.rs", "answer=%", 1),
     ("src/api/outbox.rs", ".display()", 1),
-    ("src/auth/oauth.rs", ".display()", 2),
     ("src/calling/outgoing.rs", "body=%", 1),
     ("src/calling/recording.rs", ".display()", 2),
     ("src/calling/sign_detection.rs", ".display()", 3),
@@ -59,6 +58,9 @@ const REVIEWED: &[(&str, &str, usize)] = &[
     ("src/calling/voice_isolation.rs", "path=%", 3),
     ("src/policy.rs", ".display()", 1),
     ("src/private_fs.rs", ".display()", 3),
+    // (The per-profile state files removed at sign-out: OST's own folder,
+    // fixed names, TASK-1222; moved here from backend.rs and oauth.rs.)
+    ("src/profile_state.rs", ".display()", 1),
     ("src/trouter/mod.rs", "url=%", 1),
     // (A kept Trouter endpoint's own file in OST's profile folder, removed
     // at sign-out: fixed names, TASK-0823.)

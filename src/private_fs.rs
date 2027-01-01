@@ -199,17 +199,34 @@ pub fn write_private_in_order(path: &Path, bytes: &[u8], order: u64, what: &str)
 /// over `path`, and the folder synced. Missing folders are made 0700.
 /// Two writers at once each replace the file whole; neither tears it.
 pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    write_whole(path, bytes, true)
+    write_whole(path, bytes, true, || Some(())).map(|_| ())
+}
+
+/// [`write_private`] that asks `ready` once `bytes` are on the disk, right
+/// before they take `path`'s place: what it gives (a lock, say) is held
+/// until they have it. None: `path` stays as it is, and what was written
+/// goes. Whether `path` has them.
+pub fn write_private_if<G>(
+    path: &Path,
+    bytes: &[u8],
+    ready: impl FnOnce() -> Option<G>,
+) -> std::io::Result<bool> {
+    write_whole(path, bytes, true, ready)
 }
 
 /// [`write_private`] that doesn't wait for the disk, for a cache file
 /// written on the Qt thread: owner-only and whole for every reader too,
 /// but a power cut may leave it empty (it's made again).
 pub fn write_private_cache(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    write_whole(path, bytes, false)
+    write_whole(path, bytes, false, || Some(())).map(|_| ())
 }
 
-fn write_whole(path: &Path, bytes: &[u8], sync: bool) -> std::io::Result<()> {
+fn write_whole<G>(
+    path: &Path,
+    bytes: &[u8],
+    sync: bool,
+    ready: impl FnOnce() -> Option<G>,
+) -> std::io::Result<bool> {
     let dir = path
         .parent()
         .filter(|d| !d.as_os_str().is_empty())
@@ -217,9 +234,9 @@ fn write_whole(path: &Path, bytes: &[u8], sync: bool) -> std::io::Result<()> {
     if !dir.exists() {
         create_private_dir(dir)?;
     }
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
     let tmp = dir.join(format!(
-        ".{name}.{}.{}.tmp",
+        "{}{}.{}{BEING_WRITTEN}",
+        being_written(path),
         std::process::id(),
         uuid::Uuid::new_v4().simple()
     ));
@@ -236,21 +253,55 @@ fn write_whole(path: &Path, bytes: &[u8], sync: bool) -> std::io::Result<()> {
             f.sync_all()?;
         }
         drop(f);
-        std::fs::rename(&tmp, path)
+        let Some(_held) = ready() else {
+            return Ok(false);
+        };
+        std::fs::rename(&tmp, path).map(|()| true)
     });
-    if written.is_err() {
+    if !matches!(written, Ok(true)) {
         let _ = std::fs::remove_file(&tmp);
         return written;
     }
     if !sync {
-        return Ok(());
+        return Ok(true);
     }
     // (The rename itself survives a crash once the folder is synced.)
     #[cfg(unix)]
     if let Ok(d) = std::fs::File::open(dir) {
         let _ = d.sync_all();
     }
-    Ok(())
+    Ok(true)
+}
+
+/// How the name of a temporary file of [`write_private`]'s ends.
+const BEING_WRITTEN: &str = ".tmp";
+
+/// How the names of `path`'s temporary files start.
+fn being_written(path: &Path) -> String {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    format!(".{name}.")
+}
+
+/// Remove what writes of `path` left beside it, or still have there: a
+/// write that was cut short (OST ended during it) leaves its temporary
+/// file, with the content `path` was to get.
+pub(crate) fn remove_being_written(path: &Path) {
+    let Some(dir) = path.parent() else {
+        return;
+    };
+    let start = being_written(path);
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let ours = entry
+            .file_name()
+            .to_str()
+            .is_some_and(|n| n.starts_with(&start) && n.ends_with(BEING_WRITTEN));
+        if ours
+            && let Err(e) = std::fs::remove_file(entry.path())
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!("couldn't remove what a write cut short left: {e}");
+        }
+    }
 }
 
 /// Make an existing file owner-only (an older OST may have written it
@@ -693,6 +744,35 @@ mod tests {
     fn mode(p: &Path) -> u32 {
         use std::os::unix::fs::PermissionsExt;
         std::fs::metadata(p).unwrap().permissions().mode() & 0o777
+    }
+
+    /// What is asked before new bytes take a file's place: they are on the
+    /// disk by then and not at the path; what it gives is held until they
+    /// are; a no leaves the old file and nothing beside it.
+    #[test]
+    fn a_write_asks_right_before_it_takes_its_place() {
+        /// Notes, when it goes, what the file at its path holds.
+        struct Held<'a>(&'a Path, &'a std::cell::RefCell<Vec<u8>>);
+        impl Drop for Held<'_> {
+            fn drop(&mut self) {
+                *self.1.borrow_mut() = std::fs::read(self.0).unwrap_or_default();
+            }
+        }
+        let d = dir("asks");
+        let f = d.join("kept.json");
+        let beside = || std::fs::read_dir(&d).unwrap().count();
+        let at_the_end = std::cell::RefCell::new(Vec::new());
+        let wrote = write_private_if(&f, b"new", || {
+            assert!(!f.exists(), "not in its place yet");
+            assert_eq!(beside(), 1, "on the disk beside it");
+            Some(Held(&f, &at_the_end))
+        });
+        assert!(wrote.unwrap());
+        assert_eq!(*at_the_end.borrow(), b"new", "held until it is there");
+        assert!(!write_private_if(&f, b"newer", || None::<()>).unwrap());
+        assert_eq!(std::fs::read(&f).unwrap(), b"new", "a no: as it was");
+        assert_eq!(beside(), 1, "a no: nothing left beside it");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     // TASK-0707 (Codex on #486): snapshots written out of order leave the
