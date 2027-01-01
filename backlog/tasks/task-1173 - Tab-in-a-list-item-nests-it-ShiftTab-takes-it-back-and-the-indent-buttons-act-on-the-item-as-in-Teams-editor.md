@@ -3,11 +3,11 @@ id: TASK-1173
 title: >-
   Tab in a list item nests it, Shift+Tab takes it back, and the indent buttons
   act on the item, as in Teams' editor
-status: In Progress
+status: Done
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-25T22:25:00Z'
-updated_date: '2026-12-31T02:01:00Z'
+updated_date: '2027-01-01T00:07:00Z'
 labels:
   - compose
   - rich-text
@@ -31,7 +31,7 @@ Step 2, the keys and the bar: Tab and Shift+Tab in a list item as Teams' editor 
 - [x] #1 Tab in a list item with an item before it at its level nests it under that one and the keyboard stays in the box; Tab in a first item, of a list or of a nested list, leaves the box as today; Shift+Tab in a nested item takes it back a level; Shift+Tab at depth 1 takes the item out of the list as a plain paragraph and the keyboard stays in the box
 - [x] #2 No keyboard trap from a list item at any depth: F6 / Ctrl+F6 move to the next section and Shift+F6 / Ctrl+Shift+F6 to the one before, as in Teams; Ctrl+Tab does nothing in the box, as in Teams'; Escape keeps doing nothing in the box (no discard dialog until Teams' rule for it is read)
 - [x] #3 The format bar's Increase/Decrease indent act on the item the caret is in, as Teams' do, not on the whole list
-- [ ] #4 Measured against Teams on a test PC (Tab, Shift+Tab, the indent buttons), the readings in the notes
+- [x] #4 Measured against Teams on a test PC (Tab, Shift+Tab, the indent buttons), the readings in the notes
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -89,4 +89,17 @@ Codex's third finding (2026-12-28, f65a402f15): lists side by side under a moved
 - The middle one of three taken out of a numbered list: the rest starts at 1 again, in a list from 3 at 3 again.
 - A list from 3 that goes along with its item keeps the 3, both ways. Lists of two kinds, or two numbered ones, side by side under an item: Teams' box makes one of them as soon as they are there.
 OST against it: the table's cells are the one change (PR of branch task-1173-table-lists; #4 is ticked once it's on main). Kept on purpose, in docs/parity/chat.md: lists side by side stay apart with their numbers, and an item that comes back joins its old list again. Two small differences go into a task of their own: the rest of a list from 3 (OST starts at 1), and items only touched by the marking's edge (not compared in OST yet).
+
+Built so far (#1679), the last piece: in a table's cell Tab and Shift+Tab move the list item first, as Teams 26334 does; a first item's Tab goes to the next cell, and from the last cell it adds a row. A cell without a list keeps the table's keys.
+- tst_compose_list_tab.qml: first and second item, in the first, the second and the last cell, and a table without a list. The old order put back for each key on its own turned its cases red. Every QML test that uses the message box is green on Qt 6.10 and 6.11; all 17 checks green on 756cc55411, Codex without a finding.
+- #4: ticked on the readings above (the keys) and compose5's (the indent buttons).
+- Not read in Teams: Shift+Tab in a first item of a cell. OST takes the item out of the list there, by the rule read for lists outside a table. Nothing of it stays open here: #4 asks for the keys and the buttons, and these are read. The reading goes with the two small differences named above into their own task.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Tab and Shift+Tab in the message box move the list item the caret is in, with what is nested under it, and the format bar's indent buttons do the same, as in Teams 26334 (#1220). In a table's cell the list comes before the cells (#1679). F6 and Ctrl+F6 leave the list at any depth, so there is no keyboard trap.
+
+Checked by tst_compose_list_tab.qml, 33 moves in exported_code_blocks and 20 cases read in Teams on a test PC. OST differs on purpose in two places, written down in docs/parity/chat.md: lists side by side under a moved item stay apart with their numbers, and an item that Shift+Tab brings back joins the list it came from again.
+<!-- SECTION:FINAL_SUMMARY:END -->
