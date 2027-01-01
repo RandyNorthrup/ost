@@ -968,23 +968,33 @@ pub(super) async fn waiting_event(
     }
 }
 
-/// Whether the call clicked on the waiting toast (`clicked`, its id) is the
-/// ringing one now: the call it rang beside went as it was clicked.
+/// Whether `call` is the one clicked on the waiting toast (`clicked`,
+/// [`toasted_id`]: "" for one without an id).
+fn is_clicked(call: &IncomingCall, clicked: &str) -> bool {
+    call.call_id().unwrap_or_default() == clicked
+}
+
+/// Whether the call clicked on the waiting toast is the ringing one now: the
+/// call it rang beside went as it was clicked. (Another may have come since,
+/// and wait beside it.)
 fn clicked_rings(slot: &CallSlot, clicked: &str) -> bool {
     !clicked.is_empty()
-        && slot.waiting.is_none()
-        && slot.ringing.as_ref().and_then(|c| c.call_id()).as_deref() == Some(clicked)
+        && slot
+            .ringing
+            .as_ref()
+            .is_some_and(|c| is_clicked(c, clicked))
 }
 
 /// The call declined on the waiting toast, gone from here: the waiting one,
 /// or the ringing one it has become ([`clicked_rings`]; then true: the
-/// window shows it, and closes).
+/// window shows it, and closes). None when it is gone already, whatever
+/// waits by then.
 pub(super) fn take_clicked(slot: &mut CallSlot, clicked: &str) -> Option<(IncomingCall, bool)> {
     let rings = clicked_rings(slot, clicked);
     let call = if rings {
         slot.ringing.take()
     } else {
-        slot.waiting.take()
+        slot.waiting.take_if(|c| is_clicked(c, clicked))
     }?;
     slot.leave_rung(&call);
     Some((call, rings))
@@ -1972,7 +1982,11 @@ impl calling::qobject::CallBackend {
                     let _ = qt.queue(move |this| this.accept_call(with_video));
                     return;
                 }
-                let accepted = slot.waiting.as_ref().map(waiting_key);
+                let accepted = slot
+                    .waiting
+                    .as_ref()
+                    .filter(|c| is_clicked(c, &clicked))
+                    .map(waiting_key);
                 let first_id = MediaCall::of(&mut slot).and_then(|c| media_call_id(&c));
                 (
                     holds_first(

@@ -141,6 +141,28 @@ fn decline_on_the_waiting_toast_takes_its_call_waiting_or_ringing() {
     assert!(slot.is_left_call_event(Some(&tag_of("b"))));
 }
 
+/// The first went and a third came as the second's toast was clicked: the
+/// third isn't the one clicked, and waits on.
+#[test]
+fn a_click_on_the_waiting_toast_never_takes_a_third_call() {
+    let mut slot = two_ringing();
+    slot.ringing = slot.waiting.replace(invite("c"));
+    let (call, rings) = take_clicked(&mut slot, "b").expect("the ringing one");
+    assert_eq!(call.call_id().as_deref(), Some("b"));
+    assert!(rings);
+    assert_eq!(id_of(&slot.waiting).as_deref(), Some("c"), "it waits on");
+}
+
+/// Nor when the one clicked is gone itself.
+#[test]
+fn a_click_on_a_call_gone_by_then_takes_none() {
+    let mut slot = two_ringing();
+    slot.waiting = Some(invite("c"));
+    assert!(take_clicked(&mut slot, "b").is_none());
+    assert_eq!(id_of(&slot.ringing).as_deref(), Some("a"));
+    assert_eq!(id_of(&slot.waiting).as_deref(), Some("c"));
+}
+
 /// Declined in the window just after the call beside it was accepted: it
 /// waits by then, and goes all the same; the call accepted stays.
 #[test]
@@ -686,6 +708,8 @@ fn a_click_on_the_waiting_toast_is_never_lost() {
             &["self.accept_once_connected(clicked, with_video);"][..],
             &["calling::set_call_waiting_json(QString::default());"],
             &rings,
+            // (Only the call clicked, not one that came in its place.)
+            &[".filter(|c| is_clicked(c, &clicked))"],
             &[".take_if(|c| accepted.as_ref() == Some(&waiting_key(c)))"],
             &rings,
             &["isn't waiting any more"],

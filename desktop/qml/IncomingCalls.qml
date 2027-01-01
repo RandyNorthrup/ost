@@ -27,6 +27,8 @@ Item {
     /// it stops ringing here, and isn't declined), by toast id.
     property var toasted: []
     property var ignored: []
+    /// The toasts saying who took the call, each with the timer that ends it.
+    readonly property var answered: ({})
 
     /// Teams' ringtone while a call rings (Settings ▸ Calls ▸ Choose a
     /// ringtone for you; Ring by default).
@@ -94,7 +96,7 @@ Item {
         const show = want.filter(t => kept.indexOf(t.id) < 0)
         const gone = toasted.filter(id => !show.some(t => t.id === id))
         toasted = show.map(t => t.id)
-        for (const id of gone) if (id !== answered.toast || !answered.running) banners.dismiss(id)
+        for (const id of gone) if (!answered[id]) banners.dismiss(id)
         for (const t of show) banners.add(t)
         Backends.call.setRinger(rings.some(id => kept.indexOf(id) < 0))
     }
@@ -109,19 +111,26 @@ Item {
         if (!ringing && ringingToast && ringingToast.answered && !roomMode) {
             const t = ringingCallToast()
             t.answered = ringingToast.answered
-            answered.toast = t.id
-            answered.restart()
+            if (!answered[t.id]) answered[t.id] = answeredFor.createObject(root, { toast: t.id })
+            answered[t.id].restart()
             banners.add(t)
         }
         refresh()
     }
     onRingingToastChanged: if (ringing) refresh()
     onWaitingCallChanged: refresh()
-    Timer {
-        id: answered
-        property string toast: ""
-        interval: 4000
-        onTriggered: if (root.toasted.indexOf(toast) < 0) root.banners.dismiss(toast)
+    // (One for each: two of a queue's calls can be taken within the 4 s.)
+    Component {
+        id: answeredFor
+        Timer {
+            required property string toast
+            interval: 4000
+            onTriggered: {
+                delete root.answered[toast]
+                if (root.toasted.indexOf(toast) < 0) root.banners.dismiss(toast)
+                destroy()
+            }
+        }
     }
     Connections {
         target: Backends.call

@@ -1536,9 +1536,9 @@ Window {
     function callToast(base, ctx) { return incomingCalls.callToast(base, ctx) }
     // The window turns to the second call: the first call's chat pane and
     // private chats close (their composer would write to the first chat).
+    // (There is no window yet when the first call only rings; TASK-1138.)
     function acceptWaitingCall(video) {
-        callWindow.side = ""
-        callWindow.closeAllPrivateTabs()
+        if (callWindow) { callWindow.side = ""; callWindow.closeAllPrivateTabs() }
         callBackend.acceptWaitingCall(video)
     }
     // Teams' Rejoin: back into the meeting last joined.

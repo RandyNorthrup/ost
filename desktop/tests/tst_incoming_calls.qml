@@ -229,6 +229,27 @@ Item {
             tryCompare(w.banners, "onScreen", ["call:b"], 6000)
         }
 
+        // Each says so for its own 4 s.
+        function test_two_queue_calls_taken_within_seconds() {
+            const w = make()
+            const taken = id => {
+                callBackend.callToastJson = JSON.stringify(toast(id, { answered: "Answered by Ann", videoAllowed: false }))
+                callBackend.callState = "ended"
+            }
+            rings("q", "Support")
+            waits("r", "Sales")
+            taken("q")
+            rings("r", "Sales")
+            noneWaits()
+            wait(1500)
+            taken("r")
+            compare(w.banners.onScreen.slice().sort(), ["call:q", "call:r"])
+            tryCompare(w.banners, "onScreen", ["call:r"], 3500)
+            wait(500)
+            compare(w.banners.onScreen, ["call:r"], "its 4 s began later")
+            tryCompare(w.banners, "onScreen", [], 3000)
+        }
+
         function test_a_name_and_video_known_late() {
             const w = make()
             rings("a", "Ada", { headerTitle: "Forwarded by", headerMri: "8:orgid:Gra" })
