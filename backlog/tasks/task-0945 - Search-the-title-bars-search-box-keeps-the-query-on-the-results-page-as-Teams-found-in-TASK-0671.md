@@ -3,11 +3,11 @@ id: TASK-0945
 title: >-
   Search: the title bar's search box keeps the query on the results page, as
   Teams (found in TASK-0671)
-status: In Progress
+status: Done
 assignee:
   - '@shell-agent'
 created_date: '2026-12-22T00:11:00Z'
-updated_date: '2026-12-27T02:02:00Z'
+updated_date: '2027-01-01T03:48:00Z'
 labels:
   - search
   - parity
@@ -33,9 +33,9 @@ So Teams keeps the query in the box only while the results page is the one it op
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 On the results page, OST's title-bar search box shows the query and its clear button, as Teams does, in Light, Dark and High contrast
-- [ ] #2 As Teams: leaving the results page clears the box, and coming back with Back shows the results with the box still empty
-- [ ] #3 Clearing the box (its button or by hand) behaves as Teams' does
+- [x] #1 On the results page, OST's title-bar search box shows the query and its clear button, as Teams does, in Light, Dark and High contrast
+- [x] #2 As Teams: leaving the results page clears the box, and coming back with Back shows the results with the box still empty
+- [x] #3 Clearing the box (its button or by hand) behaves as Teams' does
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -54,4 +54,16 @@ Built so far on task-0945-search-box (2026-12-27; written with Gemini Neon, revi
 
 Still open for the ticks: one look at the running app, about 5 minutes on a test PC, signed in: --search-box-test now logs `clear` (the clear button shows) next to the box's text, at the results, in Chat and after Back, in each theme. Clearing (#3) is proven by the tests alone.
 Built so far (#1121): the box empties on leaving the results page with the keyboard in it too, its clear button is seen in High contrast, and below 720 px Ctrl+E unfolds it; tests for all three criteria. Open: one look at the running app for the ticks (--search-box-test, about 5 minutes on a test PC).
+
+Measured 2027-01-01 03:16-03:18 UTC with the real program against ost-mock-services (commit 7f7fc5f3db, main f3593b13b1's files for the box; headless sway, 1600 x 900, real keys and clicks), in Light, Dark and High contrast, all the same:
+- #1: on the results page of "budget" the box holds the query and its clear button shows. Teams' side is s0945a's (2026-12-23, Teams 26334: the query stays in the box in all three themes).
+- #2: in Chat the box is empty and has no clear button; after Back (Alt+Left) the results show again and the box is still empty.
+- #3: emptied by its button, the box keeps the keyboard and the results stay; emptied by hand (Backspace) the same; Escape empties it and gives the keyboard back. Each time the clear button goes with the words.
+Pictures of the title bar at each step were looked at: nothing cut off; in High contrast the button's hover fill is light blue with a black glyph.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The title bar's search box keeps the query and its clear button on the results page, is empty after leaving it and after Back, and is cleared by its button, by hand and with Escape, in Light, Dark and High contrast. Built in #1121 with tests for all three criteria; measured 2027-01-01 with the real program against the mock services.
+<!-- SECTION:FINAL_SUMMARY:END -->

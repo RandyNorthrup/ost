@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-26T21:57:00Z'
-updated_date: '2026-12-27T14:45:00Z'
+updated_date: '2027-01-01T03:25:00Z'
 labels:
   - accessibility
 dependencies: []
@@ -40,4 +40,11 @@ Built so far (#1123): a screen reader's press (AT-SPI's Press action) reaches th
 - A press is refused, and the reason logged once, for a hidden, disabled or switched-off item and for one covered by another item, a popup or a modal popup; menus that close on an outside press are closed first, as Qt closes them.
 - Tests: --a11y-press-test, 30 cases offscreen in CI, green at a9f8be2c0 in CI and in a cloud run; the drill that takes the popups' overlay for a click taker fails case_28 alone, as predicted; --a11y-press-test=off must fail at case_01, so the test can't go blind.
 - Open: #1, #2 and #3 are ticked once Orca has pressed the controls on a real desktop; #4 (the count in qml_keyboard.py) and #5 (Sign out by Tab and Enter) aren't in this pull request.
+
+Seen with Orca on a real desktop (2026-12-28; a private session, a test build of #1123, a window of OST's own controls made for it: a button, a drop-down, a link, a list row, a plain button and a modal popup):
+- AT-SPI's Press, and Return on "press" in Orca's list of actions, each gave exactly one click on the button, the link, the list row and the plain button. Both opened the drop-down, and Press on one of its rows picked it and closed the list.
+- With the modal popup open, the button under it was still listed with Press, but neither way clicked it; OST logged "not pressed (under a modal popup)". The button in the popup was pressed once and closed it.
+- Not as expected: the button and the link list Press twice (the list row, the drop-down and the plain button once). They still act once.
+- Not shown: Orca's own click key (the keypad's divide key). In 8 of 8 tries nothing was pressed and Orca said "left alt", so it may never have got the key; the cause isn't known.
+- Not in this look: the account menu's Sign out, a disabled item, and OST's real windows. #1, #2 and #3 stay open for these.
 <!-- SECTION:NOTES:END -->

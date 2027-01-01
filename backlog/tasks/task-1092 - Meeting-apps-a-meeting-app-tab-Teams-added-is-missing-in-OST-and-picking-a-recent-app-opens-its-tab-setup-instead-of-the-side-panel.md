@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-24T10:45:00Z'
-updated_date: '2026-12-27T17:01:00Z'
+updated_date: '2027-01-01T04:40:00Z'
 labels:
   - parity
   - desktop
@@ -32,7 +32,7 @@ Evidence (local): ~/.cache/ost-agents/meetx/mta/o/teams-polls-pane.png, ost-poll
 <!-- AC:BEGIN -->
 - [x] #1 OST lists a meeting app tab that Teams added during the meeting (read where Teams reads it) and shows its call bar button
 - [ ] #2 In a chat's meeting or call, picking a recent meeting app with no tab yet opens it as Teams does: in the side panel, with the tab added as Teams adds it, and no setup dialog where Teams shows none
-- [ ] #3 Tests for both, each with a red drill
+- [x] #3 Tests for both, each with a red drill
 - [ ] #4 Live check against Teams desktop in a test meeting
 <!-- AC:END -->
 
@@ -76,4 +76,14 @@ What OST does now:
 Tests: tab_add_net_tests.rs (the picked_app and pick tests), backend_app_host.rs (tests), tst_meeting_app_pick.qml with the real call window.
 
 For the live check (#4): which directive the service gives a tab that was added without setup, and what Teams' call bar shows when an app has both kinds of tab.
+
+Live in Teams, 2027-01-01 04:12–04:20 UTC (slot s1092t: Teams desktop 26334.1708.5530.6563 on winpc as OST Test 1, alone in a Meet now; OST was not running; requests read without tokens or ids of people):
+- Polls picked under Apps with no tab in the chat: POST {mt}/beta/chats/{thread}/tabs with the app's id, order 110000 and optimisticName, nothing else, → 201 with directive null, entityId "TeamsMeetingPollPage" and the page's address filled in by the service; then GET the tabs. Polls opens at the side at once, no setup dialog, and the call bar has a Polls button (under More in that narrow window).
+- Polls added through the chat's "Add a tab" sends the same request, without a setup dialog either. Picking Polls under Apps with that tab there sends nothing and opens the tab that is there: no second one.
+- Remove: DELETE {mt}/beta/chats/{thread}/tabs/{id} → 204, and the list was empty after each.
+OST beside it: api::tab_add sends the same three keys and also takes a tab without a directive for one added without setup (is_static). That is read in the code, not seen live in OST.
+Not seen: a tab that was set up (directive "extension-tab") beside one that wasn't. Neither way of adding set Polls up, so it can't be made with Polls; no app is known to do it, and by Teams' code (above) none with a side panel of its own is set up any more. Such a tab could be left from an older Teams, or from OST before #1188.
+So the first open question under "For the live check (#4)" is answered (no directive), the second isn't.
+Criteria: #2 and #4 stay open for OST itself in a real meeting, not checked live; that needs OST signed in, and the poll page (Microsoft Forms) in OST's side panel stays unproven until then. #3 is met: the drills for the tabs Teams added are above, those for the picked app in #1188 ("each new behaviour with a red drill").
+Evidence (local): ~/.cache/ost-agents/meetx/s1092t/s1092t/out (net-hand.jsonl, hand.log, leg1-apps.png, leg1-polls.png, leg1-more.png, leg2b-polls.png).
 <!-- SECTION:NOTES:END -->

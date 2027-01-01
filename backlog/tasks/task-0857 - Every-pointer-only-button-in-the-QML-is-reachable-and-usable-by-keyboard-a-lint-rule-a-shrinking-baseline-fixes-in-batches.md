@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-17T02:42:00Z'
-updated_date: '2026-12-31T22:55:00Z'
+updated_date: '2027-01-01T03:25:00Z'
 labels:
   - qml
   - lint
@@ -130,4 +130,19 @@ Built so far (#1662): round d (2026-12-31): sixteen cards, menus, pickers and sm
 - FocusFollow takes a margin now (a menu's rows: none). In a channel's calendar the arrows follow what is drawn in a right-to-left language too.
 - Found on the way, with tasks of their own: a click on the text of a searchable list doesn't open it; Loop's toolbar takes Left and Right the wrong way round in a right-to-left language.
 - Not compared with Teams yet, no screen reader in use, and nobody has used it in the running app; #7 stays open for it.
+
+Teams' keyboard, walks 5 to 7 (2026-12-23 and 24, a test PC and a test account, Teams 26334.1708.5530.6563, 1920x1032, focus keys only). They are on main only now; until then they lay on the unfinished branch that the note of 2026-12-25 names.
+
+- Main window, from a channel's row: the row's More channel options; the channel header (team picture, name, the Posts tab, Meet now); the newest post (one stop); Post in channel; the title bar (Collapse app bar, Back, Search, Settings and more, profile); the app bar (one stop); the list header (More list options); the filter pills (one stop); More filters; the tree (one stop, the selected row). 17 stops round the window.
+- F6 from there goes round four places: the view's tab bar, Search, the app bar, the list header. None is inside the message list or the compose box.
+- A menu (Shift+F10 on a channel's row): the first item takes the focus; Down and Up go round at both ends; Home and End go to the first and last; Left and Right do nothing on an item without a submenu; Tab closes the menu and goes to the row's More channel options.
+- The tree of chats, teams and channels: Down goes row by row, through See all channels, See all your teams and the Communities section, and stops at the last row. It doesn't go round.
+- Settings (Ctrl+,): the focus starts in Find in settings; the left navigation is one stop; each switch is a stop of its own. Up, Down, Home and End on a switch scroll the page, and the focus stays.
+- Files: Create or upload, each navigation link a stop of its own, the recent-file card, the filter tabs, Filter by name, Select all rows, then the title bar. Tab didn't reach the rows of the list in 20 stops.
+- More apps: it opens with the focus in Search apps; Tab goes to the grid of apps (one stop), the next Tab leaves the flyout for Collapse app bar. From there the arrows did nothing and Esc didn't close it.
+- Your profile: a menu. It opens on "Available, change status"; Tab, Shift+Tab, Down and Up go item by item, Home and End to the first and last (Add another account), Esc back to the profile button.
+- New meeting (Outlook's form): it opens in Add title, then Invite required attendees, Response options, the date and time, Open scheduler, Add a room or location, the Teams meeting switch, Event body. In the body Tab and Ctrl+Tab stay (the editor takes them); Shift+Tab leaves it for the field before, F6 for Search. OST's body had no key out but Esc then; since 829ba3eb40 Shift+Tab leaves it too.
+- A message (Up from the newest): one stop that holds its text, its options and the bar of reactions. Left and Right don't move into the bar, Tab goes to the message box, Shift+F10 opens no menu, Esc goes to the chat's row in the list.
+
+Not measured: whether Enter on a message opens its bar, which is what #5 still lacks; the arrows among the filter pills (UI Automation read Unread after every key); whether a disabled button of a toolbar keeps its stop; whether Space acts on the key's way up, and whether a held Enter repeats; the Apps store, Meet now's dialog and the call bar.
 <!-- SECTION:NOTES:END -->

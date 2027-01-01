@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-26T03:19:00Z'
-updated_date: '2026-12-27T14:45:00Z'
+updated_date: '2027-01-01T01:36:00Z'
 labels:
   - accounts
   - start
@@ -77,4 +77,6 @@ Built so far (#1074, 17c7f66cd; CI green, Coverage passed with 1734 app lines, C
 Built so far (#1133), tests only: the scan every_file_written_for_the_person_holds_the_restart (which drill W3 above didn't turn red) reads the code alone: strings, character literals and comments are blanked, and a writer's call counts as wrapped only while one of the parentheses open around it is account_restart::download's or download_now's. A test of its own, the_restart_scan_reads_only_code, covers each kind of literal and comment.
 - Cloud run on the branch's code: clippy and build clean, account_restart:: 25 passed. Drill W3 (the folder ZIP's call unwrapped) and W6 (the same call after an opener closed earlier on its line) are red only at the scan, naming backend_files.rs:1320; drill S1 (the blanking off) is red only at the new test. CI green at 57410b37c.
 - All 15 writer calls in the desktop's sources are wrapped, so the app doesn't change. #1, #2 and #5 stay open as above.
+
+#1, #2 and #5 not checked live: needs OST signed in to a test account. They stay open, and the look described above is not planned any more.
 <!-- SECTION:NOTES:END -->
