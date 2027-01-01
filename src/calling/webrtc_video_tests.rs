@@ -1119,6 +1119,9 @@ fn a_meetings_camera_is_sent_as_it_comes() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_busy_camera_picture_goes_out_a_size_smaller() {
+    // (A camera's sender answers whoever asks for a still: not beside the
+    // tests that ask for one.)
+    let _guard = still_test_lock();
     let cfg = SendConfig {
         fps: 15,
         kbps: 150,
