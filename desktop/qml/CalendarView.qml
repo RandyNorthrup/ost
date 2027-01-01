@@ -3425,7 +3425,9 @@ Item {
                 // Today: a calendar-colour circle (#5B5FC7, dark #7F85F5).
                 Rectangle { id: todayDot; visible: cell.today; x: 4; y: 6; width: 22; height: 22; radius: 11; color: root.calPrimary }
                 Text {
-                    x: cell.today ? 4 : 8; y: 6; width: cell.today ? 22 : implicitWidth; height: cell.today ? 22 : 19
+                    // (Else its own width, by not setting one: asking for its
+                    // implicit width was a binding loop at the next month.)
+                    x: cell.today ? 4 : 8; y: 6; width: cell.today ? 22 : undefined; height: cell.today ? 22 : 19
                     horizontalAlignment: cell.today ? Text.AlignHCenter : Text.AlignLeft; verticalAlignment: Text.AlignVCenter
                     textFormat: Text.PlainText
                     text: cell.day.getDate() === 1 || cell.index === 0 ? theme.fmtDate(cell.day, "MMM d") : cell.day.getDate()
