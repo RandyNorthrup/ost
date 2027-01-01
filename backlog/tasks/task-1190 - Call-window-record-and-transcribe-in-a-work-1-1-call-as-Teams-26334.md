@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-26T04:16:00Z'
-updated_date: '2026-12-31T02:01:00Z'
+updated_date: '2027-01-01T04:30:00Z'
 labels:
   - calls
 dependencies: []
@@ -54,4 +54,11 @@ State check 2026-12-26 (main 574489ec3): the Built so far record (#1037) isn't o
 
 Read live 2026-12-29 03:37 UTC (slot w1229, leg M, Teams 26334 on winpc, a work 1:1 between Test 1 and Test 5, nothing in it pressed but the submenus): More has, from the top, the other person's name, View, Get more apps and agents, Record and transcribe, Video effects and settings, Audio settings, Language and speech, Settings, Park Call. Record and transcribe holds Start recording and Start transcription (recording-button-off, call-transcript-button-off); Settings holds Call health alone, whose panel has Network, Audio, Video and Screen Sharing.
 #1 (the requests, and what the other side sees) is booked for 2027-01-01 02:00 UTC (slot cb1231g).
+
+Read live 2027-01-01 02:15-02:17 UTC (slot cb1231g, leg R; Teams 26334 on winpc as Test 1 in a work 1:1 with Test 5's Teams on testpc2; both microphones off; the recording was left out on purpose, so its requests are still open):
+- Start: More > Record and transcribe > Start transcription opens a dialog "What language is everyone speaking?" ("Select the correct language to ensure the accuracy of features that process audio.", Spoken language, Cancel, Confirm). Confirm sends one POST to the call recorder's command address (api.flightproxy.teams.microsoft.com/api/v2/ep/<recorder host>/v2/oncommand/<id>): action "start", mode "transcription", processingModes ["realTimeTranscript"], actionParameters with recordingFeatures (enablePPTSharing true, intermediateLiveCaptions false, actionItemsEnabled false, enableEmailAndMeetingLanguageModel true, ceoSummit false, useUnmixedAudio true, enableTranscriptMeetingChaptering false), recordingStorageSettings [OnedriveForBusiness, "Recordings", "Call with <name>-<date>_<time>-Meeting Transcript"], meetingTitle "Call with <name>", spokenLanguage "en-us", exchangeId null, type "start"; answer 200 {CorrelationId}. Before it: GET …/users/getUserTranscriptMeetingSettings (attributionSettings). 12 s later the Transcript pane asks POST …/rtaf/storage/conversations/<id>/getArtifacts {artifactTypes ["Transcript","CallEvents"], maxResults -1}.
+- Who started it sees the bar "Transcription has started / Started by You. Let everyone know they're being included. Privacy policy.", the Transcript pane opens with "OST Test 1 started transcription", and More has Stop transcription and Hide transcript in place of Start transcription.
+- Stop: the dialog "Stop transcription?" (Cancel, Stop), then the same address: action "stop", mode "transcription", processingModes ["realTimeTranscript"]; 200.
+- The other side: its window showed the bar "Permission to access your mic?" at that moment and no transcription bar; whether that bar hid it isn't known, so what the other side sees stays open.
+- How the recorder gets into the call isn't in the web requests (the capture sees Teams' web part only, not its calling stack).
 <!-- SECTION:NOTES:END -->

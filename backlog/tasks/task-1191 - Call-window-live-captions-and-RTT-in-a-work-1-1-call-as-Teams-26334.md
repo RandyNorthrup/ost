@@ -4,7 +4,7 @@ title: 'Call window: live captions and RTT in a work 1:1 call, as Teams 26334'
 status: To Do
 assignee: []
 created_date: '2026-12-26T04:16:00Z'
-updated_date: '2026-12-31T02:01:00Z'
+updated_date: '2027-01-01T04:30:00Z'
 labels:
   - calls
 dependencies: []
@@ -29,4 +29,9 @@ Teams desktop 26334 offers More ▸ Language and speech ▸ (Show live captions 
 <!-- SECTION:NOTES:BEGIN -->
 Read live 2026-12-29 03:37 UTC (slot w1229, leg M, Teams 26334 on winpc, a work 1:1): More's Language and speech holds two items, Show live captions (Alt+Shift+C, closed-captions-button-off) and Turn on RTT for this call (real-time-text-button-off), both off. Not pressed.
 #1 (the requests, a first-use question, what the other side sees) is booked for 2027-01-01 02:00 UTC (slot cb1231g).
+
+Read live 2027-01-01 02:08-02:12 UTC (slot cb1231g, leg C; same two Teams, a work 1:1):
+- Show live captions: no first-use question, no dialog. One POST to the recorder's command address: action "start", mode "transcription", processingModes ["closedCaptions"], actionParameters {correlationId, type "start"}; answer 200 {}. Then GET …/getUserTranscriptMeetingSettings. Only the one who turned them on sees them (the captions row has "Closed captions overflow menu" and "Hide live captions"); the other side's window shows nothing of it.
+- Hide live captions (More > Language and speech): no request in the web part.
+- Turn on RTT for this call: a dialog "RTT" / "RTT (real-time text) will be turned on for everyone in the call." with Cancel and Turn on. Then a pane "RTT" with "RTT (Real-time text) has been enabled by you for all participants throughout this call. All typed conversations in the RTT text box will be recorded, transcribed, and included in the transcript, in accordance with the Microsoft Privacy Statement." No web request at the press (it goes another way: Teams' calling stack, not seen by this capture). 27 s into the call the other side's window showed nothing of RTT yet.
 <!-- SECTION:NOTES:END -->

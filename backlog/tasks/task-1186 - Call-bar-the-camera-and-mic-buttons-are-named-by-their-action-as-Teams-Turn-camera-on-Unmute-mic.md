@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-26T03:08:00Z'
-updated_date: '2026-12-26T15:14:00Z'
+updated_date: '2027-01-01T04:30:00Z'
 labels:
   - calls
   - accessibility
@@ -47,4 +47,7 @@ Ticked 2026-12-26 with this evidence. #2: tst_call_bar_names.qml (on main) asser
 Teams 26334's camera half of #1, read live 2026-12-26 13:09 UTC on testpc2 (OST Test 5 in a 1:1 call; slot cb1226v, leg N, out/N-1..N-7 json): camera off: video-button "Turn camera on", tip "Turn camera on (Ctrl+Shift+O)"; pressed: still "Turn camera on" and disabled at 8 ms, then "Turn camera off" (tip "Turn camera off (Ctrl+Shift+O)") at 140 ms; no aria-pressed in any state; the chevrons stay "Open video options" and "Open audio options". OST differs while the camera turns on: CallWindow's camera button names it "Turn camera off" at once (on = cameraOn || cameraPending) and stays enabled; to change under #1. The mic half wasn't read: testpc2 had no microphone (its virtual cable was off), so the mic button stayed "Unmute mic", disabled, tip "No Device Selected"; it is read again in the next slot. #1 stays open.
 
 Built so far (#1064): while the camera is turning on, its bar button keeps "Turn camera on" (Teams 26334 read it "Turn camera on" and disabled at 8 ms after the press, cb1226v leg N) instead of "Turn camera off"; tst_call_bar_names asserts it and that the button is not usable then (red on the old line: Actual "Turn camera off"). Still open for #1: the mic half (muted, unmuted, pressed, hovered) and "no audio" after the Meet now pre-join's Don't use audio, both read live in Teams in the next call-bar slot.
+
+Read live 2027-01-01 02:08 and 02:14 UTC (slot cb1231g, legs C and R; Teams 26334 on winpc as Test 1 in a work 1:1 with a working microphone): unmuted the button is "Mute mic", enabled; after the press it's still "Mute mic" at 0 ms and "Unmute mic", enabled, at 108 and 128 ms; no aria-pressed in either state. OST has the same two names.
+Not clean, so not counted: joined with "Don't use audio" on testpc2 (02:06 UTC) the button was "Unmute mic" and disabled, but Windows there doesn't let Teams use a microphone at all ("Mic is not available" on the pre-join, "Permission to access your mic?" in calls), which may be what disabled it. Still to read with a working microphone: no audio, and the tips.
 <!-- SECTION:NOTES:END -->
