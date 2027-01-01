@@ -196,7 +196,7 @@ Item {
             keyClick(Qt.Key_Return)
             on("Today")
             keyClick(Qt.Key_Tab)
-            onStop("", "From")
+            on("Select a date", "From")
             verify(focused().empty)
             keyClick(Qt.Key_Tab)
             verify(!focused().empty, "To")

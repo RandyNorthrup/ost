@@ -5729,7 +5729,8 @@ pub fn update_taken(e: &anyhow::Error) -> bool {
 }
 
 /// On a [`NOT_ALL_SAVED`] whose update was sent and failed with no clear
-/// answer (TASK-1214): the meeting may have that Save's body and repeat or
+/// answer (TASK-1214), or was confirmed and not all there when read again
+/// (TASK-1422): the meeting may have that Save's body and repeat or
 /// the ones before, so the form's next Save sends its own when they differ
 /// from any of them ([`MeetingForm::maybe_sent`]).
 #[derive(Debug)]
@@ -6538,7 +6539,7 @@ async fn made_before(
     let mut updated = update_from_form(client, &target, &now, false)
         .await
         .map_err(|e| {
-            let maybe = outlook_may_have_taken(&e);
+            let maybe = outlook_may_have_taken(&e) || update_maybe_taken(&e);
             let e = not_saved(e);
             if maybe {
                 e.context(UpdateMaybeTaken)
@@ -7207,7 +7208,122 @@ async fn update_from_form(
     };
     let v = owa_action("UpdateCalendarEvent", &body).await?;
     owa_confirmed(&v, "update the event")?;
-    Ok(true)
+    // (Outlook says NoError for a change it leaves out too, and its answer
+    // never holds the event: read live 2026-12-31, TASK-1422. So the event is
+    // read again; this and all following events are another series by now.)
+    if form.scope == "following" {
+        return Ok(true);
+    }
+    let mut left_out = Vec::new();
+    let mut after = serde_json::Value::Null;
+    for wait in READ_BACK_AFTER {
+        tokio::time::sleep(wait).await;
+        // (Not read: Outlook's own word stands.)
+        let Ok(now) = get(path_id.clone()).await else {
+            return Ok(true);
+        };
+        left_out = not_taken(&cur, &now, form, &tz);
+        if left_out.is_empty() {
+            return Ok(true);
+        }
+        after = now;
+    }
+    tracing::warn!("Outlook confirmed an update and left out: {left_out:?}");
+    let invited = [&cur, &after]
+        .iter()
+        .any(|e| graph_own_people(e).is_some_and(|p| !p.is_empty()));
+    Err(for_the_person(not_taken_words(&left_out, invited)).context(UpdateMaybeTaken))
+}
+
+/// When an updated event is read again: at once, and once more where a change
+/// isn't there yet.
+const READ_BACK_AFTER: [std::time::Duration; 2] = [
+    std::time::Duration::ZERO,
+    std::time::Duration::from_millis(1500),
+];
+
+/// What of an update Outlook left out although it confirmed it (TASK-1422),
+/// in words: what the form still has otherwise than the event (`after`, as
+/// just read) and the event still has as before the update (`before`). A
+/// value that is neither the old nor the form's own isn't told: Outlook may
+/// have put it in its own way. Not looked at: the text (Outlook writes it
+/// anew), the repeat, and what only Outlook's page has.
+fn not_taken(
+    before: &serde_json::Value,
+    after: &serde_json::Value,
+    form: &MeetingForm,
+    tz: &str,
+) -> Vec<&'static str> {
+    let form = MeetingForm {
+        body_changed: false,
+        recurrence_changed: false,
+        ..form.clone()
+    };
+    let mut now = after.clone();
+    if let Some(opened) = before.get("openedFrom") {
+        now["openedFrom"] = opened.clone();
+    }
+    let Ok(Some(again)) = update_event_request_if("", &now, &form, tz, false) else {
+        return Vec::new();
+    };
+    let differs = |field: &str| {
+        again["Body"]["ItemChange"]["Updates"]
+            .as_array()
+            .is_some_and(|u| {
+                u.iter()
+                    .any(|u| u["Path"]["FieldURI"].as_str() == Some(field))
+            })
+    };
+    let same = |p: &str| before.pointer(p) == after.pointer(p);
+    let people = |ev: &serde_json::Value, rooms: bool| {
+        let mut v: Vec<(String, String)> = ev["attendees"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|a| (a["type"].as_str() == Some("resource")) == rooms)
+            .map(|a| {
+                let s = |p: &str| a.pointer(p).and_then(|x| x.as_str()).unwrap_or_default();
+                (
+                    s("/emailAddress/address").to_ascii_lowercase(),
+                    s("/type").to_string(),
+                )
+            })
+            .collect();
+        v.sort();
+        v
+    };
+    let same_people = |rooms: bool| people(before, rooms) == people(after, rooms);
+    [
+        ("Subject", "title", same("/subject")),
+        (
+            "Start",
+            "time",
+            same("/start/dateTime") && same("/end/dateTime") && same("/isAllDay"),
+        ),
+        ("Locations", "location", same("/location/displayName")),
+        ("LegacyFreeBusyStatus", "status", same("/showAs")),
+        ("RequiredAttendees", "list of attendees", same_people(false)),
+        ("Resources", "list of rooms", same_people(true)),
+    ]
+    .into_iter()
+    .filter(|(field, _, as_before)| *as_before && differs(field))
+    .map(|(_, name, _)| name)
+    .collect()
+}
+
+/// [`not_taken`]'s sentence for the person.
+fn not_taken_words(left_out: &[&str], invited: bool) -> String {
+    let names = match left_out {
+        [] => String::new(),
+        [one] => (*one).to_string(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    };
+    let told = if invited {
+        " The people invited may have got an update anyway."
+    } else {
+        ""
+    };
+    format!("Outlook accepted the change but didn't save the new {names}.{told}")
 }
 
 /// The `UpdateCalendarEvent` request for [`send_event_update`]: the event as
@@ -13238,6 +13354,9 @@ mod count_left_tests;
 #[cfg(test)]
 #[path = "calendar_event_zone_tests.rs"]
 mod event_zone_tests;
+#[cfg(test)]
+#[path = "calendar_left_out_tests.rs"]
+mod left_out_tests;
 #[cfg(test)]
 #[path = "calendar_range_start_tests.rs"]
 mod range_start_tests;

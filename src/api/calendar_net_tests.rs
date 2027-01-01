@@ -2535,12 +2535,19 @@ async fn an_event_update_goes_to_outlook_as_its_form_sends_it() {
     let mut f = form("2026-12-01T10:00:00-08:00", "2026-12-01T10:30:00-08:00");
     f.subject = "Plan 2".into();
     f.show_as = "Busy".into();
+    // Read before the update and once more after it (TASK-1422), in UTC both times.
+    let reads = |id: &str| {
+        let got = server.requests_to(&format!("{GRAPH}/me/events/{id}?"));
+        for r in &got {
+            assert_eq!(
+                r.header("prefer"),
+                Some("IdType=\"ImmutableId\", outlook.timezone=\"UTC\"")
+            );
+        }
+        got.len()
+    };
     send_event_update(&client, "OCC1", &f).await.unwrap();
-    let get = one(&server, "GET", &format!("{GRAPH}/me/events/OCC1?"));
-    assert_eq!(
-        get.header("prefer"),
-        Some("IdType=\"ImmutableId\", outlook.timezone=\"UTC\"")
-    );
+    assert_eq!(reads("OCC1"), 2);
     let b = owa_json(&one(&server, "POST", &format!("{OWA}UpdateCalendarEvent")));
     assert_eq!(b["Body"]["EventId"]["Id"], "OCC1");
     assert!(b.to_string().contains("Plan 2"), "{b}");
@@ -2553,7 +2560,7 @@ async fn an_event_update_goes_to_outlook_as_its_form_sends_it() {
     // All events in the series: the series master's.
     f.scope = "series".into();
     send_event_update(&client, "OCC1", &f).await.unwrap();
-    one(&server, "GET", &format!("{GRAPH}/me/events/MASTER1?"));
+    assert_eq!((reads("OCC1"), reads("MASTER1")), (3, 2));
     let sent = server.requests_to(&format!("{OWA}UpdateCalendarEvent"));
     assert_eq!(
         owa_json(sent.last().unwrap())["Body"]["EventId"]["Id"],

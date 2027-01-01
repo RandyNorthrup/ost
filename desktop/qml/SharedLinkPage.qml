@@ -240,14 +240,15 @@ Item {
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: expiryPicker.openPicker() }
                 activeFocusOnTab: true
-                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) expiryPicker.openPicker() }
-                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) expiryPicker.openPicker() }
-                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) expiryPicker.openPicker() }
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) expiryPicker.openByKey() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) expiryPicker.openByKey() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) expiryPicker.openByKey() }
+                Keys.onDownPressed: e => { e.accepted = !!(e.modifiers & Qt.AltModifier); if (e.accepted && KeyPress.acts(e)) expiryPicker.openByKey() }
                 FocusOutline {}
                 Accessible.role: Accessible.ComboBox
                 Accessible.name: qsTr("Set expiration date")
                 Accessible.description: root.expiration ? dateText.text : ""
-                Accessible.onPressAction: expiryPicker.openPicker()
+                Accessible.onPressAction: expiryPicker.openByKey()
                 DatePickerField {
                     id: expiryPicker
                     bare: true; width: parent.width; height: parent.height

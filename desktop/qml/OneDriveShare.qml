@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import com.ost.desktop
+import "key_press.mjs" as KeyPress
 
 // OneDrive's share dialog as Teams opens it (Share outside Teams, Files'
 // Share), drawn natively over SharePoint's sharing service; measured on
@@ -729,16 +730,32 @@ Popup {
                                 // Remove expiration date: shown with no date too (Teams
                                 // desktop, testpc2 2026-12-08).
                                 Rectangle {
+                                    id: expiryClear
+                                    function press() { root.pendExpiration = "" }
                                     x: parent.width - 16; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; color: "transparent"
                                     FluentIcon { anchors.centerIn: parent; size: 12; name: "dismiss-20"; color: root.ink }
-                                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.pendExpiration = "" }
+                                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: expiryClear.press() }
+                                    activeFocusOnTab: true
+                                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) expiryClear.press() }
+                                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) expiryClear.press() }
+                                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) expiryClear.press() }
+                                    FocusRing { th: root.th }
+                                    Accessible.onPressAction: expiryClear.press()
                                     Accessible.role: Accessible.Button
                                     Accessible.name: qsTr("Remove expiration date")
                                 }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: expiryPicker.openPicker() }
+                                activeFocusOnTab: true
+                                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) expiryPicker.openByKey() }
+                                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) expiryPicker.openByKey() }
+                                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) expiryPicker.openByKey() }
+                                Keys.onDownPressed: e => { e.accepted = !!(e.modifiers & Qt.AltModifier); if (e.accepted && KeyPress.acts(e)) expiryPicker.openByKey() }
+                                FocusRing { th: root.th }
                                 Accessible.role: Accessible.ComboBox
                                 Accessible.name: qsTr("Set expiration date")
+                                Accessible.description: root.pendExpiration ? root.th.fmtDate(new Date(root.pendExpiration), "MM/dd/yyyy") : ""
+                                Accessible.onPressAction: expiryPicker.openByKey()
                                 DatePickerField {
                                     id: expiryPicker
                                     bare: true; width: parent.width; height: parent.height

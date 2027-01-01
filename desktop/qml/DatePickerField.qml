@@ -4,6 +4,9 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import "date_grid.mjs" as DateGrid
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
 
 // Fluent's DatePicker as Teams uses it (Pause notifications until, measured
 // on winpc 2026-11-09):
@@ -27,9 +30,16 @@ Item {
     property date date: new Date()
     property date minDate: new Date(1900, 0, 1)
     property date maxDate: new Date(2999, 11, 31)
+    activeFocusOnTab: !root.bare || root.activeFocus
+    // (Bare, its owner's control has the name and the keys.)
+    Accessible.ignored: root.bare
+    Accessible.role: Accessible.ComboBox
+    Accessible.name: root.bare ? "" : root.empty ? root.placeholder : qsTr("Date, %1").arg(root.th.fmtDate(root.date, root.format))
     // A form that names the field itself ("Start date", as Teams' form):
     // its date apart from that name (TASK-1161).
-    Accessible.description: root.empty ? "" : root.th.fmtDate(root.date, root.format)
+    Accessible.description: root.bare || root.empty ? "" : root.th.fmtDate(root.date, root.format)
+    Accessible.focusable: !root.bare
+    Accessible.onPressAction: if (!root.bare) root.openByKey()
     signal picked(date date)
     /// How the field writes the date, and Fluent's filled-darker look
     /// (Schedule message: #F5F5F5, the underline only).
@@ -53,13 +63,22 @@ Item {
     /// Open as by the keyboard: the picker takes the focus, its day keys
     /// work, and closed it gives the focus back (an owner's own field, as
     /// the recurrence dialog's End date, TASK-0857.01).
-    function openByKey() { popup.keyOpened = true; popup.open() }
+    function openByKey() {
+        popup.returnFocus = root.Window.activeFocusItem
+        popup.keyOpened = true
+        popup.open()
+    }
     implicitWidth: 277.3; implicitHeight: 32
 
     function dayStart(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()) }
     function sameDay(a, b) { return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate() }
     function inRange(d) { return dayStart(d) >= dayStart(minDate) && dayStart(d) <= dayStart(maxDate) }
     function monthInRange(y, m) { return new Date(y, m + 1, 0) >= dayStart(minDate) && new Date(y, m, 1) <= dayStart(maxDate) }
+    /// The day `d`, or the nearest one that can be picked.
+    function nearest(d) {
+        const lo = dayStart(minDate), hi = dayStart(maxDate), day = dayStart(d)
+        return day < lo ? lo : day > hi ? hi : day
+    }
     readonly property var monthNames: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(m => Qt.locale().standaloneMonthName(m, Locale.LongFormat))
     readonly property var shortMonthNames: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(m => Qt.locale().standaloneMonthName(m, Locale.ShortFormat))
 
@@ -77,29 +96,31 @@ Item {
             font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(field, root.empty ? root.th.textSecondary : root.th.text)
         }
         FluentIcon { anchors.right: parent.right; anchors.rightMargin: root.iconRight; anchors.verticalCenter: parent.verticalCenter; name: "calendar-ltr-20"; size: root.iconSize; color: root.th.onFill(field, root.th.textSecondary) }
-        HoverHandler { id: fieldHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: popup.opened ? popup.close() : popup.open() }
-        // (The keyboard's focus outline, while the field has the focus.)
-        Rectangle { visible: root.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 6; color: "transparent"; border.width: 2; border.color: root.th.text }
-        Accessible.role: Accessible.ComboBox
-        Accessible.name: root.empty ? root.placeholder : qsTr("Date, %1").arg(root.th.fmtDate(root.date, root.format))
     }
+    HoverHandler { id: fieldHover; enabled: !root.bare; cursorShape: Qt.PointingHandCursor }
+    TapHandler { enabled: !root.bare; onTapped: popup.opened ? popup.close() : popup.open() }
+    FocusRing { th: root.th; visible: !root.bare && root.activeFocus }
 
-    // The keyboard (TASK-1095): with the focus on the field, Enter, Space
-    // or Alt+Down opens the picker, which takes the focus; Esc closes it
-    // and the focus goes back to the field.
+    // The keyboard (TASK-1095, TASK-1162): with the focus on the field, Enter,
+    // Space or Alt+Down opens the picker on the chosen day (or today); Esc
+    // closes it and the focus goes back to the field.
     Keys.onPressed: e => {
+        if (root.bare) return
         const plain = !(e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.ShiftModifier))
-        if ((e.key === Qt.Key_Down && (e.modifiers & Qt.AltModifier)) || (plain && (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter))) { root.openByKey(); e.accepted = true }
+        const altDown = e.key === Qt.Key_Down && (e.modifiers & Qt.AltModifier) && !(e.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))
+        if (altDown || (plain && (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter))) {
+            e.accepted = true
+            if (KeyPress.acts(e)) root.openByKey()
+        }
     }
     Popup {
         id: popup
         // (Opened by a click, it leaves the focus where it is.)
         property bool keyOpened: false
+        property Item returnFocus: null
         focus: keyOpened
-        // (Closed, the focus goes back to the field: the popup gives it
-        // back to where it was.)
-        onClosed: keyOpened = false
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        onClosed: { keyOpened = false; returnFocus = null }
         y: root.height + 0.67
         // (Shifted to stay in the window when asked: a field near its edge.)
         margins: root.keepInWindow ? 8 : -1
@@ -108,176 +129,310 @@ Item {
         // What the pickers show (not the chosen date until a day is picked).
         property int year: root.date.getFullYear()
         property int month: root.date.getMonth()
+        /// The first day of the month shown.
+        readonly property date first: new Date(year, month, 1)
+        /// The month picker's years, ten from this one.
+        readonly property int decade: yearCursor - yearCursor % 10
         property bool years: false
-        onAboutToShow: { year = root.date.getFullYear(); month = root.date.getMonth(); years = false; cursor = root.date }
-        // The keyboard's day follows the month shown (Next month, a month
-        // picked or Go to today by mouse): the same day number there, else
-        // the month's last day. (Codex on #1043: the next arrow or Enter
-        // acted on a day not shown.) dayKey sets the month before its day.
-        function followMonth() {
-            if (cursor.getFullYear() === year && cursor.getMonth() === month) return
-            cursor = new Date(year, month, Math.min(cursor.getDate(), new Date(year, month + 1, 0).getDate()))
-        }
-        onMonthChanged: followMonth()
-        onYearChanged: followMonth()
-        // The keyboard's day (opened from the keyboard): the arrows move it a
-        // day or a week, Page Up and Page Down a month; Enter or Space picks
-        // it; Esc closes.
+        /// The keyboard's day, month and year.
         property date cursor: root.date
+        property int monthCursor: root.date.getMonth()
+        property int yearCursor: root.date.getFullYear()
+        onAboutToShow: { years = false; show(root.nearest(root.empty ? new Date() : root.date)) }
+        onOpened: if (keyOpened) focusCursor()
+        readonly property PickerBody body: pickerLoader.item as PickerBody
+        function focusCursor() { if (body) body.focusDay() }
+        function focusCell() { if (body) body.focusCell() }
+        function onDays() { return !!body && FocusWithin.within(body.Window.activeFocusItem, body.daysItem) }
+        /// Closed from the keyboard: the focus is on the opener again before
+        /// `picked` tells its owner, who may move it on (MeetingForm's
+        /// "Choose an end date" gives it to the Until box).
+        function closeToOpener() {
+            const back = keyOpened ? returnFocus : null
+            close()
+            if (back && back.visible) back.forceActiveFocus(Qt.TabFocusReason)
+        }
+        function pick(d) {
+            if (!root.inRange(d)) return
+            closeToOpener()
+            root.picked(d)
+        }
+        /// The month `m` of year `y`, or the year's nearest one with a day
+        /// that can be picked.
+        function clampMonth(y, m) {
+            const lo = root.minDate, hi = root.maxDate
+            return y === lo.getFullYear() && m < lo.getMonth() ? lo.getMonth() : y === hi.getFullYear() && m > hi.getMonth() ? hi.getMonth() : m
+        }
+        /// Show the day `d`'s month, with the keyboard's day on it.
+        function show(d) {
+            year = d.getFullYear(); month = d.getMonth()
+            monthCursor = month; yearCursor = year
+            cursor = d
+        }
+        /// Show another month. The keyboard's day follows it: the same day
+        /// number there, else its last, and none that can't be picked. (Codex
+        /// on #1043: the next arrow or Enter acted on a day not shown.) The
+        /// focus goes along when it was on a day, or when asked.
+        function showMonth(y, m, focusIt) {
+            if (!root.monthInRange(y, m)) return
+            const moves = focusIt || onDays()
+            show(root.nearest(new Date(y, m, Math.min(cursor.getDate(), new Date(y, m + 1, 0).getDate()))))
+            if (moves) focusCursor()
+        }
+        function stepMonth(by) { const d = new Date(year, month + by, 1); showMonth(d.getFullYear(), d.getMonth(), false) }
+        function stepYear(by) { showMonth(year + by, clampMonth(year + by, month), false) }
+        function clampYear(y) { return Math.max(root.minDate.getFullYear(), Math.min(root.maxDate.getFullYear(), y)) }
+        function stepDecade(by) { yearCursor = clampYear(yearCursor + 10 * by) }
+        function goToday(byKeys) {
+            const moves = byKeys || onDays()
+            const t = new Date()
+            years = false
+            show(root.monthInRange(t.getFullYear(), t.getMonth()) ? root.nearest(t) : root.dayStart(t))
+            if (moves) focusCursor()
+        }
+        /// A key on a day (date_grid.mjs).
         function dayKey(e) {
-            if (years || (e.modifiers & (Qt.ControlModifier | Qt.AltModifier))) return
-            const c = cursor
-            const step = ({ [Qt.Key_Left]: -1, [Qt.Key_Right]: 1, [Qt.Key_Up]: -7, [Qt.Key_Down]: 7 })[e.key]
-            let d = null
-            if (step !== undefined) d = new Date(c.getFullYear(), c.getMonth(), c.getDate() + step)
-            else if (e.key === Qt.Key_PageUp || e.key === Qt.Key_PageDown) {
-                const m = c.getMonth() + (e.key === Qt.Key_PageUp ? -1 : 1)
-                d = new Date(c.getFullYear(), m, Math.min(c.getDate(), new Date(c.getFullYear(), m + 1, 0).getDate()))
-            } else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) {
-                if (root.inRange(c)) { root.picked(c); close() }
-                e.accepted = true
-                return
-            } else return
-            e.accepted = true
-            // Only a step that leaves the range is refused: a day already
-            // outside it (the month moved by mouse) still moves.
-            if (!root.inRange(d) && root.inRange(c)) return
-            year = d.getFullYear(); month = d.getMonth(); cursor = d
+            const d = DateGrid.dayFor(e, cursor, first, root.dayStart(root.minDate), root.dayStart(root.maxDate), Application.layoutDirection === Qt.RightToLeft)
+            if (!d) return false
+            if (DateGrid.slot(first, d) >= 0) cursor = d
+            else show(d)
+            focusCursor()
+            return true
+        }
+        function cellUsable(i) { return years ? decade + i === clampYear(decade + i) : root.monthInRange(year, i) }
+        // On a month or a year: the arrows stop at the row's ends, Home and
+        // End go to them, Page Up and Page Down to the column's.
+        function cellKey(e, i) {
+            if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return false
+            const rtl = Application.layoutDirection === Qt.RightToLeft, col = i % 4
+            let lo = 0, hi = years ? 9 : 11, next = i
+            while (lo < hi && !cellUsable(lo)) lo++
+            while (hi > lo && !cellUsable(hi)) hi--
+            if (e.key === (rtl ? Qt.Key_Right : Qt.Key_Left)) next = col > 0 ? i - 1 : i
+            else if (e.key === (rtl ? Qt.Key_Left : Qt.Key_Right)) next = col < 3 ? i + 1 : i
+            else if (e.key === Qt.Key_Up) next = i - 4
+            else if (e.key === Qt.Key_Down) next = i + 4
+            else if (e.key === Qt.Key_Home) next = Math.max(lo, i - col)
+            else if (e.key === Qt.Key_End) next = Math.min(hi, i - col + 3)
+            else if (e.key === Qt.Key_PageUp) next = Math.max(lo, lo - lo % 4 + col)
+            else if (e.key === Qt.Key_PageDown) next = Math.min(hi, hi - hi % 4 + col)
+            else return false
+            if (next < lo || next > hi) return true
+            if (years) yearCursor = decade + next
+            else monthCursor = next
+            focusCell()
+            return true
+        }
+        // Page Up and Page Down elsewhere in the popup turn the month (up is
+        // on, down is back: Fluent's order), with Ctrl the year, there from a
+        // day or a month too.
+        function pageKey(e) {
+            if ((e.key !== Qt.Key_PageUp && e.key !== Qt.Key_PageDown) || (e.modifiers & (Qt.AltModifier | Qt.MetaModifier | Qt.ShiftModifier))) return false
+            const by = e.key === Qt.Key_PageUp ? 1 : -1
+            if (e.modifiers & Qt.ControlModifier) stepYear(by)
+            else stepMonth(by)
+            return true
+        }
+        function openYears(byKeys) {
+            if (years) return
+            yearCursor = clampYear(year)
+            years = true
+            if (byKeys) focusCell()
+        }
+        function pickCell(i, byKeys) {
+            if (!cellUsable(i)) return
+            if (!years) { showMonth(year, i, byKeys); return }
+            const y = decade + i
+            years = false
+            showMonth(y, clampMonth(y, month), false)
+            if (byKeys) focusCell()
         }
         background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
 
         // The pickers are made while the popup shows (TASK-0484: ~200 of
         // these fields, each with a month of day cells, slowed start-up).
         Loader {
+            id: pickerLoader
             anchors.fill: parent
             active: popup.visible
-            focus: true
-            Keys.onPressed: e => popup.dayKey(e)
-            sourceComponent: Item {
-                // Day picker.
-                Item {
-                    x: 0.67; y: 0.67; width: 220; height: 241
-                    Text { x: 22; y: 16.7; height: 18.7; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.monthNames[popup.month] + " " + popup.year; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
-                    NavButton { x: 152; y: 12; icon: "arrow-up-16"; enabled: root.monthInRange(popup.month === 0 ? popup.year - 1 : popup.year, (popup.month + 11) % 12); label: qsTr("Go to previous month")
-                        onClicked: { if (popup.month === 0) { popup.month = 11; popup.year-- } else popup.month-- } }
-                    NavButton { x: 180; y: 12; icon: "arrow-down-16"; enabled: root.monthInRange(popup.month === 11 ? popup.year + 1 : popup.year, (popup.month + 1) % 12); label: qsTr("Go to next month")
-                        onClicked: { if (popup.month === 11) { popup.month = 0; popup.year++ } else popup.month++ } }
-                    Repeater {
-                        model: [0, 1, 2, 3, 4, 5, 6].map(d => Qt.locale().standaloneDayName(d, Locale.NarrowFormat))
-                        Text { required property string modelData; required property int index; x: 12 + 28 * index; y: 44; width: 28; height: 24; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: modelData; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
-                    }
-                    Repeater {
-                        // The weeks that hold this month's days, from Sunday.
-                        model: {
-                            const first = new Date(popup.year, popup.month, 1)
-                            const start = new Date(popup.year, popup.month, 1 - first.getDay())
-                            const days = new Date(popup.year, popup.month + 1, 0).getDate()
-                            const weeks = Math.ceil((first.getDay() + days) / 7)
-                            const out = []
-                            for (let i = 0; i < weeks * 7; i++) out.push(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i))
-                            return out
-                        }
-                        Rectangle {
-                            id: day
-                            required property var modelData
-                            required property int index
-                            readonly property bool usable: root.inRange(modelData)
-                            readonly property bool today: root.sameDay(modelData, new Date())
-                            readonly property bool chosen: root.sameDay(modelData, root.date)
-                            x: 14 + 28 * (index % 7); y: 70 + 28 * Math.floor(index / 7); width: 24; height: 24; radius: 4
-                            color: chosen ? root.th.pick("#DCE0FA", "#2F2F4A", "#000000") : dayHover.hovered && usable ? root.th.menuHover : "transparent"
-                            border.color: chosen ? root.th.brand : "transparent"; border.width: chosen ? 0.67 : 0
-                            Rectangle { id: hcFill1; visible: day.today; anchors.centerIn: parent; width: 20; height: 20; radius: 10; color: root.th.brand }
-                            Text {
-                                anchors.centerIn: parent
-                                textFormat: Text.PlainText
-                                text: day.modelData.getDate()
-                                font.family: root.th.font; font.pixelSize: 12; font.weight: day.today ? Font.DemiBold : Font.Normal
-                                color: root.th.onFill([hcFill1, day], day.today ? "white" : !day.usable ? root.th.disabled : day.modelData.getMonth() !== popup.month ? root.th.pick("#707070", "#ADADAD", "#FFFFFF") : root.th.text)
-                            }
-                            // (The keyboard's day.)
-                            Rectangle { visible: popup.keyOpened && root.sameDay(day.modelData, popup.cursor); anchors.fill: parent; anchors.margins: -2; radius: 6; color: "transparent"; border.width: 2; border.color: root.th.text }
-                            HoverHandler { id: dayHover; cursorShape: day.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                            TapHandler { enabled: day.usable; onTapped: { root.picked(day.modelData); popup.close() } }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: day.modelData.getDate() + ", " + root.monthNames[day.modelData.getMonth()] + ", " + day.modelData.getFullYear()
-                        }
-                    }
-                }
-                Rectangle { visible: root.monthPicker; x: 220.67; y: 0.67; width: 1; height: 241; color: root.th.dividerSoft }
+            sourceComponent: PickerBody {}
+        }
+    }
+    function openForTest() { popup.open() }
 
-                // Month picker (or the years).
-                Item {
-                    visible: root.monthPicker
-                    x: 0.67; y: 0.67; width: 440; height: 241
+    component PickerBody: Item {
+        id: body
+        readonly property alias daysItem: daysBox
+        Keys.onEscapePressed: e => { e.accepted = true; popup.closeToOpener() }
+        Keys.onPressed: e => { e.accepted = popup.pageKey(e) }
+        function focusDay() {
+            const c = dayRep.itemAt(DateGrid.slot(popup.first, popup.cursor))
+            if (c) c.forceActiveFocus(Qt.TabFocusReason)
+        }
+        function focusCell() {
+            const c = monthRep.itemAt(popup.years ? popup.yearCursor - popup.decade : popup.monthCursor)
+            if (c) c.forceActiveFocus(Qt.TabFocusReason)
+        }
+        // Day picker.
+        Item {
+            x: 0.67; y: 0.67; width: 220; height: 241
+            Text { x: 22; y: 16.7; height: 18.7; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.monthNames[popup.month] + " " + popup.year; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+            NavButton { x: 152; y: 12; icon: "arrow-up-16"; enabledState: root.monthInRange(popup.month === 0 ? popup.year - 1 : popup.year, (popup.month + 11) % 12); label: qsTr("Go to previous month")
+                onClicked: popup.stepMonth(-1) }
+            NavButton { x: 180; y: 12; icon: "arrow-down-16"; enabledState: root.monthInRange(popup.month === 11 ? popup.year + 1 : popup.year, (popup.month + 1) % 12); label: qsTr("Go to next month")
+                onClicked: popup.stepMonth(1) }
+            Repeater {
+                model: [0, 1, 2, 3, 4, 5, 6].map(d => Qt.locale().standaloneDayName(d, Locale.NarrowFormat))
+                Text { required property string modelData; required property int index; x: 12 + 28 * index; y: 44; width: 28; height: 24; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: modelData; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
+            }
+            Item {
+                id: daysBox
+                Repeater {
+                    id: dayRep
+                    // (Six weeks, always: a month turned keeps the day with the focus.)
+                    model: 42
                     Rectangle {
-                        id: hcFill2
-                        x: 232.7; y: 12; width: 140; height: 28; radius: 4
-                        color: yearHover.hovered && !popup.years ? root.th.menuHover : "transparent"
-                        Text { x: 10; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: popup.years ? (popup.year - popup.year % 10) + " - " + (popup.year - popup.year % 10 + 9) : popup.year; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, root.th.text) }
-                        HoverHandler { id: yearHover; cursorShape: popup.years ? Qt.ArrowCursor : Qt.PointingHandCursor }
-                        TapHandler { enabled: !popup.years; onTapped: popup.years = true }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("%1, change year").arg(popup.year)
-                    }
-                    NavButton { x: 372.7; y: 12; icon: "arrow-up-16"; label: popup.years ? qsTr("Previous decade") : qsTr("Go to previous year")
-                        enabled: popup.years ? popup.year - popup.year % 10 - 1 >= root.minDate.getFullYear() : popup.year - 1 >= root.minDate.getFullYear()
-                        onClicked: popup.year -= popup.years ? 10 : 1 }
-                    NavButton { x: 400.7; y: 12; icon: "arrow-down-16"; label: popup.years ? qsTr("Next decade") : qsTr("Go to next year")
-                        enabled: popup.years ? popup.year - popup.year % 10 + 10 <= root.maxDate.getFullYear() : popup.year + 1 <= root.maxDate.getFullYear()
-                        onClicked: popup.year += popup.years ? 10 : 1 }
-                    Repeater {
-                        model: 12
-                        Rectangle {
-                            id: cell
-                            required property int index
-                            readonly property int yearShown: popup.year - popup.year % 10 + index
-                            readonly property bool usable: popup.years ? yearShown >= root.minDate.getFullYear() && yearShown <= root.maxDate.getFullYear() : root.monthInRange(popup.year, index)
-                            visible: !popup.years || index < 10
-                            x: 232.7 + 52 * (index % 4); y: 44 + 56 * Math.floor(index / 4); width: 40; height: 40; radius: 4
-                            color: cellHover.hovered && usable ? root.th.menuHover : "transparent"
-                            Text {
-                                anchors.centerIn: parent
-                                textFormat: Text.PlainText
-                                text: popup.years ? cell.yearShown : root.shortMonthNames[cell.index]
-                                font.family: root.th.font; font.pixelSize: 12
-                                color: root.th.onFill(cell, cell.usable ? root.th.textStrong : root.th.disabled)
-                            }
-                            HoverHandler { id: cellHover; cursorShape: cell.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                            TapHandler { enabled: cell.usable; onTapped: { if (popup.years) { popup.year = cell.yearShown; popup.years = false } else popup.month = cell.index } }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: popup.years ? String(cell.yearShown) : root.monthNames[cell.index]
+                        id: day
+                        required property int index
+                        readonly property date modelData: DateGrid.shown(popup.first, index)
+                        readonly property bool usable: root.inRange(modelData)
+                        readonly property bool today: root.sameDay(modelData, new Date())
+                        readonly property bool chosen: root.sameDay(modelData, root.empty ? new Date() : root.date)
+                        visible: index < 7 * DateGrid.weeks(popup.first)
+                        x: 14 + 28 * (index % 7); y: 70 + 28 * Math.floor(index / 7); width: 24; height: 24; radius: 4
+                        color: chosen ? root.th.pick("#DCE0FA", "#2F2F4A", "#000000") : dayHover.hovered && usable ? root.th.menuHover : "transparent"
+                        border.color: chosen ? root.th.brand : "transparent"; border.width: chosen ? 0.67 : 0
+                        Rectangle { id: hcFill1; visible: day.today; anchors.centerIn: parent; width: 20; height: 20; radius: 10; color: root.th.brand }
+                        Text {
+                            anchors.centerIn: parent
+                            textFormat: Text.PlainText
+                            text: day.modelData.getDate()
+                            font.family: root.th.font; font.pixelSize: 12; font.weight: day.today ? Font.DemiBold : Font.Normal
+                            color: root.th.onFill([hcFill1, day], day.today ? "white" : !day.usable ? root.th.disabled : day.modelData.getMonth() !== popup.month ? root.th.pick("#707070", "#ADADAD", "#FFFFFF") : root.th.text)
                         }
-                    }
-                    Text {
-                        id: goToday
-                        readonly property bool usable: !(popup.year === new Date().getFullYear() && popup.month === new Date().getMonth()) || popup.years
-                        x: 353.6; y: 211; height: 30; verticalAlignment: Text.AlignVCenter
-                        text: qsTr("Go to today")
-                        font.family: root.th.font; font.pixelSize: 12
-                        color: usable ? root.th.text : root.th.disabled
-                        HoverHandler { cursorShape: goToday.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                        TapHandler { enabled: goToday.usable; onTapped: { const t = new Date(); popup.year = t.getFullYear(); popup.month = t.getMonth(); popup.years = false; popup.cursor = new Date(t.getFullYear(), t.getMonth(), t.getDate()) } }
+                        activeFocusOnTab: root.sameDay(day.modelData, popup.cursor) || day.activeFocus
+                        Keys.onPressed: e => { e.accepted = popup.dayKey(e) }
+                        Keys.onReturnPressed: e => { e.accepted = true; if (KeyPress.acts(e, day.usable)) popup.pick(day.modelData) }
+                        Keys.onEnterPressed: e => { e.accepted = true; if (KeyPress.acts(e, day.usable)) popup.pick(day.modelData) }
+                        Keys.onSpacePressed: e => { e.accepted = true; if (KeyPress.acts(e, day.usable)) popup.pick(day.modelData) }
+                        FocusRing { th: root.th }
+                        HoverHandler { id: dayHover; cursorShape: day.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                        TapHandler { enabled: day.usable; onTapped: popup.pick(day.modelData) }
                         Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Go to today")
+                        Accessible.name: day.modelData.getDate() + ", " + root.monthNames[day.modelData.getMonth()] + ", " + day.modelData.getFullYear()
+                        Accessible.focusable: day.usable
+                        Accessible.onPressAction: if (day.usable) popup.pick(day.modelData)
                     }
                 }
             }
         }
+        Rectangle { visible: root.monthPicker; x: 220.67; y: 0.67; width: 1; height: 241; color: root.th.dividerSoft }
+
+        // Month picker (or the years).
+        Item {
+            visible: root.monthPicker
+            x: 0.67; y: 0.67; width: 440; height: 241
+            Rectangle {
+                id: hcFill2
+                x: 232.7; y: 12; width: 140; height: 28; radius: 4
+                color: yearHover.hovered && !popup.years ? root.th.menuHover : "transparent"
+                Text { x: 10; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: popup.years ? popup.decade + " - " + (popup.decade + 9) : popup.year; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, root.th.text) }
+                HoverHandler { id: yearHover; cursorShape: popup.years ? Qt.ArrowCursor : Qt.PointingHandCursor }
+                TapHandler { enabled: !popup.years; onTapped: popup.openYears(false) }
+                activeFocusOnTab: !popup.years || hcFill2.activeFocus
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e, !popup.years)) popup.openYears(true) }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e, !popup.years)) popup.openYears(true) }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e, !popup.years)) popup.openYears(true) }
+                FocusRing { th: root.th }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("%1, change year").arg(popup.year)
+                Accessible.focusable: !popup.years
+                Accessible.onPressAction: popup.openYears(true)
+            }
+            NavButton { x: 372.7; y: 12; icon: "arrow-up-16"; label: popup.years ? qsTr("Previous decade") : qsTr("Go to previous year")
+                enabledState: popup.years ? popup.decade - 1 >= root.minDate.getFullYear() : popup.year - 1 >= root.minDate.getFullYear()
+                onClicked: if (popup.years) popup.stepDecade(-1); else popup.stepYear(-1) }
+            NavButton { x: 400.7; y: 12; icon: "arrow-down-16"; label: popup.years ? qsTr("Next decade") : qsTr("Go to next year")
+                enabledState: popup.years ? popup.decade + 10 <= root.maxDate.getFullYear() : popup.year + 1 <= root.maxDate.getFullYear()
+                onClicked: if (popup.years) popup.stepDecade(1); else popup.stepYear(1) }
+            Repeater {
+                id: monthRep
+                model: 12
+                Rectangle {
+                    id: cell
+                    required property int index
+                    readonly property int yearShown: popup.decade + index
+                    readonly property bool usable: popup.cellUsable(index)
+                    visible: !popup.years || index < 10
+                    x: 232.7 + 52 * (index % 4); y: 44 + 56 * Math.floor(index / 4); width: 40; height: 40; radius: 4
+                    color: cellHover.hovered && usable ? root.th.menuHover : "transparent"
+                    Text {
+                        anchors.centerIn: parent
+                        textFormat: Text.PlainText
+                        text: popup.years ? cell.yearShown : root.shortMonthNames[cell.index]
+                        font.family: root.th.font; font.pixelSize: 12
+                        color: root.th.onFill(cell, cell.usable ? root.th.textStrong : root.th.disabled)
+                    }
+                    activeFocusOnTab: (popup.years ? cell.yearShown === popup.yearCursor : cell.index === popup.monthCursor) || cell.activeFocus
+                    Keys.onPressed: e => { e.accepted = popup.cellKey(e, cell.index) }
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e, cell.usable)) popup.pickCell(cell.index, true) }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e, cell.usable)) popup.pickCell(cell.index, true) }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e, cell.usable)) popup.pickCell(cell.index, true) }
+                    FocusRing { th: root.th }
+                    HoverHandler { id: cellHover; cursorShape: cell.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                    TapHandler { enabled: cell.usable; onTapped: popup.pickCell(cell.index, false) }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: popup.years ? String(cell.yearShown) : root.monthNames[cell.index]
+                    Accessible.focusable: cell.usable
+                    Accessible.onPressAction: if (cell.usable) popup.pickCell(cell.index, true)
+                }
+            }
+            Rectangle {
+                id: goToday
+                readonly property bool usable: !(popup.year === new Date().getFullYear() && popup.month === new Date().getMonth()) || popup.years
+                x: 353.6; y: 211; width: goTodayText.implicitWidth; height: 30; radius: 4
+                color: "transparent"
+                Text {
+                    id: goTodayText
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Go to today")
+                    font.family: root.th.font; font.pixelSize: 12
+                    color: goToday.usable ? root.th.text : root.th.disabled
+                }
+                HoverHandler { cursorShape: goToday.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                TapHandler { enabled: goToday.usable; onTapped: popup.goToday(false) }
+                activeFocusOnTab: goToday.usable || goToday.activeFocus
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e, goToday.usable)) popup.goToday(true) }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e, goToday.usable)) popup.goToday(true) }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e, goToday.usable)) popup.goToday(true) }
+                FocusRing { th: root.th }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Go to today")
+                Accessible.focusable: goToday.usable
+                Accessible.onPressAction: if (goToday.usable) popup.goToday(true)
+            }
+        }
     }
-    function openForTest() { popup.open() }
 
     component NavButton: Rectangle {
         id: nb
         property string icon
         property string label
+        property bool enabledState: true
         signal clicked()
         width: 28; height: 28; radius: 4
-        color: nbHover.hovered && enabled ? root.th.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: nb.icon; size: 16; color: root.th.onFill(nb, nb.enabled ? root.th.textSecondary : root.th.disabled) }
-        HoverHandler { id: nbHover; cursorShape: nb.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
-        TapHandler { enabled: nb.enabled; onTapped: nb.clicked() }
+        color: nbHover.hovered && nb.enabledState ? root.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: nb.icon; size: 16; color: root.th.onFill(nb, nb.enabledState ? root.th.textSecondary : root.th.disabled) }
+        HoverHandler { id: nbHover; cursorShape: nb.enabledState ? Qt.PointingHandCursor : Qt.ArrowCursor }
+        TapHandler { enabled: nb.enabledState; onTapped: nb.clicked() }
+        activeFocusOnTab: nb.enabledState || nb.activeFocus
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e, nb.enabledState)) nb.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e, nb.enabledState)) nb.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e, nb.enabledState)) nb.clicked() }
+        FocusRing { th: root.th }
         Accessible.role: Accessible.Button
-        Accessible.name: label
+        Accessible.name: nb.label
+        Accessible.focusable: nb.enabledState
+        Accessible.onPressAction: if (nb.enabledState) nb.clicked()
     }
 }

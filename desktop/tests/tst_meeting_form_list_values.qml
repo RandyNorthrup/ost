@@ -5,6 +5,7 @@ import QtQuick
 import QtTest
 import com.ost.desktop
 import "../qml" as Ost
+import "bare_picker.mjs" as BarePicker
 
 // The event form's lists give a screen reader their chosen value apart
 // from their name (TASK-1161), as Teams 26334's Outlook form does
@@ -51,8 +52,11 @@ Item {
             for (let p = it; p; p = p.parent) if (!p.visible) return false
             return it.width > 0
         }
+        // (Not a date picker without a field: its box is the control.)
         function lists(form) {
-            return find(form, it => isItem(it) && shown(it) && it.Accessible.role === Accessible.ComboBox, [], [])
+            const all = find(form, it => isItem(it) && shown(it) && it.Accessible.role === Accessible.ComboBox, [], [])
+            for (const it of all.filter(BarePicker.isBare)) compare(BarePicker.faults(it, x => x.Accessible), [])
+            return all.filter(it => !BarePicker.isBare(it))
         }
         // A list without its value: none as its description, and none in
         // its name either (the calendar picker's "Calendar (mailbox)").

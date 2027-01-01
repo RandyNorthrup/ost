@@ -4,6 +4,7 @@
 import QtQuick
 import QtTest
 import "../qml" as Ost
+import "bare_picker.mjs" as BarePicker
 import "meeting_form_dialogs.mjs" as Table
 
 // Every dialog of the meeting form by keyboard (TASK-0857.03), from one
@@ -150,6 +151,11 @@ Item {
             const walk = it => {
                 if (!it || it.visible === false || it.enabled === false)
                     return
+                // (A date picker without a field is no stop: its box is.)
+                if (BarePicker.isBare(it)) {
+                    compare(BarePicker.faults(it, x => x.Accessible), [])
+                    return
+                }
                 const role = it.Accessible ? it.Accessible.role : -1
                 if (stopRoles.indexOf(role) >= 0 && it.width > 0 && it.height > 0 && it.enabledState !== false && it.disabled !== true)
                     out.push(it)

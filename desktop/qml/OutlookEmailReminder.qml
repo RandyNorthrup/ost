@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import "cell_rows.mjs" as CellRows
+import "date_grid.mjs" as DateGrid
 import "focus_within.mjs" as FocusWithin
 import "key_press.mjs" as KeyPress
 import "roving.mjs" as Roving
@@ -362,20 +363,14 @@ Popup {
                         }
                         if (onDay) focusCursor()
                     }
-                    function focusCursor() { const c = dayRep.itemAt(month.getDay() + cursor.getDate() - 1); if (c) c.forceActiveFocus(Qt.TabFocusReason) }
-                    function goTo(d) { cursor = d; month = monthOf(d); focusCursor() }
+                    function focusCursor() { const c = dayRep.itemAt(DateGrid.slot(month, cursor)); if (c) c.forceActiveFocus(Qt.TabFocusReason) }
+                    function goTo(d) { cursor = d; if (DateGrid.slot(month, d) < 0) month = monthOf(d); focusCursor() }
                     function pick(day) { const d = new Date(day); d.setHours(dlg.customAt.getHours(), dlg.customAt.getMinutes(), 0, 0); dlg.customAt = d; close() }
-                    /// An arrow (a day, a week), Page Up or Page Down (a month)
-                    /// on the day `c`; not from a day still to come to one gone by.
+                    /// A key on the day `c` (date_grid.mjs); none gone by.
                     function dayKey(e, c) {
-                        if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return false
-                        const by = e.key === Qt.Key_Left ? -1 : e.key === Qt.Key_Right ? 1 : e.key === Qt.Key_Up ? -7 : e.key === Qt.Key_Down ? 7 : 0
-                        const months = e.key === Qt.Key_PageUp ? -1 : e.key === Qt.Key_PageDown ? 1 : 0
-                        if (!by && !months) return false
-                        const y = c.getFullYear(), m = c.getMonth()
-                        const d = by ? new Date(y, m, c.getDate() + by) : new Date(y, m + months, Math.min(c.getDate(), new Date(y, m + months + 1, 0).getDate()))
-                        if (d >= today || c < today) goTo(d)
-                        return true
+                        const d = DateGrid.dayFor(e, c, month, today, new Date(2999, 11, 31), Application.layoutDirection === Qt.RightToLeft)
+                        if (d) goTo(d)
+                        return !!d
                     }
                     y: 37; padding: 0; width: 220; height: 296
                     background: FluentSurface { depth: 8; radius: 0; color: dlg.th.surface }
@@ -435,7 +430,7 @@ Popup {
                             Keys.onReturnPressed: e => { if (KeyPress.acts(e, !dcell.past)) datePop.pick(dcell.day) }
                             Keys.onEnterPressed: e => { if (KeyPress.acts(e, !dcell.past)) datePop.pick(dcell.day) }
                             Keys.onSpacePressed: e => { if (KeyPress.acts(e, !dcell.past)) datePop.pick(dcell.day) }
-                            FocusOutline {}
+                            FocusRing { th: dlg.th; radius: 4; anchors.margins: 0 }
                             Accessible.role: Accessible.Button
                             Accessible.name: dlg.th.fmtDate(dcell.day, "d, MMMM, yyyy")
                             Accessible.onPressAction: if (!dcell.past) datePop.pick(dcell.day)
