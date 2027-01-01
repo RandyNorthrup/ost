@@ -1398,9 +1398,9 @@ fn listed() -> &'static [(&'static str, jiff::tz::TimeZone)] {
 
 /// The first key of Teams' list whose zone keeps the same time as `tz`
 /// (the same offsets and changes from the start of last year for four
-/// years), preferring a "Coordinated Universal Time" one; else the first
-/// with this year's winter and summer offsets; else the first with the
-/// same standard (lower) offset this year.
+/// years), preferring a "Coordinated Universal Time" one; else, preferring
+/// the same, the first with this year's winter and summer offsets; else the
+/// first with the same standard (lower) offset this year.
 fn keeps_same_time(tz: &jiff::tz::TimeZone) -> Option<&'static str> {
     let year = crate::clock::local_now().year();
     let at = |y: i16, m: i8, d: i8| {
@@ -1440,9 +1440,16 @@ fn keeps_same_time(tz: &jiff::tz::TimeZone) -> Option<&'static str> {
     if let Some(k) = matching.iter().find(etc).or(matching.first()) {
         return Some(*k);
     }
-    // (A zone whose rules change soon, as Alberta's in 2026: this year's
-    // winter and summer offsets.)
-    if let Some((k, _)) = listed().iter().find(|(_, z)| probe(z) == mine) {
+    // (A zone whose rules changed last year or change soon, as Alberta's in
+    // 2026: this year's winter and summer offsets, an "Etc/" zone first here
+    // too. In 2027 the first one is MountainStMexico, which is UTC-7 to
+    // Windows: TASK-1463.)
+    let alike: Vec<&'static str> = listed()
+        .iter()
+        .filter(|(_, z)| probe(z) == mine)
+        .map(|(k, _)| *k)
+        .collect();
+    if let Some(k) = alike.iter().find(etc).or(alike.first()) {
         return Some(*k);
     }
     let standard = mine.0.min(mine.1);
@@ -1475,7 +1482,6 @@ mod tests {
             ("America/Vancouver", "PacificSt"),
             ("America/Tijuana", "PacificStMexico"),
             ("America/Denver", "MountainSt"),
-            ("America/Edmonton", "MountainSt"),
             ("America/Boise", "MountainSt"),
             ("America/Phoenix", "UsMountainSt"),
             ("America/Chicago", "CentralSt"),
@@ -1528,6 +1534,22 @@ mod tests {
         ] {
             assert_eq!(key_for_iana(iana), key, "{iana}");
         }
+        // Alberta by this year's offsets, as this system's tzdata has them:
+        // Mountain's with daylight saving, else (UTC-6 all year since
+        // November 2026) never MountainStMexico (TASK-1463).
+        let edmonton = jiff::tz::TimeZone::get("America/Edmonton").unwrap();
+        let year = crate::clock::local_now().year();
+        let off = |m: i8| {
+            let noon = jiff::civil::date(year, m, 15).at(12, 0, 0, 0);
+            let noon = noon.to_zoned_datetime(jiff::tz::TimeZone::UTC).unwrap();
+            edmonton.to_offset(noon.timestamp())
+        };
+        let key = if off(1) == off(7) {
+            "CentralAmericaSt"
+        } else {
+            "MountainSt"
+        };
+        assert_eq!(key_for_iana("America/Edmonton"), key, "in {year}");
     }
 
     /// Every zone the system knows maps to a key of Teams' list, and,

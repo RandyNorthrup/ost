@@ -9446,9 +9446,10 @@ mod older_tests {
         let refused = super::in_event_zone(&o, &odd).unwrap_err().to_string();
         assert!(refused.contains("Nothing was sent"), "{refused}");
         // British Columbia and Alberta, by tzdata as this system has it:
-        // since 2026's changes (tzdata 2026b) a Canadian key that keeps
-        // UTC-7 / UTC-6 all year (Yukon, Saskatchewan's); before them,
-        // Pacific's and Mountain's own keys.
+        // since 2026's changes (tzdata 2026b) a key that keeps UTC-7 / UTC-6
+        // all year (Yukon's, Saskatchewan's; from 2027 Alberta has one by
+        // its offsets, Central America's: TASK-1463); before them, Pacific's
+        // and Mountain's own keys.
         for (name, mailbox, start, new_key) in [
             (
                 "America/Vancouver",
@@ -9460,7 +9461,11 @@ mod older_tests {
                 "America/Edmonton",
                 "America/Denver",
                 "2026-12-25T13:30:00-06:00",
-                "CanadaCentralSt",
+                if crate::clock::local_now().year() > 2026 {
+                    "CentralAmericaSt"
+                } else {
+                    "CanadaCentralSt"
+                },
             ),
         ] {
             let system = jiff::tz::TimeZone::get(name).unwrap();
